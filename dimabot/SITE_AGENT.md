@@ -305,7 +305,7 @@ The tool registry is shared with MCP. `surfaces` controls where a tool is availa
 
 - Work only in `/root/worktrees/site-agent` (branch `feat/site-agent`). Never edit `/root/saas` (production checkout).
 - Never run two Angular builds at once on this host; wrap every Angular build/test in
-  `flock /root/worktrees/.site-agent-ng.lock systemd-run --scope -q -p MemoryMax=5G -p CPUQuota=400% nice -n 10 …`.
+  `flock /root/worktrees/.site-agent-ng.lock systemd-run --user --scope -q -p MemoryMax=5G -p CPUQuota=400% nice -n 10 …`.
   Wrap full backend `tsc` in `flock /root/worktrees/.site-agent-tsc.lock …` too. No watch builds.
 - Backend tests: `cd dimabot && node --experimental-test-module-mocks --import tsx --test <files>`.
 - No real provider calls, no production data writes, no deploys, no commits (the integrator commits).

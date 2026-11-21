@@ -1,6 +1,6 @@
 # Orchestrator routing history (to 2026-11-21)
 
-> Archived on 2026-11-21, when the owner replaced the GPT-led capability ladder with the team in [`AGENTS.md` → Subagents and Reviews](../AGENTS.md#subagents-and-reviews). Current notes: [README.md](README.md). Kept as recorded: the routes, rules and evidence below no longer apply.
+> Archived on 2026-11-21, when the owner replaced the GPT-led capability ladder with the team in [`AGENTS.md` → Subagents and Reviews](../AGENTS.md#subagents-and-reviews). Current notes: [README.md](README.md). Kept as recorded: the routes and rules below no longer apply; the dated evidence stays for reference.
 
 Use this file to keep concise, evidence-based observations that help choose models for future work. Read it before substantive delegation. Update it after a meaningful verified outcome or useful user feedback. These notes support the live orchestrator capability catalog; they do not replace it. Always check that catalog for current providers, exact model identifiers, effort options, and delegation support. Do not treat any identifier or option recorded here as permanent truth.
 

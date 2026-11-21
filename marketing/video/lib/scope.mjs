@@ -16,7 +16,9 @@ export function relaunch(script, args, {memory = '4G', cpu = '400%', quiet = fal
   for (const tool of ['systemd-run', 'flock']) {
     if (spawnSync(tool, ['--version'], {stdio: 'ignore'}).status !== 0) throw new Error(`${tool} is not available; refusing to run without a memory limit and the host lock`);
   }
-  const child = spawn('systemd-run', ['--scope', '--quiet', '--collect', '-p', `MemoryMax=${memory}`, '-p', `CPUQuota=${cpu}`,
+  // Agents run as `dev` since 2026-11-21: a system scope needs root, a user scope applies the same caps.
+  const user = process.getuid?.() === 0 ? [] : ['--user'];
+  const child = spawn('systemd-run', [...user, '--scope', '--quiet', '--collect', '-p', `MemoryMax=${memory}`, '-p', `CPUQuota=${cpu}`,
     'flock', '--nonblock', '--conflict-exit-code', String(BUSY), HOST_LOCK,
     process.execPath, HOLD, 'env', 'DEMO_IN_SCOPE=1', 'nice', '-n', '10', process.execPath, '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', script, ...args], {stdio: 'inherit'});
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));

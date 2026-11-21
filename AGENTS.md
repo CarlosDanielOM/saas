@@ -1,6 +1,6 @@
 # SaaS Workspace Agent Guide
 
-**This is the root navigation document for the entire monorepo.** All agents must read this file first. It holds every shared rule; `CLAUDE.md` imports it (`@AGENTS.md`) and adds only Claude-specific notes, so change shared rules here, never in a copy. Sections are ordered by importance: Codex loads only the first `project_doc_max_bytes` of this file (32 KiB by default; this host's `~/.codex/config.toml` raises it to 64 KiB since 2026-11-21), so the mandatory rules come first and reference material last. Keep it that way, and keep the file under 64 KiB.
+**This is the root navigation document for the entire monorepo.** All agents must read this file first. It holds every shared rule; `CLAUDE.md` imports it (`@AGENTS.md`) and adds only Claude-specific notes, so change shared rules here, never in a copy. Sections are ordered by importance: Codex loads only the first `project_doc_max_bytes` of the AGENTS.md files on its path (32 KiB by default; this host's `~/.codex/config.toml` raises it to 96 KiB since 2026-11-21), and that budget is shared with the subfolder's own `AGENTS.md` (`dimasite/AGENTS.md` is about 17 KB). So the mandatory rules come first and reference material last; keep it that way, and keep this file under about 64 KiB.
 
 ## Production Host & Delivery Workflow
 
@@ -14,7 +14,7 @@ This checkout is on the live production server: 16 CPU cores, about 31 GB RAM, a
 
 1. Run only one heavy job at a time across the task. Heavy jobs include Angular/Astro builds and dev servers (`ng build`, `ng serve`, `saas-ops build`, `saas-ops preview`), Docker image builds, `saas-ops verify`, Playwright/Chromium, ffmpeg batches, and large test suites. Never start one while your own preview, watch build, or browser is running; stop the preview before `saas-ops build`.
 2. Before each heavy job, check `uptime`, `free -m`, and `ps -eo pid,etime,pcpu,rss,args --sort=-pcpu | head`. If load average is above about 8, available memory is below about 8 GB, or another agent's build, preview, or browser is running, wait or finish with what you have; do not stack jobs. `/tmp` is RAM-backed tmpfs; large scratch files consume memory.
-3. Cap browser checks, local builds, and `saas-ops build|verify|preview site|admin|docs` with `systemd-run --scope --quiet -p MemoryMax=<N>G -p CPUQuota=<P>% nice -n 10 <command>`. Default to 2G and 200% for browser checks, and 6G and 400% for local Angular builds and site/admin/docs build, verify, and preview commands (a capped `saas-ops build site` finishes in about 80 seconds). Children inherit the cap; exceeding it kills the capped command. `saas-ops` caps only test containers, not these host processes. Use one browser instance and no parallel Chromium workers.
+3. Cap browser checks, local builds, and `saas-ops build|verify|preview site|admin|docs` with `systemd-run --user --scope --quiet -p MemoryMax=<N>G -p CPUQuota=<P>% nice -n 10 <command>`. Agents run as user `dev` since 2026-11-21: the system scope (without `--user`) needs root and fails with "Access denied", while the user scope applies the same memory and CPU caps. Default to 2G and 200% for browser checks, and 6G and 400% for local Angular builds and site/admin/docs build, verify, and preview commands (a capped `saas-ops build site` finishes in about 80 seconds). Children inherit the cap; exceeding it kills the capped command. `saas-ops` caps only test containers, not these host processes. Use one browser instance and no parallel Chromium workers.
 4. Never use watch mode such as `ng build --watch`. Stop dev servers, browsers, watchers, and background jobs before finishing, handing off, or on interruption. When taking over or resuming a task, first find and stop that task's leftover preview, build, or browser by PID with SIGTERM. A background `saas-ops preview` ignores SIGINT: find it with `ss -ltnp | grep :<port>` or `ps -eo pid,args | grep 'saas_ops.py preview'`, then run `kill -TERM <pid>` on the `saas_ops.py preview` process so its normal cleanup removes the copy. Do not use `pkill -f`, which can kill your shell.
 5. Delegated agents and reviewers are read-only unless their brief explicitly assigns a build or check. Only one agent in a task may run heavy jobs at a time.
 6. If load exceeds 16, available memory falls below 4 GB, or cron workers log `Cron worker process exited`, immediately stop your own heavy processes and report the overload. Never kill another agent's or a production process.
@@ -82,11 +82,11 @@ These rules apply to every orchestrator, whichever model the owner is talking to
 ### Setup
 
 - The owner talks to one orchestrator in T3 Code. It plans the work, does small work itself, gives bigger jobs to subagents, checks what they did, and gives the owner one result. The owner has the final word on every decision.
-- Non-Claude subagents run with `runtimeMode: 'full-access'` when the catalog advertises it and the parent session and platform permit it. This host runs agents as Unix root (UID 0), so Claude subagents never get full access or bypassed permissions; they use a supported mode. Full access loosens no other rule: deleting data, touching other projects, deploying, pushing and publishing still follow this file. If a mode is refused or unavailable, report it and use an authorized supported alternative.
+- Since 2026-11-21 agent sessions on this host run as user `dev` (UID 1000, groups `docker` and `kvm`) in full access. Subagents, Claude and non-Claude, run with `runtimeMode: 'full-access'` when the catalog advertises it and the parent session and platform permit it (T3 refuses a child mode broader than its parent's). Never start a Claude session as root with full access or bypassed permissions. Full access loosens no other rule: deleting data, touching other projects, deploying, pushing and publishing still follow this file. If a mode is refused or unavailable, report it and use an authorized supported alternative.
 
 ### Team (set by the owner on 2026-11-21)
 
-The roles are the owner's decisions; the effort and option values are the orchestrator's defaults.
+The worker, reviewer, UI, Fable/Astra and Grok/MiniMax rules are the owner's decisions of 2026-11-21; the documentation row is the owner's earlier rule. The research row comes from the owner's Dima Agent guide (merged 2026-11-21), and all effort and option values are the orchestrator's defaults.
 
 | Role | Model | Settings (T3 provider / model on this host) |
 |---|---|---|
@@ -96,31 +96,33 @@ The roles are the owner's decisions; the effort and option values are the orches
 | Main reviewer | Gemini 4 Neon | `thought_level: high` (`antigravity` / `gemini-4-neon`; not `cursor`, see Reviews) |
 | Second reviewer | GPT-6.2 Sol | `reasoningEffort: high`, always `serviceTier: priority` (fast mode); when it reviews is under Reviews |
 | Documentation | GPT-6.1 Terra | `reasoningEffort: high`; Claude Haiku 5.5 fallback under Documentation Work |
-| Research (read-only) | GPT-6.1 Terra, GPT-6 Luna, Claude Haiku 5.5, or a native Claude explorer | Terra on `high`, others to fit the job |
+| Research (read-only) | GPT-6 Luna, Claude Haiku 5.5 or a native Claude explorer for routine exploration; GPT-6.1 Terra for source-backed research | Terra on `high`, others to fit the job |
 
 - Claude Fable 5.2 and GPT-6.2 Astra are not recommended for subagent work: use them as orchestrators, when the owner talks to them directly, unless the owner asks for one as a subagent. As orchestrators they do work themselves when no subagent is needed and give bigger jobs to Opus 5.5 or Sol workers.
 - Grok, MiniMax and the old GPT-led capability ladder (Luna → MiniMax → DeepSeek → Grok → Sol → Astra) no longer apply.
 - DeepSeek V4.1 Flash has no fixed role yet; the owner will decide where it fits. Interim default (the orchestrator's, not the owner's): read-only research at `high` or `max`, with each outcome recorded in the orchestrator notes.
 - **UI and UX** are created or changed only by Claude Opus 5.5, or by Claude Fable 5.2 when the owner talks to it directly. Any other orchestrator (GPT-6.2 Sol, GPT-6.2 Astra) gives even small UI changes to an Opus 5.5 worker. Other models may read, test, review and report on UI code. UI and UX design decisions stay with the Claude agent unless the owner says otherwise.
-- Use exactly the model and settings the owner names. If a model is missing, call `orchestrator_capabilities` again (the owner may have updated), then tell the owner. Never swap in another model quietly.
+- Use exactly the model and any settings the owner names for a task. If a model is missing, call `orchestrator_capabilities` again (the owner may have updated), then tell the owner. Never swap in another model quietly.
 - When the catalog offers a newer version of a model named here, use it and update every guide that names it (this file, `CLAUDE.md`, `orchestrator-notes/README.md`); keep dated evidence as recorded.
-- Set every option explicitly: effort (Sol and Terra default to `low`) and `serviceTier` on every GPT task.
+- Set every option explicitly: effort (Sol and Terra default to `low`) and `serviceTier` on every GPT task. Never invent an option or value the catalog does not list: use the closest advertised one and report the gap.
 
 ### Quota and fast mode
 
 - `node scripts/agent-limits.mjs` (read-only, about a second) prints the GPT weekly limit, its pace, host load and free memory, and which Sol-review and fast-mode rules apply right now. Run it before a batch of subagents and before a Sol review. The Claude limit has no reading on this host. A reading older than one hour counts as unknown: do not assume there is plenty, and say so when planning a big batch.
+- The pacing rules below (one-hour expiry, pace bands, 60% worker fast-mode line) come from the owner's Dima Agent guide, merged 2026-11-21; the 30% Sol-review rule is the owner's own decision for this project.
 - Pace = percent of the limit left ÷ percent of the week left. 1.5 or more: go hard. From 1 up to (not including) 1.5: work normally. From 0.5 up to 1: smaller batches. Under 0.5: only essential work, and tell the owner.
-- GPT fast mode (`serviceTier: priority`) costs twice the quota. The Sol reviewer always uses it. Sol workers use `default`; `priority` is allowed, not required, while more than 60% of the weekly GPT limit is left.
+- GPT fast mode (`serviceTier: priority`) costs twice the quota. The Sol reviewer always uses it. Sol workers use `default`; `priority` is allowed, not required, while more than 60% of the weekly GPT limit is left. Every other GPT task (Terra, Luna) uses `default`.
+- When the reading is unknown (the script fails, reports no weekly window, or is over an hour old) or a GPT limit is reached now: Sol does not review (Neon reviews alone), Sol workers use `default`, and the report says why. This fallback is the orchestrator's default.
 - Subagents use host memory too: check the script's host line (or `free -m`) before a batch, and start no new ones at the limits in Host resource safety rule 6.
 
 ### Starting a subagent
 
-- Background work and every non-Claude model go through T3 `delegate_task`. A native same-provider subagent tool is only for short work the orchestrator waits on.
+- Background work, models from another provider than the orchestrator's, workers that need explicit settings, and workers that need an isolated worktree go through T3 `delegate_task`. A native same-provider subagent tool is only for short same-provider work the orchestrator waits on that needs no extra settings.
 - Do not poll a running delegate. Follow the `next` it returns, and cancel delegates you no longer need with `task_cancel`.
 - Antigravity (Neon) has no `auto` mode. Started from a parent in `auto` mode it runs in `auto-accept-edits` and asks the owner to approve every command and tool call, and T3 refuses a child mode broader than its parent's (`full-access` from `auto` is denied). When the parent thread is in full access, pass `runtimeMode: 'full-access'`; otherwise tell the owner the approval prompts are coming and keep the brief to a few combined read-only commands.
 - Run work in parallel only on independent scopes. Workers that could touch the same files get separate worktrees.
 - Subagents run no heavy job (builds, previews, browsers, `saas-ops`) unless their brief assigns one; only one agent runs heavy jobs at a time (Host resource safety rule 5).
-- When another session is working on this checkout (its `saas-ops`, build or preview shows in `ps`), message it before building, deploying or committing in a shared area, and agree who goes first.
+- When another session is working on this checkout (its `saas-ops`, build or preview shows in `ps`), message it before building, deploying or committing in a shared area (T3: `t3_thread_list` and `t3_thread_send`; Claude Code also has `ListAgents` and `SendMessage`): say which commit is live and agree who goes first.
 
 ### Orchestrator duties
 
@@ -149,7 +151,7 @@ The roles are the owner's decisions; the effort and option values are the orches
 - Reviewers read and report. They never edit files, deploy, commit or run `scripts/dima-update`.
 - Review plans before large work, and every non-trivial diff before it is deployed or reported done, even when every check passes. Skip tiny changes.
 - Gemini 4 Neon reviews every non-trivial change. GPT-6.2 Sol (fast mode) also reviews, with the same brief and without seeing Neon's findings, when **more than 30% of the weekly GPT limit is left, or the weekly reset is less than 24 hours away** (unused quota is lost at the reset). Otherwise Neon reviews alone. `scripts/agent-limits.mjs` prints which case applies.
-- If Neon is unavailable, say so in the report; Sol's review still runs under its own rule. If neither reviewer can run, tell the owner and ask before deploying a non-trivial change. Never swap in another model for a reviewer unless the owner says so. On this host start Neon through the `antigravity` provider: `cursor` lists it but refused it on 2026-11-21 ("not included in your weekly usage").
+- If Neon is unavailable, say so in the report; Sol's review still runs under its own rule. If neither reviewer can run, tell the owner and ask before deploying a non-trivial change: an orchestrator default, and the one exception to "proceed without asking" in the delivery workflow and to "delegation adds no approval gate". Never swap in another model for a reviewer unless the owner says so. On this host start Neon through the `antigravity` provider: `cursor` lists it but refused it on 2026-11-21 ("not included in your weekly usage"). Antigravity loads only about the first 24 KiB of this file (Neon's own observation, 2026-11-21), so a Neon brief names any later section it needs, such as the commit policy or Polar billing.
 - Each new review round is a new task with the brief, earlier findings and your objections. Fix small findings yourself, without a new delegate.
 - Credit reviewers on an `Agent:` line when their review shaped the change.
 
@@ -178,7 +180,7 @@ Every change that belongs in git history **must** be committed, by one agent (th
 
 Why: <reason>
 Verified: <checks and results, plus anything not verified>
-Agent: <Model> via <harness> (T3 Code); effort=<level>; role=<orchestrator|worker|reviewer|docs>
+Agent: <Model> via <harness> (T3 Code); effort=<level>; role=<orchestrator|worker|reviewer|docs|research>
 ```
 
 - Add one `Agent:` line per agent that wrote, reviewed or researched for the change in a way that shaped it; for a reviewer, say briefly what its review caught.
@@ -206,7 +208,7 @@ Agent: GPT-6.2 Sol via codex (T3 Code); effort=high; role=reviewer (stale count 
   - The committing agent should first attempt to verify their changes in a separate worktree/copy. Never stash, reset, overwrite, or commit another contributor's unrelated changes. Do not deploy their incomplete work as part of your task.
   - If verification is impossible due to the other agent's work, the commit message **must** explicitly note the known issue and attribute it to the other agent (e.g., "Build currently fails due to parallel work by GPT-6.2 Sol on X feature – will be resolved once that work lands").
   - Never commit broken code and blame "the other agent" without clear documentation.
-- **Commit in one step with named paths**: `git commit -- <paths>` (or `git add <paths> && git commit -- <paths>` in one command). Never stage ahead of time: another session's commit can sweep staged files in. Check `git show --stat HEAD` afterwards.
+- **Commit in one step with named paths**: `git commit -- <paths>` for tracked files; new files need `git add -- <paths> && git commit -- <paths>` in one command. Never stage ahead of time: another session's commit can sweep staged files in. If the commit step fails, fix it and commit at once rather than leaving files staged. Check `git show --stat HEAD` afterwards.
 - **Build only your own changes.** `saas-ops build` snapshots tracked and untracked working files, so before building check `git status`: if it shows changes that aren't yours, build from an isolated worktree with `--source-dir` ([ops/README.md → Isolating unrelated working changes](ops/README.md#isolating-unrelated-working-changes)).
 - **Commit right after each deploy** (API first), not at the end of the task. Right before `saas-ops deploy`, check that `git log -1` is still the commit you built from and that no newer run of the same target exists; if either changed, rebuild on top.
 - Unfinished handoffs say `wip` in the subject and list what still fails.
@@ -233,7 +235,7 @@ Code: `dimabot/src/utils/polarsh.ts` (`ingestPolarSHEvent`), `dimabot/src/utils/
 
 ## Documentation Work
 
-- When the active agent or harness provides GPT-6.1 Terra, use GPT-6.1 Terra in **high reasoning/thinking mode** for documentation updates (T3 Code: `delegate_task` with provider `codex`, model `gpt-6.1-terra`, `reasoningEffort: high`; its default effort is low, so set it explicitly). If Terra is unavailable, use Claude Haiku 5.5 in **high thinking mode** instead (T3 Code: provider `claudeAgent`, model `claude-haiku-5-5`, `effort: high`; its default is medium). Use exactly Haiku 5.5: not Haiku 4.5, and not a generic `haiku` alias that may resolve to an older model.
+- When the active agent or harness provides GPT-6.1 Terra, use GPT-6.1 Terra in **high reasoning/thinking mode** for documentation updates (T3 Code: `delegate_task` with provider `codex`, model `gpt-6.1-terra`, `reasoningEffort: high`, `serviceTier: default`; its default effort is low, so set it explicitly). If Terra is unavailable, use Claude Haiku 5.5 in **high thinking mode** instead (T3 Code: provider `claudeAgent`, model `claude-haiku-5-5`, `effort: high`; its default is medium). Use exactly Haiku 5.5: not Haiku 4.5, and not a generic `haiku` alias that may resolve to an older model.
 - For a broad docs refresh, delegate source-backed audits to separate agents when the harness permits it. Give each agent a non-overlapping set of files and feature sources, stay within the actual concurrency limit, and have one integrator reconcile terminology and English/Spanish parity.
 - Delegation does not replace verification. Repository guidance changes need a reviewed diff and `git diff --check`; published `dimadocs` content still needs the docs preview, candidate build, behavior check, deployment, and production verification described above.
 

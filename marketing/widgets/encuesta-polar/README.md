@@ -51,4 +51,4 @@ cd dimabot && node --import tsx ../marketing/widgets/encuesta-polar/preview/buil
 cd marketing && node widgets/encuesta-polar/preview/checks.mjs /tmp/encuesta-preview.html
 ```
 
-Run browser checks one at a time under the host caps in the root `CLAUDE.md` (`systemd-run --scope ... MemoryMax=2G`).
+Run browser checks one at a time under the host caps in the root `AGENTS.md` (`systemd-run --user --scope ... MemoryMax=2G`).

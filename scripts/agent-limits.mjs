@@ -9,21 +9,29 @@ import { readFileSync } from 'node:fs';
 
 const TIMEOUT_MS = 20_000;
 const KILL_GRACE_MS = 2_000;
+const STDERR_TAIL = 300;
 
 function readGptLimits() {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] });
+      child = spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (error) {
       resolve({ error: error.message });
       return;
     }
     let buffer = '';
+    let stderrTail = '';
     let settled = false;
+    let initialized = false;
+    const withStderr = (text) => {
+      const tail = stderrTail.trim().split('\n').pop();
+      return tail ? `${text}; codex said: ${tail.slice(0, 200)}` : text;
+    };
     const stop = () => {
       child.stdin.destroy();
       child.stdout.destroy();
+      child.stderr.destroy();
       if (child.exitCode === null && child.signalCode === null) {
         child.kill('SIGTERM');
         // Kept referenced so this script waits at most KILL_GRACE_MS and never leaves the child running.
@@ -38,39 +46,52 @@ function readGptLimits() {
       stop();
       resolve(result);
     };
-    const timer = setTimeout(() => finish({ error: 'no reply within 20 s' }), TIMEOUT_MS);
+    const timer = setTimeout(() => finish({ error: withStderr('no reply within 20 s') }), TIMEOUT_MS);
     const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
+    const handleLine = (line) => {
+      let message;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        return;
+      }
+      // Only responses to our own requests count; server requests and notifications carry `method`.
+      if (!message || typeof message !== 'object' || 'method' in message) return;
+      if (!('result' in message) && !('error' in message)) return;
+      if (message.id === 1 && !initialized) {
+        if (message.error) {
+          finish({ error: withStderr(`initialize refused: ${message.error.message ?? 'unknown error'}`) });
+          return;
+        }
+        initialized = true;
+        send({ jsonrpc: '2.0', method: 'initialized' });
+        send({ jsonrpc: '2.0', id: 2, method: 'account/rateLimits/read' });
+      } else if (message.id === 2 && initialized) {
+        const limits = message.result?.rateLimits;
+        finish(limits && typeof limits === 'object'
+          ? { limits }
+          : { error: withStderr(message.error?.message ?? 'reply had no rate limits') });
+      }
+    };
     child.stdin.on('error', () => {});
     child.on('error', (error) => finish({ error: error.message }));
     // 'close' fires after stdout is drained, so a reply already written is still handled first.
-    child.on('close', () => finish({ error: 'codex app-server closed before replying' }));
+    child.on('close', () => finish({ error: withStderr('codex app-server closed before replying') }));
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk) => { stderrTail = (stderrTail + chunk).slice(-STDERR_TAIL); });
+    child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
       buffer += chunk;
       let end;
       while (!settled && (end = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, end);
         buffer = buffer.slice(end + 1);
-        let message;
-        try {
-          message = JSON.parse(line);
-        } catch {
-          continue;
-        }
-        if (!message || typeof message !== 'object') continue;
-        if (message.id === 1) {
-          if (message.error) {
-            finish({ error: `initialize refused: ${message.error.message ?? 'unknown error'}` });
-            return;
-          }
-          send({ jsonrpc: '2.0', method: 'initialized' });
-          send({ jsonrpc: '2.0', id: 2, method: 'account/rateLimits/read' });
-        } else if (message.id === 2) {
-          const limits = message.result?.rateLimits;
-          finish(limits && typeof limits === 'object'
-            ? { limits }
-            : { error: message.error?.message ?? 'reply had no rate limits' });
-        }
+        handleLine(line);
       }
+    });
+    child.stdout.on('end', () => {
+      if (!settled && buffer.trim()) handleLine(buffer);
+      buffer = '';
     });
     send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'agent-limits', version: '1' } } });
   });
@@ -79,25 +100,28 @@ function readGptLimits() {
 function windowName(minutes) {
   if (minutes === 10080) return 'weekly';
   if (minutes === 300) return '5-hour';
-  return `${minutes}-minute`;
+  return Number.isFinite(minutes) && minutes > 0 ? `${minutes}-minute` : 'unnamed';
 }
 
 function utc(seconds) {
-  return new Date(seconds * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+  const date = new Date(seconds * 1000);
+  return Number.isNaN(date.getTime()) ? 'an unknown time' : date.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 }
 
-// Returns null when the window cannot be judged: missing numbers, or a reset that is unknown or already past.
+// Returns null when the window cannot be judged: missing or impossible numbers, or a reset that is unknown or past.
 function describeWindow(window, nowSeconds) {
   const { usedPercent, resetsAt, windowDurationMins } = window;
-  if (!Number.isFinite(usedPercent) || !Number.isFinite(windowDurationMins) || windowDurationMins <= 0) return null;
-  if (!Number.isFinite(resetsAt) || resetsAt <= nowSeconds) return null;
+  if (!Number.isFinite(usedPercent) || usedPercent < 0) return null;
+  if (!Number.isFinite(windowDurationMins) || windowDurationMins <= 0) return null;
+  if (!Number.isFinite(resetsAt) || resetsAt <= nowSeconds || utc(resetsAt) === 'an unknown time') return null;
   const left = Math.max(0, 100 - usedPercent);
   const secondsToReset = resetsAt - nowSeconds;
   const windowLeftPercent = Math.min(100, (secondsToReset / (windowDurationMins * 60)) * 100);
   // Rounded to the two decimals it is printed with, so the printed pace and its advice always agree.
   const pace = Math.round((left / windowLeftPercent) * 100) / 100;
   const hours = secondsToReset / 3600;
-  const until = hours >= 48 ? `${(hours / 24).toFixed(1)} days` : `${hours.toFixed(1)} h`;
+  // Rounded down, so "23.9 h" never prints as "24.0 h" next to "less than 24 h away".
+  const until = hours >= 48 ? `${(Math.floor(hours / 2.4) / 10).toFixed(1)} days` : `${(Math.floor(hours * 10) / 10).toFixed(1)} h`;
   return { left, hours, pace, line: `${usedPercent}% used, ${left}% left, resets ${utc(resetsAt)} (in ${until}), pace ${pace.toFixed(2)}` };
 }
 
@@ -109,38 +133,45 @@ function paceAdvice(pace) {
   return 'only essential work, and tell the owner';
 }
 
-const nowSeconds = Math.floor(Date.now() / 1000);
-console.log(`Reading at ${utc(nowSeconds)} (counts as unknown after 1 hour)`);
+const UNKNOWN_RULES = [
+  'Sol second review: no (reading unknown): Neon reviews alone; say why in the report.',
+  'Sol worker fast mode: no (reading unknown): use serviceTier default.',
+];
 
 const gpt = await readGptLimits();
+const nowSeconds = Math.floor(Date.now() / 1000);
+console.log(`Reading at ${utc(nowSeconds)} (counts as unknown after 1 hour)`);
 if (gpt.error) {
   console.log(`GPT: unknown (${gpt.error}). Do not assume there is plenty; say so when planning a batch.`);
+  for (const line of UNKNOWN_RULES) console.log(line);
 } else {
   const windows = [gpt.limits.primary, gpt.limits.secondary].filter((window) => window && typeof window === 'object');
   let weekly;
   let blockedNow = Boolean(gpt.limits.rateLimitReachedType);
   for (const window of windows) {
+    if (Number.isFinite(window.usedPercent) && window.usedPercent >= 100) blockedNow = true;
     const name = windowName(window.windowDurationMins);
     const info = describeWindow(window, nowSeconds);
     if (!info) {
-      console.log(`GPT ${name}: unknown (missing numbers, or the reset is unknown or already past)`);
+      console.log(`GPT ${name}: unknown (missing or impossible numbers, or the reset is unknown or already past)`);
       continue;
     }
-    if (info.left <= 0) blockedNow = true;
     console.log(`GPT ${name}: ${info.line} -> ${paceAdvice(info.pace)}`);
     if (window.windowDurationMins === 10080) weekly = info;
   }
   if (blockedNow) {
-    console.log(`GPT limit reached now${gpt.limits.rateLimitReachedType ? ` (${gpt.limits.rateLimitReachedType})` : ''}: new GPT tasks will fail until the reset, whatever the rules below say.`);
-  }
-  if (weekly) {
+    console.log(`GPT limit reached now${gpt.limits.rateLimitReachedType ? ` (${gpt.limits.rateLimitReachedType})` : ''}: new GPT tasks will fail until the reset.`);
+    console.log('Sol second review: no (GPT limit reached now): Neon reviews alone; say why in the report.');
+    console.log('Sol worker fast mode: no (GPT limit reached now).');
+  } else if (weekly) {
     const solReview = weekly.left > 30
       ? 'yes (more than 30% left)'
-      : weekly.hours < 24 ? 'yes (30% or less left, but the reset is less than 24 h away)' : 'no (30% or less left and the reset is 24 h or more away)';
+      : weekly.hours < 24 ? 'yes (30% or less left, but the reset is less than 24 h away)' : 'no (30% or less left and the reset is 24 h or more away): Neon reviews alone';
     console.log(`Sol second review: ${solReview}`);
     console.log(`Sol worker fast mode: ${weekly.left > 60 ? 'allowed, not required (more than 60% left)' : 'no (60% or less left): use serviceTier default'}`);
   } else {
-    console.log('GPT weekly window unknown: treat the Sol review and fast-mode rules as unknown.');
+    console.log('GPT weekly window unknown.');
+    for (const line of UNKNOWN_RULES) console.log(line);
   }
 }
 console.log('Claude: no read-only reading on this host; treat as unknown.');

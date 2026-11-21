@@ -19,7 +19,7 @@ Read this before choosing between models for a job. The team and every rule live
 
 ## Open: where DeepSeek V4.1 Flash fits
 
-The owner asked on 2026-11-21 to find DeepSeek V4.1 Flash's place. Until then it does read-only research only (`high` or `max`). Give it real bounded research tasks, record each result in a dated file (task, effort, what it got right or wrong, evidence), and propose a role to the owner once there are a few results. Earlier evidence (two scoped Rust utilities, October 2026) predates the Rust retirement and is in the history file.
+The owner asked on 2026-11-21 to find DeepSeek V4.1 Flash's place. Until then the orchestrator's interim default is read-only research (`high` or `max`); that is not the owner's decision. Give it real bounded research tasks, record each result in a dated file (task, effort, what it got right or wrong, evidence), and propose a role to the owner once there are a few results. Earlier evidence (two scoped Rust utilities, October 2026) predates the Rust retirement and is in the history file.
 
 ## How to keep these notes
 
