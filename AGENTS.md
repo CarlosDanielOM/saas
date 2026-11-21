@@ -1,6 +1,6 @@
 # SaaS Workspace Agent Guide
 
-**This is the root navigation document for the entire monorepo.** All agents must read this file first. It holds every shared rule; `CLAUDE.md` imports it (`@AGENTS.md`) and adds only Claude-specific notes, so change shared rules here, never in a copy. Sections are ordered by importance: Codex loads only the first 32 KiB of this file, so the mandatory rules come first and reference material last. Keep it that way when adding sections.
+**This is the root navigation document for the entire monorepo.** All agents must read this file first. It holds every shared rule; `CLAUDE.md` imports it (`@AGENTS.md`) and adds only Claude-specific notes, so change shared rules here, never in a copy. Sections are ordered by importance: Codex loads only the first `project_doc_max_bytes` of this file (32 KiB by default; this host's `~/.codex/config.toml` raises it to 64 KiB since 2026-11-21), so the mandatory rules come first and reference material last. Keep it that way, and keep the file under 64 KiB.
 
 ## Production Host & Delivery Workflow
 
@@ -93,7 +93,7 @@ The roles are the owner's decisions; the effort and option values are the orches
 | Orchestrator | Whoever the owner talks to: Claude Opus 5.5, Claude Fable 5.2, GPT-6.2 Sol or GPT-6.2 Astra | Set by the owner's session |
 | Worker | Claude Opus 5.5 | effort `high` or `xhigh` (`claudeAgent` / `claude-opus-5-5`) |
 | Worker | GPT-6.2 Sol | `reasoningEffort` `high` or `xhigh` (`codex` / `gpt-6.2-sol`) |
-| Main reviewer | Gemini 4 Neon | `reasoning_effort: high` (`cursor` / `gemini-4-neon`; see the availability note below) |
+| Main reviewer | Gemini 4 Neon | `thought_level: high` (`antigravity` / `gemini-4-neon`; not `cursor`, see Reviews) |
 | Second reviewer | GPT-6.2 Sol | `reasoningEffort: high`, always `serviceTier: priority` (fast mode); when it reviews is under Reviews |
 | Documentation | GPT-6.1 Terra | `reasoningEffort: high`; Claude Haiku 5.5 fallback under Documentation Work |
 | Research (read-only) | GPT-6.1 Terra, GPT-6 Luna, Claude Haiku 5.5, or a native Claude explorer | Terra on `high`, others to fit the job |
@@ -117,6 +117,7 @@ The roles are the owner's decisions; the effort and option values are the orches
 
 - Background work and every non-Claude model go through T3 `delegate_task`. A native same-provider subagent tool is only for short work the orchestrator waits on.
 - Do not poll a running delegate. Follow the `next` it returns, and cancel delegates you no longer need with `task_cancel`.
+- Antigravity (Neon) has no `auto` mode. Started from a parent in `auto` mode it runs in `auto-accept-edits` and asks the owner to approve every command and tool call, and T3 refuses a child mode broader than its parent's (`full-access` from `auto` is denied). When the parent thread is in full access, pass `runtimeMode: 'full-access'`; otherwise tell the owner the approval prompts are coming and keep the brief to a few combined read-only commands.
 - Run work in parallel only on independent scopes. Workers that could touch the same files get separate worktrees.
 - Subagents run no heavy job (builds, previews, browsers, `saas-ops`) unless their brief assigns one; only one agent runs heavy jobs at a time (Host resource safety rule 5).
 - When another session is working on this checkout (its `saas-ops`, build or preview shows in `ps`), message it before building, deploying or committing in a shared area, and agree who goes first.
@@ -148,7 +149,7 @@ The roles are the owner's decisions; the effort and option values are the orches
 - Reviewers read and report. They never edit files, deploy, commit or run `scripts/dima-update`.
 - Review plans before large work, and every non-trivial diff before it is deployed or reported done, even when every check passes. Skip tiny changes.
 - Gemini 4 Neon reviews every non-trivial change. GPT-6.2 Sol (fast mode) also reviews, with the same brief and without seeing Neon's findings, when **more than 30% of the weekly GPT limit is left, or the weekly reset is less than 24 hours away** (unused quota is lost at the reset). Otherwise Neon reviews alone. `scripts/agent-limits.mjs` prints which case applies.
-- If Neon is unavailable, say so in the report; Sol's review still runs under its own rule. If neither reviewer can run, tell the owner and ask before deploying a non-trivial change. Never swap in another model for a reviewer unless the owner says so. On 2026-11-21 the `cursor` provider refused Neon on this host ("not included in your weekly usage") and the `antigravity` provider listed no models.
+- If Neon is unavailable, say so in the report; Sol's review still runs under its own rule. If neither reviewer can run, tell the owner and ask before deploying a non-trivial change. Never swap in another model for a reviewer unless the owner says so. On this host start Neon through the `antigravity` provider: `cursor` lists it but refused it on 2026-11-21 ("not included in your weekly usage").
 - Each new review round is a new task with the brief, earlier findings and your objections. Fix small findings yourself, without a new delegate.
 - Credit reviewers on an `Agent:` line when their review shaped the change.
 
@@ -192,7 +193,7 @@ feat(admin): Servers tab shows worker restarts
 Why: the owner could not see which cron worker kept restarting.
 Verified: admin candidate passed servers-tab.mjs (restart count, empty state, dark/light, phone/desktop); live page checked after deploy. Not verified: a real restart burst.
 Agent: Claude Opus 5.5 via claude-code (T3 Code); effort=xhigh; role=orchestrator
-Agent: Gemini 4 Neon via cursor (T3 Code); effort=high; role=reviewer (missed empty state)
+Agent: Gemini 4 Neon via antigravity (T3 Code); effort=high; role=reviewer (missed empty state)
 Agent: GPT-6.2 Sol via codex (T3 Code); effort=high; role=reviewer (stale count after refresh)
 ```
 
