@@ -1,118 +1,118 @@
 ---
-title: Moderación del Chat
-description: Configura la protección del chat contra spam y estafas, además de tus propias reglas para mayúsculas, enlaces, emotes y palabras bloqueadas, con sanciones escalonadas.
+title: Moderación del chat
+description: Configura la protección automática contra spam y estafas, agrega reglas para mayúsculas, enlaces, emotes y palabras bloqueadas, y define sanciones progresivas.
 ---
 
 import { Steps } from '@astrojs/starlight/components';
 
-**Moderación del Chat** evita que lleguen mensajes no deseados a tu chat. Tiene dos partes:
+**Moderación del chat** mantiene el spam, las estafas y los mensajes molestos fuera de tu chat con dos capas independientes:
 
-- **Protección del chat** revisa los mensajes en busca de spam, estafas y anuncios. Está activada por defecto en cuanto activas el bot.
-- **Reglas** son filtros que configuras para mayúsculas, enlaces, spam de emotes y palabras bloqueadas.
+- **Protección del chat** revisa automáticamente los mensajes en busca de spam, estafas y anuncios apenas activas el bot.
+- **Reglas** son filtros que configuras a tu medida para mayúsculas, enlaces, spam de emotes y palabras bloqueadas.
 
-Está disponible en **Free, Premium y Pro**, y aparece como beta en el catálogo de módulos. Para ver la configuración necesitas el permiso `moderation:view`. Para cambiarla necesitas `moderation:manage`. Sin ese permiso puedes ver los ajustes, pero no modificarlos.
+Está disponible en **Gratis, Premium y Pro**, y aparece como Beta en el catálogo de módulos. Para ver la configuración necesitas `moderation:view`, y para cambiarla necesitas `moderation:manage` (sin este permiso la página es solo de lectura).
 
-**Necesita acceso completo:** la protección del chat y tus reglas empiezan a funcionar cuando activas el bot. Puedes configurarlas antes; la página muestra un aviso **Necesita acceso completo** con un botón **Activar bot**. Consulta [Primeros pasos](/es/getting-started/).
+**Necesita acceso completo:** Ni la protección del chat ni tus reglas entran en acción hasta que actives el bot. Puedes dejar todo listo antes; mientras tanto, verás un aviso de **Necesita acceso completo** con el botón **Activar bot**. Consulta [Primeros pasos](/es/getting-started/).
 
 ## Configurarlo
 
 <Steps>
 
-1. Abre **Módulos → Moderación del Chat**.
-2. En **Protección**, elige **Qué detectar** y **Roles exentos**. La protección del chat ya está activada.
-3. En **Reglas**, activa **Filtro de reglas** y añade las reglas que quieras. Puedes añadir hasta 20.
-4. En cada regla, configura **Saltar esta regla para** y los tres pasos: **Primera vez**, **Segunda vez** y **Cada vez después**.
-5. Selecciona **Guardar Ajustes**. Los cambios se aplican al guardar.
+1. Abre **Módulos → Moderación del chat**.
+2. En **Protección**, revisa **Qué detectar** y **Roles exentos** (la protección del chat viene encendida por defecto).
+3. Entra a **Reglas**, activa **Filtro de reglas** y agrega las reglas que necesites (puedes tener hasta 20).
+4. En cada regla, define quién se omite en **Saltar esta regla para** y elige los tres pasos de sanción: **Primera vez**, **Segunda vez** y **Cada vez después**.
+5. Haz clic en **Guardar configuración** para aplicar tus cambios.
 
 </Steps>
 
-La página tiene cuatro pestañas: **Protección**, **Reglas**, **Acciones recientes** y **Decisiones**.
+La página se divide en cuatro pestañas: **Protección**, **Reglas**, **Acciones recientes** y **Decisiones**.
 
-[![Ajustes de protección y reglas de Moderación del Chat para DemoStreamer](/guides/growth/moderation-es.png)](/guides/growth/moderation-es.png)
+[![Controles de protección y lista de reglas de Moderación del chat para DemoStreamer](/guides/growth/moderation-es.png)](/guides/growth/moderation-es.png)
 
 *Reglas de moderación y datos de ejemplo del canal de muestra.*
 
 ## Protección del chat
 
-La protección del chat revisa el primer mensaje de cada persona nueva en Free, los primeros dos en Premium y los primeros tres en Pro para detectar las conductas que selecciones. El segundo o tercer mensaje se lee junto con lo que esa persona escribió antes. Estas revisiones incluidas no consumen créditos de IA en ningún plan. Una coincidencia es un **ban**, que se aplica de inmediato.
+Para cada persona nueva en el chat, la protección revisa automáticamente su primer mensaje en Gratis, sus primeros dos mensajes en Premium y sus primeros tres mensajes en Pro según las categorías que tengas activas. El segundo y el tercer mensaje se evalúan junto con lo que esa misma persona escribió antes. Ninguna de estas revisiones incluidas gasta créditos de IA en ningún plan. Cuando hay una coincidencia confirmada, el bot aplica un **ban** de inmediato.
 
-| Ajuste | Predeterminado | Qué hace |
+| Opción | Predeterminado | Qué detecta |
 |---|---|---|
-| **Spam / estafas** | Activado | Ofertas fraudulentas, robo de credenciales, compra de viewers o follows falsos. |
-| **Anuncios / ventas** | Activado | Ofertas para vender productos, servicios, viewers o follows. |
-| **Autopromoción** | Activado | Pedir a los espectadores que sigan o visiten la cuenta o redes propias del autor. Pedir que sigan al streamer dueño de este chat no cuenta. |
-| **Palabrotas** | Desactivado | Palabrotas explícitas en el propio mensaje del autor. |
-| **Insultos** | Desactivado | Ataques directos y abusivos contra una persona o un grupo. |
+| **Spam / estafas** | Activado | Fraudes, robo de cuentas o credenciales, y venta de espectadores o follows falsos. |
+| **Anuncios / ventas** | Activado | Ofertas no solicitadas para vender productos, servicios, espectadores o follows. |
+| **Autopromoción** | Activado | Pedir a los espectadores que sigan o visiten el canal o redes del propio autor (invitar a seguir al streamer dueño de este chat no cuenta). |
+| **Groserías** | Desactivado | Groserías explícitas escritas por el autor del mensaje. |
+| **Insultos** | Desactivado | Ataques directos y abusivos dirigidos a una persona o grupo. |
 
-- **Revisar los mensajes posteriores** (Premium y Pro) revisa cada mensaje después de esas revisiones incluidas. Estas revisiones consumen créditos de IA cuando hay disponibles; si se agotan o no se pueden verificar, se usa una revisión alternativa sin cargo.
-- **Confianza para banear** es la puntuación necesaria para un ban. Por defecto es 85%. Premium y Pro pueden elegir entre 80% y 100%. Free siempre usa 85%. Para aplicar un ban, la revisión general también debe coincidir en que el mensaje contiene una conducta no deseada.
-- Los casos dudosos se permiten y se registran. No cuentan para los pasos de las reglas.
-- **Roles exentos** se omiten. Los moderadores, editores y administradores del canal están exentos por defecto. También puedes eximir a VIPs, suscriptores y fundadores.
-- La persona propietaria del canal y la cuenta del bot siempre se omiten. También se omiten bots de servicios conocidos como Nightbot, StreamElements, SoundAlerts y StreamlootsBot.
-- Si desmarcas todas las categorías en **Qué detectar**, la protección del chat se pausa. **Filtro de reglas** no desactiva la protección del chat.
-- La protección del chat funciona aparte de tus reglas. Las revisiones con IA están limitadas a 30 mensajes por minuto por canal y 300 por minuto entre todos los canales. Los mensajes que superen cualquiera de esos límites no se revisan.
+- **Revisar los mensajes posteriores** (Premium y Pro) sigue revisando todos los mensajes posteriores a las revisiones iniciales incluidas. Estas revisiones extra usan créditos de IA si tienes saldo disponible; si se acaban o no se pueden verificar, corre una revisión de respaldo sin costo.
+- **Confianza para banear** define la puntuación mínima necesaria antes de banear. El valor predeterminado es 85% (fijo en 85% en Gratis; ajustable entre 80% y 100% en Premium y Pro). Además, la evaluación general debe confirmar que el mensaje contiene una conducta no deseada antes de aplicar el ban.
+- Los casos dudosos se dejan pasar y se registran, sin contar para los pasos de tus reglas.
+- **Roles exentos** quedan fuera de la protección del chat. Moderadores, editores y administradores del canal vienen exentos por defecto, y también puedes eximir a VIPs, suscriptores y fundadores.
+- El dueño del canal, la cuenta del bot y bots de servicio conocidos (como Nightbot, StreamElements, SoundAlerts y StreamlootsBot) siempre se omiten.
+- Si desmarcas todas las categorías en **Qué detectar**, la protección del chat queda en pausa. Apagar **Filtro de reglas** no apaga la protección del chat.
+- La protección del chat trabaja aparte de tus reglas. Las revisiones con IA tienen un tope de 30 mensajes por minuto por canal y 300 por minuto entre todos los canales; cualquier mensaje por encima de esos topes no se revisa.
 
 ## Reglas
 
-Cada regla revisa un tipo de mensaje.
+Cada regla vigila un tipo puntual de mensaje:
 
-| Regla | Bloquea | Ajustes y predeterminados |
+| Regla | Qué filtra | Opciones y predeterminados |
 |---|---|---|
-| **Mayúsculas** | Mensajes con muchas letras mayúsculas | **Cantidad de mayúsculas** (predeterminado 8) o **Porcentaje de mayúsculas** (predeterminado 70%). **Longitud mínima del mensaje** cuenta letras (predeterminado 10). Los nombres de emotes no cuentan. |
-| **Enlaces** | Enlaces a dominios que no están en tu lista | **Dominios permitidos** (hasta 50). Se incluyen los subdominios: `twitch.tv` también permite `clips.twitch.tv`. Una regla de enlaces nueva bloquea todos los enlaces hasta que añadas dominios. |
-| **Spam de emotes** | Mensajes con más emotes de Twitch que el límite | **Máximo de emotes** (predeterminado 10) |
-| **Palabras bloqueadas** | Palabras o frases completas que listas | Hasta 200 términos, separados por comas o Enter. No distingue mayúsculas ni acentos. No coincide dentro de palabras más largas. |
+| **Mayúsculas** | Mensajes cargados de letras mayúsculas | **Cantidad de mayúsculas** (predeterminado 8) o **Porcentaje de mayúsculas** (predeterminado 70%). **Longitud mínima del mensaje** cuenta solo letras (predeterminado 10). Los nombres de emotes no cuentan. |
+| **Enlaces** | Enlaces fuera de tu lista permitida | **Dominios permitidos** (hasta 50). Incluye subdominios automáticamente: permitir `twitch.tv` también deja pasar `clips.twitch.tv`. Una regla nueva bloquea todos los enlaces hasta que agregues dominios. |
+| **Spam de emotes** | Mensajes con más emotes de Twitch del límite | **Máximo de emotes** (predeterminado 10) |
+| **Palabras bloqueadas** | Palabras o frases completas que escribas | Hasta 200 términos, separados por comas o Enter. No distingue mayúsculas ni acentos y no se activa dentro de palabras más largas. |
 
-El filtro de enlaces es práctico, no un validador completo de URL. Un enlace que no reconoce como URL no se bloquea.
+El filtro de enlaces es una detección práctica y no un validador estricto de URL; si no reconoce un texto como enlace, no lo bloquea.
 
-Los canales nuevos empiezan con **Mayúsculas**, **Enlaces** y **Spam de emotes** activados, y **Palabras bloqueadas** desactivado. Los canales existentes conservan sus reglas actuales hasta que guarden cambios.
+Los canales nuevos arrancan con **Mayúsculas**, **Enlaces** y **Spam de emotes** encendidos, y **Palabras bloqueadas** apagado. Los canales que ya tenían configuración conservan sus reglas actuales hasta que guarden cambios.
 
 ## Sanciones y exenciones
 
-Cada regla tiene tres pasos, y el tercero se repite en cada infracción posterior:
+Cada regla sigue una escalera de tres pasos, y el tercero se repite en todas las infracciones siguientes:
 
 - **Primera vez**, **Segunda vez** y **Cada vez después**.
-- Cada paso puede ser **Solo contarlo**, **Aviso**, **Borrar**, **Timeout** o **Ban**.
-- Los pasos predeterminados son un aviso, luego borrar, y después un timeout de 60 segundos.
+- Acciones posibles por paso: **Solo contarlo**, **Aviso**, **Borrar**, **Timeout** o **Ban**.
+- Valores predeterminados: primero aviso, segundo borrar y de la tercera en adelante un timeout de 60 segundos.
 
-| Acción | Qué pasa |
+| Acción | Qué hace |
 |---|---|
-| **Solo contarlo** | Registra la infracción y deja que el mensaje siga su curso normal. |
-| **Aviso** | Envía una advertencia de Twitch y un aviso público en el chat. |
-| **Borrar** | Elimina el mensaje y envía un aviso público en el chat. |
-| **Timeout** | Aplica un timeout durante el tiempo que elijas, de hasta 14 días. |
-| **Ban** | Aplica un ban permanente. |
+| **Solo contarlo** | Anota la infracción y avanza la escalera sin tocar el mensaje. |
+| **Aviso** | Envía una advertencia de Twitch junto con un aviso público en el chat. |
+| **Borrar** | Elimina el mensaje y publica un aviso en el chat. |
+| **Timeout** | Impide escribir al usuario durante el tiempo que elijas, hasta 14 días. |
+| **Ban** | Banea permanentemente al usuario del canal. |
 
-Los avisos públicos aparecen como máximo una vez por minuto para cada persona. La acción de moderación se aplica en cada coincidencia.
+Para no saturar el chat, los avisos públicos se envían máximo una vez por minuto por persona, aunque la sanción se aplica en cada coincidencia.
 
-**Olvidar avisos después de** indica cuánto tiempo cuenta una infracción para los pasos. Se configura en minutos, de 1 a 1.440 (24 horas). El valor predeterminado es 60 minutos. Cada regla cuenta las infracciones por separado para cada persona. El temporizador empieza con la primera infracción; cuando termina, la siguiente coincidencia vuelve a empezar en **Primera vez**.
+**Olvidar avisos después de** define cuánto tiempo cuentan las infracciones de una persona antes de reiniciarse: entre 1 y 1,440 minutos (24 horas), con un predeterminado de 60 minutos. Cada regla lleva la cuenta por persona de forma independiente. El reloj arranca con la primera falta y, al vencer, la siguiente coincidencia vuelve a empezar en **Primera vez**.
 
-**Saltar esta regla para** indica quién queda exento de una regla. Elige un método para cada regla:
+Con **Saltar esta regla para** decides quién queda exento de una regla puntual usando uno de tres criterios:
 
-- **Nivel de usuario**: por ejemplo, **Moderadores o más**, la opción habitual.
-- **Etiquetas**: exime o incluye espectadores según su rol, como VIPs o suscriptores.
-- **Cuentas**: siempre exentas, o siempre sujetas a la regla, para nombres de usuario concretos de Twitch.
+- **Nivel de usuario**: por ejemplo, **Moderadores o más** (la opción más común).
+- **Etiquetas**: exime o incluye espectadores según su insignia o rol, como VIPs o suscriptores.
+- **Cuentas**: exime siempre, o aplica siempre la regla, a nombres de usuario específicos de Twitch.
 
-La persona propietaria del canal y la cuenta del bot siempre se omiten.
+El dueño del canal y la cuenta del bot siempre quedan exentos de todas las reglas.
 
 ## Opciones avanzadas (Premium y Pro)
 
-En Free estas opciones se guardan, pero no hacen nada.
+En el plan Gratis puedes configurar y guardar estas opciones, pero solo entran en vigor en Premium o Pro:
 
-- **Variaciones de palabras** detecta trucos de escritura para una palabra bloqueada. Puedes detectar letras separadas por espacios, letras repetidas o escrituras más amplias.
-- **Patrones regex** amplían una palabra bloqueada con un patrón. Usa sintaxis RE2 sin barras, lookarounds ni referencias hacia atrás.
-- **Revisar el contexto antes de actuar** pide a la IA que compare una coincidencia con tu política escrita y con el chat cercano. Solo una infracción confirmada cuenta para los pasos. Si la revisión es incierta, si se agota el tiempo o si no hay créditos de IA, el mensaje se permite y se registra. Las revisiones consumen créditos de IA.
+- **Variaciones de palabras** detecta escrituras disfrazadas de una palabra bloqueada, como letras separadas por espacios, letras repetidas o variantes cercanas.
+- **Patrones regex** amplía una palabra bloqueada con una expresión regular en sintaxis RE2 (sin barras, lookarounds ni referencias hacia atrás).
+- **Revisar el contexto antes de actuar** le pide a la IA comparar una coincidencia contra tu política escrita y los mensajes cercanos del chat. Solo una falta confirmada avanza la escalera; si el resultado es dudoso, se agota el tiempo o te quedas sin créditos de IA, el mensaje pasa y queda registrado. Estas revisiones consumen créditos de IA.
 
 ## Permitir una omisión temporal
 
-Los comandos personalizados de AST pueden llamar a `$(permit)` para omitir los filtros de moderación, incluida la protección del chat, durante un tiempo. Sin argumentos, todos en el canal quedan permitidos durante 60 segundos. Puedes permitir a una persona con `$(permit nombre_de_usuario)` o elegir un tiempo con `$(permit nombre_de_usuario segundos)`. Los tiempos van de 1 a 600 segundos. Un número solo permite a todos durante esos segundos. Restringe cualquier comando que use esta función a personas de confianza. Consulta [Funciones de moderación de AST](/es/commands/advanced/functions/).
+Los comandos personalizados de AST pueden llamar a `$(permit)` para saltar temporalmente todos los filtros de moderación, incluida la protección del chat. Sin argumentos, permite a todo el canal durante 60 segundos; `$(permit nombre_de_usuario)` permite a una sola persona; y `$(permit nombre_de_usuario segundos)` fija una ventana de 1 a 600 segundos (un número solo da permiso a todos durante esos segundos). Limita cualquier comando que use `$(permit)` a personas de confianza. Consulta [Funciones de moderación de AST](/es/commands/advanced/functions/).
 
 ## Acciones recientes y decisiones
 
-**Acciones recientes** muestra lo que hizo el bot en los últimos 30 días: la hora, el usuario, la regla, la acción, el número de infracción y el resultado (**Aplicada** o **Fallida**). Muestra 10 filas por página.
+**Acciones recientes** guarda un historial de 30 días con lo que ejecutó el bot —hora, usuario, regla, acción, número de infracción y resultado (**Aplicada** o **Fallida**)— mostrado de 10 filas por página.
 
-**Decisiones** muestra coincidencias y veredictos de moderación de los últimos 30 días. El bot conserva estos registros hasta 180 días.
+**Decisiones** lista las coincidencias y veredictos de moderación de los últimos 30 días (el bot conserva estos registros hasta por 180 días).
 
-Un resultado **Fallida** significa que Twitch rechazó la acción o que el bot no tiene los permisos de moderación necesarios en tu canal. Comprueba que el bot pueda moderar tu canal y revisa el fallo antes de confiar en una regla.
+Un estado **Fallida** indica que Twitch rechazó la acción o que el bot no tiene permisos de moderador suficientes en tu canal. Verifica que el bot pueda moderar y revisa el motivo antes de confiar en esa regla.
 
-Si el sistema de moderación tiene un error interno, el bot lo registra y el mensaje sigue su curso normal en el chat. Un problema de moderación no detiene las demás funciones del chat.
+Si el motor de moderación llega a tener un error interno, el bot lo registra y deja pasar el mensaje de forma normal para que el resto del chat siga funcionando sin cortes.

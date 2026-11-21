@@ -1,71 +1,71 @@
 ---
 title: Sintaxis y Datos de AST
-description: "Referencia de sintaxis AST: prefijos, variables y almacenamiento, argumentos, escapes, arrays, operadores, condicionales, bucles, borrado, referencias a comandos y timers."
+description: "Referencia completa de sintaxis AST: prefijos, almacenamiento de variables, argumentos del chat, escapes, arreglos, operadores, condicionales, bucles, borrado, referencias a comandos y timers."
 sidebar:
   order: 1
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-Esta página es la referencia para escribir comandos AST. ¿Es tu primera vez con AST? Lee primero la [guía general de AST](/es/commands/advanced/).
+Usa esta página como consulta rápida al escribir comandos AST. Si es tu primera vez con AST, te conviene leer primero la [guía general de AST](/es/commands/advanced/).
 
 ## Cómo se lee un mensaje
 
-Solo se ejecutan las partes que empiezan con un prefijo. Todo lo demás se copia tal como lo escribes, incluidas las comillas, la puntuación y los emoticonos.
+El parser solo interpreta las partes que arrancan con un prefijo AST. Todo lo demás sale en el chat exactamente como lo escribiste, incluidas comillas, signos de puntuación y emoticonos.
 
 ```bash
 Hola $(user)! Bienvenido a "el stream" :)
 → Hola Carlos! Bienvenido a "el stream" :)
 ```
 
-Dentro de un prefijo, las reglas son distintas:
+Dentro de un prefijo aplican reglas distintas:
 
-- Un prefijo se ejecuta hasta su `)` correspondiente.
-- Las comillas dobles, `${ }` y los arrays `%[ ]` solo funcionan **dentro** de un prefijo.
+- Cada prefijo se mantiene abierto hasta encontrar su `)` de cierre.
+- Las comillas dobles, `${ }` y los arreglos literales `%[ ]` solo funcionan **dentro** de un prefijo.
 
 <Aside type="caution">
-Escribir `"$(user) tiene 2 wins!"` también imprime las comillas. Escribe `$(user) tiene 2 wins!` en su lugar.
+Si escribes `"$(user) tiene 2 wins!"`, las comillas también salen en el chat. Escribe `$(user) tiene 2 wins!` sin comillas alrededor.
 </Aside>
 
 ## Prefijos principales
 
-El parser entiende 6 prefijos:
+El parser reconoce 6 prefijos:
 
 | Prefijo | Sintaxis | Propósito | Ejemplo |
 |--------|----------|-----------|---------|
 | ``$( `` | `$(funcName arg1 arg2)` | Llamar una función | `$(random 10)` (un número del 0 al 9) |
-| ``%( `` | `%(name)` o `%(name value)` | Leer o escribir una variable | `%(wins)`, `%(wins 5)` |
+| ``%( `` | `%(name)` o `%(name value)` | Leer o guardar una variable | `%(wins)`, `%(wins 5)` |
 | ``%del( `` | `%del(name)` | Borrar una variable o un elemento de lista | `%del(wins)` |
-| ``*( `` | `*(condition ? yes : no)` | Calcular lógica o matemáticas, o ejecutar un bucle | `*(5 > 3 ? "yes" : "no")` |
-| ``^( `` | `^(name)` | Comprobar si algo existe | `^(#wins)` |
+| ``*( `` | `*(condition ? yes : no)` | Hacer cálculos, lógica o ejecutar un bucle | `*(5 > 3 ? "yes" : "no")` |
+| ``^( `` | `^(name)` | Verificar si existe una variable o posición | `^(#wins)` |
 | ``#( `` | `#(commandName args...)` | Ejecutar otro comando | `#(othercmd arg1)` |
 
 ## Variables y almacenamiento
 
-Tú creas las variables. El prefijo que pongas antes del nombre decide cuánto dura el valor.
+Las variables solo existen hasta que tú las creas, y el prefijo que pones antes del nombre define dónde se guardan y cuánto tiempo duran.
 
 | Prefijo | Almacenamiento | Cuánto dura | Plan | Ejemplo |
 |--------|----------------|-------------|------|---------|
-| ninguno | Memoria | Solo durante la ejecución actual | Free | `%(temp)` |
-| `#` | Caché | 24 horas después de la última escritura | Free | `%(#wins)` |
-| `##` | Caché, por viewer | 24 horas después de la última escritura | Free | `%(##chips)` |
+| ninguno | Memoria | Solo mientras dura la ejecución actual | Gratis | `%(temp)` |
+| `#` | Caché | 24 horas desde la última escritura | Gratis | `%(#wins)` |
+| `##` | Caché, por espectador | 24 horas desde la última escritura | Gratis | `%(##chips)` |
 | `*` | Base de datos | Permanente | Premium / Pro | `%(*wins)` |
-| `**` | Base de datos, por viewer | Permanente | Premium / Pro | `%(**rank)` |
+| `**` | Base de datos, por espectador | Permanente | Premium / Pro | `%(**rank)` |
 
-El plan es el del streamer, no el del viewer.
+El acceso a cada tipo de almacenamiento depende del plan del streamer, no del espectador.
 
 ### Comportamientos importantes
 
-1. Cada escritura en una variable `#` o `##` reinicia su temporizador de 24 horas. Leer un valor no lo extiende.
-2. Una variable que expiró, o que nunca se creó, se lee **vacía**, no como `0`.
-3. La asignación sobrescribe. `%(#wins 1)` pone el valor en `1`. No suma 1.
-4. En Free, las escrituras en variables `*` y `**` se ignoran sin mostrar error.
+1. Cada escritura en una variable `#` o `##` reinicia su reloj de 24 horas. Leerla no extiende el plazo.
+2. Si una variable expiró o nunca se creó, se lee **vacía**, no como `0`.
+3. Asignar siempre sobrescribe el valor anterior: `%(#wins 1)` fija el valor en `1`, no le suma 1.
+4. En el plan Gratis, las escrituras en variables `*` y `**` se ignoran en silencio, sin error.
 
 ```bash
 %(#wins 1)
 ```
 
-El ejemplo anterior **pone** el valor en `1`. No suma 1.
+El ejemplo de arriba **pone** el valor en `1`; no suma 1 al conteo.
 
 ### Patrón correcto para incrementar
 
@@ -73,9 +73,9 @@ El ejemplo anterior **pone** el valor en `1`. No suma 1.
 %(#wins *(%(#wins) + 1))
 ```
 
-### Variables por viewer
+### Variables por espectador
 
-Las variables `##` y `**` pertenecen a un viewer. Sin selector usan al viewer que ejecutó el comando. Para usar a otro viewer, pon su nombre de login entre paréntesis después del nombre. El `@` inicial es opcional.
+Las variables `##` y `**` guardan un valor separado para cada espectador. Sin selector, usan a quien ejecutó el comando. Para consultar o cambiar el valor de otra persona, pon su login entre paréntesis enseguida del nombre (el `@` inicial es opcional).
 
 ```bash
 %(##rank)
@@ -86,19 +86,19 @@ Las variables `##` y `**` pertenecen a un viewer. Sin selector usan al viewer qu
 
 ## Argumentos
 
-Cuando un viewer ejecuta un comando, sus palabras están disponibles como placeholders. La palabra 1 es la primera palabra después del nombre del comando.
+Las palabras que escribe un espectador después del comando llegan como placeholders, empezando por la palabra 1 justo después del nombre del comando.
 
 | Placeholder | Significado | Ejemplo |
 |-------------|-------------|---------|
 | `&p1`, `&p2`, `&p3`... | Palabra número 1, 2, 3... | `&p1` = primera palabra |
-| `&t` | Todo desde la última palabra numerada | `&t` = el resto del mensaje |
+| `&t` | Todo lo que va después de la última palabra numerada | `&t` = el resto del mensaje |
 
 ### Reglas
 
-- Una palabra que no se escribió queda vacía.
-- `&t` toma las palabras que siguen al `&pN` más alto que aparece antes.
-- Puedes reutilizar un `&pN` después de `&t`, pero un `&pN` **nuevo** después de `&t` es un error: `[Parser error: cannot create new &pN after &t]`.
-- En los comandos de chat, lo que escribe el viewer es texto plano. No puede ejecutar código AST.
+- Si el espectador no escribió una palabra, queda vacía.
+- `&t` captura todo lo que sigue al `&pN` más alto usado antes en la plantilla.
+- Puedes volver a usar un `&pN` que ya apareció antes de `&t`, pero poner un `&pN` **nuevo** después de `&t` lanza un error: `[Parser error: cannot create new &pN after &t]`.
+- En comandos de chat, lo que escribe el espectador siempre se toma como texto plano y nunca ejecuta código AST.
 
 ### Ejemplos
 
@@ -121,34 +121,34 @@ Mensaje: &t &p1
 
 ## Texto entre comillas
 
-Dentro de un prefijo, las comillas dobles crean texto. Usa `${ }` para meter un valor dentro de ese texto.
+Dentro de un prefijo, las comillas dobles agrupan texto como una sola cadena. Usa `${ }` para incrustar expresiones dentro de ese texto.
 
 ```bash
 %(saludo "Hola ${$(user)}!")%(saludo)
 → Hola Carlos!
 ```
 
-Dentro de `${ }` puedes poner cualquier expresión, como `${%(#wins)}`. Para incluir unas comillas dentro de un texto entre comillas, escribe `\"`.
+Dentro de `${ }` puedes meter cualquier expresión AST, como `${%(#wins)}`. Si necesitas comillas dobles dentro de una cadena entre comillas, escápalas con `\"`.
 
 ## Caracteres especiales y escapes
 
-Hay tres formas de dejar caracteres especiales como texto plano.
+Cuando necesitas que un carácter especial cuente como texto normal dentro de un prefijo, tienes tres opciones:
 
-1. **Los pares balanceados funcionan.** Un `(` que tiene su `)` dentro de un prefijo se queda como texto.
+1. **Los pares balanceados funcionan.** Un `(` que tiene su `)` correspondiente dentro del prefijo se conserva como texto.
 
    ```bash
    $(upper puntaje (5-3))
    → PUNTAJE ( 5 - 3 )
    ```
 
-2. **Las comillas protegen el texto.** Todo lo que está entre comillas se conserva, incluidos los caracteres desbalanceados.
+2. **Las comillas protegen el texto.** Todo lo que envuelvas entre comillas dobles se queda como texto, incluso símbolos sin cerrar.
 
    ```bash
    $(upper "entre comillas :) aquí")
    → ENTRE COMILLAS :) AQUÍ
    ```
 
-3. **La barra invertida protege un carácter.** Usa `\(` `\)` `\[` `\]` `\{` `\}` `\;` `\?` `\:` y `\\`.
+3. **La barra invertida protege un carácter.** Escapa símbolos sueltos con `\(` `\)` `\[` `\]` `\{` `\}` `\;` `\?` `\:` y `\\`.
 
    ```bash
    $(upper hola \:\))
@@ -158,10 +158,10 @@ Hay tres formas de dejar caracteres especiales como texto plano.
    → :)
    ```
 
-Para mostrar un prefijo como texto, pon una barra invertida antes de su `$`, `%`, `*`, `#` o `^`. Por ejemplo, `\$(user)` imprime `$(user)`, y `100\%` imprime `100%`.
+Si quieres imprimir un prefijo AST tal cual sin que se evalúe, coloca una barra invertida antes de `$`, `%`, `*`, `#` o `^`. Por ejemplo, `\$(user)` imprime `$(user)` y `100\%` imprime `100%`.
 
 <Aside type="tip">
-Los emoticonos como `:)` o `;)` solo son un problema **dentro** de un prefijo, donde el `)` puede cerrarlo antes de tiempo. Fuera de un prefijo se imprimen tal como los escribes. Dentro de uno, escápalos (`\:\)`) o envuelve el texto en comillas:
+Emoticonos como `:)` o `;)` solo dan problemas **dentro** de un prefijo, porque el `)` puede cerrarlo antes de tiempo. Fuera de un prefijo salen tal cual los escribes; adentro, escápalos (`\:\)`) o pon el texto entre comillas:
 
 ```bash
 $(upper hola :) y chao)
@@ -171,7 +171,7 @@ $(upper hola :) y chao)
 
 ## Arrays
 
-Una lista guarda varios valores. Se puede leer, cambiar y contar.
+Las listas guardan varios valores en una sola variable para que puedas leerlos, cambiarlos, borrarlos o contarlos.
 
 ### Agregar y leer listas
 
@@ -181,11 +181,11 @@ Una lista guarda varios valores. Se puede leer, cambiar y contar.
 → ["extra"]
 ```
 
-Al leer una lista completa se imprime como JSON, por ejemplo `["a","b"]`.
+Al leer la lista completa se imprime en formato JSON, por ejemplo `["a","b"]`.
 
 ### Listas literales
 
-Una lista literal escribe sus valores directamente. Solo funciona dentro de un prefijo. Usa `[]` para agregar sus elementos a una lista. Una asignación normal guarda los elementos como un solo texto separado por comas, no como lista.
+Una lista literal define sus valores en línea dentro de un prefijo. Usa `[]` al asignarla para agregar sus elementos a una lista; una asignación simple sin `[]` guarda los elementos como un solo texto separado por comas en lugar de una lista.
 
 ```bash
 %(colors[] %[red, green, blue]) %(colors)
@@ -201,14 +201,14 @@ Una lista literal escribe sus valores directamente. Solo funciona dentro de un p
 |----------|-------------|---------|
 | `%(arr[0])` | Elemento por posición, empezando en 0 | `%(items[0])` |
 | `%(arr[-1])` | Elemento contado desde el final | `%(items[-1])` = último elemento |
-| `%(arr[random])` | Elemento aleatorio | `%(items[random])` |
-| `%(arr[].length)` | Cantidad de elementos | `%(items[].length)` |
+| `%(arr[random])` | Elemento al azar | `%(items[random])` |
+| `%(arr[].length)` | Cantidad total de elementos | `%(items[].length)` |
 | `%(arr[] value)` | Agregar un elemento al final | `%(items[] extra)` |
-| `%(arr[2] value)` | Reemplazar el elemento de una posición | `%(items[2] updated)` |
-| `%del(arr[1])` | Quitar el elemento de una posición | `%del(items[1])` |
+| `%(arr[2] value)` | Reemplazar el elemento en esa posición | `%(items[2] updated)` |
+| `%del(arr[1])` | Eliminar el elemento de esa posición | `%del(items[1])` |
 | `%del(arr[])` | Vaciar toda la lista | `%del(items[])` |
 
-Una posición que no existe se lee vacía. Reemplazar una posición que no existe no hace nada.
+Leer una posición que no existe devuelve vacío, y reemplazar una posición inexistente no hace nada.
 
 ### Ejemplos
 
@@ -225,17 +225,17 @@ Una posición que no existe se lee vacía. Reemplazar una posición que no exist
 
 ### Comparación
 
-Dos números se comparan como números. Los demás valores se comparan como texto. El resultado es `true` o `false`.
+Cuando ambos lados son números, se comparan numéricamente; en caso contrario se comparan como texto. El resultado siempre es `true` o `false`.
 
 | Operador | Significado | Ejemplo |
 |----------|-------------|---------|
-| `==` o `=` | Igual. El texto ignora mayúsculas. | `%(wins) == 5` |
-| `!=` o `<>` | Distinto. El texto ignora mayúsculas. | `%(status) != "offline"` |
+| `==` o `=` | Igual (en texto ignora mayúsculas y minúsculas) | `%(wins) == 5` |
+| `!=` o `<>` | Distinto (en texto ignora mayúsculas y minúsculas) | `%(status) != "offline"` |
 | `>` | Mayor que | `%(level) > 3` |
 | `<` | Menor que | `%(age) < 18` |
 | `>=` | Mayor o igual que | `%(wins) >= 10` |
 | `<=` | Menor o igual que | `%(wins) <= 5` |
-| `~=` | Contiene el texto, sin distinguir mayúsculas | `%(tags) ~= "gaming"` |
+| `~=` | Contiene el texto, ignorando mayúsculas | `%(tags) ~= "gaming"` |
 
 ### Aritmética
 
@@ -245,11 +245,11 @@ Dos números se comparan como números. Los demás valores se comparan como text
 | `-` | Restar | `*(%(#wins) - 1)` |
 | `*` | Multiplicar | `*(%(x) * 2)` |
 | `/` | Dividir | `*(%(total) / 2)` |
-| `%` | Resto | `*(%(count) % 10)` |
+| `%` | Residuo | `*(%(count) % 10)` |
 
-- Dividir o sacar el resto entre `0` da `0`. No muestra error.
-- La aritmética lee un número al comienzo del texto (por ejemplo, `5abc` cuenta como `5`); el texto sin un número inicial cuenta como `0`. Las comparaciones exigen que el valor completo sea numérico.
-- Los resultados se redondean a 6 decimales.
+- Dividir o sacar el residuo entre `0` devuelve `0` sin marcar error.
+- La aritmética toma cualquier número al inicio de un texto (por ejemplo, `5abc` vale `5`, y un texto sin número inicial vale `0`). Las comparaciones, en cambio, exigen que el valor completo sea numérico.
+- Los resultados numéricos se redondean a 6 decimales.
 
 ### Operadores unarios
 
@@ -260,22 +260,22 @@ Dos números se comparan como números. Los demás valores se comparan como text
 
 ### Operadores de asignación de variables de bucle
 
-Estos solo funcionan con variables de bucle como `#i`. Consulta [Bucles](#bucles).
+Solo funcionan sobre variables de bucle como `#i`. Consulta [Bucles](#bucles).
 
 | Operador | Significado |
 |----------|-------------|
 | `=` | Asignar |
-| `++` | Incrementar en 1 |
-| `--` | Decrementar en 1 |
+| `++` | Sumar 1 |
+| `--` | Restar 1 |
 | `+=` | Sumar y asignar |
 | `-=` | Restar y asignar |
 | `*=` | Multiplicar y asignar |
 | `/=` | Dividir y asignar |
-| `%=` | Resto y asignar |
+| `%=` | Residuo y asignar |
 
 ## Condicionales
 
-Usa una expresión ternaria para elegir entre dos valores:
+Usa una expresión ternaria dentro de `*(...)` para elegir entre dos resultados:
 
 ```bash
 *(condition ? trueValue : falseValue)
@@ -283,11 +283,11 @@ Usa una expresión ternaria para elegir entre dos valores:
 *(%(islive) == 1 ? "Stream is live!" : "Stream is offline")
 ```
 
-Una condición es falsa cuando su valor está vacío, es `0` o es `false`. Cualquier otro valor es verdadero.
+Una condición se evalúa como falsa cuando está vacía, es `0` o es `false`. Cualquier otro valor cuenta como verdadero.
 
 ## Bucles
 
-Dentro de un bucle, escribe la variable de bucle sin `%( )`, como `#i`. `%(#i)` lee una variable de caché llamada `i`, no la variable del bucle.
+Dentro de un bucle, escribe la variable de control sin `%( )`, por ejemplo `#i`. Escribir `%(#i)` consulta una variable de caché llamada `i`, no el contador del bucle.
 
 ### Bucle de rango
 
@@ -303,14 +303,14 @@ Dentro de un bucle, escribe la variable de bucle sin `%( )`, como `#i`. `%(#i)` 
 → ["a","b"]
 ```
 
-También puedes recorrer una lista literal: `*(for #c in %[red, green] { ... })`.
+También puedes recorrer listas literales directamente: `*(for #c in %[red, green] { ... })`.
 
 ### Control de bucles
 
 | Función | Propósito |
 |---------|-----------|
-| `$(break)` | Salir del bucle inmediatamente |
-| `$(continue)` | Saltar el resto de esta vuelta e ir a la siguiente |
+| `$(break)` | Terminar el bucle al instante |
+| `$(continue)` | Saltar el resto de la vuelta actual y pasar a la siguiente |
 
 ```bash
 *(for #i = 0; #i < 4; #i++ { *(#i == 2 ? $(continue) : "") %(o[] #i) }) %(o[])
@@ -321,11 +321,11 @@ También puedes recorrer una lista literal: `*(for #c in %[red, green] { ... })`
 
 | Plan | Bucles anidados uno dentro de otro | Vueltas por bucle |
 |------|------------------------------------|-------------------|
-| Free | 2 | 25 |
+| Gratis | 2 | 25 |
 | Premium | 3 | 50 |
 | Pro | 4 | 100 |
 
-Un bucle anidado más profundo que el límite no hace nada. Un bucle se detiene al llegar a su máximo de vueltas.
+Si anidas un bucle más allá del límite de tu plan, no hace nada; además, cada bucle se detiene al alcanzar su tope de vueltas.
 
 ### Ejemplo de bucle
 
@@ -336,7 +336,7 @@ Un bucle anidado más profundo que el límite no hace nada. Un bucle se detiene 
 
 ## Borrar
 
-`%del(...)` borra una variable o una parte de ella. No imprime nada.
+`%del(...)` elimina una variable o parte de una lista sin imprimir nada en el chat.
 
 ```bash
 %(list[] a) %(list[] b) %(list[] c) %del(list[1]) %(list[])
@@ -345,11 +345,11 @@ Un bucle anidado más profundo que el límite no hace nada. Un bucle se detiene 
 %del(wins)
 ```
 
-`%del(name)` borra la variable y cualquier lista que tenga guardada. `%del(name[0])` quita un elemento. `%del(name[])` vacía la lista. Las variables por viewer también aceptan selector: `%del(##rank(&p1))`.
+`%del(name)` borra la variable junto con cualquier lista guardada en ella, `%del(name[0])` quita un elemento puntual y `%del(name[])` vacía toda la lista. Las variables por espectador también admiten selector aquí: `%del(##rank(&p1))`.
 
 ## Verificación de existencia
 
-Usa `^()` para comprobar si algo existe. Devuelve `true` o `false`.
+Usa `^()` para revisar si una variable o posición existe; devuelve `true` o `false`.
 
 ```bash
 ^(#wins)
@@ -358,41 +358,41 @@ Usa `^()` para comprobar si algo existe. Devuelve `true` o `false`.
 ```
 
 <Aside type="tip">
-Si estás escribiendo un comando que guarda estado, `^()` suele ser la forma más limpia de decidir entre “inicializar” y “actualizar”.
+Cuando un comando guarda estado, `^()` suele ser la forma más limpia de decidir entre “inicializar” y “actualizar”.
 </Aside>
 
 ## Referencias a comandos
 
-Puedes ejecutar un comando dentro de otro:
+Llama a otro comando personalizado desde tu respuesta con `#(...)`:
 
 ```bash
 #(othercmd arg1 arg2)
 ```
 
-Las palabras que siguen al nombre del comando se convierten en su argumento. La referencia no imprime nada en tu mensaje.
+Las palabras que pongas después del nombre se pasan como sus argumentos. La referencia no imprime nada en el mensaje principal.
 
 ### Reglas
 
-- Los comandos pueden llamar a otros comandos hasta 5 niveles de profundidad.
-- Un comando no puede aparecer dos veces en la misma cadena. Los ciclos se bloquean.
-- Se pueden ejecutar hasta 50 referencias por mensaje.
-- Primero se envía tu mensaje. Las referencias del mismo nivel se ejecutan en el orden escrito; las referencias anidadas de cada una terminan antes de pasar a la siguiente.
-- Cada comando referenciado envía su propia respuesta. Esa respuesta no se vuelve a interpretar.
-- Un comando referenciado que no puede ejecutarse se omite, por ejemplo porque está en cooldown o desactivado.
+- Puedes anidar referencias a comandos hasta 5 niveles de profundidad.
+- Un comando no puede aparecer dos veces en la misma cadena, lo que evita ciclos infinitos.
+- Un mismo mensaje puede disparar hasta 50 referencias en total sumando todos los niveles.
+- Tu mensaje principal se manda primero. Después se ejecutan las referencias del mismo nivel en el orden en que las escribiste, terminando las llamadas anidadas de cada una antes de pasar a la siguiente.
+- Cada comando referenciado envía su propia respuesta al chat y esa salida no se vuelve a interpretar como AST.
+- Si un comando referenciado no puede correr—por ejemplo, porque está desactivado o en tiempo de espera—simplemente se omite.
 
 ## Timers programados
 
-`$(timer segundos mensaje_y_acciones)` programa su contenido para ejecutarse más tarde. La llamada devuelve el control de inmediato, y el contenido se ejecuta cuando el timer se activa.
+`$(timer segundos mensaje_y_acciones)` agenda su cuerpo para ejecutarse después. La llamada termina de inmediato y el cuerpo corre cuando se cumple el tiempo.
 
 ```bash
 $(timer 300 "¡Se acabaron los cinco minutos!" $(trigger.send airhorn))
 ```
 
-- El delay debe estar entre `1` y `604800` segundos (siete días).
-- Los timers funcionan solo en canales de Twitch.
-- Cada llamada crea un timer independiente. Un timer se ejecuta como máximo una vez.
-- Un timer guardado puede sobrevivir a un reinicio del bot. Si el bot está desconectado cuando vence, todavía puede ejecutarse dentro de una ventana de gracia de 10 minutos; al llegar a ese límite expira. Si hay un fallo después de reclamarlo, la acción puede perderse, así que su ejecución no está garantizada.
-- Se pueden anidar timers hasta cinco niveles.
-- Un canal puede tener como máximo 100 timers pendientes. La programación también puede fallar por el límite compartido de 10.000 timers, un trabajo guardado mayor de 64 KiB o un fallo de caché; el mensaje muestra `timer: could not schedule timer`.
+- El retraso debe estar entre `1` y `604800` segundos (siete días).
+- Los timers programados solo funcionan en canales de Twitch.
+- Cada llamada crea un timer aparte que se ejecuta como máximo una vez.
+- Un timer guardado sobrevive a reinicios del bot. Si el bot estaba apagado al vencerse el plazo, todavía puede correr dentro de una ventana de gracia de 10 minutos; al llegar o pasar ese límite, expira. Si ocurre un fallo justo después de reclamarlo, la acción puede perderse, así que su ejecución no está garantizada.
+- Puedes anidar timers hasta cinco niveles de profundidad.
+- Cada canal puede tener hasta 100 timers pendientes al mismo tiempo. La programación también falla si se alcanza el tope compartido de 10,000 timers, si el trabajo guardado supera 64 KiB o si falla la caché; en esos casos aparece `timer: could not schedule timer`.
 
-Los errores de un timer aparecen como texto que empieza con `timer:`, como `timer: seconds must be between 1 and 604800`.
+Los errores de un timer se muestran en el mensaje empezando con `timer:`, por ejemplo `timer: seconds must be between 1 and 604800`.

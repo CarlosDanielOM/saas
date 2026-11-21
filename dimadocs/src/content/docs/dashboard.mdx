@@ -1,67 +1,70 @@
 ---
 title: Dashboard
-description: Find your way around the channel dashboard, including the top menu, the bot on/off button, the Get started card, live status, activity, AI credits, and the profile menu.
+description: Navigate your channel dashboard, including the top menu, bot controls, the Get started card, live metrics, goals, AI credits, and profile settings.
 sidebar:
   order: 2
 ---
 
-The dashboard shows your channel's status and lets you turn the bot on or off. Each channel has its own dashboard. Open it from the top menu after you sign in.
+Every channel has its own dashboard—your central hub for checking channel activity and turning the bot on or off. Sign in and open it from the top menu.
 
 ## Top menu
 
-| Menu item | Who sees it | What it does |
+| Menu item | Who can see it | What it opens |
 |---|---|---|
-| **Dashboard** | Anyone with access to the channel | Opens the channel overview on this page. |
-| **My Dashboard** | Helpers who are viewing someone else's channel | Returns to your own channel. |
-| **Commands** | The channel owner, and helpers who can view commands | Creates and manages chat commands. |
-| **Modules** | Anyone with access to the channel | Lists features. You see only the modules your role can view. |
-| **Settings** | The channel owner, and helpers who can view the team | Opens **Channel settings**. The **Team** section adds helpers and sets what they can do. |
-| **Admin Hub** | Signed-in users with dashboard access | Lists the channels where another streamer made you a helper. |
+| **Dashboard** | Anyone with channel access | Your main channel overview (covered on this page). |
+| **My Dashboard** | Helpers currently viewing another streamer's channel | Takes you back to your own channel. |
+| **Commands** | The channel owner and helpers with command view access | Where you create and manage chat commands. |
+| **Modules** | Anyone with channel access | The feature catalog, filtered to what your role is allowed to see. |
+| **Settings** | The channel owner and helpers who can view the team | Opens **Channel settings**, including the **Team** section for adding helpers and setting their permissions. |
+| **Admin Hub** | Any signed-in user with dashboard access | A list of other channels where streamers have added you as a helper. |
 
-[![DemoStreamer’s dashboard with bot status, chat events, weekly stats, and insight cards](/guides/commands/dashboard-en.png)](/guides/commands/dashboard-en.png)
+[![DemoStreamer's channel dashboard displaying bot status, chat events, weekly stats, and insight cards](/guides/commands/dashboard-en.png)](/guides/commands/dashboard-en.png)
 
-*Example dashboard data for DemoStreamer.*
+*Sample dashboard data for DemoStreamer.*
 
-On a narrow screen, tap the menu icon to open the same items.
+On smaller screens, tap the menu button to access these exact same links.
 
 ## Top bar
 
-- **Permission button.** **Activate Bot** appears until you give the bot full access; it is optional, and your own commands work without it. If you activated the bot and it lost access or needs more, **Reauthenticate** or **Update Permissions** appears instead. See [Getting Started](/getting-started/).
-- **Profile menu.** Click your avatar to open it. It shows your name and plan badge, then these items:
+- **Permission button.** Until you grant full access, **Activate Bot** stays visible here (it's optional—your custom commands still run without it). If an already-activated bot loses access or needs newer permissions, you'll see **Reauthenticate** or **Update Permissions** instead. See [Getting Started](/getting-started/) for details.
+- **Profile menu.** Click your avatar to view your name, current plan badge, and these options:
   - **Profile Settings**
   - **Buy AI credits** and **Gift credits**
-  - **Upgrade** (on Free) or **Upgrade to Pro** (on Premium). It does not appear on Pro or when you are viewing another channel.
-  - **Dark** or **Light** to change the theme
-  - The language switch
+  - **Upgrade** (on Free) or **Upgrade to Pro** (on Premium)—hidden on Pro and while viewing someone else's channel
+  - **Dark** or **Light** theme toggle
+  - Language switcher
   - **Logout**
 
 ## Overview page
 
-Until you activate the bot, your own dashboard shows a **Get started** card with three steps: turn the bot on with the header button, make your first command, and the optional **Full access** step with an **Activate Bot** button.
+Before you activate the bot, your own dashboard displays a **Get started** card walking through three steps: turning the bot on from the header, adding your first command, and the optional **Full access** step with an **Activate Bot** button.
 
-The overview groups live status, a weekly channel summary, bot and feature status, insights, a 30-day trend, stream history, and goals:
+The overview brings together your live stats, weekly summary, bot status, channel insights, 30-day trends, stream history, and goals:
 
-- **Live status and bot control.** The header shows **Bot in your chat** or **Bot not in your chat**. Click **Turn the bot on** to add the bot to your chat; it works right after you sign in. Click **Turn the bot off**, then click again when it says **Tap again to turn off**, to take it out. If the button says **Allow on Twitch**, click it to sign in on Twitch again; the bot joins right after. Only the channel owner sees this button. While the channel is live, the header shows how long it has been live and a live card shows viewers, peak viewers, follows, subs, Bits, and messages.
-- **Weekly summary.** Shows streams, hours, follows, viewers, subs, and Bits for the current week, with a comparison to the previous week.
-- **Bot status.** Shows whether the bot is in chat, chat-event status, an AI-credit forecast, and AutoMod status. The credit link opens the credit store for the owner and usage details for helpers.
-- **Channel and bot insights.** Choose topics and switch between channel and bot views to show the available summaries and activity cards.
-- **30-day trend and history.** Expand the history section for a chart with 7-, 15-, or 30-day ranges and daily rows for hours, viewers, follows, subs, Bits, and tips. Times are shown in UTC and your local time.
-- **Goals.** The **On Twitch** section shows goals you create in Twitch Stream Manager; DomDimaBot reads them but Twitch does not let it create or edit them. Progress updates live, and ended goals stay visible for two hours. It includes follower, sub, new sub, sub points, new sub points, Bits, and cheerer goals. Use **Open Stream Manager** to manage them on Twitch, or **Reconnect Twitch** if DomDimaBot needs permission. Twitch goals are free on every plan and do not use a goal slot. You can set a literal chat message or AST action (using the same `$(...)` syntax as commands) for **When it's reached** or **When it ends without being reached**. Configure these once per kind for every goal of that kind, including future goals. Each runs once per goal, only for events after you save. Reaching means Twitch's count crosses the target or Twitch marks the goal achieved. A goal already at or above its target when DomDimaBot first sees it runs no action. Failed attempts are not retried, and actions more than six hours late are skipped. Actions on Bits and cheerer goals need Premium. **Your goals here** contains goals created in DomDimaBot: Free supports two follow or subscription goals; Premium supports three goals and adds Bits; Pro supports four. The owner or a helper with full access can manage them.
-- **Stream Timeline.** While the channel is live, a link opens its audience and activity timeline. The Analytics hub also links to [Stream Timeline](/analytics/) when the channel is offline.
+- **Live status and bot control.** The header displays either **Bot in your chat** or **Bot not in your chat**. Click **Turn the bot on** right after signing in to bring the bot into your chat. To remove it, click **Turn the bot off**, then click **Tap again to turn off** to confirm. If the button reads **Allow on Twitch**, click it to re-approve on Twitch and the bot will join right after. Only the channel owner sees this control. When you're live, the header tracks your stream duration and a live card surfaces current viewers, peak viewers, follows, subs, Bits, and chat messages.
+- **Weekly summary.** Compares this week's streams, hours, follows, viewers, subs, and Bits against the week before.
+- **Bot status.** Displays whether the bot is in chat, chat-event status, an AI-credit forecast, and AutoMod status. Clicking the credit link opens the credit store for owners or usage details for helpers.
+- **Channel and bot insights.** Pick specific topics and toggle between channel and bot views to inspect the available summaries and activity cards.
+- **30-day trend and history.** Expand the history panel for a 7-, 15-, or 30-day chart alongside daily rows covering hours, viewers, follows, subs, Bits, and tips. Timestamps appear in both UTC and your local timezone.
+- **Goals.** Your goals are split into two sections:
+  - **On Twitch** pulls in goals you create inside Twitch Stream Manager (DomDimaBot can read them, though Twitch doesn't allow creating or editing them externally). Progress updates live and ended goals remain visible for two hours, covering follower, sub, new sub, sub points, new sub points, Bits, and cheerer goals. Use **Open Stream Manager** to edit them on Twitch, or **Reconnect Twitch** if DomDimaBot needs permission. Twitch goals are free on every plan and do not use a goal slot.
+  - You can attach a plain chat message or an AST action (using standard `$(...)` command syntax) to **When it's reached** or **When it ends without being reached**. Set these once per goal kind and they apply to every goal of that kind, including future ones. Each action fires once per goal and only for events happening after you save. A goal counts as reached when Twitch's counter crosses the target or Twitch marks it achieved; goals already at or past their target when DomDimaBot first sees them won't trigger an action. Failed runs aren't retried, and anything delayed by more than six hours is skipped. Actions on Bits and cheerer goals need Premium.
+  - **Your goals here** holds goals created directly in DomDimaBot: Free includes two follow or subscription goals, Premium expands to three goals and unlocks Bits, and Pro includes four. Both the channel owner and helpers with full access can manage them.
+- **Stream Timeline.** While live, a direct link opens your audience and activity timeline. When you're offline, you can still reach [Stream Timeline](/analytics/) through the Analytics hub.
 
-Values depend on the data collected, and unavailable sources can leave individual cards empty.
+Displayed numbers depend on collected channel data; if a source is unavailable, its card may appear empty.
 
-## Find a feature
+## Finding your way to a feature
 
-| Need | Go to |
+| What you want to do | Where to go |
 |---|---|
-| Create or edit chat commands | **Commands** |
-| Turn features on and configure them | **Modules** (use the search box or the goal filter to find one) |
-| Add helpers or change their access | **Settings** → **Team** |
-| Change your plan or buy credits | Profile menu → **Buy AI credits** or **Upgrade** |
+| Add or edit chat commands | **Commands** |
+| Enable and configure features | **Modules** (filter by goal or use the search box) |
+| Invite helpers or adjust permissions | **Settings** → **Team** |
+| Switch plans or buy AI credits | Profile menu → **Buy AI credits** or **Upgrade** |
 
-- **AI apps (MCP):** Only the channel owner can give a helper this access in **Settings → Team**; full access alone does not include it. See [Connect AI apps](/connect-ai-apps/).
+- **AI apps (MCP):** Only the channel owner can grant a helper this permission under **Settings → Team**—standard full access doesn't include it. See [Connect AI apps](/connect-ai-apps/).
 
-Some module pages are experimental or still in development. Check the status on each card before you rely on a feature during a live stream. The [modules guide](/modules/) lists each status.
+Keep in mind that some modules are still experimental or actively evolving. Check the maturity badge on each card before relying on it during a live stream—the [modules guide](/modules/) explains every status.
 
-Overlay Studio and Roulette are Alpha tools. Read [Roulette](/roulette/) and [Overlay Studio](/overlay-studio/) before you set them up.
+Both Overlay Studio and Roulette are Alpha tools, so review [Roulette](/roulette/) and [Overlay Studio](/overlay-studio/) before putting them into your live setup.

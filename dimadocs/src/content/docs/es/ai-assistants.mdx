@@ -1,23 +1,23 @@
 ---
 title: Crear comandos con un asistente de IA
-description: Dale a un asistente de IA la documentación oficial de DomDimaBot para que te ayude a crear un comando del chat con la sintaxis, los permisos y las pruebas correctos.
+description: Dale a un asistente de IA la documentación oficial de DomDimaBot para que te ayude a armar comandos con la sintaxis, los permisos y las pruebas correctas.
 ---
 
-La mayoría de los asistentes de IA que pueden abrir páginas públicas pueden leer estas guías, incluidos GPT, Grok, Gemini y Kimi. Empieza por el [índice de documentación](/es/llms.txt). Cada página también tiene un enlace **Leer Markdown** al final, que muestra el mismo texto, ejemplos y tablas en texto plano.
+La mayoría de los asistentes de IA que pueden abrir páginas web públicas —como GPT, Grok, Gemini o Kimi— pueden leer estas guías directamente. Compártele primero el [índice de documentación](/es/llms.txt). Además, al final de cada página hay un enlace **Leer Markdown** que entrega exactamente el mismo contenido, tablas y ejemplos en texto plano.
 
-Para permitir que una app de IA trabaje con tu canal, consulta [Conectar apps de IA a Dima](/es/connect-ai-apps/).
+Si prefieres que una app de IA lea o edite tu canal directamente en lugar de solo redactar comandos, revisa [Conectar apps de IA a Dima](/es/connect-ai-apps/).
 
 ## Archivos que el asistente puede leer
 
-| Archivo | Qué contiene |
+| Archivo | Qué le entrega al asistente |
 |---|---|
-| [`/es/llms.txt`](/es/llms.txt) | El índice en español, con enlaces a cada página en texto plano. Empieza aquí. |
+| [`/es/llms.txt`](/es/llms.txt) | El índice en español con enlaces en texto plano a cada guía; empieza por aquí. |
 | [`/llms.txt`](/llms.txt) | El índice en inglés. |
-| [`/es/llms-full.txt`](/es/llms-full.txt) | Todas las páginas en español en un solo archivo grande. |
+| [`/es/llms-full.txt`](/es/llms-full.txt) | Todas las páginas en español reunidas en un solo archivo grande. |
 | [`/llms-full.txt`](/llms-full.txt) | Todas las páginas en inglés en un solo archivo grande. |
-| `/<página>/index.txt` | Una página en texto plano, como `/es/dashboard/index.txt`. Usa el enlace **Leer Markdown** de cada página. |
+| `/<página>/index.txt` | Cualquier guía individual en texto plano (por ejemplo, `/es/dashboard/index.txt`), también accesible desde **Leer Markdown** al final de cada página. |
 
-Cada página en texto plano incluye su dirección web original, para que el asistente pueda citarla. Para una pregunta concreta, es mejor usar páginas individuales. Los archivos completos sirven cuando el asistente puede leer documentos largos.
+Cada página en texto plano incluye su URL oficial para que el asistente pueda citarla bien. Para dudas puntuales conviene usar páginas individuales; los archivos completos sirven cuando el asistente maneja documentos largos sin problema.
 
 ## Un prompt que puedes usar
 
@@ -34,59 +34,59 @@ requisito y no inventes funciones ni uses la sintaxis de otro bot.
 Si no puedes leer una página, dímelo.
 ```
 
-Si tu asistente no puede navegar, abre los enlaces **Leer Markdown** que necesites y pega su contenido en la conversación.
+Si tu asistente no puede abrir enlaces web, entra tú a los enlaces de **Leer Markdown** que necesites y pega el contenido directo en la conversación.
 
 ## Referencias que debes leer antes de escribir un comando
 
-| Pregunta | Referencia |
+| Qué necesitas revisar | Dónde consultarlo |
 |----------|------------|
-| ¿Cómo creo, edito o restrinjo un comando? | [Resumen de comandos](/es/commands/overview/) |
-| ¿Cómo funcionan argumentos, variables, cadenas y condiciones? | [Sintaxis y datos AST](/es/commands/advanced/syntax/) |
-| ¿Existe una función y qué argumentos acepta? | [Referencia de funciones AST](/es/commands/advanced/functions/) |
-| ¿Cuáles son las reglas de ejecución, los errores y los límites? | [Ejecución AST](/es/commands/advanced/execution/) |
-| ¿Hay un patrón documentado para esta tarea? | [Recetas AST](/es/commands/advanced/recipes/) |
+| Crear, editar o restringir un comando | [Resumen de comandos](/es/commands/overview/) |
+| Argumentos, variables, cadenas y condiciones | [Sintaxis y datos AST](/es/commands/advanced/syntax/) |
+| Funciones disponibles y sus argumentos exactos | [Referencia de funciones AST](/es/commands/advanced/functions/) |
+| Reglas de ejecución, errores y límites | [Ejecución AST](/es/commands/advanced/execution/) |
+| Patrones probados y ejemplos listos para adaptar | [Recetas AST](/es/commands/advanced/recipes/) |
 
-Lee también la guía de la función cuando tu comando use [Texto a voz](/es/tts/), [disparadores](/es/triggers/) o [recompensas](/es/rewards/). No supongas que una función acepta los mismos argumentos que un comando de chat con un nombre parecido.
+Si tu comando usa [Texto a voz](/es/tts/), [Triggers](/es/triggers/) o [recompensas](/es/rewards/), pídele al asistente que también revise la guía de esa función; nunca asumas que una función recibe los mismos argumentos que un comando del chat con nombre parecido.
 
-## Dar una respuesta que se pueda usar
+## Cómo obtener una respuesta lista para usar
 
-1. Confirma el objetivo, los argumentos, quién puede ejecutar el comando y el plan del streamer. Si el comando guarda datos, aclara si pertenecen al canal o a cada espectador, y cuánto tiempo deben conservarse.
-2. Usa texto simple cuando sea suficiente. Para un comportamiento dinámico, usa la sintaxis de DomDimaBot: `$(...)` llama una función, `%(...)` lee una variable creada por el usuario y `&p1` lee el primer argumento. Los marcadores como `{user}` no funcionan aquí.
-3. Da por separado el **nombre**, el **cuerpo de respuesta**, el **cooldown** y el **nivel de usuario**. Para configurarlo por chat, incluye también la instrucción completa `!cc`. El nombre que recibe `!cc` no lleva `!`. Los espectadores escriben el `!` al ejecutar el comando guardado.
-4. Revisa en las referencias los argumentos, la duración del almacenamiento, el plan necesario y los límites de cada función. Prepara cualquier valor guardado antes de que el comando lo lea. Limita los comandos que moderan el chat o cambian la configuración del canal a quienes deben usarlos.
-5. Describe una entrada normal y su resultado esperado. Si hay argumentos o datos guardados, describe también qué pasa cuando falta una entrada y en la primera ejecución. Marca estos resultados como esperados. No afirmes que un comando generado se ejecutó si no lo probaste.
+1. Deja claro el objetivo del comando, los argumentos esperados, quién puede ejecutarlo y tu plan. Si el comando guarda datos, aclara si pertenecen al canal o a cada espectador y cuánto tiempo deben conservarse.
+2. Quédate con texto simple cuando no necesites lógica dinámica. Cuando sí haga falta, usa únicamente la sintaxis de DomDimaBot: `$(...)` llama una función, `%(...)` lee una variable guardada y `&p1` toma el primer argumento. Los marcadores de otros bots (como `{user}`) no funcionan aquí.
+3. Pide por separado el **nombre**, el **cuerpo de respuesta**, el **tiempo de espera** y el **nivel de usuario**. Si vas a crearlo desde el chat, pide también la línea completa con `!cc`; recuerda que el nombre que le pasas a `!cc` va sin `!`, mientras que los espectadores sí escriben `!` al usar el comando.
+4. Verifica en las referencias los argumentos, la duración de almacenamiento, el plan requerido y los límites de cada función. Inicializa cualquier valor guardado antes de leerlo y restringe a personas de confianza los comandos que moderen el chat o cambien la configuración del canal.
+5. Pide un ejemplo de entrada junto con su resultado esperado, además de qué ocurre la primera vez que se ejecuta o cuando falta un argumento. Tómalo siempre como resultado esperado: no des por hecho que un comando ya corrió hasta probarlo tú mismo.
 
-Las comprobaciones de funciones y comandos del asistente son simulaciones. No pueden demostrar que el login de Twitch indicado exista, que estén disponibles el acceso y la autorización a la API de Twitch, que se acepte un shoutout nativo ni que un clip se reproduzca en un overlay conectado. No miden la cantidad real de solicitudes a Twitch, los mensajes entregados en el chat ni el estado real del cooldown. Considera la salida simulada una ayuda de sintaxis y luego prueba el comando en el canal. La respuesta predeterminada de `!so` incluye una protección: si falta el destino o no se reconoce, muestra el mensaje de uso y omite el anuncio, el shoutout nativo y las acciones del clip. Un mensaje de anuncio entre comillas con interpolación puede ser válido en tiempo de ejecución aunque la simulación no pueda resolver sus datos de Twitch; no lo califiques como inválido basándote solo en la simulación.
+Ten presente que las verificaciones de funciones y comandos del asistente son solo simulaciones. No pueden comprobar si un login de Twitch existe realmente, si tu acceso y autorización a la API de Twitch están vigentes, si Twitch aceptará un shoutout nativo ni si un clip se reproducirá en un overlay conectado; tampoco miden cuotas reales de solicitudes a Twitch, mensajes entregados ni el estado en vivo del tiempo de espera. Úsalas únicamente como apoyo de sintaxis y prueba siempre el comando en tu canal. La respuesta predeterminada de `!so` incluye una protección: si falta el usuario o no se reconoce, devuelve el mensaje de uso y omite el anuncio, el shoutout nativo y el clip. Además, un mensaje de anuncio entre comillas con interpolación puede funcionar perfecto en vivo aunque la simulación no resuelva los datos de Twitch; no lo descartes como inválido solo por la salida simulada.
 
 ## Ejemplo completo: un comando de bienvenida
 
-Objetivo: que los espectadores escriban `!hello` y reciban un saludo con su propio nombre.
+Objetivo: que tus espectadores escriban `!hello` y reciban un saludo con su nombre de usuario.
 
-| Ajuste | Valor |
+| Configuración | Valor |
 |--------|-------|
 | Nombre | `hello` |
 | Cuerpo de respuesta | `Hola $(user)! Bienvenido al stream.` |
-| Cooldown | `10` segundos |
+| Tiempo de espera | `10` segundos |
 | Nivel de usuario | `everyone` |
 
-Como broadcaster, o como otro moderador que puede crear comandos, escribe esto en el chat de Twitch:
+Como broadcaster —o como moderador con permiso para crear comandos—, escribe esto en el chat de Twitch:
 
 ```text
 !cc -cd=10 -ul=everyone hello Hola $(user)! Bienvenido al stream.
 ```
 
-También puedes introducir estos ajustes en el editor de **Comandos** del panel. En el campo de respuesta, guarda solo el cuerpo, no la instrucción `!cc` completa.
+También puedes ingresar estos mismos valores en el editor de **Comandos** del panel, guardando en el campo de respuesta solo el cuerpo y no toda la línea de `!cc`.
 
-Cuando un espectador llamado `Alex` escriba `!hello`, la respuesta esperada es:
+Cuando un espectador llamado `Alex` escribe `!hello`, la respuesta esperada es:
 
 ```text
 Hola Alex! Bienvenido al stream.
 ```
 
-Este ejemplo usa la [función `$(user)` documentada](/es/commands/advanced/functions/). No necesita argumentos ni variables guardadas. Pruébalo en tu canal después de crearlo. Comprueba que el comando esté habilitado y espera a que termine el cooldown antes de repetirlo. Para cambiar un comando existente, usa `!ec`, como explica el [resumen de comandos](/es/commands/overview/).
+Este ejemplo utiliza la [función `$(user)` documentada](/es/commands/advanced/functions/) y no requiere argumentos ni variables guardadas. Pruébalo en tu canal apenas lo guardes: verifica que esté habilitado y deja pasar el tiempo de espera antes de volver a probar. Si después quieres modificar un comando desde el chat, usa `!ec` como se muestra en el [resumen de comandos](/es/commands/overview/).
 
 ## Para qué sirven estos archivos
 
-El índice y las páginas de texto se generan desde la misma fuente de documentación en cada compilación del sitio, en inglés y en español. Incluyen la dirección web original para citarla, y enlaces que el asistente puede seguir sin ejecutar JavaScript ni iniciar sesión.
+En cada compilación del sitio, el índice y las páginas en texto plano se generan desde las mismas fuentes de documentación en inglés y español. Incluyen la dirección web oficial para citarlas y enlaces directos que cualquier asistente puede abrir sin JavaScript ni iniciar sesión.
 
-Publicar documentación legible no garantiza que un proveedor de IA la indexe ni que todas las respuestas generadas sean correctas. Comparte directamente la dirección del índice, pide que cite las páginas que realmente leyó y prueba el comando antes de depender de él.
+Que la documentación sea legible no garantiza que un proveedor de IA la tenga indexada ni que cada respuesta salga perfecta a la primera. Pásale el enlace del índice directamente, pídele que cite las páginas que realmente leyó y prueba siempre el comando en tu canal antes de depender de él en vivo.

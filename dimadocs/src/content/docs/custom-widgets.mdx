@@ -1,154 +1,178 @@
 ---
 title: Custom widgets
-description: Import StreamElements widgets into Overlay Studio, adjust their settings, test them, and publish them to OBS.
+description: Import StreamElements widgets or build your own in Overlay Studio, customize per-layer settings, test them, and publish to OBS.
 ---
 
-Custom widgets let you add a StreamElements custom widget to an Overlay Studio overlay. Import it once, then add it as a layer and give each layer its own settings. StreamElements widgets and native Dima widgets run in an isolated area.
+Custom widgets let you drop StreamElements widgets—or your own custom code—straight into any Overlay Studio layout. Import a widget once, place it as a layer as many times as you like, and configure each layer independently. Both StreamElements widgets and native Dima widgets run inside an isolated sandbox.
 
-For the full package format and the Dima SDK, see [Building widgets (Dima SDK)](/building-custom-widgets-dima-sdk/).
+If you're writing widgets from scratch and want the package spec and Dima SDK reference, read [Building widgets (Dima SDK)](/building-custom-widgets-dima-sdk/).
 
 ## Import a widget
 
-Open **Modules → Overlay Studio**, choose an overlay, and select **Import widget**. Choose the widget’s `.zip` or `.rar`, its folder, or its files. You can also drag the files into the import area. Many StreamElements widgets come as `.rar` archives, which import like `.zip` files. Password-protected or split archives cannot be opened; extract one first and choose its folder. Both archive formats allow up to 300 files and 8 MB unpacked. A normal StreamElements package contains:
+Go to **Modules → Overlay Studio**, open an overlay, and click **Import widget**. You can pick a `.zip` or `.rar` archive, select a folder, choose individual files, or drag and drop them into the import box.
+
+Many StreamElements widgets ship as `.rar` archives, and Studio handles them just like `.zip` files. Password-protected or split archives aren't supported—extract them on your computer first and select the extracted folder instead. Both archive types support up to 300 files and 8 MB unpacked.
+
+A standard StreamElements package includes:
 
 | File | What it contains |
 |---|---|
-| `widget.ini` | The paths to the widget’s other files. |
-| `html` | The page structure and content. |
-| `css` | The widget’s appearance. |
-| `js` | Its behavior and event handlers. |
-| `fields` | A JSON object describing the settings you can change. |
-| `data` | A JSON object with saved setting values. |
+| `widget.ini` | File paths pointing to the rest of the package. |
+| `html` | The widget's markup and structure. |
+| `css` | Visual styling. |
+| `js` | Logic and event handlers. |
+| `fields` | A JSON object defining the editable settings. |
+| `data` | A JSON object holding saved setting values. |
 
-HTML, CSS, JavaScript, fields, and data files are required as a set, though missing fields or data files can be left empty. The package must include some HTML, CSS, or JavaScript. Overlay Studio also accepts a `widget.json` manifest for native Dima widgets; StreamElements packages usually do not have one.
+Studio expects the HTML, CSS, JavaScript, fields, and data files as a set, though `fields` and `data` can be empty if omitted—at least some HTML, CSS, or JavaScript is required. Native Dima widgets can also include a `widget.json` manifest (StreamElements exports usually don't have one).
 
-Before you add the widget, Overlay Studio shows its engine and **Uses:** list. This list comes from the widget’s manifest or, for StreamElements packages, is inferred from its code. It tells you what live information it asks to receive:
+Before confirming the import, Overlay Studio displays the widget's engine and its **Uses:** list—taken from `widget.json` or inferred from StreamElements code—so you can see what live data it requests:
 
-- **Chat messages** — new messages, message deletions, and chat clears.
-- **Follows, subs, Bits and raids** — alert events. Tip events are listed as a supported category, but real tips do not fire yet.
+- **Chat messages** — incoming messages, deleted messages, and chat clears.
+- **Follows, subs, Bits and raids** — alert events (tip events appear as a supported category, though real tips don't fire yet).
 - **Saves its own data** — persistent key/value storage for the widget.
-- **Commands can control it** — chat commands can send signals that the widget reacts to.
-- **Command counters** — read command-use counts.
-- **Recent events and stream totals** — the session’s recent alerts and totals.
-- **Twitch polls and predictions** — read current poll and prediction totals, without voter identities.
-- **Goals and their progress** — read goals and current progress from the source chosen for the layer: the Goals page or your Twitch goals.
-- **Hype trains** — read the current train, its level and progress, and public top contributors.
-- **Ad breaks** — read the active break and Twitch’s schedule when available.
-- **Text-to-speech messages**, **Trigger alerts**, and **Channel-point redemptions** — observe these bot events as they happen.
-- **The pet speaking** — observe when a pet starts and finishes a spoken reply.
-- **Duels** — observe duels starting and ending.
-- **Roulette spins** — observe a spin and its result.
-- **DimaFX purchases** — observe a DimaFX item when it starts playing.
+- **Commands can control it** — chat commands that send signals the widget responds to.
+- **Command counters** — reads command-use counts.
+- **Recent events and stream totals** — recent alerts and session totals.
+- **Twitch polls and predictions** — current poll and prediction totals without voter identities.
+- **Goals and their progress** — goals and current progress from the source picked for that layer (the Goals page or your Twitch goals).
+- **Hype trains** — current hype train, level, progress, and public top contributors.
+- **Ad breaks** — active ad break and Twitch's ad schedule when available.
+- **Text-to-speech messages**, **Trigger alerts**, and **Channel-point redemptions** — observes these bot events in real time.
+- **The pet speaking** — observes when a pet starts and finishes a spoken reply.
+- **Duels** — observes when duels begin and end.
+- **Roulette spins** — observes a spin and its final result.
+- **DimaFX purchases** — observes a DimaFX item when playback begins.
 
-A widget that does not ask for live data receives none. Overlay Studio only delivers the categories the widget declared.
+Widgets that don't declare any live data receive none—Overlay Studio only delivers the categories listed here.
 
 ## Write code in Studio
 
-In the Add panel, choose **New widget** in the custom widgets list. Give the widget a name and choose a starter. **Dima SDK** is recommended: its settings update live and it includes a `widget.json`. **StreamElements-compatible** uses `onWidgetLoad` and `onEventReceived`; the same files also work on StreamElements. Choose **Start coding**, then **Create widget** to save it and add it to the current overlay. New widgets count toward your plan's custom widget limit: Free 1, Premium 5, Pro 25.
+To build a widget right inside the editor, open the Add panel and click **New widget** in the custom widgets list. Name it and choose a starter template:
 
-Choose **Edit code** in a custom widget layer's settings to open the same editor for an imported or created widget.
+- **Dima SDK** (recommended): includes a `widget.json` manifest and updates settings live without reloading.
+- **StreamElements-compatible**: uses `onWidgetLoad` and `onEventReceived`, so the same files also work in StreamElements.
 
-The pencil button beside the widget name is labeled **Rename widget**. Type a name and choose **Rename** or press Enter; press Escape to cancel. The new name is saved right away and isn't part of the files, so it doesn't create a version. If `widget.json` still has the old name, the editor changes it as an unsaved edit; save to keep it, since that name is used on import. Layers still showing the widget's old name follow the new name; layers you renamed keep their names.
+Click **Start coding**, then **Create widget** to save it and drop it onto your current overlay. New widgets count toward your plan's custom widget limit: Free 1, Premium 5, Pro 25.
 
-The tabs contain HTML, CSS, JS, **Fields** (`fields.txt`, the settings shown in the right panel), **Data** (starting values from `data.txt`; changes in the right panel still win for each layer), and `widget.json`. A StreamElements widget without `widget.json` shows **Add widget.json**. It creates a manifest from what Studio worked out from the code.
+You can open this same editor for any imported or created widget by clicking **Edit code** in its layer settings.
 
-The preview runs unsaved code at the layer's size in the same sandbox as the overlay. On phones, switch between **Code** and **Preview**. **Try it** sends test chat messages and alerts, but only the kinds listed in the widget's `widget.json`. Choose **Restart** to restart the preview. The widget log shows its messages, warnings, and errors.
+To rename a widget, click the pencil icon labeled **Rename widget**, type the new name, and click **Rename** (or press Enter; Escape cancels). Renaming saves immediately without creating a new version. If `widget.json` still contains the old name, the editor updates it as an unsaved edit—save if you want that new name kept for future imports. Any layer still using the old default widget name updates automatically, while layers you manually renamed keep their custom names.
 
-Broken JSON or files over the size limits are errors. A tab shows the error count; choose a problem to jump to its line. Errors block saving, and the preview keeps the last version that worked. Settings or values that would be skipped appear as things to check, but do not block saving.
+Across the editor tabs you'll find HTML, CSS, JS, **Fields** (`fields.txt`, which controls the right-hand settings panel), **Data** (`data.txt`, the starting values; per-layer edits in the right panel still take priority), and `widget.json`. If a StreamElements widget doesn't have a manifest yet, click **Add widget.json** to generate one from what Studio inferred from its code.
 
-**Save** (or Ctrl/⌘+S) creates a new version. Studio layers use it right away. Overlays in OBS keep their version until you publish. Unsaved changes stay in this browser until you save or discard them; reopening the editor restores them.
+The live preview runs your unsaved code at the layer's exact dimensions inside the same sandbox used on stream (on phones, toggle between **Code** and **Preview**). **Try it** sends sample chat messages and alerts—only for categories listed in `widget.json`—and **Restart** reloads the preview. Check the widget log for console output, warnings, and errors.
 
-If the widget changed somewhere else after you opened it, such as in another tab, saving warns you and offers **Save anyway**.
-
-**Versions** lists the 10 most recent versions and any version used by a published overlay. **Open** loads a version as unsaved changes. Save to use it again.
-
-Escape inside the code does not close the editor. Press Escape, then Tab, to move focus out of the code.
-
-As you type, suggestions show Dima SDK calls, events (including any `widget.json` `uses` entry they need), handler data fields, your settings after `Dima.fields.` and in `{key}` placeholders, and StreamElements `SE_API`, event details, and listener names. Suggestions also show valid keys and values in `widget.json` and Fields; hover over `Dima` or `SE_API` for a description. Escape closes the suggestion list.
+- **Validation & saving:** Broken JSON or files over the size limit count as errors. Tabs show an error badge, and clicking an issue jumps right to its line. Errors block saving while the preview keeps showing the last working build. Settings or values that would be skipped show up as items to double-check without blocking saves.
+- **Versions & recovery:** Clicking **Save** (or pressing Ctrl/⌘+S) creates a new version. Draft layers in Studio update right away, while live OBS overlays stay on their published version until you publish again. Unsaved edits stay in your browser until you save or discard them and restore when you reopen the editor. If the widget was edited elsewhere (such as another tab) after you opened it, Studio warns you and offers **Save anyway**. **Versions** lists the 10 newest versions plus any version used by a published overlay—click **Open** to load one as unsaved edits, then save to make it active again.
+- **Keyboard & autocomplete:** Pressing Escape inside the editor doesn't close it; press Escape then Tab to move focus out of the code box. As you type, autocomplete suggests Dima SDK calls, events (along with the `widget.json` `uses` entry they need), handler payload fields, your settings after `Dima.fields.` or inside `{key}` placeholders, StreamElements `SE_API` methods, event details, listener names, and valid keys/values in `widget.json` and Fields. Hover over `Dima` or `SE_API` for quick docs, and press Escape to dismiss the suggestion menu.
 
 ## Use your own code editor
 
-In the preview column, open **Use your own code editor** and choose **Download for your editor**. The zip contains `widget.html`, `widget.css`, `widget.js`, `fields.json`, `data.json`, `widget.json` when the widget has one, and `widget.ini` so it can be imported again. It also includes `dima.d.ts` and `jsconfig.json` for Dima SDK, event, and setting suggestions and checks in editors such as VS Code, plus a `.vscode` folder with checks for `fields.json` and `widget.json`.
+If you prefer editing locally, open **Use your own code editor** in the preview column and click **Download for your editor**. The downloaded zip bundles `widget.html`, `widget.css`, `widget.js`, `fields.json`, `data.json`, `widget.json` (if present), and `widget.ini` so the package stays re-importable. It also includes `dima.d.ts` and `jsconfig.json` for Dima SDK, event, and setting autocomplete in editors like VS Code, plus a `.vscode` folder with schema checks for `fields.json` and `widget.json`.
 
-Edit the files, then choose **Load a folder** or **Load files** with a `.zip`, `.rar`, or individual files. Only loaded files replace their matching tabs, as unsaved changes. If `widget.json` is not included, the current manifest stays. Check the preview, then save. Archive limits and password or split archive restrictions are the same as for importing. In StreamElements widgets, `{key}` placeholders in `widget.js` are replaced before the code runs, so your editor may mark those spots.
+Once you've made your edits, bring them back with **Load a folder** or **Load files** (accepting `.zip`, `.rar`, or individual files). Only the files you load overwrite their matching tabs as unsaved edits; leaving out `widget.json` keeps your existing manifest. Preview the result, then save. The same archive size limits and password/split-archive rules apply here. Note that in StreamElements widgets, `{key}` placeholders in `widget.js` are swapped before the script executes, so local editors may flag those lines as syntax issues.
 
 ## Add and adjust a layer
 
-Add the imported widget from the layer palette. Open its **Settings** to edit it. Fields appear in collapsible groups; fields without a group appear under **General**. Use **Find a setting** to search. A **Changed** marker shows settings that differ from the widget’s saved values. Choose **Reset** for one setting or **Reset all** to restore them.
+Add your widget from the layer palette and open its **Settings**. Editable fields are grouped into collapsible sections (ungrouped fields live under **General**), and **Find a setting** lets you filter them quickly. A **Changed** badge marks any field that differs from the widget's saved defaults—click **Reset** on a single field or **Reset all** to restore defaults.
 
-Settings belong to each layer. You can add the same widget more than once and style each copy differently. **Save draft** saves the overlay’s layer settings. **Publish live** sends a snapshot to connected OBS browser sources. Later draft changes do not affect OBS until you publish again.
+Settings are stored per layer, so you can place multiple copies of the same widget and style each one differently. **Save draft** stores your layer configuration in the editor, and **Publish live** pushes a snapshot to connected OBS browser sources (subsequent draft edits stay out of OBS until you publish again).
 
-When you replace a widget’s files, its changed settings stay unless the new files remove those fields. Draft layers use the newest files. An already published overlay keeps the widget version it was published with until you publish that overlay again.
+If you replace a widget's files later, your customized layer settings stay intact unless the new files drop those fields. Draft layers automatically pick up the updated files, while published overlays keep the version they were published with until you publish them again.
 
 ## Commands can control it
 
-A widget that lists `"signals"` in `uses` can react when a chat command runs. In the layer’s **Settings**, the **Commands** block shows each signal declared in `widget.json`, its description and example values, a ready-to-paste response, **Copy**, and **Make a command**. If the widget has no declarations, Studio offers one **Any command** entry.
+Any widget declaring `"signals"` in `uses` can react when a chat command fires. Inside the layer's **Settings**, the **Commands** section lists every signal declared in `widget.json` along with its description, sample values, a ready-to-paste response, **Copy**, and **Make a command**. If the widget doesn't declare specific signals, Studio gives you a generic **Any command** option instead.
 
-**Make a command** opens the Commands page in a new tab with the command pre-filled (for example `!feed`), including its name, response, and description. Nothing is saved until you press **Save**. Choose the command’s access and cooldown as usual; for visual effects, you can make it mods-only. A pet command could reply `$(user) fed Mochi! $(widget.signal feed &p1)`: chat shows “Ada fed Mochi!” while the pet eats. Etsy or StreamElements pet widgets are a natural fit for `!pet` and `!feed`. Values use command arguments such as `&p1`, `&p2`, and `&t` (all text after the command), not `$(1)`.
+Clicking **Make a command** opens the Commands page in a new tab with the name, response, and description pre-filled (for example, `!feed`). Nothing goes live until you click **Save**. Set access levels and cooldowns as usual—for visual effects, locking a command to mods-only works well. For instance, a pet command might reply `$(user) fed Mochi! $(widget.signal feed &p1)`, posting “Ada fed Mochi!” in chat while triggering the pet animation. Etsy and StreamElements pet widgets pair nicely with commands like `!pet` and `!feed`. Pass command arguments using `&p1`, `&p2`, and `&t` (everything after the command), not `$(1)`.
 
-A signal can reach every matching widget in published overlays open in OBS. When another widget in the same overlay also uses signals, Studio suggests a targeted response such as `$(widget.signal.to "Pet" feed &p1)`, so only that layer reacts. Targeting works when the layer name uses simple letters, numbers, spaces, and `_ ' . , ! ? -`. Otherwise, Studio notes that the other widgets can react too and suggests a simpler name. Two layers with the same name both react. If you rename a layer, update its commands. Studio also warns when another layer has the same name and shows how many command signals were skipped recently.
+By default, a signal reaches every matching widget across all published overlays open in OBS. When another widget in the same overlay also listens for signals, Studio suggests a targeted response like `$(widget.signal.to "Pet" feed &p1)` so only that layer responds:
 
-Signals are sent only by real Twitch chat commands, keywords, referenced commands (`#(name)`), and Chat event messages such as follow, sub, and raid announcements. Timers, channel-point rewards, roulette, AI requests, and dashboard or docs-assistant tests cannot send them; they return `Error: widget_signal_context_required`. Text typed by a viewer that looks like `$(...)` is never run. Names are lowercased, then limited to lowercase letters, digits, and `_` (up to 40 characters); for example, `FOCUS` becomes `focus`, while `pet.feed` returns `Error: invalid_widget_signal_name`. Values are limited to 500 characters (`Error: widget_signal_too_long`). Up to 5 signals are allowed per command run, shared with referenced commands, and up to 30 per channel in 10 seconds; extra signals are silently dropped and counted. Duplicate delivery of the same Twitch chat message does not send the signal twice. Signals are live-only and are not replayed when OBS reconnects, like chat.
+- Targeting works when the layer name sticks to simple letters, numbers, spaces, and `_ ' . , ! ? -`. Otherwise, Studio warns that other widgets may react and recommends a simpler name.
+- Two layers sharing the same name will both react, and renaming a layer means updating its commands. Studio flags duplicate layer names and reports how many command signals were skipped recently.
+
+Keep these signal rules and limits in mind:
+
+- **Where signals work:** Real Twitch chat commands, keywords, referenced commands (`#(name)`), and Chat event messages (such as follow, sub, and raid announcements). Timers, channel-point rewards, roulette, AI requests, and dashboard or docs-assistant tests cannot send signals and return `Error: widget_signal_context_required`. Viewer-typed text resembling `$(...)` is never executed.
+- **Formatting & limits:** Signal names are lowercased and allow only lowercase letters, digits, and `_`, up to 40 characters (`FOCUS` becomes `focus`, while `pet.feed` returns `Error: invalid_widget_signal_name`). Values max out at 500 characters (`Error: widget_signal_too_long`). Each command run can emit up to 5 signals (shared across referenced commands), capped at 30 signals per channel per 10 seconds—extra signals are silently dropped and counted.
+- **Delivery:** Duplicate delivery of the same Twitch message won't fire a signal twice. Like chat, signals are live-only and aren't replayed when OBS reconnects.
 
 ## Test in Studio
 
-Open **Test** and find **Custom widget tests**. Choose **Preview** to send tests only to the editor preview. The **Command signal** row lets you enter a name (or choose a declared signal chip), an optional value, and press **Send signal** to test the preview. Choose **OBS** to send it to OBS after the usual confirmation; OBS tests count toward the 30-per-10-seconds channel limit and appear as the broadcaster with source `studio`. Chat tests include **Viewer**, **Subscriber**, **VIP**, **Moderator**, **You**, **First-time chatter**, **Emotes**, **Reply**, **Long message**, and **!command**. Alert tests include **Follow**, **Sub**, **Resub**, **Gift sub**, **5 gift subs**, **Bits**, **Raid**, and **Tip**. Moderation tests include **Delete last message** and **Clear chat**.
+Open **Test** and scroll to **Custom widget tests**. Select **Preview** to test inside the editor only, or **OBS** to fire tests to connected published sources (after the usual confirmation prompt, since tests can appear on stream).
 
-The test buttons inside a widget’s own settings also send a button event to that widget in the preview. They do not send a real alert or message.
+- **Command signals:** In the **Command signal** row, type a signal name (or click a declared chip), add an optional value, and click **Send signal**. Sending to OBS counts toward the 30-per-10-seconds channel limit and arrives as the broadcaster with source `studio`.
+- **Chat, alerts & moderation:** Chat tests cover **Viewer**, **Subscriber**, **VIP**, **Moderator**, **You**, **First-time chatter**, **Emotes**, **Reply**, **Long message**, and **!command**. Alert tests cover **Follow**, **Sub**, **Resub**, **Gift sub**, **5 gift subs**, **Bits**, **Raid**, and **Tip** (sample data only; real tip events aren't available yet). Moderation tests include **Delete last message** and **Clear chat**. Any test buttons built into the widget's own settings also send a button event in the preview without triggering a real alert or chat message.
+- **Bot events & live state:** Whenever a widget in your overlay uses a live-state or bot-event category, the **Bot events** row appears with **TTS message**, **Trigger**, **Channel points**, **Sample poll**, **Sample goals**, **Sample hype train**, **Sample ad break**, **Pet reply**, **Duel**, **Roulette**, and **DimaFX purchase**. Paired events automatically send their second phase about three seconds later. The code editor preview includes the same controls. Sample state sent to OBS stays active for about a minute before reverting to real state, and Studio previews start with your channel's real polls, goals, hype train, and ad state.
+- **Replay recent chat:** The **Replay recent chat** button in the **Chat** row works in the preview only. It replays the last 20 stored channel messages from oldest to newest as plain text—without emotes, name colors, or badge images—and may include messages deleted by moderators, which is why it never sends to OBS.
 
-When a widget in the overlay uses a live-state or bot-event category, the **Bot events** row offers **TTS message**, **Trigger**, **Channel points**, **Sample poll**, **Sample goals**, **Sample hype train**, **Sample ad break**, **Pet reply**, **Duel**, **Roulette**, and **DimaFX purchase**. Paired events send their second phase about three seconds later. The same tests are available in the code editor preview. Choose **Preview** or **OBS** as the destination; sample state sent to OBS appears for about a minute, then the real state returns. Studio previews begin with the channel’s real polls, goals, hype train, and ad state.
+How live state and bot events behave in widgets:
 
-Widgets read poll and prediction totals with `Dima.state('polls', handler)` and goals with `Dima.state('goals', handler)`. The handler runs once when the value is first known and again when it changes. No callback means the value is not known yet; it does not mean there are no polls or goals. Polls and predictions reach the widget after their Twitch events are enabled. Open the layer’s **Polls & predictions** setup, which is the same setup shown on the Overlay tab. Poll state never identifies who voted. Goal state contains only the source chosen for that layer in **Goal data**: **Your goals here** or **Your Twitch goals**. It includes targets and progress, updates within seconds when goals or progress change, and is refreshed at least once a minute for time-based changes. It does not run goal completion actions.
+- Widgets read polls/predictions with `Dima.state('polls', handler)`, goals with `Dima.state('goals', handler)`, hype trains with `Dima.state('hypetrain', handler)` (declaring `hypetrain` in `uses`), and ad breaks with `Dima.state('ads', handler)` (declaring `ads` in `uses`). Handlers run once a value is known and again whenever it changes—no callback means the value isn't known yet, not that none exist.
+- Polls and predictions require enabling their Twitch events via the layer's **Polls & predictions** setup (the same setup shown on the Overlay tab) and never reveal who voted. Goal state only reflects the layer's **Goal data** choice (**Your goals here** or **Your Twitch goals**), includes targets and progress, updates within seconds of changes, refreshes at least once a minute for time-based updates, and never fires goal completion actions. Hype train state is `null` when no train is visible, and the ad schedule can stay `null` when Twitch doesn't provide it.
+- Most bot events are live-only and aren't replayed after an OBS reconnect. Roulette results come from saved spins and can replay up to two minutes after `endsAt`. TTS fires `start` when audio begins and `end` once when it finishes (unplayed messages fire nothing). Trigger events report which alert fired without sending its media URL or playing media in a custom-widget-only overlay. Channel-point events fire for every redemption, even those without a bot action—always treat redemption input as viewer text and render it with `textContent` or `Dima.escape()`.
 
-Hype trains and ad breaks are live state too: declare `hypetrain` or `ads` in `uses` and read them with `Dima.state('hypetrain', handler)` or `Dima.state('ads', handler)`. The hype train is `null` when none is visible; the ad schedule can stay `null` when Twitch does not provide it.
-
-Most bot events are live-only and are not replayed after OBS reconnects. Roulette results come from saved spins and can be replayed for up to two minutes after `endsAt`. TTS sends `start` when audio plays and `end` once when it finishes; a message that never plays sends no event. Trigger events say which alert was sent but do not include its media URL or play the media in a custom-widget-only overlay. Channel-point events include every redemption, even one without a bot action. Treat redemption input as viewer text: display it with `textContent` or `Dima.escape()`.
-
-The **Replay recent chat** button in the **Chat** row works in the preview only. It sends the last 20 stored channel messages, oldest first. Replay contains text only: it has no emotes, name colours, or badge images, and messages deleted by moderators may be included, so replay is not sent to OBS.
-
-Test alerts also update session data, so widgets that listen for session updates react in the preview and in OBS. Studio sends the updated totals after each OBS test alert. Twitch-sourced goal values do not move for test alerts because Twitch counts its own goals; session counts still update. Tests are sample data and never change your real totals or goals.
-
-Choose **OBS** in the test drawer to send tests to the connected sources for the published version of this overlay. Publish your changes first if the widget changed. The editor asks you to confirm because chat tests and alerts can be visible on stream. A test alert for a tip is sample data only; real tip events are not available yet.
+Test alerts also update session data in both the preview and OBS (Studio pushes updated totals after each OBS test alert). Twitch-sourced goal values do not move for test alerts because Twitch tracks its own goals, though session counts still update. All test events are sample data and never alter your real totals or goals. Remember to publish first if you've edited the widget before sending tests to **OBS**.
 
 ## Widget log
 
-Open the widget’s **Settings** to see its **Widget log**. It shows messages written with `console.log` or `Dima.log`, warnings, and errors from the widget. In Studio it also notes each command signal the widget receives, for example “Signal feed → pizza from Ada”. Use **Clear log** to remove the current entries. The log keeps up to 200 recent entries; excess messages are dropped when a widget writes too many in one minute. If the widget freezes repeatedly, Studio restarts it and eventually turns it off; fix the code or replace its files, then reload the overlay.
+Inside a widget's **Settings**, **Widget log** captures `console.log` and `Dima.log` output, warnings, and runtime errors. In Studio, it also logs incoming command signals—for example, “Signal feed → pizza from Ada”. Click **Clear log** to wipe current entries.
+
+The log holds up to 200 recent entries and drops excess lines if a widget logs too rapidly in one minute. If a widget repeatedly freezes, Studio restarts it and eventually turns it off—fix the code or swap out its files, then reload the overlay.
 
 ## StreamElements media
 
-After importing, Overlay Studio can find images, videos, and sounds loaded from StreamElements. Images, videos, and sounds hosted on `cdn.streamelements.com` or `static.streamelements.com` can be copied. Anything else keeps loading from its original link. Choose **Copy to my storage** to put supported files in your Asset Library. The widget then uses those stored copies. This keeps media working if the original StreamElements file is removed. Copying uses your plan’s design storage; a file over 50 MB or a file that cannot be copied remains linked to StreamElements.
+After import, Overlay Studio scans for images, videos, and sounds hosted on StreamElements. Files served from `cdn.streamelements.com` or `static.streamelements.com` can be copied into your own storage; links on other hosts remain untouched.
 
-Choose **Keep loading from StreamElements** to leave the links as they are. This saves your storage, but the widget’s media can stop appearing if StreamElements removes a file or the link stops working. You can copy files later from the widget’s settings.
+- **Copy to my storage**: saves supported files into your Asset Library and updates the widget to load from those copies so your media won't break if StreamElements removes the originals. Copying counts toward your plan's design storage; files larger than 50 MB or files that fail to copy stay linked to StreamElements.
+- **Keep loading from StreamElements**: keeps the original URLs without using your storage quota, though media could disappear if StreamElements removes a file or the link breaks. You can still copy them later from the widget's settings.
 
 ## Export for StreamElements
 
-Choose **Export for StreamElements** in the widget’s settings to download a StreamElements-compatible `.zip`. The export contains `widget.ini`, the original HTML, CSS, JavaScript, and fields files, plus a `data.txt` with the values for that layer. Use the zip when importing the widget into StreamElements.
+Click **Export for StreamElements** in the widget's settings to download a StreamElements-compatible `.zip` containing `widget.ini`, the original HTML, CSS, JavaScript, and fields files, plus a `data.txt` filled with that layer's current values—ready to import directly into StreamElements.
 
 ## Plan limits
 
-Each channel can import up to **5 custom widgets on Free**, **20 on Premium**, or **100 on Pro**. The limit counts imported widgets, not the number of overlay layers using them. Deleting a widget removes its files, and you must first remove it from every draft and published overlay that uses it.
+Each channel can import up to **5 custom widgets on Free**, **20 on Premium**, or **100 on Pro**. This cap counts imported widgets rather than how many overlay layers use them. Deleting a widget deletes its files permanently, so you'll need to remove it from every draft and published overlay using it first.
 
 ## Goal data
 
-In Overlay Studio, open a layer’s settings and choose the source under **Goal data**: **Your goals here** (the Goals page, the default) or **Your Twitch goals**. For StreamElements widgets, the **Manual** keys `follower-goal`, `subscriber-goal`, `cheer-goal`, and `tip-goal` use the first active matching goal from that source, or the first reached goal if none is active. With Twitch goals, followers map to `follower-goal`, sub goals map to `subscriber-goal` (counts before points), Bits goals map to `cheer-goal`, and `tip-goal` is 0 because Twitch has no money goals. A key is 0 when its source has no matching goal. **Open Goals** opens **Dashboard → Goals** in a new tab.
+In a layer's settings, pick your source under **Goal data**: **Your goals here** (the Goals page, selected by default) or **Your Twitch goals**. Click **Open Goals** to jump to **Dashboard → Goals** in a new tab.
 
-For the Goals page source, a manual value is goal progress, not its target. Choose how a goal counts on the Goals page: since creation, current count, set dates, rolling window, or calendar month. Money values use currency units (for example, `12.34`) and include everything counted by that goal, such as Bits, subs, and custom items—not only tips. Widgets update within seconds when goal progress or goals change. Twitch-sourced values update when Twitch updates its goals. Changing the source restarts the widget in the Studio preview; OBS uses it after the next publish. Existing layers keep using the Goals page.
+- **StreamElements goal keys:** The **Manual** keys `follower-goal`, `subscriber-goal`, `cheer-goal`, and `tip-goal` read from the first active matching goal in your chosen source, or the first reached goal if none are active. When using Twitch goals, followers map to `follower-goal`, sub goals map to `subscriber-goal` (counts before points), Bits goals map to `cheer-goal`, and `tip-goal` stays at 0 since Twitch has no money goals. Any key without a matching goal returns 0.
+- **How values are calculated:** For Goals page sources, manual keys report current progress (not the target), counted according to the mode set on the Goals page (since creation, current count, set dates, rolling window, or calendar month). Money values use currency units (such as `12.34`) and include everything counted toward that goal—Bits, subs, and custom items, not just tips.
+- **Updates:** Goals page changes reach widgets within seconds, while Twitch-sourced goals refresh whenever Twitch updates them. Switching sources restarts the widget in the Studio preview and applies to OBS on your next publish. Existing layers remain on the Goals page by default.
 
-Session data also provides `follower-month`, `subscriber-month`, `cheer-month`, and `raid-month` for the current UTC calendar month. `follower-total` and `subscriber-total` are your current dashboard totals; follows update as they happen. `cheer-total` and `raid-total` cover the last 90 days and can decrease as older events age out. Subscriber counts include each subscriber once plus gifted subs, so a 5-sub community gift adds 5. `*-session` covers the current stream, or the last 24 hours if no stream start is available; `*-week` covers the last 7 days. Tip event values (`tip-*`) stay at 0 until DomDimaBot tipping is available; the **Money** `tip-goal` value can show a Goals page goal when that source is selected.
+Session data also exposes rolling and total counters:
+
+- `follower-month`, `subscriber-month`, `cheer-month`, and `raid-month` track the current UTC calendar month.
+- `follower-total` and `subscriber-total` match your live dashboard totals (follows update as they arrive), while `cheer-total` and `raid-total` cover the last 90 days and can decrease as older events age out.
+- Subscriber counts count each subscriber once plus gifted subs—so a 5-sub community gift adds 5.
+- `*-session` spans the current stream (or the last 24 hours if no stream start is available), and `*-week` spans the last 7 days.
+- Tip event values (`tip-*`) stay at 0 until DomDimaBot tipping launches, though the **Money** `tip-goal` value can still display a Goals page goal when that source is selected.
 
 ## Not available yet
 
-- Live sync from a local editor.
-- Real tips do not trigger custom widgets until DomDimaBot tipping is available; the Studio **Tip** test only sends sample data.
-- 7TV, BetterTTV (BTTV), and FrankerFaceZ (FFZ) emotes are not supported.
-- StreamElements API tokens and APIs that only StreamElements provides are not available.
+- Live sync from a local code editor.
+- Real tip events won't fire custom widgets until DomDimaBot tipping launches (Studio's **Tip** test sends sample data only).
+- 7TV, BetterTTV (BTTV), and FrankerFaceZ (FFZ) emotes aren't supported.
+- StreamElements API tokens and StreamElements-only APIs aren't available.
 
 ## Safety
 
-Widgets run in a sandboxed frame. They cannot read your DomDimaBot login, the site, Studio, other layers, or the overlay link; open popups, dialogs, downloads, or forms; or navigate the page. The SDK removes OBS’s page-control API before the widget runs, as a best effort. For OBS browser sources that show imported widgets, set **Page permissions** to **No access to OBS**. Widgets only receive the live data categories listed in **Uses:**. Treat widget code as something that can appear on stream, and review it before publishing.
+Every widget runs inside a sandboxed frame. It cannot read your DomDimaBot login, the website, Studio, other layers, or your private overlay link; it cannot open popups, dialogs, downloads, or forms; and it cannot navigate the page. As a best effort, the SDK strips OBS's page-control API before widget code executes, and widgets only receive the live data categories listed under **Uses:**. Still, treat any widget as code that appears on your stream and inspect it before publishing.
 
-By default, a widget can still load files and code from any website, send public channel data it receives (such as chat messages, alerts, and names) to other servers, reveal your streaming PC’s IP address to those servers, show anything on stream, and use your PC’s CPU and memory. Code loaded from another site can change after you import the widget. When a package loads scripts or styles from other sites, the import dialog shows **This widget loads code from other sites**, lists those hosts, warns that the code can change and send received data elsewhere, and offers the opt-in **Block outside connections for this widget** checkbox. The layer settings show **Loads code from …** for these widgets.
+By default, widgets can load files and scripts from external sites, send public channel data they receive (chat messages, alerts, usernames) to remote servers, expose your streaming PC's IP address to those servers, display arbitrary visuals on stream, and consume CPU and memory. External code can also change after you import the widget. Whenever a package loads outside scripts or styles, the import dialog displays **This widget loads code from other sites**, lists the hosts, warns that external code can change and send received data elsewhere, and provides an opt-in **Block outside connections for this widget** checkbox (layer settings also show **Loads code from …**).
 
-The import dialog offers **Block outside connections for this widget**, off by default. You can also change **Block outside connections** later in the layer’s **Settings**; only the channel owner controls this choice, and the widget author cannot turn it off. When enabled, only the widget’s own code runs: it can’t load scripts from any other site, StreamElements included (Google Fonts styles are the one exception). Images, fonts, sounds, and video load only from DomDimaBot, copied files, StreamElements’ `cdn.streamelements.com` and `static.streamelements.com`, Google Fonts, and Twitch emotes and badges from `static-cdn.jtvnw.net`. It cannot connect to other servers, open sockets, use WebRTC, or load inner frames or workers. A widget that tries to open another page or reload itself is stopped. The widget’s own code and settings still run. Some widgets that need outside fonts or libraries, such as cdnjs or jsDelivr, may stop working. Studio’s preview follows the same rule, and open OBS sources load the widget again as soon as you change it. This blocks normal tracking, uploads, and code that changes later, but is not airtight against a determined author: for example, data can still leave in the address of a page the widget tries to open (it’s stopped after the request) or through DNS lookups.
+**Block outside connections for this widget** is off by default, and you can toggle **Block outside connections** anytime in the layer's **Settings**—only the channel owner controls it, and widget authors cannot override it. When turned on:
 
-For OBS, set the browser source’s **Page permissions** to **No access to OBS** when it shows imported widgets (the default, **Read access to OBS status information**, only lets pages see whether you’re live or recording). Higher permissions let any page in that source, including a widget that gets around the SDK, switch scenes or stop your stream.
+- Only the widget's own code runs: external scripts from any site (StreamElements included) are blocked, with Google Fonts stylesheets as the sole exception.
+- Images, fonts, audio, and video load only from DomDimaBot, your copied files, StreamElements' `cdn.streamelements.com` and `static.streamelements.com`, Google Fonts, and Twitch emotes/badges on `static-cdn.jtvnw.net`.
+- Outbound server connections, sockets, WebRTC, inner frames, and workers are blocked, and attempts to open another page or reload the frame are stopped.
+- The widget's own code and settings continue working, though widgets relying on external CDNs like cdnjs or jsDelivr or external fonts may break.
+- Studio's preview enforces the same restriction, and open OBS sources reload immediately when you flip the setting.
+
+This stops typical tracking, uploads, and remote code swaps, though it is not airtight against a determined author—for example, data can still leak in the URL of a navigation attempt (stopped after the request fires) or via DNS lookups.
+
+In OBS, set **Page permissions** to **No access to OBS** on any browser source showing imported widgets. The default (**Read access to OBS status information**) only exposes live/recording status, whereas higher permissions allow any page in that source—including a widget that bypasses the SDK—to switch scenes or stop your stream.

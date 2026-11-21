@@ -9,9 +9,9 @@ const text = html => html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/st
 const page = async path => { const response = await fetch(`${base}/${path}`); assert.equal(response.status, 200, path); const html = await response.text(); return { html, text: text(html) }; };
 const pages = {
   '': {
-    studio: ['Alert timeline', 'Trigger looks', 'Add sound', 'up to 10 sounds', 'Stops at (s)', 'Change sound', 'Play its sound', 'Loop', 'stays on its last frame',
+    studio: ['Alert timeline', 'Trigger looks', 'Add sound', 'up to 10 sounds', 'Stops at (s)', 'Change sound', 'Play its sound', 'Loop', "holds on its last frame",
       'Start delay (seconds)', 'Ends at (seconds)', 'Play timeline', 'Design look', 'Edit look', 'Save look', 'Remove look', 'Look settings', 'up to 120 seconds',
-      'master volume', 'older trigger overlay link', '$(user)', 'Viewer', 'sample name', 'Trigger to test (here and in OBS)', 'Any trigger'],
+      'master volume', "older standalone trigger overlay link", '$(user)', 'Viewer', 'sample name', 'Trigger to test (here and in OBS)', 'Any trigger'],
     triggers: ['Trigger looks', 'Design look', 'Edit look', 'master volume', '$(user)', 'Viewer', 'an image, a GIF, a sound or a video'],
     library: ['a trigger look'], anchor: '/overlay-studio/#trigger-looks',
     stale: [/you cannot use them as triggers/i, /plain file is audio or video/i, /Choose sound/]

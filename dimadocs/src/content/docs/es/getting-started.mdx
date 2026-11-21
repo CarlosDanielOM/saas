@@ -1,67 +1,63 @@
 ---
 title: Primeros pasos
-description: Inicia sesión con Twitch, enciende el bot desde tu panel, crea tu primer comando y activa el bot cuando quieras los comandos integrados y las alertas.
+description: Inicia sesión con Twitch, enciende DomDimaBot desde tu panel, crea tu primer comando y activa el acceso completo cuando necesites alertas y comandos integrados.
 sidebar:
   order: 1
 ---
 
 import { Steps } from '@astrojs/starlight/components';
 
-Esta guía pone a DomDimaBot a funcionar en el chat de tu canal de Twitch. Necesitas la cuenta de Twitch que es dueña del canal y unos 10 minutos. Las cuentas nuevas empiezan con el plan **Gratis**, que basta para esta configuración.
+En unos 10 minutos puedes conectar DomDimaBot a tu canal de Twitch y dejarlo respondiendo en tu chat. Asegúrate de entrar con la cuenta de Twitch dueña del canal. Todas las cuentas nuevas arrancan en el plan **Gratis**, que alcanza sin problema para completar esta configuración.
 
-Solo el dueño del canal puede encender, apagar o activar el bot. Los ayudantes solo pueden usar las páginas que el dueño les dio.
+Solo el dueño del canal puede encender, apagar o activar el bot. Los ayudantes únicamente pueden entrar a las páginas que el dueño les autorice.
 
 <Steps>
 
 1. **Inicia sesión con Twitch**
 
-   Ve a [domdimabot.com](https://domdimabot.com) y haz clic en **Iniciar sesión con Twitch**. Entra con la cuenta de Twitch que es dueña del canal. Twitch te pide aprobar; apruébalo y volverás al panel.
-
-   Terminas cuando se abre el panel.
+   Entra a [domdimabot.com](https://domdimabot.com) y haz clic en **Iniciar sesión con Twitch** con la cuenta dueña del canal. Aprueba el permiso en Twitch y llegarás directo a tu panel.
 
 2. **Enciende el bot**
 
-   En el encabezado del panel, haz clic en **Encender el bot**. El bot entra a tu chat y el encabezado muestra **Bot en tu chat**.
+   En el encabezado del panel, haz clic en **Encender el bot**. El bot entra a tu chat al instante y el encabezado cambia a **Bot en tu chat**.
 
-   Si el botón dice **Permitir en Twitch**, haz clic en él. Twitch te pide iniciar sesión otra vez y el bot entra a tu chat justo después. Esto puede pasar en cuentas creadas antes de que existiera este botón.
+   Si en lugar de eso el botón dice **Permitir en Twitch** —algo que puede pasar en cuentas creadas antes de que existiera este control—, haz clic y vuelve a aprobar en Twitch. Enseguida el bot entrará a tu chat.
 
-   Para sacar el bot de tu chat, haz clic en **Apagar el bot** y vuelve a hacer clic cuando diga **Toca otra vez para apagarlo**.
+   Si después quieres sacarlo del chat, haz clic en **Apagar el bot** y confirma haciendo clic otra vez cuando diga **Toca otra vez para apagarlo**.
 
-   Terminas cuando el encabezado del panel muestra **Bot en tu chat**.
+3. **Crea tu primer comando**
 
-3. **Agrega tu primer comando**
+   Varios comandos integrados ya funcionan desde el inicio, como `!commands` y `!s` para texto a voz (`!s` lee mensajes en voz alta en cuanto agregas el overlay de voz en OBS; revisa [Texto a voz](/es/tts/)).
 
-   Algunos comandos integrados ya funcionan, como `!commands` y `!s` (texto a voz). `!s` lee un mensaje en voz alta en cuanto el overlay de voz está en OBS; consulta [Texto a voz](/es/tts/).
+   Para armar tu propio comando, abre **Comandos** y haz clic en **Nuevo comando**. Escribe un nombre como `hello`, agrega la respuesta que quieras y guarda. Desde ese momento, tus espectadores pueden escribir `!hello` en el chat.
 
-   Para crear el tuyo, abre **Comandos** y haz clic en **Nuevo comando**. Escribe un nombre, como `hello`, una respuesta y guarda. Después, los espectadores escriben `!hello` en tu chat.
+   Pruébalo en tu chat de Twitch para confirmar que responde. Si no contesta, verifica que el encabezado siga diciendo **Bot en tu chat**, que el comando esté habilitado y que ya haya pasado su tiempo de espera.
 
-   Terminas cuando tu comando de prueba responde en el chat. Si no responde, revisa que el encabezado del panel muestre **Bot en tu chat** y que el comando esté habilitado, y espera a que termine su tiempo de espera.
+   [![Ventana de nuevo comando con el comando hello y una respuesta de ejemplo](/guides/commands/comandos-create-dark.png)](/guides/commands/comandos-create-dark.png)
 
-   [![El diálogo de nuevo comando con el comando hello y una respuesta de ejemplo](/guides/commands/comandos-create-dark.png)](/guides/commands/comandos-create-dark.png)
-
-   *Datos de ejemplo de DemoStreamer; el diálogo muestra dónde escribir el nombre y la respuesta del comando.*
+   *Datos de ejemplo de DemoStreamer que muestran dónde escribir el nombre y la respuesta del comando.*
 
 4. **Activar bot (opcional)**
 
-   Tus propios comandos, el texto a voz, los Triggers, el Estudio de overlays y más funcionan sin este paso. Haz clic en **Activar bot** cuando quieras el resto. Lo encuentras en la barra superior, en la tarjeta **Primeros pasos** del panel y junto a las funciones que lo necesitan. Twitch te pide aprobar y vuelves al panel.
+   Tus comandos personalizados, Texto a voz, Triggers, Overlay Studio y varias funciones más ya trabajan sin este paso. Cuando quieras el resto de las herramientas, haz clic en **Activar bot** desde la barra superior, la tarjeta **Primeros pasos** del panel o cualquier función que te lo pida, y aprueba el acceso en Twitch.
 
-   Al activar el bot se encienden:
+   Al activar el bot desbloqueas:
 
-   - Más comandos integrados, como `!so`, `!poll`, `!title`, `!game`, `!followage` y las herramientas de mods y VIP.
-   - Los eventos de chat y las alertas de follows, subs, Bits, raids y cuando entras en vivo.
-   - El automod y la defensa contra follows.
-   - Las recompensas de puntos del canal.
-   - Las encuestas y predicciones en los overlays.
-   - Las metas de Twitch en el panel.
-   - Las estadísticas de seguidores y subs.
+   - Más comandos integrados, como `!so`, `!poll`, `!title`, `!game`, `!followage` y las herramientas para mods y VIP.
+   - Eventos de chat y alertas de follows, subs, Bits, raids y cuando entras en vivo.
+   - Automod y defensa contra follows.
+   - Recompensas de puntos del canal.
+   - Encuestas y predicciones en vivo en tus overlays.
+   - Metas de Twitch en tu panel.
+   - Estadísticas de seguidores y subs.
 
-   Mientras tanto, esas funciones muestran **Necesita acceso completo**.
+   Mientras no hagas este paso, esas funciones mostrarán la etiqueta **Necesita acceso completo**.
 
-5. **Revisa los módulos (opcional)**
+5. **Explora los módulos (opcional)**
 
-   Abre **Modulos** para ver las funciones que puedes activar, como Texto a voz, Disparadores, Moderación del chat, Clips y Analíticas. El catálogo identifica el plan y la madurez de cada módulo; los elementos estables no muestran una etiqueta de estado. Para el propietario, una tarjeta bloqueada muestra **Mejorar plan para acceder**.
+   Abre **Módulos** para ver todo lo que puedes encender, como Texto a voz, Triggers, Moderación del chat, Clips y Analíticas. Cada tarjeta indica el plan mínimo y la etapa de madurez de la función (las estables no llevan etiqueta de estado). Si eres el dueño del canal, las tarjetas bloqueadas por plan muestran el botón **Mejorar plan para acceder**.
 
-   Hay herramientas Alpha que conviene revisar antes de depender de ellas. **Estudio de overlays** está disponible en Gratis y solo el propietario del canal puede abrirlo. **Ruleta** está disponible en Gratis y puede abrirla el propietario del canal o un ayudante con acceso total.
+   Revisa bien las herramientas Alpha antes de depender de ellas en un stream: **Overlay Studio** está disponible en Gratis (solo para el dueño del canal) y **Ruleta** también está disponible en Gratis (para el dueño y ayudantes con acceso total).
 
 </Steps>
 
@@ -69,21 +65,21 @@ Solo el dueño del canal puede encender, apagar o activar el bot. Los ayudantes 
 
 | Botón | Qué significa | Qué hacer |
 |---|---|---|
-| **Activar bot** | El bot todavía no tiene acceso completo. Tus propios comandos sí funcionan. | Haz clic cuando quieras las funciones que necesitan acceso completo y aprueba en Twitch. |
-| **Reautenticar** | Activaste el bot, pero ya no tiene el acceso de Twitch que necesita. | Haz clic y vuelve a aprobar. |
-| **Actualizar permisos** | Activaste el bot y ahora necesita permisos que antes no tenía. | Haz clic y aprueba la lista nueva. |
+| **Activar bot** | El bot aún no tiene acceso completo, pero tus comandos personalizados ya funcionan. | Haz clic cuando quieras usar las funciones de acceso completo y aprueba en Twitch. |
+| **Reautenticar** | Ya habías activado el bot, pero perdió el permiso de Twitch que necesitaba. | Haz clic y vuelve a aprobar el acceso en Twitch. |
+| **Actualizar permisos** | Ya habías activado el bot, pero ahora necesita permisos nuevos de Twitch. | Haz clic y aprueba la lista actualizada. |
 
-Si un botón vuelve a aparecer después de aprobar, recarga la página y revisa que hayas iniciado sesión con la cuenta de Twitch del dueño. El panel sigue funcionando mientras el botón está visible.
+Si alguno de estos botones vuelve a salir justo después de aprobar, recarga la página y verifica que estés usando la cuenta de Twitch del dueño del canal. El panel sigue funcionando con normalidad mientras el botón esté visible.
 
-## Comprueba que la configuración funcionó
+## Confirma que todo quedó listo
 
 - El encabezado del panel muestra **Bot en tu chat**.
-- Tu comando de prueba responde en el chat.
+- Tu comando de prueba responde en el chat de Twitch.
 
 ## Siguientes pasos
 
-- [Panel de control](/es/dashboard/): estado, botón para encender o apagar el bot, tarjeta **Primeros pasos**, actividad y menús.
-- [Comandos](/es/commands/): comandos integrados y personalizados.
-- [Módulos](/es/modules/): todas las funciones, su plan y su estado.
+- [Panel de control](/es/dashboard/): conoce el estado del canal, el botón del bot, la tarjeta **Primeros pasos**, la actividad y los menús.
+- [Comandos](/es/commands/): cómo funcionan los comandos integrados y personalizados.
+- [Módulos](/es/modules/): catálogo completo de funciones, planes mínimos y estado de madurez.
 - [Planes](/es/plans/): compara Gratis, Premium y Pro.
-- [Ruleta](/es/roulette/) y [Estudio de overlays](/es/overlay-studio/): herramientas Alpha.
+- [Ruleta](/es/roulette/) y [Overlay Studio](/es/overlay-studio/): guías de las herramientas Alpha.

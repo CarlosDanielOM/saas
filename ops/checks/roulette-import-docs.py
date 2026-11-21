@@ -18,7 +18,7 @@ pages = {
                            "**Replace the current prizes**", "**Download CSV**", "up to 10,000 prizes"],
     "es/roulette/index.txt": ["## Importar una lista o un CSV", "**Lista de nombres:**", "`Premio 1, Premio 1, Premio 2` agrega Premio 1 con 2 espacios",
                               "`nombre,peso,cantidad,accion`", "si algo se rechaza, no se agrega nada", "nunca agrega la lista dos veces",
-                              "**Reemplazar los premios actuales**", "**Descargar CSV**", "hasta 10 000 premios"],
+                              "**Reemplazar los premios actuales**", "**Descargar CSV**", "hasta 10,000 premios"],
 }
 for path, texts in pages.items():
     page = get(path)

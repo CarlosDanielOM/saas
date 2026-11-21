@@ -1,76 +1,76 @@
 ---
 title: Referidos
-description: Crea códigos de referido, comparte enlaces de registro y consulta cómo se cuentan los registros, las conversiones de pago y los créditos de recompensa.
+description: Genera códigos de referido, comparte enlaces de invitación con otros streamers y entiende cómo se cuentan los registros, las conversiones de pago y los créditos de recompensa.
 sidebar:
   order: 9
 ---
 
-Referidos te permite invitar personas a DomDimaBot con tu propio enlace. Cuando alguien se registra con él y compra un plan, ganas créditos de recompensa. Abre **Módulos → Referidos** en tu panel.
+Referidos te deja invitar a otros streamers a DomDimaBot con un enlace propio. Cada vez que alguien crea su cuenta desde ese enlace y compra un plan de pago, tú ganas créditos de recompensa. Lo encuentras en **Módulos → Referidos** dentro de tu panel.
 
-**Quién puede administrar los códigos:** el propietario del canal puede crear y eliminar códigos. Los administradores con permiso para ver referidos pueden consultar los códigos y las estadísticas, pero no cambiarlos.
+**Quién puede administrar los códigos:** solo el dueño del canal puede crear y eliminar códigos. Los administradores con permiso para ver referidos pueden consultar los códigos y estadísticas, pero sin hacer cambios.
 
 ## Crear y compartir un código
 
-1. Abre **Módulos → Referidos** en tu propio canal.
-2. Pulsa **Agregar código de referido**. En el cuadro **Crear código de referido**, escribe un **Código de referido** de 1 a 16 letras, números o guiones bajos. Los códigos no distinguen mayúsculas de minúsculas y se guardan en minúsculas. También puedes agregar un **Nombre de la tarjeta** opcional de hasta 50 caracteres.
-3. En la tarjeta nueva, pulsa **Copiar enlace**. El enlace tiene la forma `https://domdimabot.com/r/tucodigo`. Envíalo a la persona que quieres invitar.
+1. Entra a **Módulos → Referidos** en tu propio canal.
+2. Haz clic en **Agregar código de referido**. En el cuadro **Crear código de referido**, escribe un **Código de referido** de 1 a 16 caracteres usando letras, números o guiones bajos (no distingue mayúsculas de minúsculas y se guarda en minúsculas). También puedes ponerle un **Nombre de la tarjeta** opcional de hasta 50 caracteres para identificar cada campaña.
+3. En la tarjeta nueva, haz clic en **Copiar enlace** para copiar tu URL (`https://domdimabot.com/r/tucodigo`) y compártela con quien quieras invitar.
 
-Cada plan tiene un límite de códigos activos: **Free 1, Premium 5, Pro 15**. La página muestra cuántos llevas usados. Al eliminar un código, se libera su espacio.
+Tu plan define cuántos códigos activos puedes tener al mismo tiempo: **Gratis 1, Premium 5, Pro 15**. La página indica cuántos espacios llevas ocupados y al eliminar un código liberas su lugar de inmediato.
 
-[![Códigos de referido, registros y saldo de recompensas de DemoStreamer](/guides/growth/referrals-es.png)](/guides/growth/referrals-es.png)
+[![Códigos de referido, conteo de registros y balance de recompensas para DemoStreamer](/guides/growth/referrals-es.png)](/guides/growth/referrals-es.png)
 
 *Registros de referidos y datos de ejemplo del canal de muestra.*
 
 ## Cómo se atribuye un registro
 
-1. La nueva persona abre tu enlace **con la sesión cerrada**. El sitio revisa el código. Si es válido, lo guarda en esa pestaña del navegador.
-2. La persona se registra al iniciar sesión con Twitch por primera vez. En ese momento, el código se asocia a la cuenta nueva.
+1. La persona invitada abre tu enlace **con la sesión cerrada**. El sitio valida el código y lo guarda en esa pestaña del navegador.
+2. Crea su cuenta al iniciar sesión con Twitch por primera vez; en ese instante tu código queda asociado a la cuenta nueva.
 
-El código pendiente se guarda para esa pestaña y vence después de 30 días. Regístrate en la misma pestaña antes de que venza.
+Ese código pendiente solo vive en esa pestaña y vence a los 30 días, así que debe completar su registro en la misma pestaña antes de que expire.
 
-Ten en cuenta estas reglas:
+Toma en cuenta estas reglas:
 
-- Si el código no es válido o no está activo, el enlace solo lleva al visitante a la página principal. No se asocia nada y no aparece ningún error.
-- Si el visitante ya tiene la sesión iniciada al abrir el enlace, se borra cualquier código pendiente y va a la página principal.
-- Las cuentas existentes no pueden agregar un código después.
+- Si el código no es válido o está inactivo, el enlace simplemente lleva al visitante a la página principal sin mostrar error ni asociar nada.
+- Si el visitante ya tenía sesión iniciada al abrir tu enlace, cualquier código pendiente se borra y entra directo a la página principal.
+- Las cuentas que ya existían no pueden agregar un código después.
 - No puedes referir tu propia cuenta.
 
 ## Qué significan los números
 
-La página **Referidos** muestra cuatro totales:
+En la parte superior de **Referidos** aparecen cuatro totales (los registros referidos y las conversiones de pago también se repiten en la tarjeta de cada código):
 
-- **Balance actual:** los créditos de recompensa que tiene tu cuenta ahora.
-- **Total ganado:** todos los créditos de recompensa que has ganado.
-- **Registros referidos:** cuentas nuevas atribuidas a tus códigos.
-- **Conversiones de pago:** cuentas referidas cuyo código activo recibió al menos una recompensa por una suscripción Premium o Pro pagada y completada. Cada cuenta cuenta una vez, en su primera compra de pago. Las renovaciones no suman conversiones.
+- **Balance actual:** los créditos de recompensa disponibles hoy en tu cuenta.
+- **Total ganado:** todos los créditos de recompensa acumulados hasta ahora.
+- **Registros referidos:** cuentas nuevas atribuidas a tus códigos activos.
+- **Conversiones de pago:** cuentas referidas cuyo código activo ya recibió al menos una recompensa por una suscripción Premium o Pro pagada y completada. Cada cuenta cuenta una sola vez en su primera compra de pago. Las renovaciones no suman conversiones.
 
-Cada tarjeta repite los registros y las conversiones de su código. Un registro gratuito cuenta como registro, pero no genera recompensa.
+Un registro gratuito cuenta como registro referido, pero no otorga créditos de recompensa.
 
 ## Créditos de recompensa
 
-Cada pedido confirmado, no nulo y pagado de una suscripción Premium o Pro de una cuenta referida suma créditos a tu balance. Esto incluye las renovaciones; volver a procesar el mismo pedido no duplica la recompensa. Los pedidos Gratis, las pruebas y las compras únicas de créditos no generan recompensas por referidos. El monto depende del plan y del periodo de pago:
+Cada pedido confirmado, mayor a cero y pagado de una suscripción Premium o Pro hecho por una cuenta referida suma créditos a tu balance, incluidas las renovaciones (volver a procesar el mismo pedido nunca duplica el premio). Los pedidos gratuitos, las pruebas y las compras únicas de créditos no generan recompensas por referidos. Los montos dependen del plan y el periodo de pago:
 
 | Plan comprado | Mensual | Anual |
 |---------------|---------|-------|
-| Free | 0 | 0 |
+| Gratis | 0 | 0 |
 | Premium | 50 | 500 |
 | Pro | 100 | 1,000 |
 
-Los créditos de referidos son independientes de los créditos de IA que usa el análisis de clips. El módulo no muestra cómo gastar tu balance.
+Los créditos de referidos son independientes de los créditos de IA que usa el análisis de clips, y por ahora el módulo no ofrece una forma de gastar tu balance.
 
-**Si eliminas un código:** las cuentas referidas que ya tienes conservan su historial, pero sus pedidos de pago futuros ya no te suman créditos. Esas recompensas van a la cuenta del bot. Los registros y las conversiones de ese código también salen del resumen y de las tarjetas. Los créditos que ya ganaste siguen en tu balance.
+**Si eliminas un código:** las cuentas que ya referiste conservan su historial y los créditos ya ganados se quedan en tu balance, pero sus pagos futuros dejan de darte recompensas (pasan a la cuenta del bot). Además, los registros y las conversiones de ese código salen de tus totales y tarjetas.
 
 ## Personas e historial
 
-Debajo de las tarjetas, **Personas e historial** tiene dos vistas:
+Debajo de las tarjetas, **Personas e historial** incluye dos pestañas:
 
-- **Personas referidas** muestra cada cuenta referida con el código que usó, su fecha de registro, su plan actual y los créditos que te ha generado. Un plan puede ser una prueba, y los créditos solo cuentan recompensas completadas.
-- **Cronología** muestra los registros y las recompensas por fecha.
+- **Personas referidas** lista cada cuenta referida junto con el código que usó, fecha de registro, plan actual (que puede ser una prueba) y los créditos completados que te ha generado.
+- **Cronología** muestra los registros y eventos de recompensa ordenados por fecha.
 
 ## Solución de problemas
 
-- **No se atribuyó el registro:** la persona debe abrir el enlace con la sesión cerrada, en la misma pestaña del navegador, y luego iniciar sesión con Twitch. Comprueba que el código siga activo.
-- **No puedo crear un código:** solo el propietario del canal puede crearlos. Revisa que estés en tu propio canal y que tengas un espacio libre.
-- **Un registro no tiene conversión de pago:** la cuenta debe hacer su primera compra de pago. Los registros gratuitos no cuentan como conversiones.
+- **El registro no quedó atribuido:** confirma que la persona haya abierto tu enlace con la sesión cerrada, terminado el registro con Twitch en esa misma pestaña del navegador y usado un código que siga activo.
+- **No puedes crear un código:** solo el dueño del canal puede hacerlo; verifica que estés en tu propio canal y que todavía tengas espacio disponible según tu plan.
+- **Un registro no muestra conversión de pago:** las conversiones solo cuentan cuando la cuenta concreta su primera compra de suscripción; los registros gratuitos no cuentan.
 
-Consulta [Planes](/es/plans/) para ver los niveles de plan y [Módulos](/es/modules/) para ver el acceso al panel.
+Consulta [Planes](/es/plans/) para ver el límite de códigos por plan y [Módulos](/es/modules/) para revisar los permisos del panel.

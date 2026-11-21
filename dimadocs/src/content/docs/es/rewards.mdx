@@ -1,104 +1,101 @@
 ---
 title: Recompensas del canal
-description: Crea recompensas de puntos del canal de Twitch desde DomDimaBot y define el mensaje, sonido o acción de voz que se ejecuta cuando un espectador la canjea.
+description: Crea recompensas de puntos de canal de Twitch desde DomDimaBot y define el mensaje, trigger de sonido o voz TTS que se activa con cada canje.
 sidebar:
   order: 4
 ---
 
-Una recompensa del canal es una recompensa de puntos del canal de Twitch que tus espectadores canjean con sus puntos. DomDimaBot la crea por ti, escucha cada canje y ejecuta el mensaje que escribiste para ella. Úsala para enviar un mensaje al chat, reproducir un [disparador](/es/triggers/) como un sonido o una alerta, o leer en voz alta lo que escribió el espectador con [TTS](/es/tts/).
+Las recompensas del canal permiten que tus espectadores gasten sus puntos de canal de Twitch para activar acciones en tu stream. DomDimaBot crea la recompensa en Twitch por ti, escucha cada canje y ejecuta el mensaje o acción que configuraste: mandar una línea al chat, disparar un [trigger](/es/triggers/) o leer en voz alta lo que escribió el espectador con [TTS](/es/tts/).
 
-**Quién puede hacerlo:** el propietario del canal, o un administrador con `rewards:manage`. Los administradores con `rewards:view` pueden ver la lista, pero no cambiarla.
-
-**Necesita acceso completo:** las recompensas de puntos del canal funcionan cuando activas el bot. Mientras tanto, **Módulos → Canjes** está desactivada y muestra un aviso **Necesita acceso completo** con un botón **Activar bot**. Consulta [Primeros pasos](/es/getting-started/).
-
-**Planes:** crear y administrar recompensas, sus límites y pausarlas funciona en todos los planes. Subir el precio después de cada canje requiere un plan Premium o Pro.
-
-**Elegibilidad en Twitch:** los puntos del canal son una función de Twitch, y Twitch decide quién puede usarlas. DomDimaBot no verifica la elegibilidad por su cuenta. Si Twitch rechaza crear la recompensa, la creación falla.
+- **Quién puede hacerlo:** el dueño del canal o un administrador con `rewards:manage`. Quienes solo tienen `rewards:view` pueden ver la lista sin editarla.
+- **Necesita acceso completo:** las recompensas de puntos de canal funcionan en cuanto activas el bot. Mientras tanto, **Módulos → Canjes** aparece desactivada con el aviso **Necesita acceso completo** y el botón **Activar bot**. Consulta [Primeros pasos](/es/getting-started/).
+- **Planes:** crear recompensas, poner límites y pausarlas está disponible en todos los planes. Subir el precio después de cada canje requiere Premium o Pro.
+- **Elegibilidad en Twitch:** Twitch decide qué canales tienen acceso a puntos de canal. DomDimaBot no revisa esa elegibilidad por su cuenta, así que si Twitch rechaza la solicitud, la creación fallará.
 
 ## Crear una recompensa
 
 1. Ve a **Módulos → Canjes** y haz clic en **Nueva recompensa**.
-2. En **La recompensa que ven tus espectadores**, define el nombre, el precio, el color y la descripción.
-3. En **Cuando alguien la canjea**, escribe el **Mensaje en el chat** y define las demás opciones.
-4. Opcional: en **Límites**, elige cada cuánto se puede canjear. Consulta [Límites](#límites).
-5. Opcional: en **Precio que sube**, define un aumento de precio (Premium y Pro).
-6. Haz clic en **Crear recompensa**. DomDimaBot crea la recompensa en Twitch y empieza a escuchar los canjes.
+2. En **La recompensa que ven tus espectadores**, captura el nombre, el precio, el color y la descripción.
+3. En **Cuando alguien la canjea**, escribe el **Mensaje en el chat** y ajusta el resto de opciones.
+4. Opcional: define topes o tiempos de espera en **Límites** (consulta [Límites](#límites)).
+5. Opcional: configura aumentos de costo en **Precio que sube** (Premium y Pro).
+6. Haz clic en **Crear recompensa**. DomDimaBot la crea en Twitch y empieza a escuchar los canjes de inmediato.
 
 [![Formulario de creación de recompensa con nombre, precio en puntos, color, descripción y mensaje de canje.](/guides/alerts/rewards-es.png)](/guides/alerts/rewards-es.png)
 
-*Formulario de nueva recompensa en Canjes. Datos de ejemplo de DemoStreamer; no se envía ninguna recompensa.*
+*Ejemplo del formulario de nueva recompensa en Canjes con datos de muestra de DemoStreamer.*
 
 ### Campos de la recompensa
 
-| Campo | Límite | Qué hace |
+| Campo | Límite | Qué controla |
 |---|---|---|
-| **Nombre** | 45 caracteres | El título que ven los espectadores en el menú de puntos del canal. |
-| **Precio (puntos de canal)** | 1 o más | Cuántos puntos paga el espectador. |
-| **Color** | Color hexadecimal | El color de fondo de la recompensa en Twitch. |
-| **Descripción en Twitch** | 200 caracteres | El texto debajo de la recompensa en Twitch. |
-| **Mensaje en el chat** | 500 caracteres | Lo que ocurre cuando alguien la canjea. Consulta [Qué pasa al canjear](#qué-pasa-al-canjear). Déjalo vacío para no hacer nada. |
-| **El espectador debe escribir algo** | Activado o desactivado | Twitch le pide al espectador un texto. Pon `&t` en el mensaje para usarlo. |
-| **Saltar la cola de solicitudes** | Activado o desactivado | En **Más opciones**. Marca los canjes como completados de inmediato. Déjalo desactivado si revisas los canjes en la cola de Twitch. |
+| **Nombre** | 45 caracteres | Título que ven tus espectadores en el menú de puntos de canal. |
+| **Precio (puntos de canal)** | 1 o más | Costo en puntos por cada canje. |
+| **Color** | Color hexadecimal | Color de fondo de la recompensa en Twitch. |
+| **Descripción en Twitch** | 200 caracteres | Texto breve que aparece debajo de la recompensa en Twitch. |
+| **Mensaje en el chat** | 500 caracteres | Mensaje o comando AST que se ejecuta al canjear (ver [Qué pasa al canjear](#qué-pasa-al-canjear)). Déjalo vacío para no hacer nada. |
+| **El espectador debe escribir algo** | Activado o desactivado | Hace que Twitch pida texto al espectador; úsalo con `&t` en tu mensaje. |
+| **Saltar la cola de solicitudes** | Activado o desactivado | Está dentro de **Más opciones**. Marca los canjes como completados al instante; déjalo apagado si prefieres revisarlos en la cola de Twitch. |
 
-Los límites tienen su propio paso. Consulta [Límites](#límites).
+Los límites y tiempos de espera tienen su propio paso: revisa [Límites](#límites).
 
 ## Qué pasa al canjear
 
-Cuando un espectador canjea una recompensa, DomDimaBot:
+Cada vez que un espectador canjea una recompensa, DomDimaBot hace tres cosas:
 
-1. Lee tu **Mensaje en el chat** y completa el nombre del espectador, el nombre de la recompensa y el texto que escribió.
-2. Envía el resultado al chat, si el chat está habilitado y el resultado no está vacío.
-3. Ejecuta los comandos que haya en el mensaje, como `$(trigger.send ...)` o `$(tts ...)`. Se ejecutan aunque el chat esté apagado.
+1. Toma tu **Mensaje en el chat** y sustituye el nombre del espectador, el nombre de la recompensa y cualquier texto que haya escrito.
+2. Publica el resultado en el chat de Twitch, siempre que el chat esté encendido y el texto no quede vacío.
+3. Ejecuta los comandos AST que incluyas, como `$(trigger.send ...)` o `$(tts ...)`. Estos corren incluso si el chat está apagado.
 
-Algunos mensajes útiles:
+Algunos ejemplos prácticos:
 
-| Mensaje en el chat | Qué pasa |
+| Mensaje en el chat | Resultado |
 |---|---|
-| `$(user) acaba de hacerme tomar agua 💧` | Envía esa línea al chat con el nombre del espectador. |
-| `$(trigger.send airhorn)` | Reproduce el disparador llamado `airhorn`. La fuente de navegador de OBS de ese disparador debe estar conectada. |
-| `$(tts &t)` con **El espectador debe escribir algo** activado | Lee en voz alta lo que escribió el espectador, con tu voz TTS predeterminada. |
-| `$(user) dice: &t` | Envía al chat el texto que escribió el espectador. |
+| `$(user) acaba de hacerme tomar agua 💧` | Manda esa frase al chat con el nombre de quien canjeó. |
+| `$(trigger.send airhorn)` | Dispara el trigger `airhorn` (la fuente de navegador de OBS para Triggers debe estar conectada). |
+| `$(tts &t)` con **El espectador debe escribir algo** activado | Lee en voz alta el texto del espectador con tu voz TTS predeterminada. |
+| `$(user) dice: &t` | Publica en el chat lo que escribió el espectador. |
 
-Datos que se completan automáticamente:
+Variables y funciones útiles:
 
-- `$(user)`: el espectador que canjeó.
-- `&t`: el texto que escribió el espectador. Queda vacío si **El espectador debe escribir algo** está desactivado.
-- `$(tts ...)`: lee en voz alta. Consulta [Texto a voz](/es/tts/).
-- `$(trigger.send nombre)`: reproduce un disparador por su nombre.
+- `$(user)`: nombre del espectador que hizo el canje.
+- `&t`: texto que escribió el espectador (queda vacío si **El espectador debe escribir algo** está apagado).
+- `$(tts ...)`: lee texto en voz alta (consulta [Texto a voz](/es/tts/)).
+- `$(trigger.send nombre)`: reproduce un trigger por su nombre.
 
-Un disparador también puede crear su propia recompensa de puntos del canal. El mensaje de esa recompensa es `$(trigger.send <nombre del disparador>)`. En esta página, esa recompensa muestra **Reproduce** seguido del nombre del disparador. Puedes crearlas desde la página de [Disparadores](/es/triggers/).
+También puedes crear una recompensa directo desde [Triggers](/es/triggers/). Esas recompensas usan `$(trigger.send <nombre del disparador>)` como mensaje y aparecen aquí con la etiqueta **Reproduce** seguida del nombre del trigger.
 
 ## Límites
 
-El paso **Límites** controla cada cuánto se puede canjear una recompensa. Cada límite tiene un interruptor. Actívalo y toca una opción rápida o escribe un número. El recuadro de arriba resume tus límites en una frase, por ejemplo "Cada espectador puede canjearla hasta 2× por stream. Tras cada canje, todos esperan 5 min."
+El paso **Límites** te ayuda a controlar el ritmo de canjes y evitar spam. Cada límite tiene su propio interruptor: préndelo y elige una opción rápida o escribe tu número. El cuadro superior resume tu configuración en una sola frase, por ejemplo: `"Cada espectador puede canjearla hasta 2× por stream. Tras cada canje, todos esperan 5 min."`
 
-| Límite | Qué hace |
+| Límite | Qué controla |
 |---|---|
-| **Por espectador, en cada stream** | Cuántas veces puede canjearla un mismo espectador durante un stream. Opciones rápidas: 1×, 2×, 3×, 5×. |
-| **Por stream, entre todos** | Cuántos canjes tiene todo el chat por stream. Cuando se acaban, la recompensa muestra **Agotada en este stream** hasta tu próximo stream. Opciones rápidas: 5×, 10×, 25×, 50×. |
-| **Enfriamiento tras cada canje** | El **enfriamiento global** de Twitch. Cuando alguien la canjea, nadie puede volver a canjearla hasta que termine la espera. Elige segundos, minutos, horas o días, de 1 segundo a 7 días. |
+| **Por espectador, en cada stream** | Cuántas veces puede canjearla la misma persona durante un stream. Opciones rápidas: 1×, 2×, 3×, 5×. |
+| **Por stream, entre todos** | Total de canjes para todo tu chat en un mismo stream. Al agotarse, aparece como **Agotada en este stream** hasta tu próximo stream. Opciones rápidas: 5×, 10×, 25×, 50×. |
+| **Enfriamiento tras cada canje** | El **enfriamiento global** de Twitch. Después de cualquier canje, nadie más puede usar la recompensa hasta que termine la espera: elige segundos, minutos, horas o días, de 1 segundo a 7 días. |
 
-El número por espectador no puede ser mayor que el número por stream, porque nunca se aplicaría. El formulario te pide corregirlo antes de guardar.
+El tope por espectador no puede ser mayor que el tope por stream (nunca llegaría a cumplirse); el formulario te pedirá ajustarlo antes de guardar.
 
-Twitch solo muestra a los espectadores enfriamientos de 1 minuto o más. Uno más corto funciona igual, pero los espectadores no ven la cuenta atrás.
+Toma en cuenta que Twitch solo muestra a los espectadores enfriamientos de 1 minuto o más. Si pones uno más corto funciona igual, solo que el chat no verá cuenta regresiva.
 
-Estos límites los aplica y los guarda Twitch, no DomDimaBot. DomDimaBot los lee de Twitch cada vez que abres la página. Si no se puede cargar la copia de Twitch, el paso **Límites** queda bloqueado y al guardar tus límites no cambian.
+Estos límites los guarda y aplica Twitch, no DomDimaBot, y el panel los consulta cada vez que abres la página. Si no se logra cargar la copia de Twitch, el paso **Límites** queda bloqueado para que al guardar no se pierda tu configuración actual.
 
-Estos ajustes se envían a Twitch: precio, nombre, descripción, color, la opción de texto del espectador, la opción de saltar la cola, los límites, la pausa y si la recompensa está visible. El mensaje en el chat lo guarda DomDimaBot y se usa cuando llega un canje.
+A Twitch se envían: precio, nombre, descripción, color, si el espectador debe escribir texto, la opción de saltar la cola, límites, pausa y visibilidad. El mensaje en el chat se guarda en DomDimaBot y se ejecuta cada vez que llega un canje.
 
-## Desactivar, editar o eliminar
+## Ocultar, pausar, editar o eliminar
 
-- Para ocultar una recompensa a los espectadores sin borrarla, desactiva **Visible para los espectadores** en la página de [Canjes](/es/redemptions/).
-- Para dejarla en el menú pero detener los canjes un rato, usa el botón de pausa. Consulta [Pausar recompensas](/es/redemptions/#pausar-recompensas).
-- Para cambiar una recompensa, haz clic en **Editar**, cambia los ajustes y haz clic en **Guardar cambios**.
-- Para eliminar una recompensa, haz clic en el ícono de la papelera. La recompensa desaparece de Twitch de inmediato. Si había un disparador vinculado, el disparador se conserva, pero los espectadores ya no pueden reproducirlo con puntos.
+- **Ocultar sin borrar:** apaga **Visible para los espectadores** en la página de [Canjes](/es/redemptions/).
+- **Pausar un rato:** déjala visible en el menú pero bloquea nuevos canjes; consulta [Pausar recompensas](/es/redemptions/#pausar-recompensas).
+- **Editar:** haz clic en **Editar**, ajusta los campos y guarda con **Guardar cambios**.
+- **Eliminar:** haz clic en el ícono de la papelera para quitarla de Twitch al instante. Si tenía un trigger vinculado, el trigger se queda intacto, aunque ya no podrá activarse con puntos.
 
 ## Subidas de precio (Premium y Pro)
 
-Las subidas de precio hacen que una recompensa cueste más después de cada canje. Así se frena el spam en recompensas populares.
+Aumentar el precio después de cada canje sirve para frenar el spam en recompensas muy pedidas sin tener que desactivarlas.
 
-- **Subir el precio en (puntos):** la cantidad que se suma después de cada canje. `0` mantiene el precio fijo. El formulario muestra los primeros precios, por ejemplo 500 → 550 → 600.
-- **Precio al que vuelve:** el precio original. Aparece al editar una recompensa.
-- **Volver al precio inicial cuando termine mi stream:** cuando termina tu stream, el precio vuelve al original. Solo aplica en planes de pago.
+- **Subir el precio en (puntos):** cuántos puntos se suman tras cada canje (`0` mantiene el precio fijo). El formulario te enseña los primeros saltos, como 500 → 550 → 600.
+- **Precio al que vuelve:** el precio base original (se muestra al editar la recompensa).
+- **Volver al precio inicial cuando termine mi stream:** regresa el precio al valor original automáticamente al terminar el stream (solo planes de pago).
 
-En el plan Free estos campos están bloqueados.
+En el plan Gratis estos campos permanecen bloqueados.

@@ -1,71 +1,71 @@
 ---
 title: AST Syntax & Data
-description: "AST syntax reference: expression prefixes, variables and storage, arguments, escaping, arrays, operators, conditionals, loops, delete, command references, and timers."
+description: "Complete AST syntax reference covering prefixes, variable storage, chat arguments, escaping, arrays, operators, conditionals, loops, deletes, command references, and timers."
 sidebar:
   order: 1
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-This page is the reference for writing AST commands. New to AST? Read the [AST overview](/commands/advanced/) first.
+Use this page as your syntax lookup when writing AST commands. If you're just getting started with AST, read the [AST overview](/commands/advanced/) first.
 
 ## How a message is read
 
-Only parts that start with a prefix are run. Everything else is copied exactly as typed, including quotes, punctuation, and emoticons.
+The parser only evaluates chunks that begin with an AST prefix. Everything outside a prefix is sent to chat verbatim, including quotation marks, punctuation, and emoticons.
 
 ```bash
 Hi $(user)! Welcome to "the stream" :)
 → Hi Carlos! Welcome to "the stream" :)
 ```
 
-Inside a prefix, the rules are different:
+Once you enter a prefix, different parsing rules kick in:
 
-- A prefix runs until its matching `)`.
-- Double quotes, `${ }`, and `%[ ]` arrays only work **inside** a prefix.
+- Each prefix stays open until its matching closing `)`.
+- Double quotes, `${ }` interpolation, and `%[ ]` literal arrays only work **inside** a prefix.
 
 <Aside type="caution">
-Writing `"$(user) has 2 wins!"` prints the quote marks too. Write `$(user) has 2 wins!` instead.
+Writing `"$(user) has 2 wins!"` outputs the quote marks literally. Write `$(user) has 2 wins!` without surrounding quotes instead.
 </Aside>
 
 ## Core prefixes
 
-The parser understands 6 prefixes:
+The AST parser recognizes 6 prefixes:
 
 | Prefix | Syntax | Purpose | Example |
 |--------|--------|---------|---------|
 | ``$( `` | `$(funcName arg1 arg2)` | Call a function | `$(random 10)` (a number from 0 to 9) |
 | ``%( `` | `%(name)` or `%(name value)` | Read or write a variable | `%(wins)`, `%(wins 5)` |
-| ``%del( `` | `%del(name)` | Delete a variable or list item | `%del(wins)` |
-| ``*( `` | `*(condition ? yes : no)` | Compute logic or math, or run a loop | `*(5 > 3 ? "yes" : "no")` |
-| ``^( `` | `^(name)` | Check whether something exists | `^(#wins)` |
-| ``#( `` | `#(commandName args...)` | Run another command | `#(othercmd arg1)` |
+| ``%del( `` | `%del(name)` | Delete a variable or a list entry | `%del(wins)` |
+| ``*( `` | `*(condition ? yes : no)` | Run math, logic, or a loop | `*(5 > 3 ? "yes" : "no")` |
+| ``^( `` | `^(name)` | Check if a variable or slot exists | `^(#wins)` |
+| ``#( `` | `#(commandName args...)` | Trigger another command | `#(othercmd arg1)` |
 
 ## Variables and storage
 
-You create variables yourself. The prefix you put before the name decides how long the value lasts.
+Variables only exist once you create them, and the prefix in front of a variable's name controls where it's stored and how long it survives.
 
 | Prefix | Storage | How long it lasts | Plan | Example |
 |--------|---------|-------------------|------|---------|
-| none | Memory | Only during the current run | Free | `%(temp)` |
+| none | Memory | Only for the current command run | Free | `%(temp)` |
 | `#` | Cache | 24 hours after the last write | Free | `%(#wins)` |
 | `##` | Cache, per viewer | 24 hours after the last write | Free | `%(##chips)` |
 | `*` | Database | Permanent | Premium / Pro | `%(*wins)` |
 | `**` | Database, per viewer | Permanent | Premium / Pro | `%(**rank)` |
 
-The plan is the streamer's plan, not the viewer's.
+Storage eligibility follows the streamer's plan, not the viewer's.
 
 ### Important behavior
 
-1. Every write to a `#` or `##` variable starts a new 24-hour timer. Reading a value does not extend it.
-2. A variable that has expired, or was never set, reads as **blank**, not `0`.
-3. Assignment overwrites. `%(#wins 1)` sets the value to `1`. It does not add 1.
-4. On Free, writes to `*` and `**` variables are ignored without an error.
+1. Writing to a `#` or `##` variable resets its 24-hour clock. Simply reading it does not refresh the timer.
+2. Reading an expired or never-set variable returns **blank**, not `0`.
+3. Writing always overwrites the existing value: `%(#wins 1)` sets the value to `1` instead of adding 1.
+4. On Free, writes to `*` and `**` variables are silently ignored with no error message.
 
 ```bash
 %(#wins 1)
 ```
 
-The example above **sets** the value to `1`. It does not add 1.
+The snippet above **sets** the value to `1`—it does not increment it by 1.
 
 ### Correct increment pattern
 
@@ -75,7 +75,7 @@ The example above **sets** the value to `1`. It does not add 1.
 
 ### Per-viewer variables
 
-`##` and `**` variables belong to a viewer. Without a selector they use the viewer who ran the command. To use another viewer, put their login name in parentheses after the name. A leading `@` is optional.
+`##` and `**` variables store a separate value for each viewer. Without a selector, they target whoever ran the command. To read or write another viewer's value, pass their login in parentheses right after the variable name (an optional leading `@` is accepted).
 
 ```bash
 %(##rank)
@@ -86,19 +86,19 @@ The example above **sets** the value to `1`. It does not add 1.
 
 ## Arguments
 
-When a viewer runs a command, their words are available as placeholders. Word 1 is the first word after the command name.
+Words typed by a viewer after the command name are exposed through placeholders, starting at word 1 right after the command.
 
 | Placeholder | Meaning | Example |
 |-------------|---------|---------|
 | `&p1`, `&p2`, `&p3`... | Word number 1, 2, 3... | `&p1` = first word |
-| `&t` | Everything from the last numbered word onward | `&t` = the rest of the message |
+| `&t` | Everything after the highest numbered word | `&t` = the rest of the message |
 
 ### Rules
 
-- A word that was not typed becomes blank.
-- `&t` takes the words after the highest `&pN` that appears before it.
-- You may reuse a `&pN` after `&t`, but a **new** `&pN` after `&t` is an error: `[Parser error: cannot create new &pN after &t]`.
-- In chat commands, what a viewer types is plain text. It cannot run AST code.
+- Any missing word resolves to blank text.
+- `&t` captures everything following the highest `&pN` used earlier in the template.
+- Reusing an already-used `&pN` after `&t` is allowed, but introducing a **new** `&pN` after `&t` fails with `[Parser error: cannot create new &pN after &t]`.
+- Viewer input in chat commands is always treated as plain text and can never execute AST code.
 
 ### Examples
 
@@ -121,34 +121,34 @@ Message: &t &p1
 
 ## Text in quotes
 
-Inside a prefix, double quotes make text. Use `${ }` to put a value inside that text.
+Inside any prefix, double quotes group text into a single string argument. Wrap expressions in `${ }` to interpolate values inside quoted text.
 
 ```bash
 %(greeting "Hello ${$(user)}!")%(greeting)
 → Hello Carlos!
 ```
 
-Inside `${ }` you can put any expression, such as `${%(#wins)}`. To include a quote mark inside quoted text, write `\"`.
+Any valid AST expression works inside `${ }`, such as `${%(#wins)}`. To put a literal double quote inside a quoted string, escape it as `\"`.
 
 ## Escaping
 
-There are three ways to keep special characters as plain text.
+When you need special characters treated as ordinary text inside a prefix, you have three options:
 
-1. **Balanced pairs work.** A `(` that has a matching `)` inside a prefix stays as text.
+1. **Balanced pairs work.** Any `(` matched with a `)` inside a prefix stays literal text.
 
    ```bash
    $(upper score (5-3))
    → SCORE ( 5 - 3 )
    ```
 
-2. **Quotes protect text.** Anything inside quotes is kept, including unbalanced characters.
+2. **Quotes protect text.** Everything wrapped in double quotes is preserved as text, even unbalanced symbols.
 
    ```bash
    $(upper "quoted :) here")
    → QUOTED :) HERE
    ```
 
-3. **A backslash protects one character.** Use `\(` `\)` `\[` `\]` `\{` `\}` `\;` `\?` `\:` and `\\`.
+3. **A backslash protects one character.** Escape individual characters with `\(` `\)` `\[` `\]` `\{` `\}` `\;` `\?` `\:` and `\\`.
 
    ```bash
    $(upper hello \:\))
@@ -158,10 +158,10 @@ There are three ways to keep special characters as plain text.
    → :)
    ```
 
-To show a prefix as text, put a backslash before its `$`, `%`, `*`, `#`, or `^`. For example, `\$(user)` prints `$(user)`, and `100\%` prints `100%`.
+To print an AST prefix literally without triggering evaluation, put a backslash before its `$`, `%`, `*`, `#`, or `^`—for example, `\$(user)` prints `$(user)` and `100\%` prints `100%`.
 
 <Aside type="tip">
-Emoticons like `:)` or `;)` are only a problem **inside** a prefix, where the `)` can close it early. Outside a prefix they print as typed. Inside one, escape them (`\:\)`), or wrap the text in quotes:
+Emoticons like `:)` or `;)` only cause trouble **inside** a prefix, where their `)` can close the expression prematurely. Outside a prefix they print untouched; inside one, escape them (`\:\)`) or wrap the text in double quotes:
 
 ```bash
 $(upper hello :) and bye)
@@ -171,7 +171,7 @@ $(upper hello :) and bye)
 
 ## Arrays
 
-A list stores several values. A list can be read, changed, and counted.
+Lists let a variable hold multiple items that you can read, update, remove, and count.
 
 ### Adding and reading lists
 
@@ -181,11 +181,11 @@ A list stores several values. A list can be read, changed, and counted.
 → ["extra"]
 ```
 
-Reading a whole list prints it as JSON, such as `["a","b"]`.
+Reading the whole list prints it as JSON, such as `["a","b"]`.
 
 ### Literal lists
 
-A literal list writes its values inline. It only works inside a prefix. Use `[]` to add its items to a list. A plain assignment stores the items as one comma-separated text value, not as a list.
+Literal lists let you write items inline inside a prefix. Assign them with `[]` to append their items to a list variable—a plain assignment without `[]` stores the items as one comma-separated string rather than a list.
 
 ```bash
 %(colors[] %[red, green, blue]) %(colors)
@@ -199,16 +199,16 @@ A literal list writes its values inline. It only works inside a prefix. Use `[]`
 
 | Syntax | Meaning | Example |
 |--------|---------|---------|
-| `%(arr[0])` | Item by position, starting at 0 | `%(items[0])` |
-| `%(arr[-1])` | Item counted from the end | `%(items[-1])` = last item |
-| `%(arr[random])` | Random item | `%(items[random])` |
-| `%(arr[].length)` | Number of items | `%(items[].length)` |
-| `%(arr[] value)` | Add an item at the end | `%(items[] extra)` |
-| `%(arr[2] value)` | Replace the item at a position | `%(items[2] updated)` |
-| `%del(arr[1])` | Remove the item at a position | `%del(items[1])` |
-| `%del(arr[])` | Clear the whole list | `%del(items[])` |
+| `%(arr[0])` | Item at an index, starting from 0 | `%(items[0])` |
+| `%(arr[-1])` | Item counted backward from the end | `%(items[-1])` = last item |
+| `%(arr[random])` | Random item from the list | `%(items[random])` |
+| `%(arr[].length)` | Total number of items | `%(items[].length)` |
+| `%(arr[] value)` | Append a new item to the end | `%(items[] extra)` |
+| `%(arr[2] value)` | Overwrite the item at a specific index | `%(items[2] updated)` |
+| `%del(arr[1])` | Delete the item at a specific index | `%del(items[1])` |
+| `%del(arr[])` | Empty the entire list | `%del(items[])` |
 
-A position that does not exist reads as blank. Replacing a position that does not exist does nothing.
+Reading an out-of-range index returns blank, and trying to overwrite an index that doesn't exist does nothing.
 
 ### Examples
 
@@ -225,17 +225,17 @@ A position that does not exist reads as blank. Replacing a position that does no
 
 ### Comparison
 
-Two numbers compare as numbers. Other values compare as text. Results are `true` or `false`.
+When both sides are numbers, they compare numerically; otherwise they compare as text. Every comparison evaluates to `true` or `false`.
 
 | Operator | Meaning | Example |
 |----------|---------|---------|
-| `==` or `=` | Equal. Text ignores capital letters. | `%(wins) == 5` |
-| `!=` or `<>` | Not equal. Text ignores capital letters. | `%(status) != "offline"` |
+| `==` or `=` | Equal (text comparison ignores case) | `%(wins) == 5` |
+| `!=` or `<>` | Not equal (text comparison ignores case) | `%(status) != "offline"` |
 | `>` | Greater than | `%(level) > 3` |
 | `<` | Less than | `%(age) < 18` |
 | `>=` | Greater than or equal | `%(wins) >= 10` |
 | `<=` | Less than or equal | `%(wins) <= 5` |
-| `~=` | Contains the text, ignoring capital letters | `%(tags) ~= "gaming"` |
+| `~=` | Contains substring, ignoring case | `%(tags) ~= "gaming"` |
 
 ### Arithmetic
 
@@ -247,9 +247,9 @@ Two numbers compare as numbers. Other values compare as text. Results are `true`
 | `/` | Divide | `*(%(total) / 2)` |
 | `%` | Remainder | `*(%(count) % 10)` |
 
-- Dividing or taking a remainder by `0` gives `0`. It does not show an error.
-- Arithmetic reads a leading number from text (for example, `5abc` counts as `5`); text with no leading number counts as `0`. Comparisons use a stricter whole-value numeric check.
-- Results are rounded to 6 decimal places.
+- Dividing or taking a remainder by `0` evaluates to `0` instead of throwing an error.
+- Math operators read any leading number from text (so `5abc` counts as `5`, while text with no leading number counts as `0`). Comparisons require the entire value to be numeric.
+- Numeric results are rounded to 6 decimal places.
 
 ### Unary operators
 
@@ -260,7 +260,7 @@ Two numbers compare as numbers. Other values compare as text. Results are `true`
 
 ### Loop-variable assignment operators
 
-These only work on loop variables such as `#i`. See [Loops](#loops).
+These operators work exclusively on loop variables such as `#i`. See [Loops](#loops).
 
 | Operator | Meaning |
 |----------|---------|
@@ -275,7 +275,7 @@ These only work on loop variables such as `#i`. See [Loops](#loops).
 
 ## Conditionals
 
-Use a ternary expression to choose between two values:
+Use a ternary inside `*(...)` to pick between two outcomes:
 
 ```bash
 *(condition ? trueValue : falseValue)
@@ -283,11 +283,11 @@ Use a ternary expression to choose between two values:
 *(%(islive) == 1 ? "Stream is live!" : "Stream is offline")
 ```
 
-A condition is false when its value is empty, `0`, or `false`. Any other value is true.
+A condition evaluates as false if its value is empty, `0`, or `false`. Everything else counts as true.
 
 ## Loops
 
-Inside a loop, write the loop variable without `%( )`, like `#i`. `%(#i)` reads a cache variable named `i`, not the loop variable.
+Reference a loop variable directly without `%( )`, such as `#i`. Writing `%(#i)` looks up a cache variable named `i` instead of the loop counter.
 
 ### Range loop
 
@@ -303,14 +303,14 @@ Inside a loop, write the loop variable without `%( )`, like `#i`. `%(#i)` reads 
 → ["a","b"]
 ```
 
-You can also loop over a literal list: `*(for #c in %[red, green] { ... })`.
+Foreach loops also accept literal lists directly: `*(for #c in %[red, green] { ... })`.
 
 ### Loop control
 
 | Function | Purpose |
 |----------|---------|
-| `$(break)` | Exit the loop immediately |
-| `$(continue)` | Skip the rest of this pass and go to the next |
+| `$(break)` | Stop the loop immediately |
+| `$(continue)` | Skip the rest of the current pass and move to the next |
 
 ```bash
 *(for #i = 0; #i < 4; #i++ { *(#i == 2 ? $(continue) : "") %(o[] #i) }) %(o[])
@@ -325,7 +325,7 @@ You can also loop over a literal list: `*(for #c in %[red, green] { ... })`.
 | Premium | 3 | 50 |
 | Pro | 4 | 100 |
 
-A loop nested deeper than the limit does nothing. A loop stops after its maximum number of passes.
+Any loop nested deeper than your plan's limit is skipped, and loops stop once they hit their pass cap.
 
 ### Loop example
 
@@ -336,7 +336,7 @@ A loop nested deeper than the limit does nothing. A loop stops after its maximum
 
 ## Delete
 
-`%del(...)` removes a variable or part of one. It prints nothing.
+`%del(...)` removes a variable or clears part of a list without outputting text.
 
 ```bash
 %(list[] a) %(list[] b) %(list[] c) %del(list[1]) %(list[])
@@ -345,11 +345,11 @@ A loop nested deeper than the limit does nothing. A loop stops after its maximum
 %del(wins)
 ```
 
-`%del(name)` removes the variable and any list stored in it. `%del(name[0])` removes one item. `%del(name[])` clears the list. Per-viewer variables accept a selector too: `%del(##rank(&p1))`.
+`%del(name)` deletes the variable along with any list stored in it, `%del(name[0])` removes a single index, and `%del(name[])` clears every entry in the list. Per-viewer variables support selectors here as well: `%del(##rank(&p1))`.
 
 ## Exists checks
 
-Use `^()` to check whether something exists. It returns `true` or `false`.
+Check whether a variable or list entry exists with `^()`, which returns `true` or `false`.
 
 ```bash
 ^(#wins)
@@ -358,41 +358,41 @@ Use `^()` to check whether something exists. It returns `true` or `false`.
 ```
 
 <Aside type="tip">
-If you are writing a command that stores state, `^()` is often the cleanest way to decide between “initialize” and “update”.
+When a command tracks saved state, `^()` is usually the cleanest way to branch between “initialize” and “update”.
 </Aside>
 
 ## Command references
 
-You can run one command from inside another:
+Trigger another custom command from inside your reply with `#(...)`:
 
 ```bash
 #(othercmd arg1 arg2)
 ```
 
-The words after the command name become its argument. The reference prints nothing in your message.
+Any words after the command name are passed along as its arguments. The reference itself outputs nothing in the outer message.
 
 ### Rules
 
-- Commands can call other commands up to 5 levels deep.
-- A command cannot appear twice in the same chain. Cycles are blocked.
-- Up to 50 references can run for one message.
-- Your message is sent first. Sibling references run in the order you wrote them; each one's nested references finish before the next sibling runs.
-- Each referenced command sends its own reply. Its reply is not parsed again.
-- A referenced command that cannot run is skipped, for example because it is on cooldown or disabled.
+- Command references can nest up to 5 levels deep.
+- A command cannot appear twice in the same call chain, blocking infinite loops.
+- One message can trigger up to 50 total references across all levels.
+- The outer message posts first. Sibling references then execute in written order, with each reference's nested calls finishing before moving to the next sibling.
+- Every referenced command posts its own chat message, and its output is not re-parsed as AST.
+- If a referenced command can't run—for instance, because it's disabled or on cooldown—it is simply skipped.
 
 ## Scheduled timers
 
-`$(timer seconds message_and_actions)` schedules its body to run later. The call returns immediately, and the body runs when the timer fires.
+`$(timer seconds message_and_actions)` schedules its body to run after a delay. The command itself finishes immediately, and the scheduled body runs once the timer fires.
 
 ```bash
 $(timer 300 "Five minutes are up!" $(trigger.send airhorn))
 ```
 
-- The delay must be from `1` to `604800` seconds (seven days).
-- Timers work only in Twitch channels.
-- Each call creates a separate timer. A timer runs at most once.
-- A saved timer can survive a bot restart. If the bot is offline when it is due, it can still run within a 10-minute grace period; at or after that limit it expires. A crash after the timer is claimed can lose its action, so execution is not guaranteed.
-- Timers can be nested up to five levels.
-- A channel can have at most 100 pending timers. Scheduling can also fail at the shared 10,000-timer limit, if the saved job exceeds 64 KiB, or if cache storage fails; the message shows `timer: could not schedule timer`.
+- Delays must fall between `1` and `604800` seconds (seven days).
+- Scheduled timers are only available in Twitch channels.
+- Every call creates an independent timer that runs at most once.
+- Saved timers survive bot restarts. If the bot is offline when a timer is due, it still runs as long as it is within a 10-minute grace period; at or past 10 minutes late, it expires. A crash right after a timer is claimed can lose the action, so execution is not guaranteed.
+- Timers can schedule other timers up to five levels deep.
+- Each channel can hold up to 100 pending timers at once. Scheduling can also fail at the shared 10,000-timer cap, if the saved job exceeds 64 KiB, or if cache storage fails, returning `timer: could not schedule timer`.
 
-Errors from a timer appear as text starting with `timer:`, such as `timer: seconds must be between 1 and 604800`.
+Timer errors print inline starting with `timer:`, such as `timer: seconds must be between 1 and 604800`.

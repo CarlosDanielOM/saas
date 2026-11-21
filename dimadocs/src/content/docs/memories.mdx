@@ -1,91 +1,91 @@
 ---
 title: Memories
-description: Review, approve, edit, and delete what DomDimaBot remembers about your channel and viewers.
+description: Review, approve, edit, archive, or delete the notes DomDimaBot learns about your channel and viewers.
 sidebar:
   order: 7
 ---
 
 import { Steps } from '@astrojs/starlight/components';
 
-The **Memories** page is where you review what DomDimaBot has learned about your channel and viewers. You approve or deny what it proposes, and you edit or delete anything that is wrong. It is available on **Free, Premium, and Pro**.
+The **Memories** page lets you inspect and curate everything DomDimaBot picks up about your channel and regulars. Approve what's accurate, deny what isn't, and tweak or wipe anything that shouldn't stick around. Available on **Free, Premium, and Pro**.
 
-Viewing the page needs the `memories:view` permission. Approving, editing, archiving, or deleting needs `memories:manage`. The channel owner has both.
+Viewing requires `memories:view`; approving, editing, archiving, or deleting requires `memories:manage`. The channel owner holds both permissions.
 
-## Open the page
+## Review your queue
 
 <Steps>
 
-1. Sign in and choose your channel.
-2. Open **Modules → Memories**.
-3. Use the filters to show **Needs Review** first.
-4. Approve or deny each memory you review.
+1. Sign in and select your channel.
+2. Go to **Modules → Memories**.
+3. Filter by **Needs review** to surface pending items first.
+4. Approve or deny each proposal.
 
 </Steps>
 
-## What a memory is
+## What a memory contains
 
-A memory is a short, structured note the bot may use as context. It is not a searchable copy of your chat. Each memory has:
+Think of a memory as a brief, structured note the bot pulls for context—not a full searchable chat log. Every entry stores:
 
-- **Kind**: what sort of note it is.
-- **Care level**: how personal it is, from **Low Risk** to **High Risk**.
-- **Subject**: the whole channel, or one viewer.
-- **Summary and content**: a short version and the full note.
-- **Evidence**: where it came from, such as a chat excerpt, the username, user ID, message ID, and time.
+- **Kind**: what category of note it is.
+- **Care level**: how personal the detail is, ranging from **Normal** to **Sensitive**.
+- **Subject**: either the whole channel or one specific viewer.
+- **Summary and content**: both a short label and the full note.
+- **Evidence**: where the bot picked it up—such as a chat snippet, username, user ID, message ID, and timestamp.
 
 ## Kinds and statuses
 
-| Kind | Use |
+| Kind | What it covers |
 |---|---|
-| **Preference** | A channel or viewer preference |
-| **Running Joke** | A recurring bit or shared reference |
-| **Known User Fact** | A fact about one regular viewer |
-| **Channel Lore** | Something that happened on the channel |
-| **Boundary** | A limit the streamer or mods set, such as a topic to avoid |
+| **Preference** | Something your channel or a viewer likes or dislikes |
+| **Running joke** | A recurring bit or community inside joke |
+| **Viewer fact** | A detail about a regular viewer |
+| **Channel lore** | Memorable moments from channel history |
+| **Boundary** | Rules or off-limits topics set by you or your mods |
 
-| Status | Meaning | Used in chat? |
+| Status | What it means | Used in chat? |
 |---|---|---|
-| **Candidate** | Proposed, not yet reviewed | No |
-| **Needs Review** | Waiting for your decision | No |
-| **Active** | Confirmed | Yes, when it fits the message (see below) |
-| **Denied** | You rejected it | No |
-| **Archived** | Hidden from active use. You can make it active again. | No |
+| **Candidate** | Fresh proposal, not yet reviewed | No |
+| **Needs review** | Queued for your approval | No |
+| **Active** | Confirmed and live | Yes, when relevant (see below) |
+| **Denied** | Rejected by you | No |
+| **Archived** | Shelved out of active use; can be restored anytime | No |
 
-## Review and edit
+## Approve, edit, archive, or delete
 
-For a memory in **Candidate** or **Needs Review**, select **Approve** to make it active or **Deny** to reject it. The page asks you to confirm each status change.
+For items marked **Candidate** or **Needs review**, click **Approve** to activate them or **Deny** to reject them—the dashboard asks you to confirm each status change.
 
-For any memory you can:
+On any memory, you can also:
 
-- **Edit** its content, short version, kind, or care level.
-- **Archive** it. Archived memories stay in the archive and can be restored with **Make active again**.
-- **Delete for good**. This removes the memory permanently, including its vector entry used for search. It cannot be undone.
+- **Edit** the full note, short summary, kind, or care level.
+- **Archive** it to keep it out of chat while preserving the option to bring it back via **Make active again**.
+- **Delete for good** to erase the memory permanently—including its search vector entry. This cannot be undone.
 
-Use archive when you might want the memory back. Use delete when it must never be used again.
+Archive when you might want the note later; delete permanently when it should never resurface.
 
 [![Memories review queue for the DemoStreamer sample channel](/guides/growth/memories-en.png)](/guides/growth/memories-en.png)
 
-*Example memories and sample channel data.*
+*Example Memories review queue with DemoStreamer sample data.*
 
 ### Automatic approval
 
-Low care-level memories can become **Active** without review when **Skip review when it's very sure** is on and the bot's confidence reaches **Skip review above** (82% by default). Other memories wait for you. See [AI Personality](/ai-personality/) for every automatic switch.
+Low care-level memories can jump straight to **Active** without manual review when **Skip review when it's very sure** is enabled and the bot's confidence hits **Skip review above** (82% by default). Everything else waits for your sign-off. See [AI Personality](/ai-personality/) for the complete set of automation toggles.
 
-## When the bot uses a memory
+## When the bot pulls a memory into chat
 
-A memory is used in chat only when all of these are true:
+A memory only shows up in chat replies when every one of these holds true:
 
-- It is **Active**.
-- It has not passed its expiry date, if it has one.
-- It matches the channel, the subject, and the current message.
-- Your memory policy allows its kind and care level.
+- Its status is **Active**.
+- It hasn't passed its expiry date (if one is set).
+- It fits your channel, subject, and current chat message.
+- Your memory policy permits both its kind and its care level.
 
-Chat replies can use relevant memories about the channel and about a specific viewer. A memory about a viewer can appear when the current message relates to it and **Viewer likes and dislikes** is on. Viewer memories are labeled with that viewer's name.
+Replies can draw on both channel-wide notes and viewer-specific memories. A viewer's memory can be surfaced when the current message relates to it and **Viewer likes and dislikes** is on—and every viewer memory carries that person's name.
 
-When someone asks the bot what it remembers, the bot searches confirmed memories about a named chatter. It returns up to 3 memories on Free, 5 on Premium, or 8 on Pro.
+When someone asks what the bot remembers about a specific chatter, it searches confirmed memories for that person and returns up to 3 on Free, 5 on Premium, or 8 on Pro.
 
-## Privacy and who can add memories
+## Privacy and who can propose memories
 
-On [AI Personality](/ai-personality/), the memory policy controls what may be kept:
+Your policy toggles on [AI Personality](/ai-personality/) set the guardrails for what gets stored:
 
 | Policy | Default |
 |---|---|
@@ -93,18 +93,18 @@ On [AI Personality](/ai-personality/), the memory policy controls what may be ke
 | **Viewer likes and dislikes** (memories about viewers) | On |
 | **Running jokes** | On |
 
-Chat users can only save facts about themselves. Memories proposed by viewers who are not moderators or the streamer need your review before they become active.
+Viewers in chat can only suggest facts about themselves. Anything proposed by regular chatters (anyone other than moderators or the streamer) waits for your review before going active.
 
-Memories store the text, a summary, and source evidence such as a message excerpt, username, user ID, and message ID. Review the content before you approve it.
+Because each memory saves its text, summary, and source evidence such as a message snippet, give the details a quick read before clicking approve.
 
 ## Retention
 
-The plan comparison lists chat memory retention as **15 days on Free, 45 days on Premium, and 120 days on Pro**. The dashboard does not show a timer for each memory. A memory stops being used when its expiry date passes, if it has one. Weekly and monthly cleanup can also archive or delete memories when their switches are on. See [Plans](/plans/) for current plan details.
+Plan specs list chat memory retention as **15 days on Free, 45 days on Premium, and 120 days on Pro**. Individual memories don't show a countdown timer in the dashboard; once a memory passes its expiry date (if set), the bot stops using it. Weekly and monthly cleanup jobs can also archive or delete memories when those switches are enabled. See [Plans](/plans/) for full plan details.
 
 ## Limits and access
 
-- The page loads memories 50 at a time. Select **Load more** to see more. One list request returns at most 200 records.
-- Each channel has a maximum number of memories waiting for review (250 by default) and of active memories (2,000 by default). You can change both on [AI Personality](/ai-personality/).
-- The page has no minimum plan tier. The recall limit above and the retention figures vary by plan. You still need dashboard access to the channel.
+- Memories load 50 per page; click **Load more** to keep browsing (each list request caps at 200 records).
+- Channels default to a cap of 250 memories waiting for review and 2,000 active memories—both limits are configurable under [AI Personality](/ai-personality/).
+- Every plan can access the Memories page (only the recall cap and retention window scale with your tier), provided you have dashboard access to the channel.
 
-For learning controls and how memories affect replies, see [AI Personality](/ai-personality/). For plan allowances, see [Plans](/plans/) and [Modules](/modules/).
+Head to [AI Personality](/ai-personality/) to adjust learning rules and chat behavior, or check [Plans](/plans/) and [Modules](/modules/) for tier allowances.

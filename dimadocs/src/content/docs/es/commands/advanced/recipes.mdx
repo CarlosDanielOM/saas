@@ -1,13 +1,13 @@
 ---
 title: Recetas y patrones AST
-description: "Patrones AST listos para copiar: contadores, condiciones, búsqueda de usuarios, acciones con tiempo y resultados de predicciones, con las reglas de plan y los límites de cada uno."
+description: "Plantillas AST listas para copiar: contadores, condiciones, consultas por espectador, acciones temporizadas, encuestas y predicciones, con las reglas de plan y límites de cada una."
 sidebar:
   order: 4
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-Estas recetas son puntos de partida. Cada una es una respuesta completa de un comando personalizado, o un par de comandos cuando se indica. Prueba las recetas que cambian el estado del canal en un comando que solo tú puedas usar antes de abrirlo a otros. La sintaxis está en [Sintaxis y datos AST](/es/commands/advanced/syntax/), y las funciones habituales están en la [Referencia de funciones AST](/es/commands/advanced/functions/).
+Usa estas recetas como base lista para adaptar: cada ejemplo es la respuesta completa de un comando personalizado (o un par de comandos cuando se indica). Antes de abrir al chat una receta que modifica algo de tu canal, pruébala primero en un comando al que solo tú tengas acceso. Para los detalles de sintaxis revisa [Sintaxis y datos AST](/es/commands/advanced/syntax/), y para cada función revisa la [Referencia de funciones AST](/es/commands/advanced/functions/).
 
 ## Contadores
 
@@ -18,10 +18,10 @@ Estas recetas son puntos de partida. Cada una es una respuesta completa de un co
 $(user) tiene %(#wins) victorias!
 ```
 
-La primera línea empieza el conteo en `1` si el valor todavía no existe, y después suma `1`. La segunda línea publica el total.
+La primera línea crea `#wins` con `1` si todavía no existe y le suma `1` en cada uso siguiente; la segunda línea muestra el total actualizado.
 
-- Los valores del canal (`#`) vencen **24 horas después de su última escritura**. Si nadie ejecuta el comando durante un día, el conteo vuelve a empezar.
-- Para un conteo que deba durar, usa una variable de base de datos: `%(*wins ...)` para un conteo por canal, o `%(**wins ...)` para uno por espectador. **Las escrituras en base de datos requieren Premium o Pro.** En el plan Gratis, la escritura se omite sin error. Consulta [Ejecución, errores y límites](/es/commands/advanced/execution/).
+- Las variables de caché (`#`) vencen **24 horas después de su última escritura**. Si pasa un día completo sin que nadie use el comando, el conteo vuelve a empezar.
+- Si necesitas un contador permanente, usa una variable de base de datos: `%(*wins ...)` para llevar un conteo del canal o `%(**wins ...)` para uno por espectador. **Las escrituras en base de datos requieren Premium o Pro.** En el plan Gratis, la escritura se omite sin error. Consulta [Ejecución, errores y límites](/es/commands/advanced/execution/).
 
 ### Consultar el valor de otro espectador
 
@@ -29,7 +29,7 @@ La primera línea empieza el conteo en `1` si el valor todavía no existe, y des
 %(##rank(&p1))
 ```
 
-`&p1` es la primera palabra que escribió el espectador, así que el comando `!rank ronchi` lee el login `ronchi`. Si omites el selector, los valores `##` y `**` pertenecen a quien ejecuta el comando.
+Como `&p1` toma la primera palabra escrita después del comando, `!rank ronchi` lee el valor guardado para el login `ronchi`. Si omites el selector, las variables `##` y `**` apuntan automáticamente a quien ejecutó el comando.
 
 ## Condiciones
 
@@ -39,7 +39,7 @@ La primera línea empieza el conteo en `1` si el valor todavía no existe, y des
 *( %(#ready) == 1 ? "Listo" : "No listo" )
 ```
 
-Un operador ternario `*( condición ? sí : no )` ejecuta una rama. Pon cualquier acción que cambie el canal solo en la rama donde debe ejecutarse.
+Una expresión ternaria `*( condición ? sí : no )` solo evalúa la rama que corresponde, así que coloca cualquier acción que modifique tu canal únicamente en la rama donde deba ejecutarse.
 
 ### Ejecutar una acción solo si la condición es verdadera
 
@@ -47,34 +47,34 @@ Un operador ternario `*( condición ? sí : no )` ejecuta una rama. Pon cualquie
 *( %(#ready) == 1 ? "Listo" : "" )
 ```
 
-Con una segunda rama vacía, no se publica nada cuando la condición es falsa.
+Al dejar la segunda rama como texto vacío, no se envía nada al chat cuando la condición resulta falsa.
 
 ## Acciones con tiempo
 
 ### Pausar un comando por un tiempo
 
-Esto desactiva `!spoilers` durante cinco minutos y luego restaura su estado anterior:
+Este ejemplo apaga `!spoilers` durante cinco minutos y después lo regresa al estado en que estaba:
 
 ```bash
 $(disable.command spoilers 300)
 !spoilers está pausado durante cinco minutos.
 ```
 
-La duración está en segundos, de `1` a `604800`. El comando vuelve al estado que tenía antes del cambio, incluso si el bot se reinicia en medio. Consulta [Funciones de disponibilidad](/es/commands/advanced/functions/#funciones-de-disponibilidad).
+La duración va en segundos, de `1` a `604800`, y el comando vuelve a su estado anterior incluso si el bot se reinicia mientras tanto. Consulta [Funciones de disponibilidad](/es/commands/advanced/functions/#funciones-de-disponibilidad).
 
 ### Enviar un mensaje y una acción más tarde
 
-El timer devuelve el control de inmediato. Su mensaje y su acción quedan programados para cinco minutos después y pueden sobrevivir a un reinicio del bot:
+El timer devuelve el control al instante mientras programa su mensaje y su acción para cinco minutos después, y puede sobrevivir a un reinicio del bot:
 
 ```bash
 $(timer 300 "¡Se acabaron los cinco minutos!" $(trigger.send airhorn))
 ```
 
-Un timer se ejecuta como máximo una vez, y expira al llegar a 10 minutos de retraso. La ejecución no está garantizada si ocurre un fallo después de reclamarlo. Consulta [Ejecución, errores y límites](/es/commands/advanced/execution/).
+Cada timer se ejecuta como máximo una vez y expira al llegar a 10 minutos de retraso; si ocurre un fallo después de reclamarlo, la ejecución no está garantizada. Consulta [Ejecución, errores y límites](/es/commands/advanced/execution/).
 
 ## Resultados de predicciones
 
-Usa dos comandos, para que un moderador elija al ganador después de ver las opciones. Para este ejemplo, configura los dos comandos con acceso de **Moderadores**.
+Divide el cierre de una predicción en dos comandos para que un moderador vea las opciones numeradas antes de elegir al ganador. Configura ambos comandos con acceso de **Moderadores**.
 
 **Comando 1, `!predicciones`**: muestra la pregunta y las opciones numeradas.
 
@@ -82,39 +82,39 @@ Usa dos comandos, para que un moderador elija al ganador después de ver las opc
 $(get.prediction)
 ```
 
-**Comando 2, `!ganador`**: resuelve la predicción. El moderador escribe el título de la opción o su número.
+**Comando 2, `!ganador`**: cierra la predicción indicando el título de la opción o su número.
 
 ```bash
 $(end.prediction &t)
 ```
 
-Luego un moderador escribe `!ganador Sí` o `!ganador 1`. `&t` mantiene junto un título de varias palabras. `end.prediction` consulta en Twitch la predicción actual cada vez, y rechaza un número que no existe o un título que coincide con dos opciones.
+Así un moderador puede escribir `!ganador Sí` o `!ganador 1`. Usar `&t` mantiene unido un título de varias palabras. Cada vez que corre, `end.prediction` consulta en Twitch la predicción actual y rechaza números inexistentes o títulos que coincidan con más de una opción.
 
 <Aside type="caution">
-No pongas `$(end.prediction 1)` en la misma respuesta que `$(get.prediction)`. Así el ganador se elige sin que nadie lea antes las opciones. Mantén los dos pasos en comandos separados.
+Nunca pongas `$(end.prediction 1)` junto con `$(get.prediction)` en el mismo comando: eso elegiría al ganador al instante sin que nadie alcance a leer las opciones. Mantén siempre ambos pasos en comandos separados.
 </Aside>
 
 ## Resultados de encuestas
 
 ### Desempatar con la ruleta
 
-Ejecuta esto una vez, o crea la ruleta en la página Ruleta con el ID `polls`. Después agrégala a un overlay de OBS.
+Ejecuta esto una sola vez—o crea la ruleta con el ID `polls` desde la página Ruleta—y agrégala a un overlay en OBS:
 
 ```bash
 $(roulette.create polls "Poll tie-breaker")
 ```
 
-Pon este mensaje en el evento [Fin de la encuesta](/es/chat-events/#fin-de-encuesta-y-predicción):
+Después pega esta plantilla en el mensaje del evento [Fin de la encuesta](/es/chat-events/#fin-de-encuesta-y-predicción):
 
 ```bash
 *($(poll.tied) ? "${$(roulette.fill polls $(poll.tied))}${$(roulette.start polls)}Tie! The wheel decides." : "${$(poll.result)} won the poll!")
 ```
 
-Si hay empate, las opciones empatadas reemplazan los premios y la ruleta gira; si no, se anuncia al ganador. Dentro de texto entre comillas, `${ }` ejecuta una función. `roulette.fill` y `roulette.start` no publican texto, así que solo se envía la frase.
+Si hay empate, las opciones empatadas reemplazan los premios de la ruleta y esta empieza a girar; de lo contrario, se anuncia de inmediato a la opción ganadora. Dentro de las comillas, `${ }` ejecuta cada función, y como `roulette.fill` y `roulette.start` no generan texto, al chat solo llega la frase.
 
 ### Anunciar el ganador de la ruleta después
 
-Este mensaje también anuncia el ganador ocho segundos después. Mantén el timer más largo que el giro (cuatro segundos por defecto). El texto del timer no está entre comillas, así que `roulette.result` se lee cuando se ejecuta el timer.
+Esta variante además anuncia qué eligió la ruleta ocho segundos más tarde. Deja el timer más largo que la duración del giro (cuatro segundos por defecto) y sin comillas alrededor del texto para que `roulette.result` se consulte cuando venza el timer y no antes:
 
 ```bash
 *($(poll.tied) ? "${$(roulette.fill polls $(poll.tied))}${$(roulette.start polls)}${$(timer 8 The wheel picked $(roulette.result polls)!)}Tie! The wheel decides." : "${$(poll.result)} won the poll!")
@@ -122,7 +122,7 @@ Este mensaje también anuncia el ganador ocho segundos después. Mantén el time
 
 ### Tratar una encuesta sin votos
 
-Sin votos, todas las opciones cuentan como empatadas. Este mensaje trata ese caso por separado:
+Cuando nadie vota, todas las opciones cuentan como empatadas. Revisa primero `poll.total` para responder diferente en ese caso:
 
 ```bash
 *($(poll.total) == 0 ? "Nobody voted." : *($(poll.tied) ? "${$(roulette.fill polls $(poll.tied))}${$(roulette.start polls)}Tie! The wheel decides." : "${$(poll.result)} won the poll!"))
@@ -130,7 +130,7 @@ Sin votos, todas las opciones cuentan como empatadas. Este mensaje trata ese cas
 
 ### Crear una ruleta ponderada por votos
 
-Configura este comando para moderadores. Cada voto es un espacio de la ruleta; las opciones sin votos se omiten.
+Limita este comando a moderadores. Cada voto se convierte en un espacio de la ruleta y las opciones sin votos quedan fuera:
 
 ```bash
 $(roulette.clear polls)*(for #o in $(poll.options) { %(ids[] $(roulette.add polls #o 1 $(poll.votes #o))) })$(roulette.start polls)Every vote is a slice. Spinning!
@@ -138,7 +138,7 @@ $(roulette.clear polls)*(for #o in $(poll.options) { %(ids[] $(roulette.add poll
 
 ### Consultar quién va adelante
 
-Este comando informa quién va adelante mientras la encuesta está activa. En un empate, el nombre queda vacío, así que usa una condición si hace falta.
+Este comando dice quién lidera mientras la encuesta sigue abierta. Como `poll.result` queda vacío si hay empate, conviene revisar `poll.tied` primero:
 
 ```bash
 *($(poll.tied) ? "It is a tie so far." : "${$(poll.result)} leads with ${$(poll.votes $(poll.result))} of ${$(poll.total)} votes.")
@@ -147,37 +147,37 @@ Este comando informa quién va adelante mientras la encuesta está activa. En un
 
 ## Dividir un comando grande en varios
 
-Cuando un comando se vuelve difícil de leer, pasa partes a sus propios comandos y llámalos con `#(nombreComando argumentos...)`.
+Cuando un comando se vuelve muy largo o enredado, reparte sus piezas en comandos separados y llámalos con `#(nombreComando argumentos...)`:
 
 ```bash
 ¡Bienvenido $(user)!
 #(reglas)
 ```
 
-Aquí `!bienvenida` publica su saludo, y después se ejecuta `!reglas` y publica su propia respuesta. Si el argumento tiene signos de puntuación como `;`, `?` o `/`, ponlo entre comillas, por ejemplo `#(encuesta "¿Mejor mapa?;Nuke/Mirage")`. Sin comillas, esos caracteres pueden cambiar en el camino.
+En este caso, `!bienvenida` manda primero su saludo y luego corre `!reglas` con su propia respuesta. Si el argumento lleva signos de puntuación como `;`, `?` o `/`, envuélvelo entre comillas—por ejemplo `#(encuesta "¿Mejor mapa?;Nuke/Mirage")`—para que no se alteren al pasarlos.
 
-Ten en cuenta estos límites:
+Ten en cuenta estas reglas:
 
-- Se pueden anidar hasta **cinco** niveles de llamadas, y una sola ejecución puede hacer como máximo **50** llamadas.
-- Un comando no puede llamarse a sí mismo, ni directamente ni a través de otro comando.
-- El comando llamado **no verifica su propia configuración de acceso** cuando lo llama un comando que tú escribiste. Solo aplica el acceso del comando que hace la llamada. Elige con cuidado el acceso del comando que hace la llamada, ya que determina quién puede activar el comando llamado.
-- Cada comando llamado publica su propia respuesta, después de la respuesta principal.
+- Las cadenas pueden anidarse hasta **cinco** niveles y sumar como máximo **50** llamadas por ejecución.
+- Un comando no puede llamarse a sí mismo, ni de forma directa ni pasando por otro comando.
+- El comando llamado **no verifica su propia configuración de acceso** cuando lo dispara un comando tuyo: solo cuenta el acceso del comando exterior, así que configúralo con cuidado.
+- Cada comando llamado publica su propia respuesta aparte, después de la respuesta principal.
 
-Consulta [Ejecución, errores y límites](/es/commands/advanced/execution/) para más detalles.
+Consulta [Ejecución, errores y límites](/es/commands/advanced/execution/) para ver todos los detalles.
 
 ## Resumen de patrones
 
 | Patrón | Sintaxis | Para qué sirve |
 |--------|----------|----------------|
-| Contar o iniciar un conteo | `*(^(#x) ? %(#x *(%(#x) + 1)) : %(#x 1))` | Crear un contador que falta o sumarle `1` |
-| Consulta de espectador | `%(##rank(&p1))` | Leer un valor guardado para un espectador |
-| Valor persistente de espectador | `%(**rank(&p1))` | Leer un valor de base de datos del espectador (guardarlo requiere Premium o Pro) |
-| Condición | `*(condición ? SÍ : NO)` | Elegir uno de dos resultados |
-| Acción condicional | `*(condición ? ACCIÓN : "")` | Hacer algo solo si la condición es verdadera |
-| Acción con tiempo | `$(timer segundos "mensaje" $(acción))` | Ejecutar después, como máximo una vez |
+| Contar o iniciar un conteo | `*(^(#x) ? %(#x *(%(#x) + 1)) : %(#x 1))` | Crear un contador si falta o sumarle `1` |
+| Consulta de espectador | `%(##rank(&p1))` | Leer un valor en caché guardado para un espectador |
+| Valor persistente de espectador | `%(**rank(&p1))` | Leer un valor de base de datos del espectador (requiere Premium o Pro para guardar) |
+| Condición | `*(condición ? SÍ : NO)` | Elegir entre dos resultados |
+| Acción condicional | `*(condición ? ACCIÓN : "")` | Ejecutar una acción solo cuando se cumple la condición |
+| Acción con tiempo | `$(timer segundos "mensaje" $(acción))` | Programar un mensaje y una acción una sola vez más tarde |
 | Resultados de encuestas | `poll.result`, `poll.tied` | Consultar resultados o desempatar con una ruleta |
-| Llamar a otro comando | `#(nombreComando argumentos...)` | Ejecutar un comando separado después de la respuesta |
+| Llamar a otro comando | `#(nombreComando argumentos...)` | Ejecutar un comando aparte después de la respuesta principal |
 
 <Aside type="tip">
-¿Necesitas saber qué hace una función o qué plan requiere? Consulta la [Referencia de funciones AST](/es/commands/advanced/functions/). Para los límites, consulta [Ejecución, errores y límites](/es/commands/advanced/execution/).
+¿Quieres saber qué hace una función específica o qué plan pide? Revisa la [Referencia de funciones AST](/es/commands/advanced/functions/), y consulta [Ejecución, errores y límites](/es/commands/advanced/execution/) para todos los topes.
 </Aside>

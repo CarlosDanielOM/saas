@@ -1,6 +1,6 @@
 ---
 title: Docs de DomDimaBot
-description: "Guías de DomDimaBot: configura el bot, comandos, alertas, texto a voz, puntos del canal, IA y protección del stream."
+description: "Guías prácticas para configurar DomDimaBot en Twitch: comandos, alertas, texto a voz, puntos del canal, herramientas de IA y seguridad del stream."
 template: splash
 editUrl: false
 prev: false
@@ -9,7 +9,7 @@ sidebar:
   hidden: true
 hero:
   title: Docs de DomDimaBot
-  tagline: Guías para streamers
+  tagline: Guías para streamers de Twitch
   actions: []
 ---
 
@@ -19,39 +19,39 @@ import DocsHomeSearch from '../../../components/DocsHomeSearch.astro';
 <div class="lf-docs not-content">
   <section class="lf-tile lf-home-hero">
     <p class="lf-kicker"><span class="lf-kicker__dot" aria-hidden="true"></span> Documentación</p>
-    <h1 class="lf-title">¿En qué te ayudamos?</h1>
-    <p class="lf-copy">Guías paso a paso para configurar DomDimaBot en tu canal de Twitch, escritas para streamers, no para programadores.</p>
+    <h1 class="lf-title">¿Qué quieres configurar hoy?</h1>
+    <p class="lf-copy">Guías directas y prácticas para poner DomDimaBot en tu canal de Twitch, escritas para streamers y sin rollos técnicos.</p>
     <DocsHomeSearch lang="es" />
   </section>
 
   <section class="lf-start">
     <div class="lf-tile lf-start__steps">
-      <p class="lf-kicker">Si eres nuevo</p>
-      <h2 class="lf-h2">Pon el bot en marcha en 3 pasos</h2>
+      <p class="lf-kicker">¿Apenas empiezas?</p>
+      <h2 class="lf-h2">Arranca el bot en 3 pasos</h2>
       <ol class="lf-steps">
           <li class="lf-step">
             <p class="lf-step__title">Inicia sesión con Twitch</p>
-            <p class="lf-step__desc">En domdimabot.com, inicia sesión con la cuenta de Twitch dueña del canal.</p>
+            <p class="lf-step__desc">Entra a domdimabot.com y elige **Iniciar sesión con Twitch** con la cuenta dueña de tu canal.</p>
           </li>
           <li class="lf-step">
             <p class="lf-step__title">Enciende el bot</p>
-            <p class="lf-step__desc">En tu panel, haz clic en **Encender el bot** en el encabezado.</p>
+            <p class="lf-step__desc">Haz clic en **Encender el bot** en el encabezado de tu panel para que entre a tu chat.</p>
           </li>
           <li class="lf-step">
             <p class="lf-step__title">Crea tu primer comando</p>
-            <p class="lf-step__desc">Abre **Comandos** y agrega uno. Opcional: haz clic en **Activar bot** para más comandos integrados y las alertas.</p>
+            <p class="lf-step__desc">Abre **Comandos** y agrega uno. Cuando quieras más comandos integrados y alertas, haz clic en **Activar bot**.</p>
           </li>
       </ol>
       <div class="lf-actions">
-        <LinkButton href="/es/getting-started/" variant="primary" icon="right-arrow">Leer la guía completa</LinkButton>
+        <LinkButton href="/es/getting-started/" variant="primary" icon="right-arrow">Ver guía de configuración</LinkButton>
       </div>
     </div>
     <div class="lf-tile lf-start__jump">
-      <p class="lf-kicker">¿Ya lo configuraste?</p>
-      <h2 class="lf-h2">Ir a</h2>
+      <p class="lf-kicker">¿Ya tienes el bot conectado?</p>
+      <h2 class="lf-h2">Accesos rápidos</h2>
       <ul class="lf-jump">
           <li><a href="/es/dashboard/">Recorrido por el panel</a></li>
-          <li><a href="/es/modules/">Qué hace cada módulo</a></li>
+          <li><a href="/es/modules/">Todos los módulos</a></li>
           <li><a href="/es/plans/">Planes y créditos</a></li>
           <li><a href="/es/commands/built-in/">Comandos integrados</a></li>
       </ul>
@@ -60,8 +60,8 @@ import DocsHomeSearch from '../../../components/DocsHomeSearch.astro';
 
   <section class="lf-section">
     <div class="lf-section__head">
-      <p class="lf-kicker">Explora por tema</p>
-      <h2 class="lf-h2">Encuentra la guía que necesitas</h2>
+      <p class="lf-kicker">Explora por categoría</p>
+      <h2 class="lf-h2">Elige un tema</h2>
     </div>
     <div class="lf-topics">
       <div class="lf-tile lf-topic">
@@ -69,13 +69,13 @@ import DocsHomeSearch from '../../../components/DocsHomeSearch.astro';
           <span class="lf-topic__icon"><Icon name="comment" /></span>
           <h3 class="lf-topic__title">Chat y comandos</h3>
         </div>
-        <p class="lf-topic__desc">Responde al chat automáticamente y dale comandos divertidos a tu audiencia.</p>
+        <p class="lf-topic__desc">Automatiza respuestas en el chat, temporizadores y comandos para tus espectadores.</p>
         <ul class="lf-topic__links">
-          <li><a href="/es/commands/">¿Qué página de comandos?</a></li>
+          <li><a href="/es/commands/">¿Qué página de comandos usar?</a></li>
           <li><a href="/es/commands/built-in/">Comandos integrados</a></li>
           <li><a href="/es/commands/overview/">Comandos personalizados y temporizadores</a></li>
           <li><a href="/es/commands/advanced/">Comandos avanzados (AST)</a></li>
-          <li><a href="/es/chat-events/">Eventos del chat</a></li>
+          <li><a href="/es/chat-events/">Eventos de chat</a></li>
         </ul>
       </div>
       <div class="lf-tile lf-topic">
@@ -83,12 +83,12 @@ import DocsHomeSearch from '../../../components/DocsHomeSearch.astro';
           <span class="lf-topic__icon"><Icon name="laptop" /></span>
           <h3 class="lf-topic__title">Alertas, sonido y overlays</h3>
         </div>
-        <p class="lf-topic__desc">Muestra alertas, reproduce medios y lee mensajes en voz alta en el stream.</p>
+        <p class="lf-topic__desc">Muestra alertas, reproduce archivos multimedia y lee mensajes del chat en voz alta.</p>
         <ul class="lf-topic__links">
-          <li><a href="/es/triggers/">Disparadores y medios</a></li>
+          <li><a href="/es/triggers/">Triggers y medios</a></li>
           <li><a href="/es/media-library/">Biblioteca de medios</a></li>
           <li><a href="/es/tts/">Texto a voz</a></li>
-          <li><a href="/es/overlay-studio/">Estudio de overlays</a></li>
+          <li><a href="/es/overlay-studio/">Overlay Studio</a></li>
           <li><a href="/es/dimafx/">Extensión DimaFX</a></li>
         </ul>
       </div>
@@ -97,7 +97,7 @@ import DocsHomeSearch from '../../../components/DocsHomeSearch.astro';
           <span class="lf-topic__icon"><Icon name="star" /></span>
           <h3 class="lf-topic__title">Puntos del canal</h3>
         </div>
-        <p class="lf-topic__desc">Convierte las recompensas de puntos de canal de Twitch en acciones.</p>
+        <p class="lf-topic__desc">Conecta las recompensas de puntos del canal de Twitch con acciones en tu stream.</p>
         <ul class="lf-topic__links">
           <li><a href="/es/rewards/">Recompensas del canal</a></li>
           <li><a href="/es/redemptions/">Canjes</a></li>
@@ -106,13 +106,13 @@ import DocsHomeSearch from '../../../components/DocsHomeSearch.astro';
       <div class="lf-tile lf-topic">
         <div class="lf-topic__head">
           <span class="lf-topic__icon"><Icon name="random" /></span>
-          <h3 class="lf-topic__title">Funciones de IA</h3>
+          <h3 class="lf-topic__title">Herramientas de IA</h3>
         </div>
-        <p class="lf-topic__desc">Dale una personalidad al bot y recibe resúmenes de tus transmisiones.</p>
+        <p class="lf-topic__desc">Dale personalidad a tu bot, recuerda a tus espectadores y recibe resúmenes de cada stream.</p>
         <ul class="lf-topic__links">
-          <li><a href="/es/ai-personality/">Personalidad IA</a></li>
+          <li><a href="/es/ai-personality/">Personalidad de IA</a></li>
           <li><a href="/es/memories/">Memorias</a></li>
-          <li><a href="/es/stream-summaries/">Resúmenes de transmisiones</a></li>
+          <li><a href="/es/stream-summaries/">Resúmenes de stream</a></li>
           <li><a href="/es/clip-recommendations/">Recomendaciones de clips</a></li>
         </ul>
       </div>
@@ -121,9 +121,9 @@ import DocsHomeSearch from '../../../components/DocsHomeSearch.astro';
           <span class="lf-topic__icon"><Icon name="approve-check-circle" /></span>
           <h3 class="lf-topic__title">Seguridad</h3>
         </div>
-        <p class="lf-topic__desc">Protege tu chat y tus seguidores de bots y spam.</p>
+        <p class="lf-topic__desc">Protege tu chat y tu lista de seguidores contra spam, estafas y oleadas de bots.</p>
         <ul class="lf-topic__links">
-          <li><a href="/es/follow-defense/">Defensa de follows</a></li>
+          <li><a href="/es/follow-defense/">Defensa contra follows</a></li>
           <li><a href="/es/moderation/">Moderación del chat</a></li>
         </ul>
       </div>
@@ -132,7 +132,7 @@ import DocsHomeSearch from '../../../components/DocsHomeSearch.astro';
           <span class="lf-topic__icon"><Icon name="rocket" /></span>
           <h3 class="lf-topic__title">Crecimiento y estadísticas</h3>
         </div>
-        <p class="lf-topic__desc">Mira cómo va tu canal e invita a otros streamers.</p>
+        <p class="lf-topic__desc">Sigue las métricas de tu canal, reproduce clips en pantalla y comparte enlaces de referido.</p>
         <ul class="lf-topic__links">
           <li><a href="/es/analytics/">Analíticas y registro de seguidores</a></li>
           <li><a href="/es/clips/">Clips</a></li>
@@ -144,26 +144,26 @@ import DocsHomeSearch from '../../../components/DocsHomeSearch.astro';
 
   <section class="lf-section">
     <div class="lf-section__head">
-      <p class="lf-kicker">Nuevo · Alfa</p>
-      <h2 class="lf-h2">Prueba lo más nuevo</h2>
+      <p class="lf-kicker">Nuevo · Alpha</p>
+      <h2 class="lf-h2">Prueba las funciones más recientes</h2>
     </div>
     <div class="lf-bento lf-bento--2">
       <a class="lf-tile lf-feature" href="/es/roulette/">
         <p class="lf-feature__label">Ruleta <span class="lf-chip lf-chip--accent">Gratis</span></p>
-        <p class="lf-feature__desc">Sorteos con premios ponderados y el resultado en directo en una fuente de navegador de OBS.</p>
+        <p class="lf-feature__desc">Haz sorteos con premios ponderados y muestra el resultado en vivo en una fuente de navegador de OBS.</p>
       </a>
       <a class="lf-tile lf-feature" href="/es/overlay-studio/">
-        <p class="lf-feature__label">Estudio de overlays <span class="lf-chip lf-chip--accent">Gratis</span></p>
-        <p class="lf-feature__desc">Crea overlays de navegador para alertas y escenas reutilizables.</p>
+        <p class="lf-feature__label">Overlay Studio <span class="lf-chip lf-chip--accent">Gratis</span></p>
+        <p class="lf-feature__desc">Diseña overlays de navegador a tu medida para alertas y escenas reutilizables.</p>
       </a>
     </div>
   </section>
 
   <section class="lf-tile lf-cta">
     <div class="lf-cta__copy">
-      <p class="lf-kicker">¿No lo encuentras?</p>
-      <h2 class="lf-h2">Consigue ayuda</h2>
-      <p class="lf-note">Busca en todas las guías o toca **Pregunta a la documentación** y pregunta con tus palabras. El asistente responde con esta documentación y enlaza la página correcta.</p>
+      <p class="lf-kicker">¿No encuentras lo que buscas?</p>
+      <h2 class="lf-h2">¿Necesitas ayuda?</h2>
+      <p class="lf-note">Busca en todas las guías o toca **Pregunta a la documentación** para preguntar con tus propias palabras. El asistente responde usando estas páginas y te manda directo a la guía indicada.</p>
     </div>
     <div class="lf-cta__actions">
       <LinkButton href="https://domdimabot.com" variant="primary" icon="external">Abrir el panel</LinkButton>

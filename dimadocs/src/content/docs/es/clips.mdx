@@ -1,53 +1,53 @@
 ---
 title: Overlay de clips
-description: Configura el overlay de clips en OBS, elige un diseño, pruébalo y revisa cómo !clip, !promo y !so crean y reproducen clips.
+description: Agrega el overlay de clips en OBS, elige y prueba un diseño, y revisa cómo !clip, !promo y !so crean y reproducen clips de Twitch en tu stream.
 ---
 
-El **Overlay de clips** reproduce un clip de Twitch en tu stream. Agrega su URL a OBS una sola vez. Después, el overlay reproduce un clip cuando se ejecuta un `!promo` o cuando un `!so` encuentra un clip. Los espectadores también pueden crear clips con `!clip`. Consulta [Comandos integrados](/es/commands/built-in/) para `!clip` y [Comandos personalizados](/es/commands/overview/) para editar el comando predeterminado `!so`.
+El **Overlay de clips** reproduce clips de Twitch directamente en tu stream. Solo necesitas agregar su URL una vez en OBS y, a partir de ahí, mostrará un clip cada vez que alguien use `!promo` o cuando `!so` encuentre un clip del canal mencionado. Tus espectadores también pueden crear clips desde el chat con `!clip`. Revisa [Comandos integrados](/es/commands/built-in/) para `!clip` y [Comandos personalizados](/es/commands/overview/) si quieres editar el comando `!so` predeterminado.
 
-**Quién puede configurarlo:** el propietario del canal o un administrador con permiso para gestionar clips.
+**Quién puede configurarlo:** el dueño del canal o un administrador con permiso para administrar clips.
 
 ## Configurar el overlay
 
-1. Abre el panel de tu canal y selecciona **Módulos → Clips**.
-2. Elige una tarjeta de diseño. **Classic** y **Third** son gratis. Los demás diseños requieren Premium o Pro.
-3. Ajusta la **Duración del clip** de 1 a 30 segundos. El valor predeterminado es 30.
-4. Pulsa **Copiar** junto a **URL de la Fuente de navegador**. En OBS, agrega una **Fuente de navegador** con esa URL. Usa un ancho de 800. Para el alto, usa 450 con Third, Cinema, Pill, HUD y Slash, y 225 con los demás.
-5. Mantén el overlay abierto. Si abres la URL en una pestaña normal del navegador, también se conecta.
-6. Pulsa **Probar en esta página**. La página abre una vista previa integrada del overlay y reproduce un clip disponible de tu canal. Si el overlay todavía no está conectado, la página te pide abrir primero la URL de la Fuente de navegador. Para probar, debe haber un clip disponible en tu canal.
+1. En el panel de tu canal, entra a **Módulos → Clips**.
+2. Elige una tarjeta de diseño: **Classic** y **Third** son gratis; todos los demás requieren Premium o Pro.
+3. Ajusta **Duración del clip** entre 1 y 30 segundos (por defecto son 30).
+4. Haz clic en **Copiar** junto a **URL de la fuente de navegador** y agrégala en OBS como una **Fuente de navegador**. Ponle 800 de ancho y 450 de alto para Third, Cinema, Pill, HUD y Slash, o 225 de alto para el resto.
+5. Mantén el overlay abierto para que permanezca conectado (abrir la URL en una pestaña normal del navegador también lo conecta).
+6. Haz clic en **Probar en esta página** para abrir una vista previa integrada y reproducir un clip disponible de tu canal. Necesitas tener al menos un clip en tu canal; si el overlay todavía no está conectado, la página te pedirá abrir primero la URL de la fuente de navegador.
 
-El diseño y la duración forman parte de la URL. Si cambias cualquiera de los dos, copia la nueva URL en OBS. La página recuerda tus elecciones de cada canal solo en este navegador, así que vuelve a elegirlas si usas otra computadora.
+Tanto el diseño como la duración van dentro de la URL, así que si cambias cualquiera de los dos, copia la nueva URL y pégala otra vez en OBS. Tus opciones se guardan por canal únicamente en este navegador, por lo que tendrás que volver a elegirlas si entras desde otra computadora.
 
-[![Diseño del overlay de clips y ajustes de fuente de navegador para DemoStreamer](/guides/growth/clips-es.png)](/guides/growth/clips-es.png)
+[![Selector de diseños del overlay de clips y ajustes de fuente de navegador para DemoStreamer](/guides/growth/clips-es.png)](/guides/growth/clips-es.png)
 
-*Configuración de overlay y datos del canal de muestra.*
+*Configuración de ejemplo del overlay y datos del canal de muestra.*
 
 ## Diseños
 
 | Diseño | Plan | Estado |
 |--------|------|--------|
-| Classic | Free | Estable |
-| Third | Free | Beta |
+| Classic | Gratis | Estable |
+| Third | Gratis | Beta |
 | Tile, Cinema, Orbit, Pill, HUD, Slash | Premium o Pro | Beta |
 
-Hoy ningún diseño requiere Pro.
+Por ahora ningún diseño requiere Pro.
 
 ## Crear clips en el chat
 
-- **`!clip`** crea un clip de Twitch y publica su enlace. Por defecto, cualquiera puede usarlo, con un enfriamiento de 10 segundos.
-- **`!clip 20 Momento épico`** define una duración y un título. Se usa una duración de 5 a 60 segundos; cualquier otro valor usa 30 segundos.
+- **`!clip`** crea un clip de Twitch y pega el enlace en el chat. Por defecto puede usarlo cualquiera, con un tiempo de espera de 10 segundos.
+- **`!clip 20 Momento épico`** te deja elegir duración y título. Se respetan duraciones de 5 a 60 segundos; cualquier valor fuera de ese rango usa 30 segundos.
 
-Twitch solo crea clips mientras el canal está en vivo. Puedes cambiar quién puede usar `!clip` en la configuración de comandos.
+Twitch solo permite crear clips cuando tu canal está en vivo. Puedes limitar quién usa `!clip` en la configuración de comandos.
 
 ## Cómo llegan los clips al overlay
 
-- **`!promo <usuario>`** (moderadores y superiores por defecto) muestra un clip de ese streamer en el overlay cuando hay uno disponible.
-- **`!so <usuario>`** (moderadores y superiores por defecto) envía el shoutout y muestra uno de los clips de ese streamer cuando hay uno disponible. `!so` es un comando personalizado predeterminado que puedes editar; el ajuste **Quién puede usarlo** guardado controla el acceso.
+- **`!promo <usuario>`** (moderadores y superiores por defecto) reproduce un clip de ese streamer en el overlay si Twitch tiene uno disponible.
+- **`!so <usuario>`** (moderadores y superiores por defecto) publica el shoutout y muestra un clip de ese streamer cuando hay uno disponible. Como `!so` es un comando personalizado predeterminado y editable, su ajuste **Quién puede usarlo** decide quién puede activarlo.
 
-Los clips se procesan uno a la vez; si ya hay uno reproduciéndose, el siguiente espera en la cola. El overlay debe estar conectado al solicitar el clip: una solicitud sin conexión se omite y no se guarda para después. Los errores de descarga o los tiempos de espera de reproducción también pueden impedir que se reproduzca.
+Los clips salen uno por uno: si llega otro mientras uno se está reproduciendo, espera su turno en la cola. El overlay tiene que estar conectado al momento de pedir el clip; si está desconectado, la solicitud se omite y no se guarda para después. También pueden impedir la reproducción los errores de descarga o los tiempos de espera agotados.
 
 ## Solución de problemas
 
-- **El overlay no está conectado:** mantén la URL del overlay abierta en OBS o en una pestaña del navegador. La prueba necesita que esté abierta.
-- **No se reproduce ningún clip:** confirma que el overlay esté abierto y que Twitch tenga un clip disponible para el canal. Twitch puede tardar en crear o devolver un clip.
-- **El overlay se ve como Classic:** es posible que a la URL le falte el diseño o que el diseño no se haya cargado. Copia de nuevo la URL desde la página.
+- **El overlay no está conectado:** asegúrate de tener la URL abierta en OBS o en una pestaña del navegador; la prueba requiere esa conexión activa.
+- **No se reproduce ningún clip:** revisa que el overlay siga abierto y que el canal tenga al menos un clip disponible en Twitch (a veces Twitch tarda en generar o devolver un clip).
+- **El overlay se muestra como Classic:** puede que falte el parámetro del diseño en la URL o que el diseño no haya podido cargar. Copia otra vez la URL desde la página de Clips y actualízala en OBS.

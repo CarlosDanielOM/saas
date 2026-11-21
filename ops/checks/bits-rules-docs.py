@@ -17,7 +17,7 @@ cases = [
     ("", "bits-rules", "bits-looks",
      ["most specific one wins", "**Try an amount**", "up to 50 per channel", "**Save changes** only saves the default message",
       "nothing is sent to chat", "**A Bits rule doesn't fire:**"],
-     ["**Give it its own look**", "**Use the default look**", "**New rule**", "**Turn alert on**", "even to published overlays"],
+     ["**Give it its own look**", "**Use the default look**", "**New rule**", "**Turn alert on**", "even on already-published overlays"],
      ["Bits tiers and plan limits", "Message tiers", "2** on Premium"]),
     ("es/", "reglas-de-bits", "diseños-por-bits",
      ["gana la más específica", "**Prueba una cantidad**", "hasta 50 por canal", "**Guardar cambios** solo guarda el mensaje predeterminado",

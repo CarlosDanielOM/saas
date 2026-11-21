@@ -1,181 +1,181 @@
 ---
 title: AST Functions Reference
-description: "$(...) functions for custom commands: users, text, Twitch data, moderation, channel actions, polls, predictions, roulette, TTS, triggers, counters, clips, and EventSub values, with arguments, access, and plan rules."
+description: "Browse every $(...) function for custom commands—users, text, Twitch data, moderation, polls, predictions, roulette, TTS, triggers, clips, widgets, and EventSub—with arguments, access, and plan rules."
 sidebar:
   order: 2
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-Functions are the `$(...)` pieces inside a custom command's reply. Use them to read information (the current user, the stream title, the follower count), change something on your channel (the title, a raid, a poll), or control a command's flow (a delay, a loop exit). This reference covers common functions, their results, and who can use them.
+Functions are the `$(...)` calls you drop into a custom command's reply. Use them to pull live data (the caller's name, stream title, or follower count), trigger channel actions (changing the title, starting a raid, running a poll), or steer execution (pausing or exiting a loop). Below you'll find every common function, what it returns, and who can run it.
 
 <Steps>
-1. Open **Commands** in the navbar and create a command, or edit one you already have.
-2. Type a function where you want its result, for example `Welcome $(user)!`.
-3. Save, then test with a harmless function first, like `$(random 10)`. Add functions that change your channel only after the text looks right.
+1. Open **Commands** in the navbar and create a new command or edit an existing one.
+2. Insert a function right where you want its output—for example, `Welcome $(user)!`.
+3. Save and test with a harmless call like `$(random 10)` first; add channel-modifying functions only once the reply reads the way you want.
 </Steps>
 
 <Aside type="note">
-Most action functions return nothing on success. When they fail, they return a short error message instead, such as `Error setting title: …`. Syntax for variables, conditions, and loops is on the [AST Syntax & Data](/commands/advanced/syntax/) page.
+Most action functions output nothing when they succeed and return a short error message when they fail, such as `Error setting title: …`. For variables, conditionals, and loops, see [AST Syntax & Data](/commands/advanced/syntax/).
 </Aside>
 
 ## Who can use each function
 
-- **Your own commands** run with the command's access setting. Function role metadata normally adds no second check; some functions also enforce context restrictions. For example, if you allow everyone to use a command containing `$(ban ...)`, viewers can trigger that action. Choose the command access deliberately for the action you want to expose.
-- **AI chat requests through the bot personality** are different. When a viewer asks the bot's AI assistant to do something, the function's minimum level in the **Access** column applies. Moderator is level 7 and Editor is level 8.
-- **Plans:** Temporary VIP and moderator days need **Premium or Pro**. Roulette is available on Free. Saving to database variables (`%(*name ...)`, `%(**name ...)`) needs **Premium or Pro**.
+- **Your own commands** follow the access level set on the command itself. Function role metadata does not normally add a second gate, though individual functions may still enforce context rules. For instance, if you give everyone access to a command that calls `$(ban ...)`, regular viewers can fire it—always match command access to the power of the actions inside.
+- **AI chat requests through the bot personality** are checked differently: when a viewer asks the AI assistant to perform an action, the minimum role listed in the **Access** column applies (Moderator is level 7; Editor is level 8).
+- **Plans:** Temporary VIP and moderator durations require **Premium or Pro**, and saving to database variables (`%(*name ...)`, `%(**name ...)`) also requires **Premium or Pro**. Roulette functions work on Free.
 
 ## User functions
 
 | Function | Description | Example |
 |----------|-------------|---------|
-| `$(user)` | Username of the person who ran the command | `$(user)` |
-| `$(touser)` | The text typed after the command, or the caller if nothing was typed. Keeps an `@` if one was typed | `!hug @ronchi` → `@ronchi` |
-| `$(randomuser)` | A random name from the chat list. Returns the caller if the list is empty, or an error message if the lookup fails | `$(randomuser)` |
+| `$(user)` | Username of whoever ran the command | `$(user)` |
+| `$(touser)` | Everything typed after the command, or the caller's name if left blank (preserves a leading `@` when typed) | `!hug @ronchi` → `@ronchi` |
+| `$(randomuser)` | Picks a random chatter from the channel list; falls back to the caller if the list is empty, or returns an error message if the lookup fails | `$(randomuser)` |
 
 ## Random functions
 
 | Function | Description | Example |
 |----------|-------------|---------|
-| `$(random)` | Whole number from `0` to `99` | `$(random)` |
-| `$(random N)` | Whole number from `0` to `N-1` | `$(random 10)` gives `0` to `9` |
+| `$(random)` | Random whole number from `0` to `99` | `$(random)` |
+| `$(random N)` | Random whole number from `0` to `N-1` | `$(random 10)` gives `0` to `9` |
 
 ## Text functions
 
 | Function | Description | Example |
 |----------|-------------|---------|
-| `$(upper text)` | Converts to uppercase | `$(upper hello)` → `HELLO` |
-| `$(lower text)` | Converts to lowercase | `$(lower HELLO)` → `hello` |
-| `$(title text)` | Capitalizes each word. The rest of each word is lowercased first | `$(title hello world)` → `Hello World` |
-| `$(capitalize text)` | Capitalizes only the first letter | `$(capitalize hello)` → `Hello` |
-| `$(trim text)` | Removes spaces at the start and end | `$(trim "  hi  ")` → `hi` |
-| `$(length text)` | Counts characters | `$(length hello)` → `5` |
-| `$(slice start [end] text)` | Cuts text by position. Negative numbers count from the end | `$(slice 0 5 hello world)` → `hello` |
-| `$(replace search replacement text)` | Replaces every match. Plain text only, no patterns | `$(replace o 0 foo)` → `f00` |
+| `$(upper text)` | Converts text to uppercase | `$(upper hello)` → `HELLO` |
+| `$(lower text)` | Converts text to lowercase | `$(lower HELLO)` → `hello` |
+| `$(title text)` | Capitalizes the first letter of every word after lowercasing the rest | `$(title hello world)` → `Hello World` |
+| `$(capitalize text)` | Capitalizes the first character only | `$(capitalize hello)` → `Hello` |
+| `$(trim text)` | Strips leading and trailing spaces | `$(trim "  hi  ")` → `hi` |
+| `$(length text)` | Returns the character count | `$(length hello)` → `5` |
+| `$(slice start [end] text)` | Extracts a substring by index (negative numbers count from the end) | `$(slice 0 5 hello world)` → `hello` |
+| `$(replace search replacement text)` | Replaces every literal match (plain text only, no regex patterns) | `$(replace o 0 foo)` → `f00` |
 
-For a search or replacement with several words, put it in quotes: `$(replace "old text" "new text" the old text here)`.
+Wrap multi-word search or replacement strings in double quotes: `$(replace "old text" "new text" the old text here)`.
 
 ## Twitch data functions
 
-These read live data from your channel. Anyone can use them.
+These pull live information from Twitch and are open to everyone.
 
 | Function | Description | Example |
 |----------|-------------|---------|
-| `$(twitch.live)` | `true` when the channel is live, `false` when offline or unknown. Use it in a condition | `$(twitch.live)` |
+| `$(twitch.live)` | Returns `true` while live, or `false` when offline or unknown—handy in conditionals | `$(twitch.live)` |
 | `$(twitch.title)` | Current stream title, or `No title set` | `$(twitch.title)` |
-| `$(twitch.game [target])` | Twitch's current or last played category for your channel or an optional target; `No game set` for your own channel when none is set ([Twitch API field](https://dev.twitch.tv/docs/api/reference/#get-channel-information)). | `$(twitch.game)` |
-| `$(twitch.viewers)` | Chatters count, or the provided event viewer count when available | `$(twitch.viewers)` |
-| `$(twitch.subs)` | Subscriber count | `$(twitch.subs)` |
-| `$(twitch.follows)` | Follower count | `$(twitch.follows)` |
-| `$(twitch.channel [target])` | Channel display name for your channel or an optional target | `$(twitch.channel)` |
+| `$(twitch.game [target])` | Current or most recently played Twitch category for your channel or an optional target; returns `No game set` for your own channel if blank ([Twitch API field](https://dev.twitch.tv/docs/api/reference/#get-channel-information)) | `$(twitch.game)` |
+| `$(twitch.viewers)` | Current chatter count, or the event viewer count when supplied by an event | `$(twitch.viewers)` |
+| `$(twitch.subs)` | Current subscriber count | `$(twitch.subs)` |
+| `$(twitch.follows)` | Current follower count | `$(twitch.follows)` |
+| `$(twitch.channel [target])` | Display name for your channel or an optional target | `$(twitch.channel)` |
 | `$(twitch.login [target])` | Lowercase login for your channel or an optional target | `$(twitch.login)` |
 
-For `twitch.channel`, `twitch.login`, and `twitch.game`, leaving out `target` reads your own channel. A supplied target must be one Twitch login (an optional leading `@` is accepted). An empty, malformed, unknown, or failed Twitch lookup returns an empty value. When `twitch.game` has a target, it also returns an empty value if that channel has no reported category. A login that matches the syntax is not proof that the account exists. Repeated lookups for the same target are reused during one command execution.
+With `twitch.channel`, `twitch.login`, and `twitch.game`, omitting `target` reads your own channel. When provided, `target` must be a single Twitch login (an optional leading `@` is accepted). Empty, invalid, unknown, or failed lookups return blank text; for targeted `twitch.game` calls, a channel with no reported category also returns blank. Matching login syntax does not verify the account exists. Repeated lookups for the same target are cached within a single command run.
 
 ## Moderation functions
 
-The roles below apply only when the bot personality calls these functions through AI chat. In a custom command, you choose who can trigger them, including viewers without moderator status.
+The roles listed here are enforced only when the bot personality calls these functions from AI chat. Inside your own custom commands, your command's access setting controls who can run them, even non-moderators.
 
 | Function | What it does | Arguments | Access (AI chat) |
 |----------|--------------|-----------|------------------|
-| `$(vip)` or `$(add.vip)` | Gives VIP. Add days to make it temporary | `username [days]` | Moderator |
+| `$(vip)` or `$(add.vip)` | Grants VIP; include days to make it temporary | `username [days]` | Moderator |
 | `$(unvip)` | Removes VIP | `username` | Moderator |
-| `$(ban)` | Bans, or times out when you add seconds. Timeouts run up to `604800` seconds (7 days) | `username [seconds]` | Moderator |
-| `$(ban.mod)` | Removes the user's moderator role, then bans or times them out. With `true`, the role comes back after the timeout | `username seconds [true\|false]` | Editor |
-| `$(mod)` or `$(add.mod)` | Gives moderator. Add days to make it temporary | `username [days]` | Editor |
+| `$(ban)` | Bans a user, or times them out when seconds are supplied (up to `604800` seconds / 7 days) | `username [seconds]` | Moderator |
+| `$(ban.mod)` | Strips moderator status, then bans or times the user out; pass `true` to restore mod status after the timeout | `username seconds [true\|false]` | Editor |
+| `$(mod)` or `$(add.mod)` | Grants moderator; include days to make it temporary | `username [days]` | Editor |
 | `$(unmod)` | Removes moderator | `username` | Editor |
-| `$(warn)` | Sends an official Twitch warning. The reason is 1–500 characters | `username reason` | Moderator |
-| `$(clear.chat)` | Clears the chat | none | Moderator |
-| `$(emoteonly)` | Turns emote-only mode on or off. When you turn it on with seconds, it turns off again after that many seconds | `[seconds]` | Moderator |
-| `$(permit)` | Lets users skip the channel's moderation filters (caps, links, emote spam, blacklist) for a while. With no arguments, everyone is permitted for 60 seconds | `[username] [seconds]` | Moderator |
-| `$(bot.mode attack)` | Starts Follow Defense attack mode | none | Moderator |
-| `$(bot.mode status)` | Shows the current Follow Defense mode and time left | none | Moderator |
+| `$(warn)` | Issues an official Twitch warning (reason: 1–500 characters) | `username reason` | Moderator |
+| `$(clear.chat)` | Wipes chat | none | Moderator |
+| `$(emoteonly)` | Toggles emote-only mode; passing seconds turns it back off automatically once that duration expires | `[seconds]` | Moderator |
+| `$(permit)` | Lets users bypass moderation filters (caps, links, emote spam, blacklist) temporarily; with no arguments, permits everyone for 60 seconds | `[username] [seconds]` | Moderator |
+| `$(bot.mode attack)` | Switches Follow Defense into attack mode | none | Moderator |
+| `$(bot.mode status)` | Reports the current Follow Defense mode and time remaining | none | Moderator |
 
-Temporary VIP and moderator days go from `1` to `365` and need **Premium or Pro**. On Free, the role is granted but the days are ignored, so it remains until removed. On paid plans, the role is also granted before the days are validated; an invalid value can leave it in place. `$(permit)` takes `1` to `600` seconds. `$(ban.mod)` needs a seconds value.
+Temporary VIP and moderator durations accept `1` to `365` days and require **Premium or Pro**. On Free, the role is granted without the timer, so it stays until removed manually. Even on paid plans, the role is granted before validating days, meaning an invalid duration can leave the role active. `$(permit)` accepts `1` to `600` seconds, and `$(ban.mod)` always requires a seconds value.
 
-`$(emoteonly)` with seconds keeps the auto-off timer in the bot's memory. If the bot restarts before the time is up, emote-only stays on until someone turns it off.
+When `$(emoteonly)` is called with seconds, its auto-off countdown lives in the bot's memory—if the bot restarts before time runs out, emote-only remains active until switched off manually.
 
 <Aside type="caution">
-`$(bot.mode attack)` can permanently ban tracked followers from an active follow wave. For a command such as `!defmode`, consider limiting access to trusted moderators. See [Follow Defense](/follow-defense/) for details.
+`$(bot.mode attack)` can permanently ban tracked accounts from an active follow wave. For commands such as `!defmode`, limit access to trusted moderators. See [Follow Defense](/follow-defense/) for details.
 </Aside>
 
 ## Channel functions
 
 | Function | What it does | Example |
 |----------|--------------|---------|
-| `$(raid channel)` | Starts a raid to a channel login. Returns `User not found` if the login doesn't exist | `$(raid targetchannel)` |
-| `$(unraid)` | Cancels the raid and posts `Raid cancelled!` in chat | `$(unraid)` |
-| `$(set.title new_title)` | Changes the stream title and posts `Title updated to: …` in chat | `$(set.title Playing Valorant!)` |
-| `$(set.game game_name)` | Uses an exact category-name match when available, otherwise Twitch's first search result, then posts `Game updated to: …` in chat | `$(set.game Valorant)` |
-| `$(ad)` or `$(ad.time)` | Length of the ad break in seconds. Returns `0` outside an ad-break event | `$(ad)` |
-| `$(ai prompt)` | AI-generated reply to the prompt | `$(ai tell a joke)` |
+| `$(raid channel)` | Starts a raid to the target login, returning `User not found` if the login doesn't exist | `$(raid targetchannel)` |
+| `$(unraid)` | Cancels an outgoing raid and posts `Raid cancelled!` in chat | `$(unraid)` |
+| `$(set.title new_title)` | Updates the stream title and posts `Title updated to: …` in chat | `$(set.title Playing Valorant!)` |
+| `$(set.game game_name)` | Sets the category using an exact match first or Twitch's top search match, then posts `Game updated to: …` in chat | `$(set.game Valorant)` |
+| `$(ad)` or `$(ad.time)` | Ad-break length in seconds (`0` outside an ad-break event) | `$(ad)` |
+| `$(ai prompt)` | Generates an AI reply to the prompt | `$(ai tell a joke)` |
 
-All functions in this table need moderator access in AI chat, except `$(ad)` and `$(ai)`, which anyone can use.
+Every function in this table requires moderator access in AI chat except `$(ad)` and `$(ai)`, which anyone can use.
 
 ### Polls
 
-Quote the whole `title;choices;seconds` argument, because `;` is reserved syntax. Separate choices with `/`.
+Wrap the entire `title;choices;seconds` string in double quotes because `;` is reserved syntax, and separate choices with `/`.
 
 | Function | What it does | Example |
 |----------|--------------|---------|
-| `$(start.poll "title;choice1/choice2;seconds")` | Starts a native Twitch poll with 2–5 choices. Add a fourth part for Channel Points per vote, `0` to `1000000` (default `0`, off) | `$(start.poll "Best map?;Nuke/Mirage;120")` |
-| `$(get.poll)` | Reads the active poll, or the latest one if none is active. Includes status and vote counts | `$(get.poll)` |
-| `$(end.poll)` | Ends the active poll now and keeps its result, readable with `poll.result` / `poll.tied` | `$(end.poll)` |
-| `$(cancel.poll)` | Cancels the active poll: no result, and the Poll ended chat event does not run | `$(cancel.poll)` |
+| `$(start.poll "title;choice1/choice2;seconds")` | Launches a native Twitch poll with 2–5 choices; append a fourth field for Channel Points per vote from `0` to `1000000` (defaults to `0`, off) | `$(start.poll "Best map?;Nuke/Mirage;120")` |
+| `$(get.poll)` | Summarizes the active poll (or latest poll if none is live) with status and vote totals | `$(get.poll)` |
+| `$(end.poll)` | Ends the active poll immediately while keeping its results for `poll.result` / `poll.tied` | `$(end.poll)` |
+| `$(cancel.poll)` | Cancels the active poll with no result, so the Poll ended chat event does not run | `$(cancel.poll)` |
 
-`end.poll` and `cancel.poll` only work on an active poll. The functions in the table above need moderator access in AI chat.
+Both `end.poll` and `cancel.poll` require an active poll. Every function in the table above requires moderator access in AI chat.
 
 **Reading a poll**
 
-These functions work in commands, timers, chat event messages, and roulette winner actions. They share a saved snapshot of the running poll, or the latest poll when none is running, so reads in one command agree. Twitch notifications keep the vote counts current within a few seconds. If Twitch cannot be read, they return empty text, except `poll.status`, which returns `unavailable`. They do not post errors. Anyone can use these read functions in AI chat.
+These read functions work across commands, timers, chat event messages, and roulette winner actions. They all read from a shared snapshot of the active poll (or the most recent poll when none is running), keeping multiple calls in the same command consistent. Twitch notifications keep vote totals up to date within a few seconds. If Twitch cannot be reached, they return blank text—except `poll.status`, which returns `unavailable`—and never post errors. Anyone can use them in AI chat.
 
 | Function | Returns |
 |----------|---------|
-| `$(poll.title)` | The question |
+| `$(poll.title)` | Poll question |
 | `$(poll.status)` | `active`, `ended`, `canceled`, `none` (no poll), or `unavailable` |
-| `$(poll.options)` | The options as a list in Twitch order |
+| `$(poll.options)` | Option titles as a list in Twitch's order |
 | `$(poll.values)` | Vote counts in the same order, including Channel Points votes |
-| `$(poll.votes option)` | Votes for an exact title (case insensitive) or a number starting at `1`; empty if missing or unknown |
-| `$(poll.total)` | Total votes, or `0` when nobody voted |
-| `$(poll.result)` | The leader while active or winner when ended; empty for a tie, no votes, or cancellation |
-| `$(poll.tied)` | A list of options tied for first, or empty text if one leads or the poll was canceled. Empty is false in a condition; the list can be used in a loop |
+| `$(poll.votes option)` | Votes for an exact title (case-insensitive) or a 1-based number starting at `1`; blank if missing or unknown |
+| `$(poll.total)` | Total votes cast, or `0` if nobody voted |
+| `$(poll.result)` | Current leader while active or winner once ended; blank on a tie, zero votes, or cancellation |
+| `$(poll.tied)` | List of options tied for first, or blank if one option leads or the poll was canceled (blank is false in conditions, and the list works in loops) |
 
-With no votes, every option is tied. Check `poll.total` first if that case needs different treatment. A poll that runs its full time, ends early on Twitch, or ends with `$(end.poll)` is `ended`. A poll canceled with `$(cancel.poll)` or deleted on Twitch is `canceled`: its options and votes remain readable, but `poll.result` and `poll.tied` are empty.
+When nobody votes, every option counts as tied—check `poll.total` first if you want a separate message for zero votes. A poll that runs to completion, ends early on Twitch, or ends via `$(end.poll)` has status `ended`. One canceled with `$(cancel.poll)` or deleted on Twitch has status `canceled`: its options and vote counts remain readable, while `poll.result` and `poll.tied` return blank.
 
 
 ### Predictions
 
-Quote the whole `title;choices;seconds` argument. Choices are separated by `/`.
+Wrap the entire `title;choices;seconds` string in double quotes and separate choices with `/`.
 
 | Function | What it does | Example |
 |----------|--------------|---------|
-| `$(start.prediction "title;choice1/choice2;seconds")` | Starts a Channel Points prediction. Twitch allows 2–10 choices; the bot checks for at least 2 | `$(start.prediction "Will we win?;Yes/No;120")` |
-| `$(get.prediction)` | Reads the active or locked prediction, with its numbered choices | `$(get.prediction)` |
-| `$(lock.prediction)` | Closes betting without choosing a winner. A locked prediction stays locked | `$(lock.prediction)` |
-| `$(end.prediction option)` | Picks the winner by exact choice title or by its number, starting at `1` | `$(end.prediction "No")` or `$(end.prediction 1)` |
+| `$(start.prediction "title;choice1/choice2;seconds")` | Starts a Channel Points prediction (Twitch accepts 2–10 choices; the bot requires at least 2) | `$(start.prediction "Will we win?;Yes/No;120")` |
+| `$(get.prediction)` | Lists the active or locked prediction with its numbered outcomes | `$(get.prediction)` |
+| `$(lock.prediction)` | Closes betting without picking a winner (a locked prediction remains locked) | `$(lock.prediction)` |
+| `$(end.prediction option)` | Resolves the prediction by exact choice title or 1-based number starting at `1` | `$(end.prediction "No")` or `$(end.prediction 1)` |
 | `$(cancel.prediction)` | Cancels the active or locked prediction without choosing a winner | `$(cancel.prediction)` |
 
-Run `get.prediction` before `end.prediction` to check the question and the number order. `end.prediction` looks up the current prediction on Twitch each time. It rejects a number that doesn't exist and a title that matches more than one choice.
+Call `get.prediction` before `end.prediction` to confirm the question and numbering. `end.prediction` queries Twitch fresh on each run and rejects unknown numbers or titles that match multiple outcomes.
 
 
 **Reading a prediction**
 
-These read functions work in the same contexts and share a saved snapshot, as described for polls above. Anyone can use them in AI chat. If Twitch cannot be read, they return empty text, except `prediction.status`, which returns `unavailable`; they do not post errors.
+Prediction read functions work in the same contexts and share a saved snapshot just like poll reads. Anyone can use them in AI chat. If Twitch is unreachable, they return blank text—except `prediction.status`, which returns `unavailable`—without posting errors.
 
 | Function | Returns |
 |----------|---------|
-| `$(prediction.title)` | The question |
-| `$(prediction.status)` | `active`, `locked` (betting closed), `ended` (winner chosen), `canceled` (points refunded), `none`, or `unavailable` |
-| `$(prediction.options)` | The outcomes as a list |
-| `$(prediction.values)` | Channel Points bet on each outcome, in the same order |
-| `$(prediction.points option)` | Points bet on an outcome by title or number |
-| `$(prediction.users option)` | Viewers who bet on an outcome by title or number |
-| `$(prediction.total)` | Total Channel Points bet |
-| `$(prediction.result)` | The winning outcome after it is chosen; empty while running or canceled |
+| `$(prediction.title)` | Prediction question |
+| `$(prediction.status)` | `active`, `locked` (betting closed), `ended` (winner picked), `canceled` (points refunded), `none`, or `unavailable` |
+| `$(prediction.options)` | Outcomes as a list |
+| `$(prediction.values)` | Channel Points wagered on each outcome, in the same order |
+| `$(prediction.points option)` | Points wagered on an outcome by title or number |
+| `$(prediction.users option)` | Number of viewers who bet on an outcome by title or number |
+| `$(prediction.total)` | Total Channel Points wagered |
+| `$(prediction.result)` | Winning outcome once chosen; blank while active or if canceled |
 
 ## Availability functions
 
-These functions turn one of the channel's custom commands or Twitch Channel Points rewards on or off. They require moderator access when called by AI chat; custom commands use their own access setting.
+Toggle a channel custom command or Twitch Channel Points reward on or off. AI chat calls require moderator access, while custom commands follow their own access setting.
 
 | Function | What it does | Example |
 |----------|--------------|---------|
@@ -184,175 +184,175 @@ These functions turn one of the channel's custom commands or Twitch Channel Poin
 | `$(disable.redemption "title-or-id" [seconds])` | Turns a Twitch reward off | `$(disable.redemption "Hydrate" 300)` |
 | `$(enable.redemption "title-or-id" [seconds])` | Turns a Twitch reward on | `$(enable.redemption "Hydrate" 300)` |
 
-- **Names:** matched exactly, without caring about capital letters. For commands, the leading `!` is optional. Quote names that contain spaces.
-- **Commands:** keyword commands (those that reply to a word without `!`) can't be turned on or off this way.
-- **Rewards:** only Twitch rewards. Use the reward ID when two rewards share a title. If the title matches more than one reward, the bot refuses and asks for the ID.
-- **Duration:** a whole number of seconds from `1` to `604800` (seven days). When it runs out, the item goes back to the state it had before the change, even after a bot restart. Using the same timed change again extends the deadline. Leaving out the duration cancels a pending restore.
+- **Names:** Matched exactly, ignoring capitalization. For commands, a leading `!` is optional. Quote names containing spaces.
+- **Commands:** Keyword triggers (words without `!`) cannot be toggled with these functions.
+- **Rewards:** Applies only to Twitch rewards. If two rewards share the same title, the bot refuses and asks you to pass the reward ID instead.
+- **Duration:** Accepts whole seconds from `1` to `604800` (seven days). Once time runs out, the item reverts to its previous state—even across a bot restart. Running the same timed toggle again extends its timer, while omitting seconds cancels any pending restore.
 
 ## Roulette functions
 
-These controls are available on Free, Premium, and Pro. Identify a roulette by its alias or ID. Only `roulette.start` and `roulette.result` accept an omitted roulette and use the active one; `show` and `hide` operate on the active overlay. On success, except for `roulette.result` and `roulette.add`, these functions return no chat text; failures return an error. `roulette.add` returns the new item ID, which you can save in a variable.
+Available on Free, Premium, and Pro. Pass a roulette's alias or ID to target it; only `roulette.start` and `roulette.result` can omit the ID to target the active roulette, while `show` and `hide` control the active overlay. On success, every function except `roulette.result` and `roulette.add` returns blank chat text, and failures return an error message. `roulette.add` returns the new item's ID so you can store it in a variable.
 
 | Function | What it does | Example |
 |----------|--------------|---------|
-| `$(roulette.create roulette_id ["Name"])` | Creates an empty roulette with the default wheel design. Its ID starts with a lowercase letter and uses letters, numbers, `_` or `-`; capitals are lowered. The name defaults to the ID. Up to 20 per channel; an existing ID returns `Error: roulette.create: Roulette with that name already exists` | `$(roulette.create polls "Poll tie-breaker")` |
-| `$(roulette.delete roulette_id)` | Deletes the roulette, prizes and settings; cannot be undone | — |
-| `$(roulette.clear roulette_id)` | Removes all prizes while keeping the roulette, design, settings and history | — |
-| `$(roulette.fill roulette_id list)` | Replaces all prizes in one save, with one slot of weight `1` per entry. Accepts a list value, list variable, literal list or quoted labels. An empty list is refused without changes | `$(roulette.fill polls $(poll.tied))` |
-| `$(roulette.add roulette_id "item label" [multiplier] [weight])` | Adds an item. Multiplier is how many copies (default `1`). Weight sets the chance per copy (default `1`) | `$(roulette.add giveaways "VIP for a day" 3 10)` |
-| `$(roulette.remove roulette_id item_id)` | Removes an item and all its copies | `$(roulette.remove giveaways item_id)` |
-| `$(roulette.update roulette_id item_id multiplier [weight])` | Changes an item's copies and, optionally, its weight | `$(roulette.update giveaways item_id 3 10)` |
-| `$(roulette.shuffle roulette_id)` | Shuffles the copies without changing the odds | `$(roulette.shuffle giveaways)` |
-| `$(roulette.switch roulette_id)` | Makes a roulette the active one, without changing whether it shows | `$(roulette.switch giveaways)` |
-| `$(roulette.show)` / `$(roulette.hide)` | Shows or hides the overlay. Hiding doesn't cancel a draw | `$(roulette.show)` |
-| `$(roulette.start [roulette_id])` | Starts a draw and records one winner | `$(roulette.start giveaways)` |
-| `$(roulette.result [roulette_id])` | Returns the label of the most recent winner, or blank if there is none | `$(roulette.result giveaways)` |
+| `$(roulette.create roulette_id ["Name"])` | Creates an empty roulette with the default wheel design. IDs must start with a lowercase letter and use letters, numbers, `_`, or `-` (uppercase letters are lowercased); Name defaults to the ID. Up to 20 roulettes per channel; a duplicate ID returns `Error: roulette.create: Roulette with that name already exists` | `$(roulette.create polls "Poll tie-breaker")` |
+| `$(roulette.delete roulette_id)` | Permanently deletes the roulette, its prizes, and its settings | — |
+| `$(roulette.clear roulette_id)` | Empties all prizes while keeping the roulette, design, settings, and history intact | — |
+| `$(roulette.fill roulette_id list)` | Replaces all prizes in a single save, adding one slot of weight `1` per entry; accepts a list value, list variable, literal list, or quoted labels, and rejects empty lists with no changes | `$(roulette.fill polls $(poll.tied))` |
+| `$(roulette.add roulette_id "item label" [multiplier] [weight])` | Adds a prize where multiplier is copy count (default `1`) and weight sets odds per copy (default `1`) | `$(roulette.add giveaways "VIP for a day" 3 10)` |
+| `$(roulette.remove roulette_id item_id)` | Removes an item along with every copy of it | `$(roulette.remove giveaways item_id)` |
+| `$(roulette.update roulette_id item_id multiplier [weight])` | Updates an item's copy count and, optionally, its weight | `$(roulette.update giveaways item_id 3 10)` |
+| `$(roulette.shuffle roulette_id)` | Randomizes slice placement without changing winning odds | `$(roulette.shuffle giveaways)` |
+| `$(roulette.switch roulette_id)` | Sets which roulette is active without altering overlay visibility | `$(roulette.switch giveaways)` |
+| `$(roulette.show)` / `$(roulette.hide)` | Shows or hides the overlay (hiding does not cancel an active spin) | `$(roulette.show)` |
+| `$(roulette.start [roulette_id])` | Spins the wheel and records a winner | `$(roulette.start giveaways)` |
+| `$(roulette.result [roulette_id])` | Returns the latest winner's label, or blank if no draw has finished | `$(roulette.result giveaways)` |
 
-`delete`, `clear`, and `fill` are refused while any roulette on the channel is spinning; `roulette.add` is still allowed and counts for the next spin. `roulette.start roulette_id` selects that roulette and, with the default show on start setting, shows it.
+`delete`, `clear`, and `fill` are refused while any roulette on the channel is spinning, though `roulette.add` still works and applies to the next spin. Calling `roulette.start roulette_id` selects that roulette and displays it when the default show-on-start option is enabled.
 
-A saved command runs with the streamer’s authority for anyone allowed to use it. Limit commands that delete or empty a roulette to moderators or the streamer.
+A saved command runs with the streamer’s authority for anyone permitted to trigger it. Limit commands that delete or empty a roulette to moderators or the streamer.
 
-In AI chat, `roulette.result` is open to everyone; the other roulette functions need moderator access.
+In AI chat, anyone can call `roulette.result`, while all other roulette functions require moderator access.
 
-You can attach an AST action to a roulette item in the roulette editor. It runs when that item wins. It can use `%(roulette_id)`, `%(roulette_draw_id)`, `%(roulette_item_id)`, and `%(roulette_item)`. Winner actions use the channel owner's plan limits. Restrict who can start a draw if the winner actions change channel state.
+In the roulette editor, you can attach an AST winner action to any item so it runs whenever that item lands. Winner actions have access to `%(roulette_id)`, `%(roulette_draw_id)`, `%(roulette_item_id)`, and `%(roulette_item)`, and run under the channel owner's plan limits. Restrict who can trigger draws if your winner actions modify channel state.
 
 ## Counter functions
 
-Counters are saved per command.
+Each custom command keeps its own persistent counter.
 
 | Function | What it does | Example |
 |----------|--------------|---------|
-| `$(count N)` | Adds `N` to the command's total and returns the new total | `$(count 1)` |
-| `$(count 0)` | Returns the total without changing it | `$(count 0)` |
-| `$(scount)` | Adds `1` and returns the total | `$(scount)` |
-| `$(bits)` | Bits in a cheer event. Returns `0` outside a cheer | `$(bits)` |
+| `$(count N)` | Increments the command's counter by `N` and returns the new total | `$(count 1)` |
+| `$(count 0)` | Reads the current total without changing it | `$(count 0)` |
+| `$(scount)` | Adds `1` and returns the new total | `$(scount)` |
+| `$(bits)` | Bits spent in a cheer event (`0` outside a cheer) | `$(bits)` |
 
-- With no inline number, `$(count)` uses the chat argument. For example, if the total is `10`, a command body containing `Uses: $(count)` reduces it to `7` when someone runs `!uses -3`.
-- This is different from a signed inline value: `$(count -3)` is read as `0`, and inline `+`/`-` values are not supported. Use `$(count)` to apply a signed chat argument; don't use a negative inline value as a fixed decrement.
+- Calling `$(count)` without an inline number reads the chat argument instead—for instance, if the counter sits at `10`, a command containing `Uses: $(count)` drops it to `7` when someone types `!uses -3`.
+- Signed inline numbers are not supported: `$(count -3)` evaluates as `0` because inline `+`/`-` values are ignored. Use `$(count)` when you want to apply a signed chat argument rather than hardcoding a negative inline decrement.
 
 ## Clip functions
 
 | Function | What it does | Example |
 |----------|--------------|---------|
-| `$(create.clip [seconds] [title])` | Creates a clip and returns its link, or blank on failure. A first number from 5 to 60 sets seconds; other first words start the title. Without function arguments, uses the chat command arguments; requires moderator access in AI chat | `$(create.clip Epic win)` |
+| `$(create.clip [seconds] [title])` | Captures a clip and returns its URL (or blank on failure). A leading number from 5 to 60 sets clip length; any other first word starts the title. With no function arguments, it reads the chat command's arguments. Requires moderator access in AI chat | `$(create.clip Epic win)` |
 
 ## Followage functions
 
 | Function | What it does | Example |
 |----------|--------------|---------|
-| `$(followage [username])` | How long a user has followed, like `2 months, 3 days, 5 hours`. Returns blank if the user doesn't follow or can't be found. With no function argument, uses the chat command argument if present, otherwise the caller | `$(followage ronchi)` |
+| `$(followage [username])` | Returns how long a viewer has followed—such as `2 months, 3 days, 5 hours`—or blank if they don't follow or aren't found. When called with no argument, uses the chat command's argument if supplied, otherwise the caller | `$(followage ronchi)` |
 
 ## EventSub functions
 
-These use Twitch event data. Without the relevant data, text fields may return blank or `unknown` and numeric fields return `0`; some fields can also be present in other event contexts.
+These read Twitch event payloads. When the relevant event data isn't present, text fields return blank or `unknown` and numeric fields return `0`; some fields may also be populated in other event contexts.
 
 | Function | Event | Returns |
 |----------|-------|---------|
 | `$(raid.channel)` | Raid | Display name of the raiding channel |
 | `$(raid.login)` | Raid | Login of the raiding channel |
-| `$(raid.viewers)` | Raid | Viewers who came with the raid |
+| `$(raid.viewers)` | Raid | Number of incoming raiders |
 | `$(cheer.amount)` | Cheer | Bits in the cheer |
-| `$(cheer.message)` | Cheer | Text of the cheer |
+| `$(cheer.message)` | Cheer | Cheer message text |
 | `$(sub.tier)` | Subscription | `Prime`, `Tier 1`, `Tier 2`, or `Tier 3` |
-| `$(sub.months)` | Subscription | Total months subscribed |
-| `$(gifted.user)` | Gift subscription | Username of the gift recipient |
-| `$(hypetrain.progress)` | Hype Train | Progress toward the goal |
-| `$(hypetrain.level)` | Hype Train | Current level |
-| `$(hypetrain.end)` | Hype Train | End time |
-| `$(shoutout.channel)` | Shoutout | Channel that got the shoutout |
-| `$(reward.input)` or `$(redemption.input)` | Channel Points redemption | Text the viewer typed for the reward |
-| `$(twitch.streak)` | Chat message with a watch streak | Number of streak days, `0` if none |
-| `$(twitch.modiversary)` | Chat message for a moderator anniversary | Months as a moderator, `0` if none |
+| `$(sub.months)` | Subscription | Cumulative months subscribed |
+| `$(gifted.user)` | Gift subscription | Username who received the gift sub |
+| `$(hypetrain.progress)` | Hype Train | Current progress toward the goal |
+| `$(hypetrain.level)` | Hype Train | Current Hype Train level |
+| `$(hypetrain.end)` | Hype Train | Scheduled end time |
+| `$(shoutout.channel)` | Shoutout | Channel that received the shoutout |
+| `$(reward.input)` or `$(redemption.input)` | Channel Points redemption | Text entered by the viewer when redeeming |
+| `$(twitch.streak)` | Chat message with a watch streak | Watch streak days (`0` if none) |
+| `$(twitch.modiversary)` | Chat message for a moderator anniversary | Months as moderator (`0` if none) |
 
 ## Pinned chat messages
 
 | Function | What it does | Example |
 |----------|--------------|---------|
-| `$(pin [seconds] message)` or `$(pin.create ...)` | Sends a message and pins it. The optional duration is `30` to `1800` seconds. If the first word isn't a number in that range, the whole text is the message | `$(pin.create 300 Rules: be kind)` |
-| `$(pin.update seconds)` | Changes how long the current pin stays (`30` to `1800`) | `$(pin.update 600)` |
+| `$(pin [seconds] message)` or `$(pin.create ...)` | Sends and pins a chat message for an optional `30` to `1800` seconds; if the first word isn't a number in that range, the entire argument becomes the message | `$(pin.create 300 Rules: be kind)` |
+| `$(pin.update seconds)` | Updates how long the current pin stays up (`30` to `1800`) | `$(pin.update 600)` |
 | `$(pin.del)` or `$(pin.delete)` | Unpins the current message | `$(pin.del)` |
 
-All pin functions need moderator access in AI chat.
+Every pin function requires moderator access in AI chat.
 
 ## TTS functions
 
-Speech needs **TTS** turned on for the channel. If it's off, the function returns `TTS is disabled for this channel`.
+**TTS** must be enabled on your channel for speech to play; otherwise these functions return `TTS is disabled for this channel`.
 
 | Function | Voice | Example |
 |----------|-------|---------|
-| `$(tts message)` or `$(tts.ai message)` | The channel's default voice and provider | `$(tts Hello world)` |
-| `$(tts.speak message)` or `$(tts.piper message)` | Always Piper, the built-in voice, no matter the channel's default | `$(tts.speak Hello)` |
-| `$(tts.kokoro voice_name text)` | A Kokoro preset voice, like `af_heart` | `$(tts.kokoro af_heart Hello chat!)` |
-| `$(tts.clone name message)` or `$(tts.fish name message)` | A Fish Audio voice, by name or voice ID | `$(tts.clone gojo Hello chat!)` |
-| `$(set.voice voice_name)` | Sets the channel's default Fish voice and switches the provider to Fish. Accepts one of the four built-in voices (`gojo`, `rias_gremory`, `toji_fushiguro`, `carlos_bodoque`) or a saved favorite. Posts `TTS voice changed to …` in chat. Requires moderator access in AI chat | `$(set.voice gojo)` |
+| `$(tts message)` or `$(tts.ai message)` | Uses the channel's default voice and provider | `$(tts Hello world)` |
+| `$(tts.speak message)` or `$(tts.piper message)` | Always uses Piper (built-in voice), overriding your channel default | `$(tts.speak Hello)` |
+| `$(tts.kokoro voice_name text)` | Speaks with a Kokoro preset voice such as `af_heart` | `$(tts.kokoro af_heart Hello chat!)` |
+| `$(tts.clone name message)` or `$(tts.fish name message)` | Speaks with a Fish Audio voice by name or voice ID | `$(tts.clone gojo Hello chat!)` |
+| `$(set.voice voice_name)` | Changes the channel's default Fish voice and sets the provider to Fish—accepts the four built-in voices (`gojo`, `rias_gremory`, `toji_fushiguro`, `carlos_bodoque`) or a saved favorite, and posts `TTS voice changed to …` in chat (moderator access in AI chat) | `$(set.voice gojo)` |
 
-Details that affect what viewers hear:
+Good to know about playback and credits:
 
-- **Spoken text:** functions use the supplied text, subject to TTS filters and limits. The default `!s` template explicitly adds the caller and `dice:`; you can edit that template.
-- **Length:** long text is cut to the channel's maximum TTS length.
-- **Credits:** Kokoro costs 1 credit per 15 characters and Fish uses AI credits too. `$(tts.speak)` costs 1 credit per 50 characters and keeps working after credits run out. When Fish or Kokoro credits run out, the bot switches to Piper on Free and to Kokoro on Premium and Pro.
+- **Spoken text:** Functions read the exact text you pass (subject to TTS filters and limits). The default `!s` template explicitly prepends the caller and `dice:`, which you can customize anytime.
+- **Length:** Messages longer than your channel's TTS limit are trimmed automatically.
+- **Credits:** Kokoro uses 1 credit per 15 characters and Fish uses AI credits as well. `$(tts.speak)` costs 1 credit per 50 characters and keeps working even at zero credits. Once Fish or Kokoro credits run out, playback falls back to Piper on Free and to Kokoro on Premium and Pro.
 
 ## TTS status and controls
 
-These functions require a Twitch channel. `$(tts.status)` reports connection, playback state, and waiting count; `$(tts.connected)` returns a boolean (also `false` on lookup failure); `$(tts.queue.length)` returns the number waiting, or `-1` on lookup failure.
+Only available in Twitch channels. `$(tts.status)` summarizes connection status, playback state, and queue count; `$(tts.connected)` returns a boolean (returning `false` if the lookup fails); `$(tts.queue.length)` returns the queued item count, or `-1` on lookup failure.
 
-`$(tts.skip)` stops the current item and advances; `$(tts.clear)` stops playback and clears waiting items; `$(tts.refresh)` reconnects playback, discarding interrupted speech but retaining waiting items. An offline OBS source must be reopened manually. These three controls require moderator access in AI chat.
+`$(tts.skip)` stops the active speech and advances the queue, `$(tts.clear)` stops playback and empties waiting items, and `$(tts.refresh)` reconnects playback—dropping interrupted speech while preserving waiting items. If an OBS browser source is closed, reopen it manually. These three control functions require moderator access in AI chat.
 
 ## Pet functions
 
-`$(pet.talk text)` speaks the text with the pet voice; `$(pet.ask prompt)` asks the pet personality for a spoken reply. They require a configured pet and Premium or Pro, and work in authored Twitch command or event actions, not AI requests or scheduled timer bodies. Text is limited to 2,000 characters.
+`$(pet.talk text)` speaks with your pet's voice, while `$(pet.ask prompt)` asks your pet's personality for a spoken reply. Both require a configured pet plus Premium or Pro, and work in authored Twitch commands or event actions (not in AI chat requests or scheduled timer bodies). Maximum length is 2,000 characters.
 
 ## Trigger functions
 
-Triggers are sounds or videos you set up on the **Triggers** page. See [Triggers](/triggers/).
+Triggers are sound or video alerts configured on the **Triggers** page—see [Triggers](/triggers/).
 
 | Function | What it does | Example |
 |----------|--------------|---------|
-| `$(trigger.send name)` | Plays a trigger by its exact name | `$(trigger.send airhorn)` |
-| `$(trigger.send name true)` | Asks the overlay to queue it instead of playing right away | `$(trigger.send airhorn true)` |
+| `$(trigger.send name)` | Plays a trigger matching the exact name | `$(trigger.send airhorn)` |
+| `$(trigger.send name true)` | Queues the trigger on the overlay instead of firing immediately | `$(trigger.send airhorn true)` |
 
-Triggers play in the OBS Browser Source from the **Triggers** page, so that source must be open in OBS. If it isn't, the function returns `No trigger overlay clients connected`. If the trigger doesn't exist, is turned off, or has no media file, it returns a short message such as `Trigger not found: airhorn`. Moderator access is needed in AI chat.
+Your OBS Browser Source from the **Triggers** page must be open for playback; if it's disconnected, the function returns `No trigger overlay clients connected`. Missing, disabled, or media-less triggers return a short message like `Trigger not found: airhorn`. Moderator access is required in AI chat.
 
 ## Global Overlay controls
 
-These control the alert queue of your [Overlay Studio](/overlay-studio/) scenes. Moderator access is needed in AI chat. Your Twitch account must be linked to Overlay Studio. If the bot says the account needs reconnecting, reconnect it in the dashboard.
+Manage the alert queue across your [Overlay Studio](/overlay-studio/) scenes (moderator access required in AI chat). Make sure your Twitch account is linked to Overlay Studio—if the bot tells you to reconnect, re-link it from the dashboard.
 
 | Function | What it does |
 |----------|--------------|
-| `$(overlay.skip)` | Stops the current alert and moves on to the next one |
-| `$(overlay.pause)` | Holds new alerts while the current one finishes |
-| `$(overlay.resume)` | Starts playing held alerts again |
-| `$(overlay.clear)` | Removes waiting alerts. The current one keeps playing |
+| `$(overlay.skip)` | Cuts the current alert and starts the next one |
+| `$(overlay.pause)` | Holds upcoming alerts once the current one finishes |
+| `$(overlay.resume)` | Releases held alerts to play again |
+| `$(overlay.clear)` | Drops queued alerts while letting the current one finish |
 
-Add `.twitch` or `.kick` to the name to affect only one platform, for example `$(overlay.skip.twitch)`.
+Append `.twitch` or `.kick` to target a single platform, such as `$(overlay.skip.twitch)`.
 
 ## Delay, control, and chat functions
 
 | Function | What it does | Example |
 |----------|--------------|---------|
-| `$(delay N)` | Pauses the command for `N` seconds, from `0` to `60`. A bigger number returns an error message | `$(delay 5)` |
-| `$(timer seconds "message" $(action))` | Saves a message and actions to run later, from `1` to `604800` seconds. The command continues right away. See [Execution, Errors & Limits](/commands/advanced/execution/) | `$(timer 300 "Five minutes are up!")` |
-| `$(break)` | Leaves a loop early | `$(break)` |
-| `$(continue)` | Skips to the next loop step | `$(continue)` |
-| `$(chat.send message)` | Posts the first argument as the bot; quote multiword messages | `$(chat.send "Hello everyone!")` |
-| `$(announce [color] message)`, `$(announcement ...)`, or `$(chat.announcement ...)` | Posts a Twitch announcement. Colors are `blue`, `green`, `orange`, `purple`, or `primary` (the default). The message is 1–500 characters. If Twitch cannot post it, the function returns the original message for normal command delivery; it does not send that fallback as an extra chat message. Moderator access in AI chat | `$(announce purple Five minutes left!)` |
-| `$(shoutout target)` | Sends a native Twitch shoutout for one valid login. Missing or invalid targets produce no output. Moderator access in AI chat | `$(shoutout streamer)` |
-| `$(show.clip target)` | Best-effort display of a selected cached clip from the target channel on the clip overlay. If the target is missing or invalid, has no clips, or the overlay is disconnected, it produces no output. Moderator access in AI chat | `$(show.clip streamer)` |
+| `$(delay N)` | Pauses execution for `N` seconds (`0` to `60`; higher numbers return an error) | `$(delay 5)` |
+| `$(timer seconds "message" $(action))` | Schedules a message and actions for `1` to `604800` seconds later while letting the command return immediately. See [Execution, Errors & Limits](/commands/advanced/execution/) | `$(timer 300 "Five minutes are up!")` |
+| `$(break)` | Exits the current loop immediately | `$(break)` |
+| `$(continue)` | Jumps straight to the next loop iteration | `$(continue)` |
+| `$(chat.send message)` | Sends the first argument as a bot message; wrap multi-word text in quotes | `$(chat.send "Hello everyone!")` |
+| `$(announce [color] message)`, `$(announcement ...)`, or `$(chat.announcement ...)` | Posts a Twitch announcement in `blue`, `green`, `orange`, `purple`, or `primary` (default) for 1–500 characters. If Twitch rejects it, returns the original text for normal command delivery instead of sending a duplicate fallback message. Moderator access in AI chat | `$(announce purple Five minutes left!)` |
+| `$(shoutout target)` | Sends a native Twitch shoutout for one valid login; blank or invalid targets output nothing. Moderator access in AI chat | `$(shoutout streamer)` |
+| `$(show.clip target)` | Best-effort playback of a cached clip from the target channel on your clip overlay; outputs nothing if the target is missing/invalid, has no clips, or the overlay isn't connected. Moderator access in AI chat | `$(show.clip streamer)` |
 
-The `!so` default reply uses these functions. Its `&t` argument is the entire text after `!so`, so it must contain one login only; extra words make the target invalid. `&p1` can be used when you want only the first word as the target and want later words silently ignored. See [Custom commands](/commands/overview/) for editing `!so` and setting its authoritative command access.
+The default `!so` reply relies on these functions. Because it uses `&t` (everything typed after `!so`), the input must be a single login—extra words invalidate the target. Switch to `&p1` if you only want to read the first word and silently ignore anything after it. See [Custom commands](/commands/overview/) for editing `!so` and configuring its authoritative command access.
 
-Twitch allows one accepted native shoutout from a sending broadcaster every 2 minutes, and one to the same target every 60 minutes. The sending channel must be live with at least one viewer, and the bot needs moderator status and the required authorization. These are Twitch endpoint limits, separate from the command's editable cooldown and from its announcement and clip behavior. See Twitch's [Send a Shoutout API reference](https://dev.twitch.tv/docs/api/reference/#send-a-shoutout).
+Twitch enforces two native shoutout rate limits: one accepted shoutout from your channel every 2 minutes, and one to the same target channel every 60 minutes. You must be live with at least one viewer, and the bot needs moderator status plus the required authorization. These Twitch API rules operate independently from your command's editable cooldown and from its announcement or clip behavior. See Twitch's [Send a Shoutout API reference](https://dev.twitch.tv/docs/api/reference/#send-a-shoutout).
 
 ## Widget functions
 
-These category **overlay** functions are available on every plan, with no plan limit. Both send a live signal and return an empty result, so they can sit beside chat text. They use the command’s own access level and cooldown. Signals are sent from real Twitch chat commands, keywords, referenced commands, and Chat event messages. Timers, channel-point rewards, roulette, AI requests, and dashboard or docs-assistant tests return `Error: widget_signal_context_required`. Viewer text that looks like `$(...)` is never evaluated.
+Part of the **overlay** category, both widget signal functions are free of plan caps on every tier. They fire a live signal and return empty text so you can place them right alongside normal chat copy, following the command's own access level and cooldown. Signals fire from real Twitch chat commands, keywords, referenced commands, and Chat event messages—calling them from timers, channel-point rewards, roulette, AI requests, or dashboard/docs-assistant test boxes returns `Error: widget_signal_context_required`. Viewer text resembling `$(...)` is never evaluated.
 
 | Function | Description | Example |
 |----------|-------------|---------|
-| `$(widget.signal <name> [value…])` | Sends to every widget in the channel’s published overlays open in OBS whose `widget.json` includes `"signals"` in `uses`. Names are lowercased and limited to lowercase letters, digits, and `_` (up to 40 characters); a dotted name such as `pet.feed` returns `Error: invalid_widget_signal_name`. The remaining arguments form a value of up to 500 characters; a longer value returns `Error: widget_signal_too_long`. | `$(widget.signal feed &p1)` |
-| `$(widget.signal.to "<layer name>" <name> [value…])` | Sends only to layers with that name (case-insensitive; surrounding spaces are ignored). If two layers share the name, both react. | `$(widget.signal.to "Pet" feed &p1)` |
+| `$(widget.signal <name> [value…])` | Broadcasts to every widget in your channel’s published OBS overlays whose `widget.json` lists `"signals"` in `uses`. Signal names are lowercased and allow only lowercase letters, digits, and `_` (up to 40 characters; dotted names like `pet.feed` return `Error: invalid_widget_signal_name`). Remaining arguments form the payload up to 500 characters (longer payloads return `Error: widget_signal_too_long`). | `$(widget.signal feed &p1)` |
+| `$(widget.signal.to "<layer name>" <name> [value…])` | Targets only layers matching that name (case-insensitive, ignoring outer whitespace). If multiple layers share the name, all of them receive it. | `$(widget.signal.to "Pet" feed &p1)` |
 
-Values use normal command arguments: `&p1`, `&p2`, and `&t` for all text after the command (not `$(1)`). A response such as `$(user) fed Mochi! $(widget.signal feed &p1)` displays the chat text while the widget reacts. A command run can send at most 5 signals, shared with referenced commands; each channel can send up to 30 per 10 seconds. Extras are silently dropped and counted. Duplicate delivery of a Twitch chat message does not send twice. Signals are live-only and do not replay after OBS reconnects.
+Pass command input using standard placeholders—`&p1`, `&p2`, and `&t` for everything after the command (not `$(1)`). A reply like `$(user) fed Mochi! $(widget.signal feed &p1)` posts the chat line while triggering the widget. Each command run can emit at most 5 signals (shared across referenced commands), with a per-channel cap of 30 signals per 10 seconds; excess signals are silently dropped and counted. Duplicate deliveries of the same Twitch message never fire twice, and signals are live-only—they do not replay after an OBS reconnect.
 
 ## Quick examples
 
@@ -368,5 +368,5 @@ Values use normal command arguments: `&p1`, `&p2`, and `&t` for all text after t
 | `$(chat.send "Hello everyone!")` | `$(chat.send "Hello everyone!")` | Message posted |
 
 <Aside type="tip">
-If a function changes channel state or moderates users, pair it with the right access setting on the command. Test the text first, then add the action. For how commands run and the limits they follow, see [Execution, Errors & Limits](/commands/advanced/execution/).
+Whenever a function moderates users or alters your channel, lock the command down to the right access level and test the reply text before adding the action. To learn how commands execute and which limits apply, read [Execution, Errors & Limits](/commands/advanced/execution/).
 </Aside>

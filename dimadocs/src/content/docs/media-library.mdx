@@ -1,34 +1,34 @@
 ---
 title: Media Library
-description: Upload sounds, videos, and images for your triggers and DimaFX, choose private or public visibility, and check your plan's storage limits.
+description: Upload sounds, videos, images, and GIFs for Triggers and DimaFX, manage private or public files, and check your plan's storage limits.
 sidebar:
   order: 6
 ---
 
-The **Media Library** holds the sounds, videos, images, and GIFs that your [Triggers](/triggers/) and [DimaFX](/dimafx/) use. Open it from **Modules → Media Library**. Every item shows its name, type, visibility, and how much storage it uses. Select **Refresh** to reload the list. Uploading needs the **Upload media** permission: be the channel owner or an admin with that permission.
+The **Media Library** stores every sound, video, image, and GIF behind your [Triggers](/triggers/) and [DimaFX](/dimafx/) items. Head to **Modules → Media Library** to browse your files—each row lists its name, file type, visibility, and storage footprint. Click **Refresh** anytime to reload the list. To upload new files, you need the **Upload media** permission (the channel owner or an admin granted that permission).
 
 [![Library list with two private files, file types and trigger usage.](/guides/alerts/media-library-en.png)](/guides/alerts/media-library-en.png)
 
-*Media Library showing private audio and video files and their trigger usage. DemoStreamer example data.*
+*Example Media Library view showing private audio and video files alongside their trigger usage for DemoStreamer.*
 
-This library is for trigger and DimaFX media. Design images and videos for [Overlay Studio](/overlay-studio/) live in the separate **Asset Library** under **Settings** (see [Design assets](#design-assets)).
+Keep in mind that this library only serves Triggers and DimaFX. Visuals and sounds for [Overlay Studio](/overlay-studio/) belong in the separate **Asset Library** inside **Settings** (jump to [Design assets](#design-assets)).
 
-## Upload media
+## Upload new files
 
-1. Select **Upload**.
-2. Choose a file, or drag it into the box.
-3. Enter a name using letters, numbers, and underscores. The upload form converts spaces and hyphens to underscores and collapses repeated underscores. A saved name must start with a letter, end with a letter or number, and can be up to 60 characters.
-4. Pick **Who can use it** (Premium and Pro only), then select **Upload**.
+1. Click **Upload**.
+2. Pick a file from your device or drag and drop it into the upload area.
+3. Give it a name made of letters, numbers, and underscores. Spaces and hyphens automatically turn into underscores, and consecutive underscores collapse into one. The final name must begin with a letter, end with a letter or number, and stay within 60 characters.
+4. Choose **Who can use it** (available on Premium and Pro), then click **Upload**.
 
-The server checks each file's MIME type against this list:
+Every upload is validated against these accepted MIME types:
 
 - **Video:** `video/mp4`, `video/mov`, `video/avi`, `video/flv`, `video/wmv`, `video/webm`, `video/mkv`
 - **Image:** `image/gif`, `image/jpg`, `image/jpeg`, `image/png`, `image/bmp`, `image/tiff`, `image/svg`, `image/webp`
 - **Audio:** `audio/mp3`, `audio/mpeg`, `audio/flac`, `audio/wav`, `audio/ogg`, `audio/aac`, `audio/wma`, `audio/m4a`
 
-Browsers often label MP3 files as `audio/mpeg`, which is accepted. MOV files may be labeled `video/quicktime`, which is not on the list; convert a MOV to MP4 if its upload is rejected.
+Most browsers send MP3 files as `audio/mpeg`, which is accepted. On the other hand, MOV files often report as `video/quicktime`, which isn't on the list—if a MOV fails to upload, convert it to MP4 first.
 
-## Limits by plan
+## Storage and file-size limits
 
 | Plan | Largest file | Private storage |
 |---|---:|---:|
@@ -36,31 +36,31 @@ Browsers often label MP3 files as `audio/mpeg`, which is accepted. MOV files may
 | Premium | 25 MB | 250 MB |
 | Pro | 100 MB | 1 GB |
 
-Private files count toward your storage. Public files do not.
+Only private files count against your storage allowance; public files take up zero space.
 
-## Private and public media
+## Private vs. public files
 
-- **Private** files belong to your channel. They use your private storage.
-- **Public** files appear in the shared public library. Other streamers can use them, and they do not use your storage. Free uploads are always public.
+- **Private** files stay exclusive to your channel and count toward your private storage quota.
+- **Public** files live in the shared community library where other streamers can also use them, and they don't count toward your quota. Everything uploaded on the Free plan is public automatically.
 
-To add a public file, select **Browse public library**, find the item, and add it. Adding a public file costs no storage.
+Want to grab something ready-made? Click **Browse public library**, search for a file, and add it to your channel—adding public items uses no storage.
 
-**Make public** moves a private file to the public library and frees its storage. **This cannot be undone.** A public file cannot become private again, and only DomDimaBot support can remove it.
+Using **Make public** moves one of your private files into the public library and reclaims its storage space. **This cannot be undone.** Once a file is public, it can't be switched back to private, and only DomDimaBot support can remove it.
 
-## Rename and delete
+## Rename or delete files
 
-- **Rename** changes the name in your library only. Trigger and DimaFX names stay the same.
-- **Delete** removes an item from your library. You cannot delete an item that a trigger, a trigger look, or a DimaFX item still uses. The page lists where each item is used. Remove it from those first.
-- Removing a public file from your library does not delete the shared public file.
-- When the last library copy of a private file is removed, its stored file is deleted.
+- **Rename** updates the label inside your Media Library only; existing Trigger and DimaFX names stay untouched.
+- **Delete** removes the file from your library. You can't delete anything currently attached to a trigger, a trigger look, or a DimaFX item—check the usage column on the page and unlink it everywhere first.
+- Deleting a public item from your list only unlinks it from your channel; the shared public copy stays intact.
+- Deleting the last library reference to a private file permanently removes the stored file.
 
 ## Design assets
 
-Use **Settings → Asset Library → Browse Asset Library** to upload files for Overlay Studio designs. The Asset Library accepts:
+For Overlay Studio alerts and layouts, go to **Settings → Asset Library → Browse Asset Library**. Accepted formats are:
 
 - **Images and videos:** PNG, JPEG, GIF, WebP, MP4, and WebM.
 - **Alert sounds:** MP3, WAV, and Ogg audio up to 10 minutes long.
 
-Each file can be up to 50 MB. Design storage is 100 MB on Free, 500 MB on Premium, and 5 GB on Pro. These limits are separate from trigger media. Design assets cannot be used as triggers.
+Individual files can be up to 50 MB. Total design storage is 100 MB on Free, 500 MB on Premium, and 5 GB on Pro—completely separate from your Media Library quota. Design assets are strictly for Overlay Studio and can't be attached to triggers.
 
-To delete a design asset, first remove it from any saved design, and republish any overlay that uses it. See [Overlay Studio](/overlay-studio/) for setup.
+Before deleting a design asset, remove it from any saved designs and republish every overlay that references it. See [Overlay Studio](/overlay-studio/) for details.

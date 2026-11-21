@@ -1,55 +1,55 @@
 ---
 title: Sonido del chat
-description: Reproduce un pop suave para los mensajes del chat en OBS o en una pestaña y elige cuándo suena.
+description: Reproduce un pop suave cuando llegan mensajes a tu chat en OBS o en una pestaña del navegador y controla exactamente cuándo suena.
 ---
 
-Sonido del chat reproduce un pop suave cuando alguien escribe en el chat, con el mismo sonido de los videos de demostración de DomDimaBot. En OBS no aparece nada en pantalla. El bot debe estar en el chat de tu canal para recibir los mensajes.
+Sonido del chat reproduce un pop suave cada vez que alguien escribe en tu chat de Twitch —el mismo sonido de los videos de demostración de DomDimaBot—. Es puro audio, así que no aparece nada visual en OBS. Solo asegúrate de que el bot esté dentro del chat de tu canal para recibir los mensajes.
 
-Sonido del chat está en **Beta** y es gratis en todos los planes. El propietario del canal y los ayudantes con acceso total pueden abrir **Módulos → Sonido del chat**.
+Sonido del chat está en **Beta** y es gratis en todos los planes. El dueño del canal y los ayudantes con acceso total pueden abrirlo en **Módulos → Sonido del chat**.
 
 ## Configúralo en OBS
 
-1. Abre **Módulos → Sonido del chat**, crea el enlace del overlay y cópialo.
-2. En OBS, agrega una fuente con **+ → Navegador** y pega el enlace como URL. Cualquier tamaño funciona.
-3. En las propiedades de la fuente, activa **Controlar audio vía OBS** para que el pop aparezca en el **Mezclador de audio**.
-4. Elige **Probar en OBS** en la página Sonido del chat y escucha el pop.
+1. Abre **Módulos → Sonido del chat**, genera el enlace del overlay y cópialo.
+2. En OBS, agrega una fuente con **+ → Navegador** y pega el enlace como URL (el tamaño no importa).
+3. En las propiedades de la fuente, marca **Controlar audio vía OBS** para que aparezca en tu **Mezclador de audio**.
+4. Regresa a la página Sonido del chat y haz clic en **Probar en OBS** para confirmar que escuchas el pop.
 
-Mantén privado el enlace. Al reemplazarlo se desconectan las fuentes anteriores; actualiza cada fuente con el enlace nuevo.
+Guarda ese enlace en privado. Si lo reemplazas, las fuentes viejas se desconectan al momento y tendrás que pegar el enlace nuevo en cada una.
 
-También puedes abrir el enlace en una pestaña normal del navegador. Haz clic una vez en **Permitir sonido** y deja abierta la pestaña mientras transmites.
+Si prefieres no pasar por OBS, también puedes abrir el enlace en una pestaña normal del navegador: haz clic una vez en **Permitir sonido** y deja la pestaña abierta mientras transmites.
 
 ## Elige cuándo suena
 
-En **Configuración**, activa o desactiva **Reproducir el pop**. Si lo apagas, la fuente sigue conectada pero en silencio. Ajusta el **Volumen** de 0 a 100 %; el valor predeterminado es 70 %.
+En **Configuración**, prende o apaga **Reproducir el pop**; si lo apagas, la fuente sigue conectada pero en silencio. Ajusta el **Volumen** entre 0 y 100 % (por defecto viene en 70 %).
 
-En **Cuándo suena**, elige:
+En **Cuándo suena**, elige el ritmo:
 
-- **Cada mensaje**: elige una **Pausa mínima entre pops** de 0.25 a 30 segundos; el valor predeterminado es 1 segundo. Los mensajes durante la pausa no suenan.
-- **Después de un chat en calma**: solo suena el primer mensaje después de que el chat estuvo en calma durante el tiempo elegido. **El chat estuvo en calma por** ofrece de 1 a 60 minutos y comienza en 5 minutos al elegir este modo.
+- **Cada mensaje**: define una **Pausa mínima entre pops** de 0.25 a 30 segundos (por defecto, 1 segundo). Los mensajes que lleguen dentro de esa pausa no suenan.
+- **Después de un chat en calma**: suena únicamente con el primer mensaje después de que el chat lleva un rato sin actividad. **El chat estuvo en calma por** va de 1 a 60 minutos y empieza en 5 minutos cuando eliges este modo.
 
-En **Qué mensajes suenan**, elige qué mensajes saltar:
+En **Qué mensajes suenan**, filtra lo que no quieres oír:
 
-- **Saltar bots** está activado por defecto y omite a DomDimaBot y bots comunes como Nightbot, StreamElements y Streamlabs.
-- **Saltar tus propios mensajes** está activado por defecto.
-- **Saltar comandos** está desactivado por defecto; omite mensajes que empiezan con `!`.
-- **Saltar otros canales del chat compartido** está desactivado por defecto; omite mensajes de otros canales durante un Chat compartido de Twitch.
+- **Saltar bots** (activado por defecto) ignora a DomDimaBot y a bots populares como Nightbot, StreamElements y Streamlabs.
+- **Saltar tus propios mensajes** (activado por defecto).
+- **Saltar comandos** (desactivado por defecto) ignora los mensajes que empiezan con `!`.
+- **Saltar otros canales del chat compartido** (desactivado por defecto) ignora los mensajes de otros canales durante un Chat compartido de Twitch.
 
-Los mensajes que se saltan no terminan el tiempo de calma. Elige **Guardar** para aplicar la configuración; las fuentes abiertas la usan de inmediato.
+Los mensajes ignorados no reinician el tiempo de calma. Haz clic en **Guardar** para aplicar los cambios; cualquier fuente abierta los toma de inmediato.
 
-**Escúchalo aquí** reproduce el pop en tu navegador. **Probar en OBS** envía un pop a cada fuente abierta, incluidas las pestañas del navegador. Ambas pruebas usan el volumen actual del control antes de guardar, y la prueba en OBS funciona incluso si **Reproducir el pop** está apagado.
+Con **Escúchalo aquí** pruebas el sonido directo en tu navegador, y con **Probar en OBS** mandas un pop a todas las fuentes conectadas (incluidas las pestañas abiertas). Ambas pruebas usan el volumen actual del control deslizante incluso antes de guardar, y **Probar en OBS** funciona aunque **Reproducir el pop** esté apagado.
 
-## Escúchalo tú o en todas las escenas
+## Escúchalo solo en tus audífonos o en todas las escenas
 
-Para escuchar el pop en tus audífonos sin enviarlo a tu transmisión, abre el menú **⋮** de la fuente en el **Mezclador de audio**, elige **Propiedades de audio avanzadas** y ajusta **Monitorización de audio** a **Solo monitorización (salida silenciada)**.
+Si quieres oír el pop solo tú para no perderte el chat sin que salga en tu stream, ve al **Mezclador de audio** en OBS, abre el menú **⋮** de la fuente, entra a **Propiedades de audio avanzadas** y cambia **Monitorización de audio** a **Solo monitorización (salida silenciada)**.
 
-OBS reproduce las fuentes de la escena que está en vivo. Para escuchar el pop en todas las escenas, agrega la misma fuente a cada una: en **+ → Navegador**, elige la fuente del sonido del chat que ya existe en vez de crear una nueva. Cada copia del enlace reproduce su propio pop, así que una sola fuente significa un solo pop.
+Como OBS solo reproduce las fuentes de la escena activa, reutiliza exactamente la misma fuente en cada escena donde quieras el pop: entra a **+ → Navegador** y elige la fuente del sonido del chat que ya existe en vez de crear una nueva. Cada copia independiente del enlace dispara su propio pop, así que usar una sola fuente evita que suene doble.
 
 ## Solución de problemas
 
-El estado muestra **Sonando en OBS**, **Sonando en una pestaña**, **Todavía no puede sonar**, **Aún no está en OBS** o **Apagado**.
+El indicador de estado puede mostrar **Sonando en OBS**, **Sonando en una pestaña**, **Todavía no puede sonar**, **Aún no está en OBS** o **Apagado**.
 
-- **Todavía no puede sonar:** comprueba que la fuente de OBS esté visible en la escena actual, haz clic derecho sobre ella y elige **Actualizar**. En una pestaña del navegador, haz clic en **Permitir sonido**.
-- **Aún no está en OBS:** crea el enlace y agrégalo como fuente de Navegador, o ábrelo en una pestaña del navegador.
-- **Apagado:** activa **Reproducir el pop** y guarda.
-- **Escuchas el pop dos veces:** hay más de una copia del enlace abierta (la página muestra cuántas). Deja una sola fuente, agrega esa misma fuente a tus otras escenas y cierra las pestañas que sobren.
-- Si un enlace anterior ya no funciona, copia el enlace actual y actualiza la fuente. Comprueba que el bot esté en tu chat y que los filtros permitan el mensaje de prueba.
+- **Todavía no puede sonar:** confirma que la fuente de OBS esté visible en tu escena actual, haz clic derecho sobre ella y elige **Actualizar**. Si usas una pestaña del navegador, haz clic en **Permitir sonido**.
+- **Aún no está en OBS:** crea el enlace y agrégalo como fuente de Navegador en OBS, o ábrelo en una pestaña del navegador.
+- **Apagado:** vuelve a activar **Reproducir el pop** y guarda.
+- **Escuchas el pop dos veces:** tienes más de una copia del enlace abierta (la página te muestra cuántas). Deja una sola fuente en OBS, agrégala a tus demás escenas y cierra las pestañas extra.
+- Si un enlace viejo dejó de sonar, copia el enlace actual y actualiza tu fuente. Revisa también que el bot esté en tu chat y que tus filtros no estén saltando el mensaje de prueba.

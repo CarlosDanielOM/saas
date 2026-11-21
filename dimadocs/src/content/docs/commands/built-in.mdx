@@ -1,138 +1,138 @@
 ---
 title: Built-in commands
-description: Default access, syntax, and behavior of DomDimaBot's built-in chat commands, such as !poll, !duel, and !vip.
+description: "See every command built into DomDimaBot—from !poll and !duel to !vip—along with its syntax, default access, and behavior."
 sidebar:
   label: Built-in commands
   order: 3
 ---
 
-Built-in commands are ready-made tools that come with DomDimaBot. Viewers and moderators type them in chat. Each one has a default **Who can use it** level and a cooldown, and you can change both. `!so` is an editable default custom command; see [Custom commands](/commands/overview/) for its access and editing rules.
+DomDimaBot ships with a set of ready-to-use commands that viewers and moderators can run right in chat. Each comes with a default **Who can use it** level and a cooldown, both of which you can customize. Note that `!so` is an editable default custom command rather than a reserved built-in—see [Custom commands](/commands/overview/) for how to edit its reply and access rules.
 
-Some built-in commands work as soon as the bot is on, and the bot adds them for you: `!s` (text to speech), `!commands`, `!cc`, `!ec`, `!dc`, `!enable`, `!disable`, `!clip`, `!promo`, `!amor`, `!sumimetro`, `!memide`, `!ponerla`, and `!mecabe`.
+Several built-in commands work the moment you turn the bot on, and the bot adds them automatically: `!s` (text to speech), `!commands`, `!cc`, `!ec`, `!dc`, `!enable`, `!disable`, `!clip`, `!promo`, `!amor`, `!sumimetro`, `!memide`, `!ponerla`, and `!mecabe`.
 
-The rest need full access, such as `!so`, `!poll`, `!endpoll`, predictions, `!title`, `!game`, `!followage`, `!onlyemotes`, the `!vip` and `!mod` tools, `!clearchat`, `!vanish`, `!ruletarusa`, `!duel`, `!anuncio`, and the timer commands `!cct`, `!ect`, and `!dct` (timers start and stop with your stream). Until you click **Activate Bot**, the **Commands** page shows them locked with **Needs full access**. See [Getting Started](/getting-started/).
+Everything else requires full access—including `!so`, `!poll`, `!endpoll`, predictions, `!title`, `!game`, `!followage`, `!onlyemotes`, the `!vip` and `!mod` tools, `!clearchat`, `!vanish`, `!ruletarusa`, `!duel`, `!anuncio`, and the timer commands `!cct`, `!ect`, and `!dct` (since timers start and stop automatically with your stream). Until you click **Activate Bot**, the **Commands** page lists those commands as locked with **Needs full access**. See [Getting Started](/getting-started/) to unlock them.
 
 ## Turn them on or change access
 
-- **On the dashboard:** open **Commands**, find the **Built-in** section, and use the **On for chat** switch. Open a command to change **Who can use it**.
-- **In chat:** moderators can use `!enable <name>` and `!disable <name>`. The name works with or without `!`.
-- **Reserved built-in commands cannot be deleted.** Editable default templates, such as `!s` and `!followage`, can be edited or deleted.
-- **Cooldowns:** most built-in commands wait 10 seconds between uses. The wait is shared by the whole channel. `!s` and `!vanish` have no wait.
+- **On the dashboard:** Go to **Commands**, scroll to the **Built-in** section, and flip the **On for chat** switch. Open any command to adjust **Who can use it**.
+- **In chat:** Moderators can toggle commands directly with `!enable <name>` and `!disable <name>` (the leading `!` is optional).
+- **Reserved built-in commands cannot be deleted.** Editable default templates—like `!s` and `!followage`—can be edited or deleted freely.
+- **Cooldowns:** Most built-in commands share a 10-second channel-wide cooldown between uses. `!s` and `!vanish` have no cooldown.
 
-New channels get `!s` on for everyone. When you activate the bot, `!clearchat` is added turned off. If you already made your own command with the same name, such as `!s` or `!so`, the bot keeps yours. Existing channels keep their saved settings.
+On new channels, `!s` starts enabled for everyone, and activating the bot adds `!clearchat` turned off. If you already created your own command with a matching name (such as `!s` or `!so`), the bot leaves yours untouched, and existing channels always keep their saved settings.
 
-In the tables below, **Everyone** means anyone in chat, **Mods and above** includes mods, editors, admins, and you, and **Editors and above** includes editors, admins, and you.
+In the reference tables below, **Everyone** means anyone in chat, **Mods and above** covers mods, editors, admins, and you, and **Editors and above** covers editors, admins, and you.
 
 ## Info
 
 | Command | Usage | Who can use it | What it does |
 |---|---|---|---|
-| `!commands` | `!commands` | Everyone | Lists the commands the viewer can use. Keywords and repeating messages are not included. |
-| `!followage` | `!followage` | Everyone | The default reply shows how long the viewer has followed the channel, in years, months, days, and hours. Its editable template does not use a supplied username. |
+| `!commands` | `!commands` | Everyone | Lists the commands the viewer is allowed to run. Keywords and repeating messages are omitted. |
+| `!followage` | `!followage` | Everyone | Shows how long the viewer has followed your channel (in years, months, days, and hours) by default. Its editable template ignores any username passed as an argument. |
 
 ## Fun and games
 
 | Command | Usage | Who can use it | What it does |
 |---|---|---|---|
-| `!sumimetro` | `!sumimetro [user]` | Everyone | Gives a random submissive and dominant reading. Each viewer gets one reading, remembered for 20 hours. Add a name to see that person's saved reading. |
-| `!amor` | `!amor <user>` or `!amor <user1> <user2>` | Everyone | Gives a random love percentage. With one name, it compares the viewer and that person. |
-| `!memide` | `!memide` | Everyone | Gives a random joke measurement. |
-| `!ponerla` | `!ponerla` | Everyone | Gives a random joke percentage. |
-| `!mecabe` | `!mecabe` | Everyone | Gives a random joke measurement. |
-| `!ruletarusa` | `!ruletarusa` | Everyone | Pulls the trigger. Details are below. |
-| `!duel` | `!duel <user>`, then `!duel accept` or `!duel decline` | Everyone | Challenges a viewer to a duel. Details are below. |
-| `!vanish` | `!vanish` | Everyone | Times the viewer out for 3 seconds, so their messages disappear. Mods lose mod status for 10 seconds and get it back. Editors can't use it. |
+| `!sumimetro` | `!sumimetro [user]` | Everyone | Rolls a random submissive/dominant reading for the viewer and remembers it for 20 hours. Pass another name to check that person's saved reading. |
+| `!amor` | `!amor <user>` or `!amor <user1> <user2>` | Everyone | Calculates a random love percentage. With a single name, it compares the viewer with that person. |
+| `!memide` | `!memide` | Everyone | Replies with a random joke measurement. |
+| `!ponerla` | `!ponerla` | Everyone | Replies with a random joke percentage. |
+| `!mecabe` | `!mecabe` | Everyone | Replies with a random joke measurement. |
+| `!ruletarusa` | `!ruletarusa` | Everyone | Pulls the trigger in Russian roulette. See the details below. |
+| `!duel` | `!duel <user>`, then `!duel accept` or `!duel decline` | Everyone | Challenges another viewer to a duel. See the details below. |
+| `!vanish` | `!vanish` | Everyone | Gives the viewer a 3-second timeout to wipe their chat messages. Mods temporarily lose mod status for 10 seconds before getting it back; editors can't use it. |
 
 ## Text to speech
 
 | Command | Usage | Who can use it | What it does |
 |---|---|---|---|
-| `!s` | `!s <message>` | Everyone | Reads the message aloud with text to speech. Uses TTS credits. The reply is an editable template, `$(tts $(user) dice: &t)` by default. See [Text to speech](/tts/). |
+| `!s` | `!s <message>` | Everyone | Reads the message aloud using text to speech and spends TTS credits. Defaults to the editable template `$(tts $(user) dice: &t)`. See [Text to speech](/tts/). |
 
 ## Stream and shoutouts
 
 | Command | Usage | Who can use it | What it does |
 |---|---|---|---|
-| `!clip` | `!clip [seconds] [title]` | Everyone | Creates a clip and posts its link. A first number from 5 to 60 sets the length. Any other first word starts the title. Numbers outside 5–60 use 30 seconds. |
-| `!promo` | `!promo <user>` | Mods and above | Shows a clip from the named channel when one is available. |
-| `!anuncio` | `!anuncio <message>` | Mods and above | Posts a Twitch announcement. The message can be up to 300 characters. |
-| `!game` | `!game <name>` | Mods and above | Changes the stream category. If no category matches the name exactly, the bot uses the top search result. With no name, it replies with the current category. The command's access setting is checked first. |
-| `!title` | `!title <title>` | Mods and above | Changes the stream title. With no title, it replies with the current title. The command's access setting is checked first. |
-| `!onlyemotes` | `!onlyemotes [seconds]` | Mods and above | Turns emote-only chat on or off. Each use switches the mode. Add seconds to turn it on for that long. |
-| `!clearchat` | `!clearchat` | Mods and above (off by default) | Clears the chat. |
+| `!clip` | `!clip [seconds] [title]` | Everyone | Creates a clip and drops the link in chat. A leading number between 5 and 60 sets the clip length; any other first word starts the title, and numbers outside 5–60 fall back to 30 seconds. |
+| `!promo` | `!promo <user>` | Mods and above | Plays a clip from the named channel if one is available. |
+| `!anuncio` | `!anuncio <message>` | Mods and above | Sends a Twitch announcement (up to 300 characters). |
+| `!game` | `!game <name>` | Mods and above | Updates the stream category, falling back to the top search match if there's no exact hit. Run it without a name to display the current category (access is checked first). |
+| `!title` | `!title <title>` | Mods and above | Updates the stream title, or displays the current title if no text is given (access is checked first). |
+| `!onlyemotes` | `!onlyemotes [seconds]` | Mods and above | Toggles emote-only chat on or off each time it runs. Add a number of seconds to enable it temporarily for that duration. |
+| `!clearchat` | `!clearchat` | Mods and above (off by default) | Clears chat history. |
 
 ## Polls and predictions
 
 | Command | Usage | Who can use it | What it does |
 |---|---|---|---|
 | `!poll` | `!poll <title>;<option1>/<option2>;<seconds>` | Mods and above | Starts a Twitch poll. |
-| `!endpoll` | `!endpoll` | Mods and above | Ends the active poll. |
+| `!endpoll` | `!endpoll` | Mods and above | Ends the active poll and keeps its results. |
 | `!cancelpoll` | `!cancelpoll` | Mods and above | Cancels the active poll. |
 | `!predi` | `!predi <title>;<outcome1>/<outcome2>;<seconds>` | Mods and above | Starts a Twitch prediction. |
-| `!lockpredi` | `!lockpredi` | Mods and above | Closes betting on the active prediction. |
-| `!endpredi` | `!endpredi <number>` | Mods and above | Ends the prediction and picks the winner by number. `1` is the first outcome. |
+| `!lockpredi` | `!lockpredi` | Mods and above | Locks betting on the active prediction. |
+| `!endpredi` | `!endpredi <number>` | Mods and above | Resolves the prediction by outcome number, where `1` is the first outcome. |
 | `!cancelpredi` | `!cancelpredi` | Mods and above | Cancels an active or locked prediction. |
 
 ## Mods and VIPs
 
 | Command | Usage | Who can use it | What it does |
 |---|---|---|---|
-| `!mod` | `!mod <user>` | Editors and above | Adds a moderator. |
-| `!unmod` | `!unmod <user>` | Editors and above | Removes a moderator. |
-| `!vip` | `!vip <user> [days]` | Editors and above | Adds a VIP. With days (`1`–`365`), the bot schedules removal after that many days. The VIP is added before the duration is validated, so an invalid duration can still leave the user as VIP. Without days, it stays until removed. |
-| `!unvip` | `!unvip <user>` | Editors and above | Removes a VIP. |
+| `!mod` | `!mod <user>` | Editors and above | Grants moderator status to a user. |
+| `!unmod` | `!unmod <user>` | Editors and above | Removes moderator status from a user. |
+| `!vip` | `!vip <user> [days]` | Editors and above | Grants VIP status. Pass days (`1`–`365`) to schedule automatic removal after that period; omit days to keep VIP until removed manually. Because VIP is granted before validating the duration, an invalid duration can still leave the user as VIP. |
+| `!unvip` | `!unvip <user>` | Editors and above | Removes VIP status from a user. |
 
 ## Manage commands from chat
 
 | Command | Usage | Who can use it | What it does |
 |---|---|---|---|
-| `!cc` | `!cc <name> <reply>` | Mods and above | Creates a custom command. See [Custom commands](/commands/overview/). |
-| `!ec` | `!ec <name> <reply>` | Mods and above | Edits a custom command's reply, cooldown, or access. |
+| `!cc` | `!cc <name> <reply>` | Mods and above | Creates a new custom command. See [Custom commands](/commands/overview/). |
+| `!ec` | `!ec <name> <reply>` | Mods and above | Updates a custom command's reply, cooldown, or access level. |
 | `!dc` | `!dc <name>` | Mods and above | Deletes a custom command. |
 | `!enable` | `!enable <name>` | Mods and above | Turns a command on. |
 | `!disable` | `!disable <name>` | Mods and above | Turns a command off. |
-| `!cct` | `!cct <name> <minutes> <message>` | Mods and above | Creates a repeating message. See [Custom commands](/commands/overview/). |
-| `!ect` | `!ect <name> [minutes] [message]` | Mods and above | Edits a repeating message. |
+| `!cct` | `!cct <name> <minutes> <message>` | Mods and above | Creates a repeating timer message. See [Custom commands](/commands/overview/). |
+| `!ect` | `!ect <name> [minutes] [message]` | Mods and above | Edits an existing repeating message. |
 | `!dct` | `!dct <name>` | Mods and above | Deletes a repeating message. |
-| `!timer` | `!timer create`, `edit`, `delete`, or `list` | Mods and above | Does the same work as `!cct`, `!ect`, and `!dct` in one command. `!timers` also works. |
+| `!timer` | `!timer create`, `edit`, `delete`, or `list` | Mods and above | Combines `!cct`, `!ect`, and `!dct` into one command (also works as `!timers`). |
 
 ## Details
 
 ### Ruletarusa
 
-- Each pull has a 1-in-3 chance of firing.
-- A loss normally gives a timeout of 10 seconds. Each following loss adds 10 seconds: 20, then 30, and so on. One channel has a 300-second minimum. The count resets 10 minutes after the first loss.
+- Every trigger pull has a 1-in-3 chance of firing.
+- The first loss normally results in a 10-second timeout, and each further loss adds another 10 seconds (20, 30, and so on). One channel has a 300-second minimum. The escalation counter resets 10 minutes after the first loss.
 - Editors and the channel owner can't play.
-- A moderator who loses is removed as a moderator during the timeout and added back afterward.
+- If a moderator loses, their mod role is removed during the timeout and restored once it finishes.
 
 ### Duels
 
-- `!duel <user>` challenges a viewer. The viewer has 30 seconds to reply with `!duel accept` or `!duel decline`.
-- Challenging the streamer skips the reply. The streamer fights right away, with better odds.
-- A loser gets a timeout when timeouts are on. The default is 60 seconds. Change this in **Widgets** → **Duel**.
-- The streamer and editors are never timed out. A moderator who loses is removed as a moderator during the timeout and added back afterward.
-- Duel messages use the language configured for the Duel widget on Premium and Pro. On Free, they use the streamer's account language until a Duel language is saved; after that, they use the saved widget language.
+- Running `!duel <user>` challenges that viewer, giving them 30 seconds to answer with `!duel accept` or `!duel decline`.
+- Challenging the streamer skips the prompt—the streamer fights immediately, with better odds.
+- When timeouts are enabled, the loser gets timed out (60 seconds by default). Adjust this under **Widgets** → **Duel**.
+- The streamer and editors are immune to duel timeouts. A moderator who loses temporarily loses mod status for the timeout and gets it back afterward.
+- On Premium and Pro, duel messages follow the language set in the Duel widget. On Free, they use the streamer's account language until a Duel language is saved, after which the saved widget language takes over.
 
 ### Polls and predictions
 
-- Separate the title, the options, and the duration with `;`. Separate options with `/`. Duration is in seconds.
+- Separate the title, options, and duration with `;`, separate individual options with `/`, and give the duration in seconds:
 
   ```text
   !poll Will the streamer win?;Yes/No;60
   !predi Will the streamer win?;Yes/No;60
   ```
 
-- Twitch sets the limits for title length, the number of options, and the duration. If Twitch rejects a request, the bot replies with Twitch's error.
-- `!endpredi` uses the outcome number. `1` is the first outcome. The number must match an outcome.
-- Each command needs an active poll or prediction. If there isn't one, the bot says so.
+- Twitch controls the maximum title length, option count, and duration. Whenever Twitch rejects a request, the bot relays Twitch's error in chat.
+- `!endpredi` expects the outcome's number (starting at `1` for the first outcome) and requires it to match an existing choice.
+- All management commands require an active poll or prediction—if none is running, the bot lets chat know.
 
 ### Changing built-in settings with `!ec`
 
-Moderators can change a built-in command's cooldown or access without the dashboard:
+Moderators can adjust a built-in command's cooldown or access right from chat without opening the dashboard:
 
 ```text
 !ec -cd=30 ruletarusa
 !ec -ul=mod duel
 ```
 
-Put the options before the name. Access and cooldown limits from [Custom commands](/commands/overview/) apply here too.
+Always place the options before the command name. The same access and cooldown limits from [Custom commands](/commands/overview/) apply here.

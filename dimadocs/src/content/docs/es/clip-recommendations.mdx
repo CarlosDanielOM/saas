@@ -1,51 +1,51 @@
 ---
 title: Recomendaciones de clips
-description: Encuentra posibles momentos para clipear en tus directos recientes, revísalos y conoce cuánto cuesta cada análisis en créditos de IA.
+description: Analiza tus VOD recientes de Twitch para ubicar momentos dignos de clip, revísalos rápido y calcula cuántos créditos de IA cuesta cada análisis.
 sidebar:
   order: 9
 ---
 
-Recomendaciones de Clips escucha el audio de uno de tus directos pasados (un VOD de Twitch) y sugiere momentos que vale la pena clipear. El módulo está marcado como **Alpha**. El análisis manual funciona en **Free, Premium y Pro**. El análisis automático después de cada directo es **solo para Pro**.
+Recomendaciones de clips escucha el audio de uno de tus streams pasados (tu VOD de Twitch) y te señala los momentos con potencial de clip. Este módulo está en **Alpha**. El análisis manual funciona en **Gratis, Premium y Pro**, mientras que el análisis automático al terminar cada stream es **solo para Pro**.
 
-**Quién puede usarlo:** el propietario del canal o un administrador con permisos de clips. Los administradores con permiso de solo lectura pueden ver los resultados, pero no pueden iniciar análisis ni revisar momentos.
+- **Quién puede usarlo:** el dueño del canal o un administrador con permisos de clips puede lanzar análisis y revisar momentos. Quienes solo tienen acceso de lectura pueden ver resultados, pero no iniciar análisis ni clasificar momentos.
 
-## Buscar clips en un directo
+## Analiza un stream pasado
 
-1. Abre **Módulos → Recomendaciones de Clips**.
-2. En **Buscar clips en un directo**, busca el directo que quieras. La lista muestra tus directos de los últimos 7 días. Pulsa **Actualizar** si falta un directo nuevo.
-3. Pulsa **Buscar clips**. Un cuadro muestra el costo estimado. Confirma para empezar.
-4. Sigue el progreso en **Momentos por revisar**. Un directo muestra **Esperando para empezar…**, luego **Analizando…** y después **N momentos encontrados** o **Ningún momento fue lo bastante bueno para clipear**. Puedes salir de la página mientras se procesa.
-5. Abre los momentos de un directo y pulsa **Guardar** o **Descartar** en cada uno. **Abrir en Twitch** lleva a ese punto del VOD para que hagas el clip tú mismo.
+1. Ve a **Módulos → Recomendaciones de clips**.
+2. En **Buscar clips en un stream**, ubica el stream que quieres analizar (la lista muestra tus transmisiones de los últimos 7 días; haz clic en **Actualizar** si aún no aparece la más reciente).
+3. Haz clic en **Buscar clips**. Aparecerá un cuadro con el costo estimado en créditos; confirma para arrancar.
+4. Sigue el avance en **Momentos por revisar**: el estado pasa por **Esperando para empezar…**, luego **Analizando…**, y termina en **N momentos encontrados** o **Ningún momento fue lo bastante bueno para clipear**. Puedes salir de la página mientras corre.
+5. Abre los resultados del stream y elige **Guardar** o **Descartar** en cada sugerencia. Haz clic en **Abrir en Twitch** para saltar directo a ese segundo del VOD y armar el clip tú mismo.
 
-Guardar y Descartar solo cambian el estado de tu revisión. No crean un clip en Twitch.
+Guardar y Descartar solo organizan tu revisión interna: ninguno crea el clip automáticamente en Twitch.
 
-## Cuánto cuesta
+## Cuánto cuesta en créditos
 
-- Un análisis de un VOD de hasta 60 minutos cuesta **2,750 créditos de IA**.
-- Cada minuto que pase de 60 suma **50 créditos** (un minuto incompleto cuenta como minuto completo).
-- El saldo se revisa al iniciar el análisis. Solo se cobra cuando el análisis termina. Un intento fallido muestra "No se cobraron créditos por este intento."
-- Si tu saldo es insuficiente, el análisis se detiene con el mensaje "No se pudo terminar: no hay suficientes créditos de IA."
+- Analizar un VOD de hasta 60 minutos cuesta **2,750 créditos de IA**.
+- Cada minuto extra arriba de 60 suma **50 créditos** (los minutos incompletos cuentan como minuto completo).
+- Tu saldo se revisa antes de iniciar, pero el cobro solo se aplica si el análisis termina bien. Si falla, verás `"No se cobraron créditos por este intento."`
+- Si no te alcanzan los créditos, el análisis se detiene con `"No se pudo terminar: no hay suficientes créditos de IA."`
 
-Consulta [Planes](/es/plans/) para ver las asignaciones mensuales de créditos.
+Revisa [Planes](/es/plans/) para consultar cuántos créditos mensuales incluye tu plan.
 
 [![Lista de revisión y análisis de streams de Recomendaciones de clips para DemoStreamer](/guides/growth/clip-recommendations-es.png)](/guides/growth/clip-recommendations-es.png)
 
-*Stream y momentos de ejemplo; el costo del análisis se muestra antes de empezar.*
+*Ejemplo de lista de revisión y análisis de VOD para DemoStreamer; el costo estimado siempre se muestra antes de empezar.*
 
-## Análisis automático
+## Análisis automático al cerrar stream
 
-Los canales Pro pueden activar **Buscar clips después de cada directo**. Cuando el directo termina, el bot espera unos 5 minutos y luego analiza el VOD más reciente. Cuesta lo mismo que un análisis manual. Asegúrate de tener saldo para un directo de duración completa.
+Si tienes plan Pro, puedes prender **Buscar clips después de cada stream**. Unos 5 minutos después de terminar transmisión, DomDimaBot analiza automáticamente tu VOD más reciente con la misma tarifa que un análisis manual; solo asegúrate de tener saldo suficiente para cubrir un stream completo.
 
-Los canales Free y Premium no pueden activarlo, pero sí pueden hacer análisis manuales.
+En Gratis y Premium esta opción no se puede activar, aunque puedes correr análisis manuales cuando quieras.
 
-## Qué significan los resultados
+## Cómo se filtran los resultados
 
-El análisis busca risas, hype y reacciones fuertes en el audio. Después, una verificación de video revisa cada candidato. Solo los momentos que pasan esa verificación muestran **Guardar** y **Descartar**. Los demás quedan ocultos. Pulsa **Mostrar N que no pasaron la revisión de video** para verlos.
+Primero el sistema busca risas, hype y reacciones fuertes en el audio, y luego una revisión de video evalúa cada candidato. Solo los momentos que pasan esa revisión muestran **Guardar** y **Descartar**; los demás quedan ocultos y puedes verlos haciendo clic en **Mostrar N que no pasaron la revisión de video**.
 
-Los resultados son sugerencias, no momentos destacados garantizados. Revisa cada momento en el VOD antes de clipearlo. Un análisis también puede no devolver momentos, o la marca de tiempo de un momento puede estar un poco desfasada.
+Toma los resultados como pistas, no como highlights asegurados: revisa siempre el momento en el VOD antes de clipearlo. Un análisis también puede terminar sin momentos, o la marca de tiempo puede ir ligeramente desfasada.
 
 ## Solución de problemas
 
-- **Un directo muestra "No se pudo terminar":** el mensaje indica el motivo. Las causas más comunes son la falta de créditos o un cobro que no se completó.
-- **No aparece el VOD:** solo se muestran los directos de los últimos 7 días, y el directo debe tener un VOD en Twitch.
-- **No aparecen los botones:** necesitas permiso de clips para iniciar análisis o revisar momentos.
+- **Un stream muestra "No se pudo terminar":** revisa el motivo indicado; lo más común es falta de créditos de IA o un cobro que no se completó.
+- **No aparece el VOD:** solo se listan streams de los últimos 7 días, y Twitch debe tener guardado el VOD de esa transmisión.
+- **No aparecen los botones:** necesitas permisos de clips para lanzar análisis o revisar momentos.

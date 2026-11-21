@@ -1,51 +1,51 @@
 ---
 title: Clip Recommendations
-description: Find likely clip moments in your recent streams, review them, and understand what each analysis costs in AI credits.
+description: Scan your recent Twitch VODs for highlight-worthy moments, review candidates, and see how each run is priced in AI credits.
 sidebar:
   order: 9
 ---
 
-Clip Recommendations listens to the audio of one of your past streams (a Twitch VOD) and suggests moments worth clipping. The module is marked **Alpha**. Manual analysis works on **Free, Premium, and Pro**. Automatic analysis after each stream is **Pro only**.
+Clip Recommendations listens through the audio of a past stream (your Twitch VOD) to surface moments worth clipping. The module is currently **Alpha**. Manual runs are open to **Free, Premium, and Pro**, while automatic analysis after every stream is **Pro only**.
 
-**Who can use it:** the channel owner, or an admin with clip permissions. Admins with view access can see results but can't start analyses or review moments.
+- **Permissions:** Only the channel owner or an admin with clip permissions can run analyses and review moments. View-only admins can browse results without starting runs or marking clips.
 
-## Find clips in a stream
+## Scan a past stream
 
-1. Open **Modules → Clip Recommendations**.
-2. Under **Find clips in a stream**, find the stream you want. The list shows your streams from the last 7 days. Select **Refresh** if a new stream is missing.
-3. Select **Find clips**. A dialog shows the estimated cost. Confirm to start.
-4. Watch progress under **Moments to review**. A stream shows **Waiting to start…**, then **Analyzing…**, then **N moments found** or **No moments were good enough to clip**. You can leave the page while it runs.
-5. Open a stream's moments and select **Keep** or **Skip** for each one. **Open on Twitch** jumps to that point in the VOD so you can make the clip yourself.
+1. Go to **Modules → Clip Recommendations**.
+2. Under **Find clips in a stream**, pick a broadcast from the past 7 days (click **Refresh** if a fresh stream hasn't shown up yet).
+3. Click **Find clips**. A confirmation dialog displays the estimated credit cost—confirm to kick off the scan.
+4. Track progress under **Moments to review**: status moves from **Waiting to start…** to **Analyzing…**, then finishes as **N moments found** or **No moments were good enough to clip**. You don't need to stay on the page while it runs.
+5. Open the completed stream and click **Keep** or **Skip** on each suggestion. Click **Open on Twitch** to jump right to that timestamp in the VOD so you can cut the clip.
 
-Keep and Skip only change your review status. They don't create a clip on Twitch.
+Keep and Skip are purely for your own review workflow—neither button creates a clip on Twitch automatically.
 
-## What it costs
+## Credit pricing
 
-- An analysis of a VOD up to 60 minutes costs **2,750 AI credits**.
-- Each minute past 60 adds **50 credits** (partial minutes count as a full minute).
-- Credits are checked when the analysis starts. You're charged only when it finishes. A failed attempt shows "No credits were charged for this attempt."
-- If your balance is too low, the analysis stops with the message "Couldn't finish: not enough AI credits."
+- Scanning a VOD up to 60 minutes long costs **2,750 AI credits**.
+- Every additional minute past 60 adds **50 credits** (partial minutes round up to a full minute).
+- DomDimaBot verifies your balance before starting, but only deducts credits once the analysis succeeds. If a run fails, you'll see `"No credits were charged for this attempt."`
+- If your balance isn't high enough, the scan halts with `"Couldn't finish: not enough AI credits."`
 
-See [Plans](/plans/) for monthly credit allowances.
+Check [Plans](/plans/) to see how many monthly AI credits your tier includes.
 
 [![Clip Recommendations review list and stream analysis for DemoStreamer](/guides/growth/clip-recommendations-en.png)](/guides/growth/clip-recommendations-en.png)
 
-*Example stream and clip moments; the analysis cost is shown before it starts.*
+*Example Clip Recommendations queue and VOD analysis for DemoStreamer; the estimated cost always appears before starting.*
 
-## Automatic analysis
+## Automatic post-stream analysis
 
-Pro channels can turn on **Find clips after every stream**. When the stream ends, the bot waits about 5 minutes, then analyzes the most recent VOD. This uses the same credit cost as a manual analysis. Make sure your balance covers a full-length stream.
+On the Pro plan, toggle on **Find clips after every stream** to automate scanning. Roughly 5 minutes after you go offline, DomDimaBot starts analyzing your newest VOD at the exact same credit rate as a manual scan—just make sure your balance can cover a full broadcast.
 
-Free and Premium channels can't turn this on, but they can still run manual analyses.
+Free and Premium channels can't enable automatic scans, though manual runs work anytime.
 
-## What the results mean
+## How candidates are filtered
 
-The analysis looks for laughs, hype, and big reactions in the audio. Then a video check reviews each candidate. Only moments that pass the video check get **Keep** and **Skip**. The rest are hidden. Select **Show N that didn't pass the video check** to see them.
+First, the scanner listens for laughter, hype, and strong audio reactions; next, a video check inspects each candidate. Only moments that clear the video check show **Keep** and **Skip**, while filtered-out candidates stay tucked away—click **Show N that didn't pass the video check** if you want to inspect them anyway.
 
-Results are suggestions, not guaranteed highlights. Check each moment on the VOD before you clip it. An analysis can also return no moments, or a moment's timestamp can be a little off.
+Treat every suggestion as a lead rather than a guaranteed highlight: double-check the timestamp on your VOD before clipping. Some scans return zero moments, and timestamps can occasionally sit a few seconds off.
 
 ## Troubleshooting
 
-- **A stream shows "Couldn't finish":** the message says why. A credit shortage or a charge that didn't go through are the most common reasons.
-- **The VOD isn't listed:** only streams from the last 7 days appear, and the stream must have a VOD on Twitch.
-- **Buttons are missing:** you need clip permission to start analyses or review moments.
+- **A stream shows "Couldn't finish":** read the accompanying reason—most failures come from insufficient AI credits or a billing charge that didn't go through.
+- **The VOD isn't listed:** only broadcasts from the last 7 days are shown, and Twitch must have saved a VOD for that stream.
+- **Buttons are missing:** starting scans and reviewing moments require clip permissions on your account.

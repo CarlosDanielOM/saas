@@ -1,66 +1,66 @@
 ---
 title: Biblioteca multimedia
-description: Sube sonidos, videos e imágenes para tus triggers y DimaFX, elige la visibilidad privada o pública y revisa los límites de almacenamiento de tu plan.
+description: Sube sonidos, videos, imágenes y GIF para tus triggers y DimaFX, decide si serán privados o públicos y consulta los límites de almacenamiento de tu plan.
 sidebar:
   order: 6
 ---
 
-La **Biblioteca multimedia** guarda los sonidos, videos, imágenes y GIF que usan tus [Triggers](/es/triggers/) y [DimaFX](/es/dimafx/). Ábrela desde **Módulos → Media Library**. Cada elemento muestra su nombre, tipo, visibilidad y cuánto almacenamiento usa. Selecciona **Actualizar** para recargar la lista. Subir archivos requiere el permiso **Subir multimedia**: ser el propietario del canal o un administrador con ese permiso.
+La **Biblioteca multimedia** guarda todos los sonidos, videos, imágenes y GIF que usan tus [Triggers](/es/triggers/) y tus artículos de [DimaFX](/es/dimafx/). Abre **Módulos → Biblioteca multimedia** para ver tu lista con el nombre, tipo, visibilidad y peso de cada archivo. Haz clic en **Actualizar** si necesitas recargarla. Para subir archivos nuevos hace falta el permiso **Subir multimedia** (ser dueño del canal o un administrador con ese permiso).
 
 [![Lista de la biblioteca con dos archivos privados, tipos y uso en triggers.](/guides/alerts/media-library-es.png)](/guides/alerts/media-library-es.png)
 
-*Biblioteca multimedia con archivos privados de audio y video y su uso en un trigger. Datos de ejemplo de DemoStreamer.*
+*Ejemplo de Biblioteca multimedia con archivos privados de audio y video y los triggers que los usan (DemoStreamer).*
 
-Esta biblioteca es para los medios de triggers y DimaFX. Los diseños de imágenes y videos para [Overlay Studio](/es/overlay-studio/) están en la **Biblioteca de recursos**, separada, en **Configuración** (consulta [Recursos para diseños](#recursos-para-diseños)).
+Esta biblioteca es solo para medios de Triggers y DimaFX. Las imágenes, videos y sonidos de alertas para [Overlay Studio](/es/overlay-studio/) se guardan aparte en la **Biblioteca de recursos** dentro de **Configuración** (consulta [Recursos para diseños](#recursos-para-diseños)).
 
-## Sube medios
+## Sube archivos nuevos
 
-1. Selecciona **Subir**.
-2. Elige un archivo o arrástralo a la caja.
-3. Escribe un nombre con letras, números y guiones bajos. El formulario convierte los espacios y guiones en guiones bajos y combina los guiones bajos repetidos. El nombre guardado debe empezar con una letra, terminar con una letra o número y tener hasta 60 caracteres.
-4. Elige **Quién puede usarlo** (solo Premium y Pro) y selecciona **Subir**.
+1. Haz clic en **Subir**.
+2. Elige un archivo de tu dispositivo o arrástralo al cuadro de subida.
+3. Escribe un nombre con letras, números y guiones bajos. El formulario cambia espacios y guiones por guiones bajos y junta los repetidos. El nombre final debe empezar con una letra, terminar con una letra o un número y tener máximo 60 caracteres.
+4. Elige **Quién puede usarlo** (solo en Premium y Pro) y haz clic en **Subir**.
 
-El servidor comprueba el tipo MIME de cada archivo con esta lista:
+El servidor valida el tipo MIME de cada archivo contra esta lista:
 
 - **Video:** `video/mp4`, `video/mov`, `video/avi`, `video/flv`, `video/wmv`, `video/webm`, `video/mkv`
 - **Imagen:** `image/gif`, `image/jpg`, `image/jpeg`, `image/png`, `image/bmp`, `image/tiff`, `image/svg`, `image/webp`
 - **Audio:** `audio/mp3`, `audio/mpeg`, `audio/flac`, `audio/wav`, `audio/ogg`, `audio/aac`, `audio/wma`, `audio/m4a`
 
-Los navegadores suelen etiquetar los archivos MP3 como `audio/mpeg`, que sí está permitido. Los archivos MOV pueden aparecer como `video/quicktime`, que no está en la lista; convierte el MOV a MP4 si se rechaza la subida.
+Los navegadores casi siempre etiquetan los MP3 como `audio/mpeg`, que sí está permitido. En cambio, los archivos MOV suelen aparecer como `video/quicktime`, que no está en la lista; si te rechaza un MOV, pásalo a MP4 antes de subirlo.
 
-## Límites por plan
+## Límites de tamaño y almacenamiento
 
 | Plan | Archivo más grande | Almacenamiento privado |
 |---|---:|---:|
-| Free | 5 MB | Ninguno. Las subidas son públicas. |
+| Gratis | 5 MB | Ninguno. Las subidas son públicas. |
 | Premium | 25 MB | 250 MB |
 | Pro | 100 MB | 1 GB |
 
-Los archivos privados cuentan para tu almacenamiento. Los públicos no.
+Solo los archivos privados ocupan tu espacio de almacenamiento; los públicos no cuentan.
 
-## Medios privados y públicos
+## Archivos privados y públicos
 
-- Los archivos **privados** pertenecen a tu canal y usan tu almacenamiento privado.
-- Los archivos **públicos** aparecen en la biblioteca pública compartida. Otros streamers pueden usarlos, y no consumen tu almacenamiento. Las subidas del plan Free siempre son públicas.
+- Los archivos **privados** son exclusivos de tu canal y consumen tu almacenamiento privado.
+- Los archivos **públicos** entran a la biblioteca compartida para que otros streamers también puedan usarlos, y no ocupan tu espacio. Todo lo que subas en el plan Gratis es público.
 
-Para añadir un archivo público, selecciona **Explorar biblioteca pública**, busca el elemento y añádelo. Añadir un archivo público no consume almacenamiento.
+Si quieres aprovechar algo que ya existe, haz clic en **Explorar biblioteca pública**, busca el archivo y agrégalo a tu canal sin gastar almacenamiento.
 
-**Hacer público** pasa un archivo privado a la biblioteca pública y libera su almacenamiento. **No se puede deshacer.** Un archivo público no puede volver a ser privado, y solo el soporte de DomDimaBot puede quitarlo.
+**Hacer público** mueve uno de tus archivos privados a la biblioteca pública y libera ese espacio. **No se puede deshacer.** Una vez público, no puede regresar a privado y solo el soporte de DomDimaBot puede eliminarlo.
 
-## Renombrar y borrar
+## Renombrar o borrar archivos
 
-- **Renombrar** cambia el nombre solo en tu biblioteca. Los nombres de tus triggers y de DimaFX no cambian.
-- **Borrar** quita un elemento de tu biblioteca. No puedes borrar un elemento que todavía usa un trigger, un diseño de trigger o un artículo de DimaFX. La página indica dónde se usa cada elemento. Quítalo de esos lugares primero.
-- Quitar un archivo público de tu biblioteca no borra el archivo público compartido.
-- Cuando se quita la última copia privada de un archivo, también se elimina el archivo almacenado.
+- **Renombrar** solo cambia el nombre dentro de tu biblioteca; los nombres de tus triggers y de DimaFX siguen igual.
+- **Borrar** quita el archivo de tu biblioteca. No podrás borrarlo si todavía lo usa algún trigger, un diseño de trigger o un artículo de DimaFX; revisa en la página dónde está en uso y quítalo de ahí primero.
+- Quitar un archivo público de tu lista no borra la copia compartida de la biblioteca pública.
+- Cuando borras la última copia privada en biblioteca, el archivo almacenado también se elimina.
 
 ## Recursos para diseños
 
-Usa **Configuración → Biblioteca de recursos → Explorar biblioteca de recursos** para subir archivos para los diseños de Overlay Studio. La Biblioteca de recursos acepta:
+Para subir imágenes, videos o sonidos de alertas para Overlay Studio, ve a **Configuración → Biblioteca de recursos → Explorar biblioteca de recursos**. Se aceptan:
 
 - **Imágenes y videos:** PNG, JPEG, GIF, WebP, MP4 y WebM.
 - **Sonidos de alerta:** audio MP3, WAV y Ogg de hasta 10 minutos.
 
-Cada archivo puede pesar hasta 50 MB. El almacenamiento para diseños es de 100 MB en Free, 500 MB en Premium y 5 GB en Pro. Estos límites son independientes de los medios de los triggers. Los recursos para diseños no se pueden usar como triggers.
+Cada archivo puede pesar hasta 50 MB. El almacenamiento para diseños es de 100 MB en Gratis, 500 MB en Premium y 5 GB en Pro, totalmente aparte del límite de la Biblioteca multimedia. Los recursos de diseño no se pueden usar como triggers.
 
-Para borrar un recurso de diseño, primero quítalo de cualquier diseño guardado y vuelve a publicar las superposiciones que lo usen. Consulta [Overlay Studio](/es/overlay-studio/) para la configuración.
+Para borrar un recurso de diseño, primero quítalo de todos los diseños guardados y vuelve a publicar los overlays que lo usen. Consulta [Overlay Studio](/es/overlay-studio/) para más detalles.

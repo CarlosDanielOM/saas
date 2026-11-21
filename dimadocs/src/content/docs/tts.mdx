@@ -1,132 +1,131 @@
 ---
 title: Text to Speech
-description: Set up the speech overlay, pick a voice engine, use the !s command and AST speech functions, and manage filters, queue limits, and AI credits.
+description: Connect the speech overlay in OBS, pick a voice engine, customize the !s command and AST speech functions, and manage filters, queues, and AI credits.
 sidebar:
   order: 3
 ---
 
-Text to speech (TTS) reads messages aloud on your stream. Your viewers use the `!s` chat command, and your commands and channel point rewards can use AST functions. The audio plays through a browser source in OBS, so the stream hears it.
+Text to speech (TTS) lets your stream hear viewer messages out loud. Viewers can trigger it with the `!s` chat command, and you can build speech right into custom commands and Channel Points rewards using AST functions. Audio plays out of an OBS Browser Source so it lands straight in your stream mix.
 
-**Who can change it:** the channel owner, or an admin with `tts:manage`. Admins with `tts:view` can see the settings but cannot change them.
+- **Permissions:** Only the channel owner or an admin with `tts:manage` can edit TTS settings. Admins with `tts:view` can inspect the page without making changes.
+- **Plan access:** Every plan unlocks all voice engines; speech usage simply draws from your monthly [AI credits](#ai-credits-and-fallbacks).
 
-**Plans:** every plan includes every voice engine. Usage comes from your monthly [AI credits](#ai-credits-and-fallbacks).
+## Connect the speech overlay
 
-## Set up the speech overlay
+1. Open **Modules → Text to Speech** and flip on **Enable channel TTS**.
+2. In the **Speech URL** card, click **Copy URL**.
+3. Add a **Browser Source** in OBS with that URL, and keep it active whenever you want speech to play.
+4. Confirm the bot is connected (your dashboard header reads **Bot in your chat**) and that the **Speech Chat** command (`!s`) is enabled under **Commands**. Send `!s Hello chat!` in Twitch chat to verify everything works—`!s` works even if you haven't activated the bot yet.
 
-1. Go to **Modules → Text to Speech** and turn on **Enable channel TTS**.
-2. In **Speech URL**, click **Copy URL**.
-3. In OBS, add a **Browser Source** with that URL. Keep the source active while you want speech to play.
-4. Check that the bot is on (the dashboard header shows **Bot in your chat**) and that the **Speech Chat** command (`!s`) is on under **Commands**. Then type `!s Hello chat!` in your chat to test it. `!s` works without activating the bot.
+When no copy of the speech URL is connected, incoming requests are turned away with `"Speech overlay is not connected."` Any messages already queued wait patiently until a copy reconnects.
 
-If no copy of the speech URL is connected, new speech requests are refused with the message "Speech overlay is not connected." Messages already waiting stay in the queue until a copy reconnects.
+You're free to keep the speech URL open in multiple places at once—say, two OBS browser sources, a second PC, or a regular browser tab. Each open copy reports whether it's currently visible, running inside OBS, and allowed to play audio.
 
-You can open the speech URL in several places at once, such as two OBS browser sources, a second PC, or a browser tab. Each copy reports whether it is visible, running inside OBS, and allowed to play sound.
+By default, **Play on every open copy** inside the **Speech URL** card is turned off so each message plays on a single copy that can actually produce sound. DomDimaBot prefers visible OBS sources currently in program output, leaving hidden OBS sources, browser tabs still waiting for a click or tap to unlock audio, and copies that recently errored out as last resorts. Flip **Play on every open copy** on if you want every open instance to speak simultaneously (for instance, OBS plus a second PC). In that mode, the next queued message waits for every copy that started speaking to finish, and any copy that never begins is stopped. You can also ask the Dima assistant to toggle this setting for you.
 
-In the **Speech URL** card, **Play on every open copy** is off by default. Each message plays on one copy that can play it. Visible OBS sources in the program output are preferred; sources hidden in OBS, browser tabs waiting for a click or tap to allow sound, and copies that failed recently are used last. Turn the setting on to play every message on every open copy, for example in OBS and on a second PC. The next message waits for every copy that started to finish; copies that never start are stopped. The Dima assistant can also change this setting.
+The card displays **Open in N places** along with live health warnings, refreshing every 10 seconds. It flags hidden OBS sources (move them into your live scene with the eye icon enabled, or delete them), browser tabs waiting for a click or tap, copies that recently failed playback, and outdated copies that can't report status—just refresh the OBS browser source to update an older copy. If you're in one-copy mode and have more than one instance open, the card will suggest removing accidental duplicates.
 
-The card shows **Open in N places** and reports problems, refreshing every 10 seconds. If a copy is hidden in OBS, put it in the scene you stream with the eye on, or delete it. It also reports browsers waiting for a click or tap, copies that could not play recently, and older copies that cannot report problems; refresh the browser source in OBS to update an older copy. If the URL is open more than once in one-copy mode, the card suggests deleting an accidental duplicate.
-
-If OBS does not start the audio, keep the TTS browser source in the scene you stream, or in a scene nested in all your scenes, with the eye on. OBS does not start audio in a browser source hidden because it is not in a scene being shown or its eye is off. A phone or normal browser tab may not play until you tap or click the page, so it is not a good test. After this update, refresh the browser source in OBS once so it can report problems.
+If OBS stays silent, place the TTS browser source in your active streaming scene—or in a shared scene nested inside all your scenes—with its eye icon turned on. OBS won't start audio for a browser source that's hidden or not in the active scene. Avoid testing in a phone browser or regular browser tab, since browsers often block audio until you tap or click the page. After this update, refresh the browser source in OBS once so it can report status properly.
 
 ## Choose a voice engine
 
-Pick the engine in **Modules → Text to Speech → Voice**. The engine you pick is the default for `!s` and for `$(tts ...)`.
+Pick your default engine under **Modules → Text to Speech → Voice**. That choice becomes the default for `!s` and `$(tts ...)`.
 
 [![Settings, TTS active, Kokoro selected, English voice controls and save bar.](/guides/alerts/tts-en.png)](/guides/alerts/tts-en.png)
 
-*Text to Speech settings in English, with Kokoro selected. DemoStreamer example data.*
+*Example Text to Speech settings in English with Kokoro active (DemoStreamer).*
 
 | Engine | Voices | Cost | Voice tags |
 |---|---|---|---|
 | **Piper** | One English voice (Ryan, `en_US-ryan-medium`) and one Spanish voice (Ald, `es_MX-ald-medium`). | 1 credit per 50 characters, rounded up. | Removed. |
-| **Kokoro** | Preset voices, for example `af_heart` (English) and `ef_dora` (Spanish). | 1 credit per 15 characters, rounded up. | Removed. |
-| **Fish Audio** | Cloned voices. Four built-in voices, plus any voice you find in the voice browser. | 1.5 credits per character, rounded up. | Works. |
+| **Kokoro** | Preset voices such as `af_heart` (English) and `ef_dora` (Spanish). | 1 credit per 15 characters, rounded up. | Removed. |
+| **Fish Audio** | Cloned voices: four built-in voices plus anything you discover in the voice browser. | 1.5 credits per character, rounded up. | Works. |
 
-**Dima Voice** appears in the list as "Coming soon." You cannot select it yet.
+**Dima Voice** is currently listed as "Coming soon." and cannot be selected yet.
 
 ### Piper
 
-Piper uses the Ryan voice for English and the Ald voice for Spanish. The dashboard uses the channel's default language to choose between them.
+Piper automatically speaks with Ryan for English and Ald for Spanish, based on your channel's default language in the dashboard.
 
-Piper keeps working when your credits run out. Its usage can make your credit balance negative.
+Piper continues working even after your monthly credits run out—its usage can take your credit balance below zero.
 
 ### Kokoro
 
-Use Kokoro for a set of preset voices. Pick a default Kokoro voice in the dashboard, or choose one per command with `$(tts.kokoro voice_name text)`.
+Choose Kokoro for clean preset voices. Pick a channel default in the dashboard, or override the voice on individual commands with `$(tts.kokoro voice_name text)`.
 
 ### Fish Audio
 
-Fish Audio provides cloned voices. The four built-in voices are:
+Fish Audio unlocks expressive cloned voices. Four built-in voices are ready out of the box:
 
 - `gojo` (Gojo)
 - `rias_gremory` (Rias Gremory)
 - `toji_fushiguro` (Toji Fushiguro)
 - `carlos_bodoque` (Carlos Bodoque)
 
-Fish Audio is the only engine that reads [voice tags](#voice-tags-fish-audio-only).
+Fish Audio is the only engine that supports [voice tags](#voice-tags-fish-audio-only).
 
 ### Find and save Fish voices
 
-Open **Find voice** in the Fish Audio section to search the voice library. Samples from Fish play for free. Generating a preview uses credits.
+Click **Find voice** inside the Fish Audio panel to browse the voice catalog. Playing Fish's own audio samples is free, while generating a custom preview spends credits.
 
-Click the star on a voice to save it as a **favorite**. A channel can keep up to 20 favorites. Then give a favorite a **nickname** so you can use it in commands:
+Click the star icon on any voice to save it as a **favorite** (up to 20 per channel), then assign a **nickname** to call it from commands:
 
-- Use 1–40 letters, numbers, or underscores. Start with a letter.
-- Nicknames are not case sensitive. They are saved in lowercase.
-- Nicknames must be unique. You cannot use the names of the four built-in voices.
-- If you do not set a nickname, DomDimaBot creates one from the voice name. For example, **Pinky Pie** becomes `pinky_pie`. If that name is taken, a number is added, such as `pinky_pie_2`.
+- 1–40 characters using letters, numbers, or underscores, starting with a letter.
+- Case-insensitive and automatically stored in lowercase.
+- Must be unique—you can't reuse the four built-in voice names.
+- Leave the nickname blank and DomDimaBot derives one from the voice's display name (for example, **Pinky Pie** becomes `pinky_pie`, or `pinky_pie_2` if taken).
 
-Only owners and admins with `tts:manage` can save, rename, or remove favorites.
+Saving, renaming, and removing favorites is limited to the channel owner and admins with `tts:manage`.
 
-### Use a Fish voice in a command
+### Call a Fish voice in commands
 
-For `$(tts.clone ...)` and its alias `$(tts.fish ...)`, the first argument is one voice key. Use a built-in key, a favorite's nickname, or a Fish voice ID. Names with spaces do not work here.
+In `$(tts.clone ...)` and its alias `$(tts.fish ...)`, pass a single voice key as the first argument: a built-in key, a saved favorite's nickname, or a raw Fish voice ID. Spaces aren't allowed here.
 
 ```text
 $(tts.fish carlos_bodoque &t)
 $(tts.fish bodoquin &t)
 ```
 
-In the first line, `&t` is the text the viewer typed. In the second line, `bodoquin` is the nickname of a saved favorite.
+Here, `&t` expands to the viewer's message, and `bodoquin` points to a saved favorite's nickname.
 
-`$(set.voice ...)` also accepts a favorite's full display name, including spaces.
+Unlike the speak functions, `$(set.voice ...)` also accepts a favorite's full display name, spaces included.
 
-## Chat command: `!s`
+## The `!s` chat command
 
 **Usage:** `!s <message>`
 
-`!s` runs as a normal AST command. It reads the message with the channel's default engine and voice. The shipped **Speech Chat** command is on for everyone, with no cooldown.
+`!s` is a regular AST command that speaks through your channel's default engine and voice. Out of the box, the **Speech Chat** command is enabled for everyone with zero cooldown.
 
-The default template is:
+Its default template is:
 
 ```text
 $(tts $(user) dice: &t)
 ```
 
-So chat hears the viewer's name, then `dice:`, then the message. To change the wording, edit the **Speech Chat** command under **Commands** or from the TTS page. The language setting changes the voice, not the template text.
+That reads the viewer's username, followed by `dice:`, and then their message. Want different wording? Edit **Speech Chat** under **Commands** or directly from the TTS page. Changing your channel language switches the voice, not the command template itself.
 
 ```text
 !s Hello chat, welcome to the stream!
 ```
 
-Chat messages go through the [message filters](#message-filters-and-limits) before they are read. If nothing readable is left after filtering, the request is refused.
+Every chat message runs through your [message filters](#message-filters-and-limits) first; if nothing readable survives filtering, the request is rejected.
 
-**Cooldowns:** the Speech Chat command has a 0-second cooldown. Each channel can have only one editable command with a 0-second cooldown. Other commands must wait at least 5 seconds on Free, 3 seconds on Premium, or 1 second on Pro.
+**Cooldowns:** **Speech Chat** comes with a 0-second cooldown, and each channel may keep only one editable command at 0 seconds. All other commands require a minimum cooldown of 5 seconds on Free, 3 seconds on Premium, or 1 second on Pro.
 
-## AST functions
+## AST speech functions
 
-Use these in custom commands, timers, and channel point rewards. See [Advanced commands](/commands/advanced/) for how AST works.
+Drop these functions into custom commands, timers, and Channel Points rewards. See [Advanced commands](/commands/advanced/) for AST syntax.
 
 | Function | What it does |
 |---|---|
-| `$(tts <message>)` | Speaks with the channel's default engine and voice. |
-| `$(tts.ai <message>)` | Same as `$(tts ...)`. |
-| `$(tts.speak <message>)` | Speaks with Piper, even when another engine is the default. |
-| `$(tts.piper <message>)` | Same as `$(tts.speak ...)`. |
-| `$(tts.kokoro <voice> <message>)` | Speaks with a Kokoro preset voice, such as `ef_dora`. |
-| `$(tts.clone <voice> <message>)` | Speaks with a Fish Audio voice. The first argument is a built-in key, a favorite's nickname, or a Fish voice ID. |
-| `$(tts.fish <voice> <message>)` | Same as `$(tts.clone ...)`. |
-| `$(set.voice <voice>)` | Changes the channel's default Fish voice and makes Fish the default engine. Accepts a built-in key, a favorite's nickname, or a favorite's display name. The bot then posts "TTS voice changed to …" in chat. In AI personality chat it requires moderator access. In a streamer-authored command, the streamer chooses who can trigger it; set access carefully because this changes the channel setting. |
+| `$(tts <message>)` | Reads text with your channel's default engine and voice. |
+| `$(tts.ai <message>)` | Alias for `$(tts ...)`. |
+| `$(tts.speak <message>)` | Always speaks with Piper, regardless of your default engine. |
+| `$(tts.piper <message>)` | Alias for `$(tts.speak ...)`. |
+| `$(tts.kokoro <voice> <message>)` | Speaks using a specific Kokoro preset voice, such as `ef_dora`. |
+| `$(tts.clone <voice> <message>)` | Speaks using a Fish Audio voice (pass a built-in key, favorite nickname, or Fish voice ID). |
+| `$(tts.fish <voice> <message>)` | Alias for `$(tts.clone ...)`. |
+| `$(set.voice <voice>)` | Switches the channel's default Fish voice and sets Fish as the default engine. Accepts a built-in key, favorite nickname, or favorite display name, then announces "TTS voice changed to …" in chat. In AI personality chat this requires moderator access; inside custom commands you choose who can run it, so set permissions carefully since it changes a channel-wide setting. |
 
 ```text
 $(tts Hello chat!)
@@ -137,35 +136,35 @@ $(tts.fish carlos_bodoque &t)
 $(set.voice my_favorite)
 ```
 
-Functions that read viewer text, such as `&t`, work best in channel point rewards that have **Viewer must type something** turned on. See [Channel Rewards](/rewards/).
+Commands that read viewer input via `&t` pair well with Channel Points rewards that enable **Viewer must type something**. See [Channel Rewards](/rewards/).
 
-For `$(tts.status)`, `$(tts.connected)`, `$(tts.queue.length)`, and the skip, clear, and refresh controls, see [TTS status and controls](/commands/advanced/functions/#tts-status-and-controls).
+Need status or playback controls like `$(tts.status)`, `$(tts.connected)`, `$(tts.queue.length)`, skip, clear, or refresh? Check [TTS status and controls](/commands/advanced/functions/#tts-status-and-controls).
 
-### Queue and overlay behavior
+### How the queue and overlay handle playback
 
-- Speech plays in order, one item at a time, for each channel.
-- The **Maximum messages waiting** setting counts the message that is playing now. With the default of 5, one message can play and four can wait.
-- If no copy is connected, new requests are refused. Messages already waiting stay in the queue until a copy reconnects.
-- In one-copy mode, if playback fails before anything is heard, the same message moves to the next copy that can play it. This can happen if a copy cannot play, audio fails to load or stalls, playback does not start within a few seconds after downloading, or the copy closes. Up to three copies can try a message. The audio is made once, so moving it uses no extra voice credits.
-- A message is never replayed after it starts playing, including after a disconnect.
+- Messages play strictly in order, one at a time per channel.
+- **Maximum messages waiting** includes the message currently speaking—with the default of 5, one plays while up to four wait in line.
+- With zero copies connected, new speech requests are refused, though anything already queued stays put until a copy reconnects.
+- In one-copy mode, if playback fails before any audio is heard—because the copy can't play, audio fails to load or stalls, playback doesn't begin within a few seconds of downloading, or the copy closes—the same message moves to the next copy that can play it. Up to three copies can try a single message, and because the audio is already generated, retries cost zero extra voice credits.
+- A message is never replayed after it starts playing—even if a disconnect happens mid-sentence.
 
 ## Message filters and limits
 
-Set these in **Modules → Text to Speech → Message limits**:
+Tune these rules under **Modules → Text to Speech → Message limits**:
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| **Maximum characters per message** | 280 | 30–500 | Longer messages are cut to this length. |
-| **Maximum messages waiting** | 5 | 1–20 | The queue size, including the message that is playing. |
-| **Skip emotes** | On | | Removes emote names before reading. |
-| **Links become [link]** | On | | Replaces links with `[link]` before speech. |
-| **Tidy extra spaces** | On | | Collapses repeated spaces. |
+| **Maximum characters per message** | 280 | 30–500 | Trims longer messages down to this character count. |
+| **Maximum messages waiting** | 5 | 1–20 | Total queue capacity, including the active message. |
+| **Skip emotes** | On | | Strips emote names before speaking. |
+| **Links become [link]** | On | | Swaps URLs for `[link]` so voices don't spell out web addresses. |
+| **Tidy extra spaces** | On | | Collapses repeated whitespace. |
 
-The filters apply to chat messages and to AST speech. Tags are filtered before the length limit is applied.
+Filters run on both chat commands and AST speech, and voice tags are processed before the character limit kicks in.
 
 ## Voice tags (Fish Audio only)
 
-Fish Audio can change how a line sounds when you add a tag in square brackets:
+With Fish Audio, adding square-bracket tags adjusts how a line is delivered:
 
 ```text
 !s [happy] Great stream today!
@@ -173,9 +172,9 @@ Fish Audio can change how a line sounds when you add a tag in square brackets:
 $(tts.clone gojo [excited] Let's go!)
 ```
 
-Owners and admins with `tts:manage` can turn tags on or off in **Modules → Text to Speech → Voice tags**. All tags are on by default. A tag that is off, or that the bot does not recognize, is removed before synthesis. Piper and Kokoro remove every tag and read the rest of the message.
+Channel owners and admins with `tts:manage` can enable or disable individual tags under **Modules → Text to Speech → Voice tags** (every tag starts enabled). Any disabled or unrecognized tag is stripped before synthesis. Piper and Kokoro strip all tags automatically and read the remaining text normally.
 
-The tags are:
+Supported tags:
 
 ### Emotions
 
@@ -193,22 +192,22 @@ The tags are:
 
 `[pause]` `[long-pause]` `[audience laughing]` `[background laughter]`
 
-Some short forms also work. For example, `[anger]` means `[angry]`, `[whispering]` means `[whisper]`, `[laughing]` means `[laugh]`, and `[crowd laughing]` means `[audience laughing]`. Turning off a tag also turns off its short forms.
+Several shorthand aliases work too—`[anger]` maps to `[angry]`, `[whispering]` to `[whisper]`, `[laughing]` to `[laugh]`, and `[crowd laughing]` to `[audience laughing]`. Disabling a tag disables its aliases as well.
 
-## Channel admin access
+## Admin permissions
 
-Channel owners always have access to TTS. For channel admins, the permissions are separate:
+Channel owners always have full TTS control. For channel admins, permissions are split cleanly:
 
-- `tts:view` lets an admin read the TTS settings.
-- `tts:manage` lets an admin change the settings, save or rename favorites, and preview voices. It includes `tts:view`.
-- `commands:manage` lets an admin edit the **Speech Chat** `!s` command. It does not give access to the TTS settings.
-- `*` gives full access to TTS and commands.
+- `tts:view` — view TTS settings without editing them.
+- `tts:manage` — edit settings, manage Fish favorites, and generate voice previews (includes `tts:view`).
+- `commands:manage` — edit the **Speech Chat** `!s` command, without access to TTS settings.
+- `*` — full access to both TTS and commands.
 
-You can combine these with `chat:admin`. For example, an admin can manage chat but only view the TTS settings.
+You can mix these with `chat:admin`—for example, letting a moderator manage chat while only viewing TTS settings.
 
 ## AI credits and fallbacks
 
-AI credits are shared by all AI features on your channel. Each plan includes this many credits per month:
+All AI features on your channel pull from one shared monthly pool of AI credits:
 
 | Plan | Monthly AI credits |
 |---|---:|
@@ -216,19 +215,19 @@ AI credits are shared by all AI features on your channel. Each plan includes thi
 | Premium | 200,000 |
 | Pro | 800,000 |
 
-Credits per message:
+Per-message cost by engine:
 
 - **Piper:** 1 credit per 50 characters, rounded up.
 - **Kokoro:** 1 credit per 15 characters, rounded up.
 - **Fish Audio:** 1.5 credits per character, rounded up for each message.
-- **Voice previews** use credits the same way as the engine they preview.
+- **Voice previews** spend credits at the exact same rate as the engine being previewed.
 
-If credits run out or a voice cannot be generated, TTS switches to a fallback voice so speech keeps working:
+If your balance runs dry or an engine hits an error, TTS automatically falls back so messages still get read aloud:
 
-- **Credits run out, Fish Audio or Kokoro requested:** Free plans switch to Piper. Premium and Pro plans use Kokoro.
-- **Fish Audio or Kokoro fails to generate audio:** the message is read with Piper.
-- **Credit status cannot be checked:** the message is read with Piper.
+- **Credits run out while Fish Audio or Kokoro is requested:** Free channels fall back to Piper; Premium and Pro channels fall back to Kokoro.
+- **Fish Audio or Kokoro fails to synthesize:** falls back to Piper.
+- **Credit balance can't be verified:** falls back to Piper.
 
-The voice you chose stays saved. Only the message that needed the fallback uses the fallback voice.
+Your saved default voice never gets overwritten—only the affected message uses the fallback engine.
 
-For your channel's settings in general, see the [dashboard](/dashboard/) guide.
+For broader channel configuration, head to the [dashboard](/dashboard/) guide.

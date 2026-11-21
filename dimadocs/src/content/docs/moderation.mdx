@@ -1,118 +1,118 @@
 ---
 title: Chat Moderation
-description: Set up chat protection against spam and scams, plus your own rules for caps, links, emotes, and blocked words, with escalating penalties.
+description: Configure automatic chat protection against spam and scams, build custom filters for caps, links, emotes, and blocked words, and set up escalating penalties.
 ---
 
 import { Steps } from '@astrojs/starlight/components';
 
-**Chat Moderation** keeps unwanted messages out of your chat. It has two parts:
+**Chat Moderation** helps keep spam, scams, and disruptive messages out of your Twitch chat using two independent layers:
 
-- **Chat protection** checks messages for spam, scams, and ads. It is on by default once you activate the bot.
-- **Rules** are filters you set up for caps, links, emote spam, and blocked words.
+- **Chat protection** automatically screens messages for spam, scams, and ads as soon as you activate the bot.
+- **Rules** let you build custom filters for excessive caps, links, emote spam, and blocked words.
 
-It is available on **Free, Premium, and Pro**, and is marked beta in the module catalog. Viewing settings needs the `moderation:view` permission. Changing them needs `moderation:manage`. Without that permission, you can see the settings but not change them.
+Chat Moderation is included on **Free, Premium, and Pro**, and appears as Beta in the module catalog. Viewing your setup requires `moderation:view`; making edits requires `moderation:manage` (without it, the page is read-only).
 
-**Needs full access:** chat protection and your rules start working once you activate the bot. You can set them up before that; the page shows a **Needs full access** note with an **Activate Bot** button. See [Getting Started](/getting-started/).
+**Needs full access:** Neither chat protection nor your custom rules take effect until you activate the bot. You can still configure everything ahead of time—until you activate, the page shows a **Needs full access** banner with an **Activate Bot** button. See [Getting Started](/getting-started/).
 
 ## Set it up
 
 <Steps>
 
 1. Open **Modules → Chat Moderation**.
-2. In **Protection**, choose **What to detect** and **Exempt roles**. Chat protection is already on.
-3. In **Rules**, turn on **Rule filter** and add the rules you want. You can add up to 20.
-4. For each rule, set **Skip this rule for** and the three steps: **First time**, **Second time**, and **Every time after**.
-5. Select **Save Settings**. Changes apply after you save.
+2. Under **Protection**, review **What to detect** and **Exempt roles** (chat protection is turned on by default).
+3. Switch to **Rules**, enable **Rule filter**, and configure the rules you need—you can add up to 20.
+4. For each rule, choose who is exempt under **Skip this rule for**, then set the three escalation steps: **First time**, **Second time**, and **Every time after**.
+5. Click **Save Settings** to apply your changes.
 
 </Steps>
 
-The page has four tabs: **Protection**, **Rules**, **Recent Actions**, and **Decisions**.
+The page is organized into four tabs: **Protection**, **Rules**, **Recent Actions**, and **Decisions**.
 
-[![Chat Moderation protection settings and rules for DemoStreamer](/guides/growth/moderation-en.png)](/guides/growth/moderation-en.png)
+[![Chat Moderation protection controls and custom rule list for DemoStreamer](/guides/growth/moderation-en.png)](/guides/growth/moderation-en.png)
 
-*Example moderation rules and sample channel data.*
+*Sample moderation rules and demo channel data.*
 
 ## Chat protection
 
-Chat protection checks each new chatter's first message on Free, first two on Premium, and first three on Pro for the behaviors you select. A second or third message is read together with what that chatter wrote before. These included checks do not use AI credits on any plan. A match is a **ban**, applied right away.
+For every new chatter, chat protection automatically reviews their first message on Free, their first two messages on Premium, and their first three messages on Pro against the categories you enable. Second and third messages are evaluated alongside what that chatter already sent earlier. None of these included new-chatter checks spend AI credits on any plan. When a message triggers a match, the bot issues an immediate **ban**.
 
-| Setting | Default | What it does |
+| Setting | Default | What it catches |
 |---|---|---|
-| **Spam / scams** | On | Scam offers, credential theft, buying fake viewers or followers. |
-| **Ads / sales** | On | Offers to sell products, services, viewers, or followers. |
-| **Self-promotion** | On | Asking viewers to follow or visit the sender's own channel or social account. Asking people to follow the streamer whose chat this is does not count. |
-| **Profanity** | Off | Explicit swear words in the sender's own message. |
-| **Insults** | Off | Direct, abusive attacks on a person or group. |
+| **Spam / scams** | On | Phishing, credential theft, scams, and offers to sell fake viewers or followers. |
+| **Ads / sales** | On | Unsolicited pitches selling products, services, viewers, or followers. |
+| **Self-promotion** | On | Promoting the chatter's own channel or socials (encouraging viewers to follow the channel's own streamer is ignored). |
+| **Profanity** | Off | Explicit swear words written by the chatter. |
+| **Insults** | Off | Direct abusive attacks aimed at a person or group. |
 
-- **Review subsequent messages** (Premium and Pro) checks every message after those included checks. These reviews use AI credits when available; if credits are exhausted or cannot be verified, a fallback review runs without a charge.
-- **Ban confidence** is the score needed before a ban. The default is 85%. Premium and Pro can choose from 80% to 100%. Free always uses 85%. The overall check must also agree that the message contains unwanted behavior before a ban.
-- Uncertain cases are allowed and logged. They do not count toward the rules' steps.
-- **Exempt roles** are skipped. Moderators, editors, and channel admins are exempt by default. You can also exempt VIPs, subscribers, and founders.
-- The broadcaster and the bot account are always skipped. Well-known service bots such as Nightbot, StreamElements, SoundAlerts, and StreamlootsBot are skipped too.
-- If you clear every category under **What to detect**, chat protection pauses. **Rule filter** does not turn chat protection off.
-- Chat protection runs separately from your rules. AI reviews are limited to 30 messages per minute per channel and 300 per minute across all channels. Messages above either limit are not reviewed.
+- **Review subsequent messages** (Premium and Pro) continues checking every message after a chatter's included initial checks. These extra reviews draw from your AI credits when available; if credits run out or can't be verified, a fallback check runs at no charge.
+- **Ban confidence** sets the minimum score required to issue a ban. It defaults to 85% (locked at 85% on Free, adjustable between 80% and 100% on Premium and Pro). Before banning, the overall assessment must also confirm that the message contains unwanted behavior.
+- Borderline or uncertain messages are allowed through and logged, without advancing any rule's offense ladder.
+- **Exempt roles** bypass chat protection completely. Moderators, editors, and channel admins are exempt by default, and you can optionally add VIPs, subscribers, and founders.
+- The broadcaster, the bot itself, and recognized service bots (such as Nightbot, StreamElements, SoundAlerts, and StreamlootsBot) are always bypassed.
+- Turning off every category under **What to detect** pauses chat protection. Turning off **Rule filter** does not disable chat protection.
+- Chat protection operates independently from your custom rules. AI reviews are capped at 30 messages per minute per channel and 300 per minute across all channels; messages past either cap are skipped.
 
 ## Rules
 
-Each rule checks one kind of message.
+Each rule targets one specific type of chat behavior:
 
-| Rule | Blocks | Settings and defaults |
+| Rule | What it filters | Options and defaults |
 |---|---|---|
-| **Caps** | Messages with many capital letters | **Caps count** (default 8 capitals) or **Caps percentage** (default 70%). **Minimum message length** counts letters (default 10). Emote names do not count. |
-| **Links** | Links to domains not on your list | **Allowed domains** (up to 50). Subdomains are included, so `twitch.tv` also allows `clips.twitch.tv`. A new link rule blocks every link until you add domains. |
-| **Emote spam** | Messages with more Twitch emotes than the limit | **Maximum emotes** (default 10) |
-| **Blocked words** | Whole words or phrases you list | Up to 200 terms, separated by commas or Enter. Ignores capitals and accents. Does not match inside longer words. |
+| **Caps** | Messages heavy on uppercase letters | **Caps count** (default 8 capitals) or **Caps percentage** (default 70%). **Minimum message length** counts letters only (default 10). Emote names are ignored. |
+| **Links** | URLs outside your allowlist | **Allowed domains** (up to 50). Subdomains are automatically permitted—allowing `twitch.tv` also permits `clips.twitch.tv`. A brand-new link rule blocks all links until you add allowed domains. |
+| **Emote spam** | Messages exceeding your Twitch emote limit | **Maximum emotes** (default 10) |
+| **Blocked words** | Exact words or phrases you define | Up to 200 entries, separated by commas or Enter. Case- and accent-insensitive; won't trigger inside longer words. |
 
-The link check is a practical filter, not a full URL validator. A link it does not recognize as a URL is not blocked.
+Note that the link filter uses practical URL detection rather than strict validation—anything it doesn't recognize as a URL will pass through.
 
-New channels start with **Caps**, **Links**, and **Emote spam** on, and **Blocked words** off. Existing channels keep their current rules until they save.
+Brand-new channels start with **Caps**, **Links**, and **Emote spam** enabled and **Blocked words** off. Existing channels keep whatever rules they already had until you save new changes.
 
 ## Penalties and exemptions
 
-Each rule has three steps, and the third repeats for every later offense:
+Every rule uses a three-step offense ladder, with the third step repeating for all subsequent violations:
 
 - **First time**, **Second time**, and **Every time after**.
-- Each step can be **Just count it**, **Warn**, **Delete**, **Timeout**, or **Ban**.
-- The default steps are a warning, then a delete, then a 60-second timeout.
+- Available actions per step: **Just count it**, **Warn**, **Delete**, **Timeout**, or **Ban**.
+- Defaults: warn first, delete second, and issue a 60-second timeout from the third offense onward.
 
-| Action | What happens |
+| Action | Effect |
 |---|---|
-| **Just count it** | Records the offense and lets the message continue normally. |
-| **Warn** | Sends a Twitch warning and a public chat notice. |
-| **Delete** | Deletes the message and sends a public chat notice. |
-| **Timeout** | Times out the chatter for the length you set, up to 14 days. |
-| **Ban** | Bans the chatter permanently. |
+| **Just count it** | Logs the violation and advances the ladder without touching the message. |
+| **Warn** | Issues a Twitch warning plus a public notice in chat. |
+| **Delete** | Removes the message and posts a public chat notice. |
+| **Timeout** | Mutes the chatter for your chosen duration, up to 14 days. |
+| **Ban** | Permanently bans the chatter from your channel. |
 
-Public notices appear at most once per chatter per minute. The moderation action still runs for every match.
+To prevent chat clutter, public notices fire at most once per chatter per minute, even though the underlying moderation action still runs on every match.
 
-**Forget warnings after** sets how long an offense counts toward the steps. It is set in minutes, from 1 to 1,440 (24 hours). The default is 60 minutes. Each rule counts offenses separately for each chatter. The timer starts with the first offense, and after it runs out, the next match starts again at **First time**.
+**Forget warnings after** controls how long a chatter's offenses stay active before resetting—anywhere from 1 to 1,440 minutes (24 hours), defaulting to 60 minutes. Each rule tracks offenses per chatter independently. The window starts on the first offense; once it expires, the next match starts fresh at **First time**.
 
-**Skip this rule for** sets who is exempt from one rule. Choose one method for each rule:
+Use **Skip this rule for** to define exemptions for an individual rule using one of three modes:
 
-- **User level**: for example, **Mods and above**, the usual choice.
-- **Tags**: exempt or include viewers by role, such as VIPs or subscribers.
-- **Accounts**: always exempt, or always apply the rule, for specific Twitch usernames.
+- **User level**: such as **Mods and above** (the most common setup).
+- **Tags**: exempt or target viewers by Twitch badge/role, like VIPs or subscribers.
+- **Accounts**: explicitly allow or always enforce the rule for named Twitch accounts.
 
-The broadcaster and the bot account are always skipped.
+The broadcaster and the bot account are always exempt from every rule.
 
 ## Advanced options (Premium and Pro)
 
-These options are saved on Free, but they do not act there.
+Free channels can configure and save these options, but they only take effect on Premium or Pro:
 
-- **Word variations** catch spelling tricks for a blocked word. You can match spaced letters, repeated letters, or broader spellings.
-- **Regex patterns** extend a blocked word with a pattern. Use RE2 syntax without slashes, lookarounds, or backreferences.
-- **Contextual review** asks the AI to check a match against your written policy and nearby chat. Only a confirmed violation counts toward the steps. An uncertain review, a timeout, or no AI credits allows the message and logs it. Reviews use AI credits.
+- **Word variations** catches evasive spellings of your blocked words—including spaced-out letters, repeated characters, or broader variants.
+- **Regex patterns** let you expand a blocked word with a custom pattern using RE2 syntax (no surrounding slashes, lookarounds, or backreferences).
+- **Contextual review** asks the AI to check matched messages against your written policy and surrounding chat context. Only confirmed violations advance the offense ladder; if the review is uncertain, times out, or your channel is out of AI credits, the message is allowed and logged. Contextual reviews use AI credits.
 
-## Permit a temporary bypass
+## Temporary bypasses with permit
 
-Custom AST commands can call `$(permit)` to bypass the moderation filters, including chat protection, for a short time. With no arguments, everyone in the channel is permitted for 60 seconds. You can permit one user with `$(permit username)`, or set a time with `$(permit username seconds)`. Times range from 1 to 600 seconds. A number alone permits everyone for that many seconds. Restrict any command that uses this function to trusted users. See [AST moderation functions](/commands/advanced/functions/).
+Custom AST commands can use `$(permit)` to temporarily exempt chatters from all moderation filters, including chat protection. Calling `$(permit)` with no arguments permits the whole chat for 60 seconds; `$(permit username)` permits a single user; and `$(permit username seconds)` sets a custom window from 1 to 600 seconds (passing a bare number permits everyone for that many seconds). Keep any command calling `$(permit)` locked to trusted users. See [AST moderation functions](/commands/advanced/functions/).
 
 ## Recent Actions and Decisions
 
-**Recent Actions** lists what the bot did in the last 30 days: the time, user, rule, action, offense number, and result (**Applied** or **Failed**). It shows 10 rows per page.
+**Recent Actions** shows a 30-day log of actions taken by the bot—timestamp, username, matched rule, action, offense count, and outcome (**Applied** or **Failed**)—paginated at 10 rows per page.
 
-**Decisions** shows moderation matches and verdicts from the last 30 days. The bot retains these records for up to 180 days.
+**Decisions** displays moderation matches and verdicts from the past 30 days (the bot retains underlying decision records for up to 180 days).
 
-A **Failed** result means Twitch rejected the action, or the bot lacks the moderation permissions it needs in your channel. Check that the bot can moderate your channel, then review the failure before you rely on a rule.
+If an entry shows **Failed**, either Twitch rejected the request or the bot is missing moderation privileges in your channel. Confirm the bot has mod permissions and check the failure reason before relying on that rule.
 
-If the moderation system hits an internal error, the bot logs it and the message continues through normal chat. A moderation problem does not stop other chat features.
+If the moderation engine ever runs into an internal error, DomDimaBot logs the issue and lets the chat message pass normally so other chat features keep running uninterrupted.

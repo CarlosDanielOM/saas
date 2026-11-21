@@ -1,97 +1,97 @@
 ---
-title: Follow Defense
-description: Detecta ráfagas de follows de bots o hate raids, pausa las alertas de follow y banea a los seguidores registrados solo cuando una oleada se convierte en ataque.
+title: Defensa contra follows
+description: Detecta ráfagas repentinas de follows de bots o hate raids, pausa las alertas de follow y banea cuentas registradas solo cuando una oleada escala a ataque.
 sidebar:
   order: 6
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-Follow Defense vigila las ráfagas repentinas de follows, como las de bots de follows o los hate raids. Cuando empieza una ráfaga, pausa las alertas de follow y registra quién siguió. Solo banea seguidores cuando una oleada llega al modo Ataque. Funciona en segundo plano y está disponible en todos los planes.
+Defensa contra follows vigila tu canal en segundo plano para detectar picos repentinos de follows, como oleadas de bots o hate raids, y viene incluida en todos los planes. Cuando empieza una ráfaga, pausa las alertas de follow en el chat y registra quién siguió. Solo banea cuentas cuando la oleada llega al modo Ataque.
 
-Para ver Follow Defense necesitas el permiso `moderation:view`. Para cambiar la configuración, activar el modo Ataque o banear seguidores de una raid necesitas `moderation:manage`. La persona propietaria del canal tiene ambos.
+Para consultar esta página necesitas el permiso `moderation:view`. Para modificar la configuración, activar el modo Ataque o banear seguidores de una raid necesitas `moderation:manage`. El dueño del canal tiene ambos permisos automáticamente.
 
-**Necesita acceso completo:** Follow Defense empieza a funcionar cuando activas el bot. Puedes configurarlo antes; la página muestra un aviso **Necesita acceso completo** con un botón **Activar bot**. Consulta [Primeros pasos](/es/getting-started/).
+**Necesita acceso completo:** Defensa contra follows comienza a proteger tu canal en cuanto activas el bot. Puedes ajustarla antes; mientras tanto, la página muestra el aviso **Necesita acceso completo** con el botón **Activar bot**. Consulta [Primeros pasos](/es/getting-started/).
 
 ## Configurarlo
 
 <Steps>
 
-1. Abre **Módulos → Follow Defense** en el panel de tu canal. Revisa el modo actual y los follows registrados.
-2. Mantén los valores predeterminados durante un periodo inicial de observación. Desactiva **Habilitar Follow Defense** solo si otra herramienta ya se encarga de las avalanchas de follows.
-3. Configura los umbrales de **Silencio** y **Protección** por encima de tus ráfagas normales. Deja vacío **Umbral de ataque** para usar sensibilidad dinámica, o escribe un número.
-4. Decide si debe seguir activado **Cambiar de modo Ataque a Protección con una nueva raid**. Viene activado por defecto.
-5. Si añades un comando `!defmode`, limítalo a moderadores de confianza, porque puede poner baneos en cola.
-6. Después de un incidente, revisa **Oleadas anteriores** y las sesiones de raid, y ajusta los números.
+1. Abre **Módulos → Defensa contra follows** en tu panel para revisar el modo actual y los seguidores registrados.
+2. Deja los valores predeterminados durante un primer periodo de prueba para ver el ritmo normal de tu canal. Desactiva **Habilitar Defensa contra follows** solo si ya usas otra herramienta para frenar oleadas de follows.
+3. Ajusta los umbrales de **Silencio** y **Protección** por encima de tus ráfagas habituales. Deja vacío **Umbral de ataque** para usar sensibilidad dinámica, o escribe un número fijo.
+4. Revisa si quieres mantener activado **Cambiar de modo ataque a protección con una nueva raid** (viene encendido por defecto).
+5. Si creas un comando como `!defmode`, limítalo a moderadores de confianza porque puede poner baneos permanentes en cola.
+6. Después de cualquier incidente o raid, revisa **Oleadas anteriores** y las sesiones de raid para afinar tus números.
 
 </Steps>
 
-[![Ajustes y estado actual de Follow Defense para DemoStreamer](/guides/growth/follow-defense-es.png)](/guides/growth/follow-defense-es.png)
+[![Panel de estado y controles de umbrales de Defensa contra follows para DemoStreamer](/guides/growth/follow-defense-es.png)](/guides/growth/follow-defense-es.png)
 
-*Umbrales de ejemplo y un canal de muestra tranquilo; no hay acciones de moderación activas.*
+*Umbrales de ejemplo en un canal de muestra tranquilo, sin acciones de moderación activas.*
 
 ## Modos
 
-| Modo | Empieza cuando (predeterminados) | Qué hace | ¿Banea? |
+| Modo | Cuándo inicia (predeterminado) | Qué hace | ¿Banea? |
 |---|---|---|---|
-| **Normal** | No hay ninguna ráfaga activa | Nada. | No |
-| **Silencio** | 10 follows en 5 segundos | Pausa las alertas de follow y registra la oleada. | No |
-| **Protección** | 100 follows en la ventana de 5 segundos, o la oleada registrada llega a 100 | Pausa las alertas de follow y registra a cada seguidor. Fuera de una raid, envía un aviso en el chat. Puede escalar a Ataque. | No |
-| **Ataque** | Se alcanza el umbral de ataque o lo activa un moderador | Banea a todos los registrados en la oleada y a cada nuevo follow mientras Ataque esté activo. | Sí, permanente |
+| **Normal** | No hay ninguna ráfaga activa | Nada; el chat opera normal. | No |
+| **Silencio** | 10 follows en 5 segundos | Pausa las alertas de follow en el chat y empieza a registrar la oleada. | No |
+| **Protección** | 100 follows en la ventana de 5 segundos, o 100 follows acumulados en la oleada | Mantiene pausadas las alertas de follow y registra a cada seguidor. Envía un aviso al chat fuera de una raid. Puede escalar a Ataque. | No |
+| **Ataque** | Se alcanza el umbral de ataque o lo activa un moderador | Banea a todos los seguidores registrados en la oleada y a cada follow nuevo mientras Ataque siga activo. | Sí, permanente |
 
-De forma predeterminada, cada modo se mantiene activo 60 segundos después de que una ráfaga de follows renueva la oleada. Puedes cambiar esta duración compartida en la configuración. A medida que crece una oleada activa, su conteo de follows registrados puede alcanzar el umbral de Protección o Ataque aunque no hayan llegado todos dentro de una misma ventana de 5 segundos. Cada modo se evalúa por separado y gana el más alto que se cumpla: Ataque gana a Protección, y Protección gana a Silencio.
+Por defecto, cada modo permanece activo 60 segundos después de que la última ráfaga renueva la oleada (puedes cambiar esta duración compartida en la configuración). Como la oleada acumula todos los follows registrados mientras sigue abierta, puede alcanzar Protección o Ataque aunque no hayan entrado todos en una misma ventana de 5 segundos. Cada modo se evalúa por separado y prevalece el nivel más alto que se cumpla: Ataque supera a Protección, y Protección supera a Silencio.
 
 <Aside type="caution">
-Los baneos de Ataque son baneos permanentes de Twitch, no timeouts. Fuera de una raid, solo Ataque banea seguidores. Protección y Silencio nunca banean. Una ráfaga es una señal de actividad inusual, no una prueba de que todos los seguidores sean abusivos. Ajusta los umbrales a tu canal y revisa la oleada registrada antes de confiar en el modo Ataque automático.
+Los baneos del modo Ataque son baneos permanentes de Twitch, no timeouts. Fuera de las acciones sobre el historial de raids, solo Ataque banea seguidores; Silencio y Protección nunca banean a nadie. Una ráfaga indica actividad inusual, no demuestra que todas las cuentas sean maliciosas. Ajusta los umbrales a tu canal y revisa las oleadas registradas antes de depender del modo Ataque automático.
 </Aside>
 
 ## Umbral de ataque
 
-Deja vacío **Umbral de ataque** para usar sensibilidad dinámica. El umbral se calcula con los últimos 30 días de follows y de streams completados. Solo se usa cuando el canal tiene al menos 7 días de actividad de follows y 3 streams completados. Nunca es menor de 500, y puede ser mayor en canales con un volumen normal más alto.
+Deja vacío **Umbral de ataque** para usar sensibilidad dinámica, que se calcula con tus últimos 30 días de follows y streams completados. Este cálculo solo entra en acción cuando tu canal reúne al menos 7 días de actividad de follows y 3 streams completados. El mínimo nunca baja de 500 follows, y sube automáticamente en canales con mayor volumen habitual.
 
-Mientras no haya historial suficiente, el modo Ataque automático no tiene umbral y no se activa por una ráfaga. Silencio y Protección siguen funcionando.
+Mientras tu canal no junte ese historial mínimo, el modo Ataque automático no tiene umbral y no se dispara solo por una ráfaga; Silencio y Protección sí siguen funcionando con normalidad.
 
-Para fijar un umbral, escribe un número entero positivo. Usa un número fijo solo si tienes una razón clara.
+Si prefieres un límite fijo, escribe un número entero positivo. Úsalo solo si tienes un motivo claro para fijarlo manualmente.
 
 ## Alertas de follow
 
-Mientras Silencio, Protección o Ataque estén activos, el bot retiene los mensajes de alerta de follow en el chat. Cada follow retenido se cuenta.
+Mientras Silencio, Protección o Ataque estén activos, el bot detiene los mensajes de alerta de follow en el chat y lleva la cuenta de cada follow retenido.
 
-Cuando termina el modo, el bot publica un resumen, pero solo si las alertas de follow están activadas en el canal:
+Al terminar el modo —y solo si las alertas de follow están encendidas en tu canal—, el bot manda un único resumen:
 
 - Silencio o Protección: `Recibimos N follows adicionales mientras los anuncios estaban en pausa. ¡Gracias por seguir el canal!`
-- Ataque: cuántos anuncios se bloquearon y cuántas cuentas se han baneado hasta ahora.
+- Ataque: cuántos anuncios se bloquearon y cuántas cuentas van baneadas hasta ese momento.
 
-Follow Defense no cambia los overlays ni otras integraciones. Revísalos por separado si también muestran alertas de follow.
+Defensa contra follows solo controla las alertas en el chat de DomDimaBot; no modifica tus overlays ni otras integraciones, así que revísalas aparte si también anuncian follows.
 
-Una ráfaga por sí sola no demuestra intención maliciosa. El historial de ataques registra el modo, si hubo una raid, los totales de follows y los resultados de los baneos.
+Una ráfaga por sí sola no prueba mala intención. El historial de ataques guarda el modo, si hubo una raid, los totales de follows y el resultado de los baneos.
 
 ## Raids
 
-Una sesión de raid empieza a registrar los follows asociados durante 5 minutos; cada follow registrado puede ampliar ese periodo otros 5 minutos. Las sesiones permanecen disponibles en el panel hasta 72 horas. El mínimo de espectadores se aplica a los anuncios de raid; no decide si Follow Defense registra una sesión.
+Al llegar una raid, Defensa contra follows abre una sesión que captura los follows asociados durante 5 minutos; cada follow capturado puede extender esa ventana otros 5 minutos. Las sesiones quedan disponibles en tu panel hasta por 72 horas. El mínimo de espectadores aplica únicamente a los anuncios de raid y no decide si Defensa contra follows registra o no la sesión.
 
-Durante una raid:
+Así se comporta durante una raid:
 
-- Los follows de una raid no activan Ataque automático ni se banean por defecto. Si desactivas **Cambiar de modo Ataque a Protección con una nueva raid**, un Ataque que ya estaba activo continúa y puede banear los follows de la nueva raid.
-- Los follows quedan registrados en el panel de sesiones de raid. En Free puedes revisar las sesiones y los seguidores. Banear una sesión completa del historial requiere Premium o Pro; banear a un seguidor histórico individual requiere Pro. En Free también puedes activar Ataque mientras la protección en vivo está activa.
-- Protección todavía puede activarse.
+- Los follows de una raid no disparan Ataque automático ni se banean por defecto. Sin embargo, si apagas **Cambiar de modo ataque a protección con una nueva raid**, un modo Ataque ya activo seguirá corriendo sobre la nueva raid y podrá banear a sus seguidores.
+- Todos los follows se registran en el panel de sesiones de raid. En el plan Gratis puedes consultar las sesiones y los seguidores registrados (y también activar Ataque de forma manual mientras la protección en vivo esté activa). Banear una sesión completa desde el historial requiere Premium o Pro, y banear a un seguidor histórico individual requiere Pro.
+- El modo Protección sí puede activarse durante una raid.
 
-**Cambiar de modo Ataque a Protección con una nueva raid** viene activado por defecto. Una nueva raid cambia un Ataque activo a Protección. Si lo desactivas, un Ataque activo continúa en la nueva raid y sus follows pueden ser baneados.
+De fábrica, **Cambiar de modo ataque a protección con una nueva raid** viene encendido: si entra una nueva raid mientras Ataque está activo, baja el estado a Protección. Apágalo solo si quieres que un Ataque activo continúe en la nueva raid y banee también a esos seguidores.
 
-Un Ataque manual durante una raid marca la raid como posible hate raid y pone en revisión los follows registrados de esa raid. No garantiza baneos inmediatos. El canal que hizo la raid puede aparecer en **Fuentes de Hate Raid**. Esa etiqueta no demuestra intención.
+Activar Ataque manualmente durante una raid la marca como posible hate raid y pone en cola de revisión los follows capturados (no garantiza baneos inmediatos). El canal que envió la raid puede aparecer después en **Fuentes de hate raid**; esa etiqueta es solo referencia y no prueba intención.
 
 ## Controles manuales
 
-- **Activar Modo Ataque** inicia el modo Ataque. Debes escribir `ATTACK` para confirmar.
-- **Detener Modo Ataque** reinicia el modo actual a Normal.
-- En el chat, `$(bot.mode attack)` pone en cola el modo Ataque, y `$(bot.mode status)` muestra el modo actual y los segundos restantes. Cuando los llama la personalidad del bot mediante el chat de IA, ambos requieren nivel de moderador (7) o superior. En un comando personalizado, su configuración de acceso determina quién puede invocarlos. Por ejemplo, un comando `!defmode` puede responder con `$(bot.mode attack)`; considera limitarlo a moderadores de confianza.
+- **Activar modo ataque** inicia el modo Ataque cuando confirmas escribiendo `ATTACK`.
+- **Detener modo ataque** regresa el canal al modo Normal.
+- Desde el chat, `$(bot.mode attack)` pone en cola el modo Ataque y `$(bot.mode status)` muestra el modo actual y los segundos restantes. Cuando la personalidad del bot los invoca por medio del chat de IA, ambos exigen nivel de moderador (7) o superior. Dentro de un comando personalizado, el permiso del propio comando define quién puede usarlos; si armas un `!defmode` con `$(bot.mode attack)`, limítalo a moderadores de confianza.
 
 ## Historial
 
-**Oleadas anteriores** muestra cada vez que se activó un modo, la más reciente primero. Para cada oleada puedes ver el modo, qué la inició, los follows totales y su ritmo, si hubo una raid y cuántos fueron baneados.
+**Oleadas anteriores** muestra cada activación en orden del más reciente al más antiguo, indicando el modo, qué la disparó, el total y ritmo de follows, si hubo una raid y cuántas cuentas se banearon.
 
-## Desactivarlo
+## Cómo desactivarlo
 
-Desactivar **Habilitar Follow Defense** detiene las nuevas decisiones y deja de retener las alertas de follow. El historial existente se conserva. Desactivar Ataque o Protección también cancela las acciones de defensa que sigan pendientes.
+Apagar **Habilitar Defensa contra follows** detiene nuevas decisiones automáticas y deja de retener las alertas de follow, conservando tu historial previo. Desactivar Ataque o Protección también cancela cualquier acción defensiva pendiente.
 
-Si dependes de otro bot o servicio para las alertas de follow o la moderación, confirma cómo se comporta esa herramienta antes de cambiar de sistema.
+Si dependes de otro bot o servicio para alertas de follow o moderación de raids, revisa cómo interactúan ambas herramientas antes de hacer cambios.

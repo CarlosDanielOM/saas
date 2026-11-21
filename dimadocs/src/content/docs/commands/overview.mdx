@@ -1,22 +1,22 @@
 ---
 title: Custom commands
-description: Create, edit, and delete your own chat commands, keywords, and repeating messages, with access levels and cooldowns.
+description: "Set up, update, and remove custom chat commands, keyword replies, and repeating timers with tailored access levels and cooldowns."
 sidebar:
   order: 2
 ---
 
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Custom commands are replies you write. When a viewer types `!discord`, the bot answers with your link. Moderators can create them in chat or on the dashboard.
+Custom commands let you define your own chat replies—for instance, posting your server invite whenever someone types `!discord`. You and your moderators can manage them straight from chat or in the dashboard.
 
-For reserved commands the bot provides, such as `!poll`, see [Built-in commands](/commands/built-in/). `!so` is an editable default custom command: change its reply, cooldown, or **Who can use it** setting with `!ec` or on the dashboard. Its saved command access setting controls who can run it, including when its reply contains functions that are restricted for AI chat.
+Looking for ready-made bot tools like `!poll`? Check [Built-in commands](/commands/built-in/). `!so` ships as an editable default custom command, so you can customize its reply, cooldown, or **Who can use it** setting via `!ec` or the dashboard. Its saved access setting decides who can run it, even when the reply uses functions that are restricted in AI chat.
 
 ## Create a command
 
 <Tabs>
 <TabItem label="In chat">
 
-Type `!cc`, then the name (without `!`), then the reply:
+Start with `!cc`, followed by the command name (leaving off `!`) and the reply:
 
 ```
 !cc <name> <reply>
@@ -36,8 +36,8 @@ Type `!cc`, then the name (without `!`), then the reply:
 
 | Option | What it sets | Default |
 |--------|--------------|---------|
-| `-cd=` | Seconds viewers must wait between uses. Minimum: Free `5`, Premium `3`, Pro `1`. `0` is allowed for one editable command per channel. | `10` |
-| `-ul=` | Who can use it. Use a number `1`–`10` or a name from the table below. | `1` (everyone) |
+| `-cd=` | Wait time in seconds between uses. Plan minimums: Free `5`, Premium `3`, Pro `1`. One editable command per channel may use `0`. | `10` |
+| `-ul=` | Access level. Pass a number from `1` to `10` or a lowercase name from the table below. | `1` (everyone) |
 
 | Number | Name | Who |
 |--------|------|-----|
@@ -52,22 +52,22 @@ Type `!cc`, then the name (without `!`), then the reply:
 | `9` | `admin` | Admins and above |
 | `10` | `broadcaster` | Only you (`streamer` also works) |
 
-`-ul=7` and `-ul=mod` mean the same thing. Put options before the command name; names such as `mod` are lowercase. Chat-created replies can be up to 450 characters.
+`-ul=7` and `-ul=mod` are equivalent. Always put options ahead of the command name and write level names like `mod` in lowercase. Replies created from chat can be up to 450 characters long.
 
-Chat replies you may see:
+Common chat responses you might run into:
 
-- `Command already exists`: the name is taken, including the existing default command `so`. Use `!ec so <new reply>` to edit it instead of creating a duplicate with `!cc`.
-- `Command cooldown must be 0 or at least N seconds`: the `-cd=` value is below your plan's minimum.
-- `User level X is invalid`: the `-ul=` value is not in the table.
+- `Command already exists`: that name is already in use, including the default `so` command. Run `!ec so <new reply>` to update it instead of creating a duplicate with `!cc`.
+- `Command cooldown must be 0 or at least N seconds`: your `-cd=` value is shorter than your plan allows.
+- `User level X is invalid`: the `-ul=` value doesn't match any level in the table.
 
 </TabItem>
 <TabItem label="On the dashboard">
 
-1. Open **Commands** in the navbar.
-2. Click **New command**. Use **New keyword** for words that should trigger a reply without `!`.
-3. Fill in **Name** (the word after `!`) and **Reply**.
-4. Set **Wait between uses** and **Who can use it**.
-5. Optional: turn on **Repeat this command on a timer** and choose the minutes.
+1. Go to **Commands** in the navbar.
+2. Click **New command** (or **New keyword** if you want the bot to reply to a word without `!`).
+3. Enter a **Name** (the word after `!`) and write the **Reply**.
+4. Pick **Wait between uses** and **Who can use it**.
+5. Optional: toggle on **Repeat this command on a timer** and pick the interval in minutes.
 6. Click **Create**.
 
 [![The new command dialog in DemoStreamer’s Commands dashboard](/guides/commands/commands-create-dark.png)](/guides/commands/commands-create-dark.png)
@@ -79,35 +79,35 @@ Chat replies you may see:
 
 ## Edit, turn off, or delete a command
 
-- **Edit a text reply:** `!ec <name> <new reply>`. Edit replies built with blocks on the dashboard.
-- **Change only the cooldown or access:** `!ec -cd=<seconds> <name>` or `!ec -ul=<level> <name>`. Leave out the reply to keep it. Put options before the name.
-- **Delete:** `!dc <name>`. Reserved built-in commands cannot be deleted; editable default templates can be deleted.
-- **Turn on or off:** `!enable <name>` or `!disable <name>`. The name works with or without `!`.
+- **Edit a text reply:** Run `!ec <name> <new reply>`. Replies built with blocks need to be edited on the dashboard.
+- **Change only the cooldown or access:** Run `!ec -cd=<seconds> <name>` or `!ec -ul=<level> <name>`, putting options before the name and omitting the reply to keep it unchanged.
+- **Delete:** Run `!dc <name>`. Reserved built-in commands cannot be removed, though editable default templates can.
+- **Turn on or off:** Run `!enable <name>` or `!disable <name>` (with or without `!`).
 
-You can only edit or delete a command if your access level is at least the level the command requires. Commands that use tags or account rules can only be managed by moderators in chat, and `-ul=` can't be used on them. Change their rules on the dashboard.
+Editing or deleting a command requires an access level at least as high as the command's own level. Commands configured with tags or account rules can only be managed by moderators in chat—and `-ul=` won't work on them there, so adjust those rules on the dashboard.
 
-The dashboard also offers a **Blocks** editor for custom replies. You can try it on Free; saving block changes requires Premium or Pro. If your plan changes to Free, existing blocks remain read-only.
+You can also compose custom replies visually with the dashboard's **Blocks** editor. It's open to try on Free, while saving block edits requires Premium or Pro; if you later downgrade to Free, existing blocks stay read-only.
 
 ## Cooldowns and access
 
-- **Cooldown is shared by the whole channel.** After one viewer uses a command, nobody can use it again until the wait ends.
-- **Plan minimums:** Free `5` seconds, Premium `3`, Pro `1`. The dashboard form accepts up to 60 seconds.
-- **Zero-second cooldown:** one editable command per channel can use `0`. New channels already give that slot to `!s`, so another command can't use `0` until `!s` changes.
-- **Who can use it:** choose one method per command. **User level** uses one level, such as Subscribers or Mods. **Tags and accounts** lets you allow or exclude groups, and add specific Twitch accounts. The two methods don't combine.
+- **Cooldown is shared by the whole channel.** Once a viewer triggers a command, everyone waits until the timer expires before it can fire again.
+- **Plan minimums:** Free `5` seconds, Premium `3`, and Pro `1`. The dashboard form lets you set up to 60 seconds.
+- **Zero-second cooldown:** Each channel gets one `0`-second slot for an editable command. New channels assign it to `!s` by default, so you'll need to change `!s` first before giving `0` to another command.
+- **Who can use it:** Pick one access model per command—either **User level** (a single tier like Subscribers or Mods) or **Tags and accounts** (allow/exclude groups plus specific Twitch accounts). These two options can't be mixed.
 
 ## Keywords (no `!`)
 
-A keyword replies when a word appears in chat, so viewers don't need to type `!`. On the dashboard, use **New keyword** and choose a match rule:
+Keywords let the bot react to words in normal chat messages without requiring `!`. Click **New keyword** on the dashboard and pick how it should match:
 
-- **Starts with:** the message begins with the word.
-- **Anywhere:** the word appears anywhere in the message.
-- **Exact:** the whole message is the word.
+- **Beginning of message:** triggers when a message begins with the word.
+- **Anywhere in message:** triggers when the word shows up anywhere in the message.
+- **Entire message:** triggers only when the entire message matches the word.
 
-Keywords always wait at least your plan's minimum cooldown. They don't appear in `!commands`.
+Keywords always enforce at least your plan's minimum cooldown and stay hidden from `!commands`.
 
 ## Repeating messages (timers)
 
-Repeating messages post on a timer while your channel is live. Moderators can manage them with `!cct`, `!ect`, and `!dct`, or with `!timer create`, `!timer edit`, `!timer delete`, and `!timer list`. `!timers` works the same way.
+Timers post scheduled messages in chat automatically whenever your stream is live. Moderators can create and update them with `!cct`, `!ect`, and `!dct`, or with `!timer create`, `!timer edit`, `!timer delete`, and `!timer list` (`!timers` works identically).
 
 ```text
 !cct socials 20 Check out the channel links!
@@ -122,14 +122,14 @@ Repeating messages post on a timer while your channel is live. Moderators can ma
 | Premium | Multiples of `5` from `5` to `180` minutes | `15` |
 | Pro | Any whole number of minutes from `1` to `180` | `50` |
 
-- **Name:** up to `30` characters: letters, numbers, and underscores. Names are stored in lowercase and matched without regard to case.
-- **Message:** up to `350` characters. Timer messages can use `$(...)` functions.
-- **Interval:** a number of minutes, or add `m` or `h` (for example `15m` or `1h`). When editing, a first word that looks like an interval is treated as the interval, not the start of the message.
-- **Plan change:** if an interval is no longer allowed after a plan change, the timer keeps running. Choose an allowed interval before you edit it again.
+- **Name:** Up to `30` characters using letters, numbers, and underscores. Names are stored in lowercase and matched case-insensitively.
+- **Message:** Up to `350` characters, with full support for `$(...)` functions.
+- **Interval:** Enter minutes as a plain number or append `m` or `h` (such as `15m` or `1h`). When editing, if the first word after the name looks like an interval, the bot reads it as the new interval rather than part of the message.
+- **Plan change:** If a plan downgrade leaves a timer on a disallowed interval, it keeps firing as configured—just pick a valid interval the next time you edit it.
 
 ## Write a reply
 
-Replies use `$(...)` functions for dynamic text. The bot does not replace `{user}`-style placeholders.
+Dynamic replies use `$(...)` functions rather than `{user}`-style placeholders (which the bot leaves untouched).
 
 | You write | The bot inserts |
 |-----------|-----------------|
@@ -137,17 +137,17 @@ Replies use `$(...)` functions for dynamic text. The bot does not replace `{user
 | `$(twitch.channel)` | Your channel name |
 | `$(twitch.game)` | The current game |
 | `$(random 10)` | A random number from 0 to 9 |
-| `&p1`, `&p2` | The first and second word after the command |
-| `&t` | The rest of what the viewer typed |
+| `&p1`, `&p2` | The first and second word typed after the command |
+| `&t` | Everything else the viewer typed |
 
-For counters, conditions, and more functions, see the [advanced command guides](/commands/advanced/).
+Want counters, conditionals, loops, or deeper actions? Head to the [advanced command guides](/commands/advanced/).
 
 ## Examples
 
 <Tabs>
 <TabItem label="Text">
 
-Plain text for info, links, and rules.
+Simple static replies for links, schedules, and rules.
 
 ```
 !cc discord Check out my Discord! discord.gg/example
@@ -162,7 +162,7 @@ Plain text for info, links, and rules.
 </TabItem>
 <TabItem label="Functions">
 
-Use `$(...)` functions when the reply should change.
+Drop in `$(...)` functions whenever the reply needs live channel data.
 
 ```
 !cc gameinfo $(twitch.channel) is currently playing $(twitch.game)
@@ -177,7 +177,7 @@ Use `$(...)` functions when the reply should change.
 </TabItem>
 <TabItem label="Arguments">
 
-Use `&p1`, `&p2`, and `&t` to use what the viewer types after the command.
+Pull in what the viewer wrote after the command with `&p1`, `&p2`, and `&t`.
 
 ```
 !cc hug $(user) sends a warm hug to &p1! 🤗
@@ -202,7 +202,7 @@ Use `&p1`, `&p2`, and `&t` to use what the viewer types after the command.
 </TabItem>
 <TabItem label="Counters">
 
-Variables are ones you create. They don't exist until you set them.
+Variables are created by you—they don't exist until your command writes to them.
 
 ```
 !cc wins *(^(#wins) ? %(#wins *(%(#wins) + 1)) : %(#wins 1)) $(user) total wins: %(#wins)
@@ -214,28 +214,28 @@ Variables are ones you create. They don't exist until you set them.
 🤖 DomDimaBot: Viewer total wins: 1
 ```
 
-Each later use adds one.
+Each subsequent run bumps the count by one.
 
 </TabItem>
 <TabItem label="Triggers and other commands">
 
-A reply can play a trigger or run another command.
+Replies can also fire a trigger or chain another command.
 
 ```
 !cc airhorn $(trigger.send airhorn) AIRHORN!
 ```
 
-If a trigger named `airhorn` exists, it plays when the command runs.
+When a trigger named `airhorn` is configured, running the command plays it.
 
 ```
 !cc creator Check out my links here: #(discord)
 ```
 
-This runs `discord` after the `creator` reply and sends its response separately.
+This posts the `creator` reply first, then runs `discord` and sends its reply right after.
 
 </TabItem>
 </Tabs>
 
 <Aside type="tip">
-You can also use the **Commands** page on the dashboard to see every command, its status, and its access level in one place.
+Visit the **Commands** page on the dashboard anytime to review all your commands, statuses, and access levels in a single view.
 </Aside>

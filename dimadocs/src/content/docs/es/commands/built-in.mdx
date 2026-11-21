@@ -1,76 +1,76 @@
 ---
 title: Comandos integrados
-description: Acceso predeterminado, sintaxis y comportamiento de los comandos integrados del chat de DomDimaBot, como !poll, !duel y !vip.
+description: "Consulta todos los comandos que ya vienen con DomDimaBot—como !poll, !duel y !vip—con su sintaxis, acceso predeterminado y comportamiento."
 sidebar:
   label: Comandos integrados
   order: 3
 ---
 
-Los comandos integrados son herramientas listas que vienen con DomDimaBot. Los espectadores y los moderadores los escriben en el chat. Cada uno tiene un nivel predeterminado de **Quién puede usarlo** y un tiempo de espera, y puedes cambiar ambos. `!so` es un comando personalizado predeterminado que puedes editar; consulta [Comandos personalizados](/es/commands/overview/) para ver cómo cambiar su acceso y respuesta.
+DomDimaBot ya incluye varias herramientas listas para usarse directamente en el chat por tus espectadores y moderadores. Cada comando trae un nivel predeterminado de **Quién puede usarlo** y un tiempo de espera, y puedes ajustar ambos. Toma en cuenta que `!so` es un comando personalizado predeterminado que puedes editar; revisa [Comandos personalizados](/es/commands/overview/) para ver cómo modificar su respuesta y acceso.
 
-Algunos comandos integrados funcionan en cuanto el bot está encendido, y el bot los agrega por ti: `!s` (texto a voz), `!commands`, `!cc`, `!ec`, `!dc`, `!enable`, `!disable`, `!clip`, `!promo`, `!amor`, `!sumimetro`, `!memide`, `!ponerla` y `!mecabe`.
+Algunos comandos integrados funcionan desde que prendes el bot, y el bot los agrega automáticamente por ti: `!s` (texto a voz), `!commands`, `!cc`, `!ec`, `!dc`, `!enable`, `!disable`, `!clip`, `!promo`, `!amor`, `!sumimetro`, `!memide`, `!ponerla` y `!mecabe`.
 
-Los demás necesitan acceso completo, como `!so`, `!poll`, `!endpoll`, las predicciones, `!title`, `!game`, `!followage`, `!onlyemotes`, las herramientas `!vip` y `!mod`, `!clearchat`, `!vanish`, `!ruletarusa`, `!duel`, `!anuncio` y los comandos de temporizadores `!cct`, `!ect` y `!dct` (los temporizadores empiezan y terminan con tu stream). Hasta que hagas clic en **Activar bot**, la página **Comandos** los muestra bloqueados con **Necesita acceso completo**. Consulta [Primeros pasos](/es/getting-started/).
+Todos los demás requieren acceso completo, incluidos `!so`, `!poll`, `!endpoll`, las predicciones, `!title`, `!game`, `!followage`, `!onlyemotes`, las herramientas `!vip` y `!mod`, `!clearchat`, `!vanish`, `!ruletarusa`, `!duel`, `!anuncio` y los comandos de temporizadores `!cct`, `!ect` y `!dct` (los temporizadores inician y se detienen automáticamente con tu stream). Mientras no hagas clic en **Activar bot**, la página **Comandos** los muestra bloqueados con **Necesita acceso completo**. Revisa [Primeros pasos](/es/getting-started/) para desbloquearlos.
 
 ## Activarlos o cambiar el acceso
 
-- **En el dashboard:** abre **Comandos**, busca la sección **Incluidos** y usa el interruptor **Activo en el chat**. Abre un comando para cambiar **Quién puede usarlo**.
-- **En el chat:** los moderadores pueden usar `!enable <nombre>` y `!disable <nombre>`. El nombre funciona con o sin `!`.
-- **Los comandos integrados reservados no se pueden eliminar.** Las plantillas predeterminadas editables, como `!s` y `!followage`, sí se pueden editar o eliminar.
-- **Tiempos de espera:** la mayoría de los comandos integrados esperan 10 segundos entre usos. La espera es compartida por todo el canal. `!s` y `!vanish` no tienen espera.
+- **En el panel:** Abre **Comandos**, busca la sección **Incluidos** y usa el interruptor **Activo en el chat**. Entra a cualquier comando para cambiar **Quién puede usarlo**.
+- **En el chat:** Los moderadores pueden encender o apagar comandos directo en el chat con `!enable <nombre>` y `!disable <nombre>` (el `!` inicial es opcional).
+- **Los comandos integrados reservados no se pueden eliminar.** En cambio, las plantillas predeterminadas editables—como `!s` y `!followage`—sí se pueden editar o borrar.
+- **Tiempos de espera:** Casi todos los comandos integrados tienen una espera de 10 segundos compartida por todo el canal. `!s` y `!vanish` no tienen espera.
 
-Los canales nuevos reciben `!s` activo para todos. Cuando activas el bot, `!clearchat` se agrega desactivado. Si ya creaste tu propio comando con el mismo nombre, como `!s` o `!so`, el bot conserva el tuyo. Los canales existentes conservan su configuración guardada.
+En canales nuevos, `!s` arranca activado para todos y, al activar el bot, `!clearchat` se agrega apagado. Si ya tenías un comando propio con el mismo nombre (como `!s` o `!so`), el bot respeta el tuyo, y los canales existentes siempre conservan su configuración guardada.
 
-En las tablas siguientes, **Cualquiera** significa cualquier persona en el chat, **Moderadores o más** incluye a moderadores, editores, admins y a ti, y **Editores o más** incluye a editores, admins y a ti.
+En las tablas de abajo, **Cualquiera** se refiere a cualquier persona en el chat, **Moderadores o más** abarca moderadores, editores, admins y a ti, y **Editores o más** abarca editores, admins y a ti.
 
 ## Información
 
 | Comando | Uso | Quién puede usarlo | Qué hace |
 |---|---|---|---|
-| `!commands` | `!commands` | Cualquiera | Muestra los comandos que la persona puede usar. No incluye palabras clave ni mensajes que se repiten. |
-| `!followage` | `!followage` | Cualquiera | La respuesta predeterminada muestra cuánto tiempo lleva siguiendo el canal quien escribe, en años, meses, días y horas. Su plantilla editable no usa el nombre indicado como argumento. |
+| `!commands` | `!commands` | Cualquiera | Muestra los comandos que el espectador tiene permiso de usar. No incluye palabras clave ni mensajes repetitivos. |
+| `!followage` | `!followage` | Cualquiera | Por defecto, indica cuánto tiempo lleva siguiendo el canal quien escribe, en años, meses, días y horas. Su plantilla editable no toma en cuenta un usuario pasado como argumento. |
 
 ## Diversión y juegos
 
 | Comando | Uso | Quién puede usarlo | Qué hace |
 |---|---|---|---|
-| `!sumimetro` | `!sumimetro [usuario]` | Cualquiera | Da una lectura aleatoria de sumiso y dominante. Cada espectador recibe una lectura, que se recuerda durante 20 horas. Si indicas un nombre, muestra la lectura guardada de esa persona. |
-| `!amor` | `!amor <usuario>` o `!amor <usuario1> <usuario2>` | Cualquiera | Da un porcentaje de amor aleatorio. Con un nombre, compara a quien escribe con esa persona. |
-| `!memide` | `!memide` | Cualquiera | Da una medida aleatoria en tono de broma. |
-| `!ponerla` | `!ponerla` | Cualquiera | Da un porcentaje aleatorio en tono de broma. |
-| `!mecabe` | `!mecabe` | Cualquiera | Da una medida aleatoria en tono de broma. |
-| `!ruletarusa` | `!ruletarusa` | Cualquiera | Aprieta el gatillo. Los detalles están abajo. |
-| `!duel` | `!duel <usuario>`, luego `!duel accept` o `!duel decline` | Cualquiera | Reta a un espectador a un duelo. Los detalles están abajo. |
-| `!vanish` | `!vanish` | Cualquiera | Aplica un timeout de 3 segundos a quien escribe, para que sus mensajes desaparezcan. Los moderadores pierden el rol de mod durante 10 segundos y luego lo recuperan. Los editores no pueden usarlo. |
+| `!sumimetro` | `!sumimetro [usuario]` | Cualquiera | Calcula un resultado aleatorio de sumiso y dominante para cada espectador y lo guarda 20 horas. Si escribes otro nombre, muestra el resultado guardado de esa persona. |
+| `!amor` | `!amor <usuario>` o `!amor <usuario1> <usuario2>` | Cualquiera | Genera un porcentaje de amor al azar. Con un solo nombre, compara a quien escribe con esa persona. |
+| `!memide` | `!memide` | Cualquiera | Responde con una medida aleatoria de broma. |
+| `!ponerla` | `!ponerla` | Cualquiera | Responde con un porcentaje aleatorio de broma. |
+| `!mecabe` | `!mecabe` | Cualquiera | Responde con una medida aleatoria de broma. |
+| `!ruletarusa` | `!ruletarusa` | Cualquiera | Jala el gatillo en la ruleta rusa. Consulta los detalles abajo. |
+| `!duel` | `!duel <usuario>`, luego `!duel accept` o `!duel decline` | Cualquiera | Reta a otro espectador a un duelo. Consulta los detalles abajo. |
+| `!vanish` | `!vanish` | Cualquiera | Le aplica un timeout de 3 segundos a quien escribe para borrar sus mensajes. A los moderadores se les quita el rol 10 segundos y después se les devuelve; los editores no pueden usarlo. |
 
 ## Texto a voz
 
 | Comando | Uso | Quién puede usarlo | Qué hace |
 |---|---|---|---|
-| `!s` | `!s <mensaje>` | Cualquiera | Lee el mensaje en voz alta con texto a voz. Usa créditos de TTS. La respuesta es una plantilla editable, `$(tts $(user) dice: &t)` por defecto. Consulta [Texto a voz](/es/tts/). |
+| `!s` | `!s <mensaje>` | Cualquiera | Lee el mensaje en voz alta con texto a voz y consume créditos de TTS. Usa la plantilla editable `$(tts $(user) dice: &t)` por defecto. Consulta [Texto a voz](/es/tts/). |
 
 ## Stream y shoutouts
 
 | Comando | Uso | Quién puede usarlo | Qué hace |
 |---|---|---|---|
-| `!clip` | `!clip [segundos] [título]` | Cualquiera | Crea un clip y publica su enlace. Si la primera palabra es un número del 5 al 60, define la duración. Cualquier otra primera palabra inicia el título. Los números fuera de 5–60 usan 30 segundos. |
-| `!promo` | `!promo <usuario>` | Moderadores o más | Muestra un clip del canal indicado cuando hay uno disponible. |
-| `!anuncio` | `!anuncio <mensaje>` | Moderadores o más | Publica un anuncio de Twitch. El mensaje puede tener hasta 300 caracteres. |
-| `!game` | `!game <nombre>` | Moderadores o más | Cambia la categoría del stream. Si ninguna categoría coincide exactamente con el nombre, el bot usa el primer resultado de búsqueda. Sin nombre, responde con la categoría actual. Primero se comprueba el acceso al comando. |
-| `!title` | `!title <título>` | Moderadores o más | Cambia el título del stream. Sin título, responde con el título actual. Primero se comprueba el acceso al comando. |
-| `!onlyemotes` | `!onlyemotes [segundos]` | Moderadores o más | Activa o desactiva el chat solo con emotes. Cada uso cambia el modo. Agrega segundos para activarlo durante ese tiempo. |
-| `!clearchat` | `!clearchat` | Moderadores o más (desactivado por defecto) | Limpia el chat. |
+| `!clip` | `!clip [segundos] [título]` | Cualquiera | Crea un clip y manda su enlace al chat. Si la primera palabra es un número del 5 al 60, define la duración; cualquier otra primera palabra inicia el título, y los números fuera de 5–60 usan 30 segundos. |
+| `!promo` | `!promo <usuario>` | Moderadores o más | Muestra un clip del canal indicado si hay uno disponible. |
+| `!anuncio` | `!anuncio <mensaje>` | Moderadores o más | Publica un anuncio de Twitch de hasta 300 caracteres. |
+| `!game` | `!game <nombre>` | Moderadores o más | Cambia la categoría del stream; si no hay coincidencia exacta, toma el primer resultado de búsqueda. Sin nombre, muestra la categoría actual (primero se verifica el acceso). |
+| `!title` | `!title <título>` | Moderadores o más | Cambia el título del stream, o responde con el título actual si no escribes texto (primero se verifica el acceso). |
+| `!onlyemotes` | `!onlyemotes [segundos]` | Moderadores o más | Prende o apaga el chat solo con emotes en cada uso. Agrega segundos para activarlo solo durante ese tiempo. |
+| `!clearchat` | `!clearchat` | Moderadores o más (desactivado por defecto) | Limpia el historial del chat. |
 
 ## Encuestas y predicciones
 
 | Comando | Uso | Quién puede usarlo | Qué hace |
 |---|---|---|---|
 | `!poll` | `!poll <título>;<opción1>/<opción2>;<segundos>` | Moderadores o más | Inicia una encuesta de Twitch. |
-| `!endpoll` | `!endpoll` | Moderadores o más | Termina la encuesta activa. |
+| `!endpoll` | `!endpoll` | Moderadores o más | Termina la encuesta activa y conserva el resultado. |
 | `!cancelpoll` | `!cancelpoll` | Moderadores o más | Cancela la encuesta activa. |
 | `!predi` | `!predi <título>;<resultado1>/<resultado2>;<segundos>` | Moderadores o más | Inicia una predicción de Twitch. |
 | `!lockpredi` | `!lockpredi` | Moderadores o más | Cierra las apuestas de la predicción activa. |
-| `!endpredi` | `!endpredi <número>` | Moderadores o más | Termina la predicción y elige al ganador por número. `1` es el primer resultado. |
+| `!endpredi` | `!endpredi <número>` | Moderadores o más | Termina la predicción eligiendo al ganador por su número (`1` corresponde al primer resultado). |
 | `!cancelpredi` | `!cancelpredi` | Moderadores o más | Cancela una predicción activa o bloqueada. |
 
 ## Mods y VIPs
@@ -79,60 +79,60 @@ En las tablas siguientes, **Cualquiera** significa cualquier persona en el chat,
 |---|---|---|---|
 | `!mod` | `!mod <usuario>` | Editores o más | Agrega un moderador. |
 | `!unmod` | `!unmod <usuario>` | Editores o más | Quita un moderador. |
-| `!vip` | `!vip <usuario> [días]` | Editores o más | Agrega un VIP. Con días (`1`–`365`), el bot programa la retirada después de ese plazo. El VIP se añade antes de validar la duración, por lo que una duración inválida puede dejar al usuario como VIP. Sin días, dura hasta que lo quites. |
-| `!unvip` | `!unvip <usuario>` | Editores o más | Quita un VIP. |
+| `!vip` | `!vip <usuario> [días]` | Editores o más | Da VIP a un usuario. Si agregas días (`1`–`365`), el bot programa quitarlo al vencer ese plazo; sin días, queda fijo hasta que lo quites. Como el VIP se otorga antes de validar la duración, un número inválido puede dejar al usuario con VIP. |
+| `!unvip` | `!unvip <usuario>` | Editores o más | Quita el VIP a un usuario. |
 
-## Gestionar comandos desde el chat
+## Administrar comandos desde el chat
 
 | Comando | Uso | Quién puede usarlo | Qué hace |
 |---|---|---|---|
 | `!cc` | `!cc <nombre> <respuesta>` | Moderadores o más | Crea un comando personalizado. Consulta [Comandos personalizados](/es/commands/overview/). |
-| `!ec` | `!ec <nombre> <respuesta>` | Moderadores o más | Edita la respuesta, la espera o el acceso de un comando personalizado. |
+| `!ec` | `!ec <nombre> <respuesta>` | Moderadores o más | Edita la respuesta, el tiempo de espera o el acceso de un comando personalizado. |
 | `!dc` | `!dc <nombre>` | Moderadores o más | Elimina un comando personalizado. |
 | `!enable` | `!enable <nombre>` | Moderadores o más | Activa un comando. |
 | `!disable` | `!disable <nombre>` | Moderadores o más | Desactiva un comando. |
-| `!cct` | `!cct <nombre> <minutos> <mensaje>` | Moderadores o más | Crea un mensaje que se repite. Consulta [Comandos personalizados](/es/commands/overview/). |
-| `!ect` | `!ect <nombre> [minutos] [mensaje]` | Moderadores o más | Edita un mensaje que se repite. |
-| `!dct` | `!dct <nombre>` | Moderadores o más | Elimina un mensaje que se repite. |
-| `!timer` | `!timer create`, `edit`, `delete` o `list` | Moderadores o más | Hace lo mismo que `!cct`, `!ect` y `!dct` en un solo comando. `!timers` también funciona. |
+| `!cct` | `!cct <nombre> <minutos> <mensaje>` | Moderadores o más | Crea un mensaje repetitivo. Consulta [Comandos personalizados](/es/commands/overview/). |
+| `!ect` | `!ect <nombre> [minutos] [mensaje]` | Moderadores o más | Edita un mensaje repetitivo. |
+| `!dct` | `!dct <nombre>` | Moderadores o más | Elimina un mensaje repetitivo. |
+| `!timer` | `!timer create`, `edit`, `delete` o `list` | Moderadores o más | Reúne `!cct`, `!ect` y `!dct` en un solo comando (`!timers` funciona igual). |
 
 ## Detalles
 
 ### Ruleta rusa
 
-- Cada jalón tiene 1 posibilidad en 3 de disparar.
-- La primera pérdida normalmente da un timeout de 10 segundos. Cada pérdida siguiente suma 10 segundos: 20, luego 30, y así sucesivamente. Un canal tiene un mínimo de 300 segundos. El conteo se reinicia 10 minutos después de la primera pérdida.
+- Cada intento tiene 1 probabilidad en 3 de disparar.
+- La primera derrota suele dar un timeout de 10 segundos y cada derrota siguiente suma otros 10 segundos (20, 30, y así sucesivamente). Un canal tiene un mínimo de 300 segundos. El conteo se reinicia 10 minutos después de la primera derrota.
 - Los editores y el dueño del canal no pueden jugar.
-- Un moderador que pierde deja de ser moderador durante el timeout y luego vuelve a serlo.
+- Si un moderador pierde, se le retira el rol durante el timeout y se le devuelve al terminar.
 
 ### Duelos
 
-- `!duel <usuario>` reta a un espectador. Tiene 30 segundos para responder con `!duel accept` o `!duel decline`.
-- Retar al streamer no requiere respuesta. El streamer pelea de inmediato, con mejores probabilidades.
-- Quien pierde recibe un timeout cuando los timeouts están activados. El valor predeterminado es 60 segundos. Cámbialo en **Widgets** → **Duel**.
-- El streamer y los editores nunca reciben timeout. Un moderador que pierde deja de ser moderador durante el timeout y luego vuelve a serlo.
-- En Premium y Pro, los mensajes del duelo usan el idioma configurado para el widget Duel. En Gratis, usan el idioma de la cuenta del streamer hasta que se guarde un idioma para Duel; después, usan el idioma guardado en el widget.
+- Con `!duel <usuario>` retas a un espectador, quien tiene 30 segundos para responder con `!duel accept` o `!duel decline`.
+- Si retan al streamer no hace falta aceptar: el streamer pelea de inmediato y con mejores probabilidades.
+- Cuando los timeouts están activados, quien pierde recibe uno (60 segundos por defecto). Puedes cambiarlo en **Widgets** → **Duel**.
+- El streamer y los editores nunca reciben timeout. Si pierde un moderador, se le quita el rol durante el timeout y lo recupera al terminar.
+- En Premium y Pro, los mensajes del duelo usan el idioma configurado en el widget Duel. En Gratis, usan el idioma de la cuenta del streamer hasta que guardes un idioma en Duel; a partir de ahí se usa el idioma del widget.
 
 ### Encuestas y predicciones
 
-- Separa el título, las opciones y la duración con `;`. Separa las opciones con `/`. La duración va en segundos.
+- Separa el título, las opciones y la duración con `;`, separa cada opción con `/` y escribe la duración en segundos:
 
   ```text
   !poll ¿Ganará el streamer?;Sí/No;60
   !predi ¿Ganará el streamer?;Sí/No;60
   ```
 
-- Twitch define los límites de longitud del título, la cantidad de opciones y la duración. Si Twitch rechaza una solicitud, el bot responde con el error de Twitch.
-- `!endpredi` usa el número del resultado. `1` es el primer resultado. El número debe corresponder a un resultado existente.
-- Cada comando necesita una encuesta o predicción activa. Si no hay ninguna, el bot lo indica.
+- Twitch establece los límites de longitud del título, número de opciones y duración. Si Twitch rechaza la solicitud, el bot muestra el error de Twitch en el chat.
+- `!endpredi` recibe el número de la opción ganadora (`1` es la primera) y debe coincidir con un resultado existente.
+- Estos comandos necesitan una encuesta o predicción activa; si no hay ninguna, el bot te avisa.
 
 ### Cambiar la configuración de un comando integrado con `!ec`
 
-Los moderadores pueden cambiar la espera o el acceso de un comando integrado sin usar el dashboard:
+Los moderadores pueden modificar el tiempo de espera o el acceso de un comando integrado directo desde el chat, sin entrar al panel:
 
 ```text
 !ec -cd=30 ruletarusa
 !ec -ul=mod duel
 ```
 
-Pon las opciones antes del nombre. Los límites de acceso y de espera de [Comandos personalizados](/es/commands/overview/) también aplican aquí.
+Coloca siempre las opciones antes del nombre del comando. Aquí también aplican los límites de acceso y tiempo de espera de [Comandos personalizados](/es/commands/overview/).

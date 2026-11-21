@@ -1,90 +1,90 @@
 ---
 title: DimaFX Twitch Extension
-description: Set up the DimaFX Twitch Extension shop so viewers can pay with Bits to play sounds, videos, images, or messages on stream, now or saved for later.
+description: Set up your DimaFX Twitch Extension storefront so viewers can spend Bits on sounds, videos, images, or TTS messages played live or saved for later.
 sidebar:
   order: 8
 ---
 
-DimaFX is a shop inside your Twitch Extension. Viewers spend Bits to play a sound, a video, an image or GIF, or a text-to-speech message on your stream. You choose the items and prices. Viewers can play an item right away or save it for later. The DimaFX module is available on the Free plan. You need DimaFX edit access: be the channel owner or an admin with that permission.
+DimaFX adds an interactive shop directly inside your Twitch Extension. Viewers use Bits to trigger sounds, videos, images, GIFs, or text-to-speech messages on your stream—either right away or saved for later. You control the catalog and pricing. DimaFX is included on the Free plan, and anyone who is the channel owner or an admin with DimaFX edit access can manage it.
 
-Purchases play only while the **DimaFX OBS browser source** is open. Trigger and Overlay Studio sources do not count.
+Items only play while your **DimaFX OBS browser source** is open. Trigger and Overlay Studio browser sources do not play DimaFX purchases.
 
 ## Set up the shop
 
-1. Open **Modules → DimaFX**.
-2. Select **Add to shop** and fill in the item:
-   - **Media**: pick a file from your media or the public library. Press ▶ to check it first.
+1. Go to **Modules → DimaFX**.
+2. Click **Add to shop** and configure your item:
+   - **Media**: choose a file from your library or the public library, and click ▶ to preview it first.
    - **Name** and **Description viewers see**.
-   - **Price**: **Free**, or 5, 10, 25, 50, or 100 Bits. The server accepts only these prices.
-   - **Volume** and, for images and GIFs, **Show for (seconds)**.
-   - **On sale in the extension**: turn it on so viewers can buy it.
-   - **More options**: **Extension tab** is set from the media type. You can change it here. **Position** sets the order. Lower numbers show first.
-3. Select **Add to shop**.
-4. Under **OBS overlay**, select **Copy OBS link**. In OBS, add it once as a **Browser Source**. Keep it open while you stream.
-5. In Twitch, add or activate the DimaFX Extension for your channel and open its settings. The page shows **Set up DimaFX on DomDimaBot**. Select it and sign in to DomDimaBot to return to your DimaFX module. When viewers can buy, the panel shows **On stream**.
-6. Select **Test on stream** on an item to check the OBS source. A test plays the item for free. It does not charge Bits or count as a sale.
+   - **Price**: pick **Free**, or 5, 10, 25, 50, or 100 Bits (the server only accepts these tiers).
+   - **Volume**, plus **Show for (seconds)** if you're adding an image or GIF.
+   - **On sale in the extension**: turn this on to list the item for viewers.
+   - **More options**: **Extension tab** defaults based on the media type, though you can override it here. **Position** controls sort order, with lower numbers appearing first.
+3. Click **Add to shop** to save the item.
+4. Under **OBS overlay**, click **Copy OBS link** and add it to OBS once as a **Browser Source**. Keep it open whenever you stream.
+5. On Twitch, install or activate the DimaFX Extension for your channel and open its configuration page. Click **Set up DimaFX on DomDimaBot** and sign in to link back to your DimaFX module. Once purchases can play, the extension panel shows **On stream**.
+6. Click **Test on stream** on any item to verify your OBS setup—tests play for free without charging Bits or recording a sale.
 
 [![DimaFX shop list with a disconnected overlay, sample audio and TTS items.](/guides/alerts/dimafx-en.png)](/guides/alerts/dimafx-en.png)
 
 *DimaFX shop showing example items and an unpublished OBS source link. DemoStreamer example data.*
 
-Select **Edit** on an item to change it. The **Media** file cannot be swapped. To use a different file, create a new item.
+To update an item later, click **Edit**. You can't swap its **Media** file after creation—if you need a different file, create a new item instead.
 
 ### TTS items
 
-A TTS item speaks a message instead of playing a file. Under **What it does**, choose **Read a message**. You cannot change an item's type after you create it. The form then asks for one of two modes:
+TTS items speak a message aloud rather than playing a media file. Under **What it does**, select **Read a message** (an item's type is locked once created), then pick one of two modes:
 
-- **Fixed message**: you write the text once, and every purchase says the same thing.
-- **Viewer writes the message**: viewers type their own text when they buy. They must share their Twitch ID so DimaFX can associate the text with the transaction and playback. The text can be up to 280 characters, and links are removed. The message plays right away and cannot be saved for later. Fixed messages selected by the broadcaster can be used anonymously.
+- **Fixed message**: you write the text once and every purchase speaks that exact line. Viewers can trigger broadcaster-written fixed messages anonymously.
+- **Viewer writes the message**: viewers type their own message when buying. They must share their Twitch ID so DimaFX can tie their text to the transaction and playback. Messages allow up to 280 characters, links are stripped, and purchases play immediately (they can't be saved for later).
 
-Choose a **Language** (English or Spanish) and a **Voice**. DimaFX uses Piper. By default it uses the channel's Piper voice for that language from [Text to Speech](/tts/), even if another engine is selected there.
+Pick a **Language** (English or Spanish) and a **Voice**. DimaFX runs on Piper and defaults to your channel's Piper voice for that language from [Text to Speech](/tts/), even if your main TTS module uses a different engine.
 
 ## Delete an item
 
-Choose **Delete** on an item. You get two choices:
+Click **Delete** on any item to choose how to handle it:
 
-- **Delete without refund**: the item is removed. Viewers' saved copies can no longer be used, and nothing is refunded.
-- **Delete and refund saved copies**: saved copies are converted to DimaFX credits, at the price each viewer paid. Viewers can spend those credits on your other items. This does not refund Twitch Bits.
+- **Delete without refund**: removes the item right away. Any copies viewers saved stop working, with no refunds issued.
+- **Delete and refund saved copies**: converts every viewer's saved copies into DimaFX credits worth what they originally paid, which they can spend on your other items. Twitch Bits themselves are not refunded.
 
 ## What viewers can do
 
-Viewers open the DimaFX panel in your channel. They can browse, search, and filter the shop, and preview media. To buy, they open an item and choose:
+Inside the DimaFX extension panel on your channel, viewers can browse, search, filter, and preview media. Opening an item gives them two ways to buy:
 
-- **Play now**: plays the item on stream right away.
-- **Save**: adds a copy to their inventory for this channel, so they can play it later.
+- **Play now**: triggers the item on stream immediately.
+- **Save**: stores a copy in their inventory for your channel so they can play it whenever they want.
 
-Viewers can pay with Bits, or with DimaFX credits if they have them. Bits purchases only work inside Twitch. Free items play at once and do not use Bits.
+Viewers can pay with Bits (inside Twitch only) or with DimaFX credits they've earned in your channel. Free items play right away without using Bits.
 
-Viewers must share their Twitch ID to save items, use credits, save their shop preferences, or send custom viewer-written TTS text. Without sharing an ID, viewers can activate and play eligible preselected items, including fixed TTS messages, but cannot save items, use credits, or send custom TTS text. The panel shows a **Share Twitch ID** button when they need it.
+Viewers need to share their Twitch ID to save items, spend credits, keep their shop preferences, or send custom viewer-written TTS text. Without sharing an ID, they can still buy and play eligible preselected items (including fixed TTS messages), but saving, credits, and custom TTS stay locked. Whenever an action requires an ID, the panel displays a **Share Twitch ID** button.
 
-Viewers can set their shop shortcuts in the panel settings:
+In the panel settings, viewers can customize their one-click buy shortcuts:
 
-- **Pay with**: **Credits first** (the default) or **Bits only**.
-- **When you buy**: **Play now** (the default) or **Save for later**.
+- **Pay with**: **Credits first** (default) or **Bits only**.
+- **When you buy**: **Play now** (default) or **Save for later**.
 
-These shortcuts only change the buy button on each item card. The item page always shows every choice.
+These shortcuts only change the quick-buy button on each item card; opening an item's detail view always displays every option.
 
 ### Credits
 
-Identified viewers get DimaFX credits in two cases. The first is when a purchase cannot play, for example because the overlay is closed or playback fails. The second is when you delete an item and choose to refund saved copies. Credits are per channel, and viewers can spend them on any item in that channel.
+Identified viewers receive DimaFX credits in two situations: when a paid item fails to play (such as when the overlay is closed or playback errors out), or when you delete an item and choose to refund saved copies. Credits are tied to your channel and can be spent on any item in your shop.
 
 ## On-stream playback
 
-Items play **one at a time, in purchase order**. If several purchases come in together, they wait in a queue of up to 25 items. If the overlay disconnects briefly, the queue resumes when it reconnects.
+Purchases play **one at a time, in purchase order**. When multiple viewers buy back-to-back, items wait in a queue of up to 25 entries, and brief overlay disconnects pick up where the queue left off once reconnected.
 
-A purchase is declined if the DimaFX overlay is not connected, or if the queue is full. An identified viewer gets the Bits back as credits. An anonymous viewer gets no credits, so ask viewers to share their Twitch ID before they buy.
+If your DimaFX overlay isn't connected or the queue is already full, new purchases are declined. Identified viewers get the spent Bits back as DimaFX credits, while anonymous viewers receive no credits—so it's worth reminding viewers to share their Twitch ID before buying.
 
-Twitch can send the same transaction more than once. DomDimaBot recognizes the repeated transaction and does not fulfill it twice.
+Because Twitch occasionally delivers the same transaction more than once, DomDimaBot detects duplicate deliveries and never fulfills the same purchase twice.
 
 ## Troubleshooting
 
-- **The shop is empty:** Turn on **On sale in the extension** for each item. Check that its media still exists.
-- **Items do not play:** Keep the **DimaFX OBS browser source** open. The module shows **DimaFX overlay connected** or **DimaFX overlay disconnected**. Use **Test on stream** to check playback.
-- **A viewer cannot see credits, saved items, or preferences:** The viewer needs to share their Twitch ID in the extension.
-- **Bits buying is unavailable:** Open the extension inside Twitch. Bits purchases do not work outside Twitch.
+- **The shop is empty:** Make sure **On sale in the extension** is enabled on your items and that their underlying media files still exist.
+- **Items do not play:** Keep the **DimaFX OBS browser source** active. Check whether the module says **DimaFX overlay connected** or **DimaFX overlay disconnected**, and run **Test on stream** to confirm audio and video output.
+- **A viewer cannot see credits, saved items, or preferences:** Have them share their Twitch ID inside the extension.
+- **Bits buying is unavailable:** Make sure the extension is opened inside Twitch—Bits checkout doesn't work outside Twitch.
 
-For the media itself, use the [Media Library](/media-library/).
+To upload or organize your media files, head to [Media Library](/media-library/).
 
 ## Legal information
 
-Read the [DimaFX Terms of Service](/legal/dimafx-terms/) and [DimaFX Privacy Policy](/legal/dimafx-privacy/). [Español: términos](/es/legal/dimafx-terms/) · [política de privacidad](/es/legal/dimafx-privacy/).
+Review the [DimaFX Terms of Service](/legal/dimafx-terms/) and [DimaFX Privacy Policy](/legal/dimafx-privacy/). [Español: términos](/es/legal/dimafx-terms/) · [política de privacidad](/es/legal/dimafx-privacy/).

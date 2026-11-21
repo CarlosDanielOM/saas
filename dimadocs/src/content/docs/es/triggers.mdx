@@ -1,56 +1,56 @@
 ---
 title: Triggers y medios
-description: Reproduce sonidos y videos en tu stream desde una recompensa de puntos de canal, un comando del chat o el panel, mediante una sola fuente de navegador de OBS.
+description: Reproduce sonidos, videos, imágenes o alertas animadas en tu stream desde una recompensa de puntos de canal, un comando de chat o el panel con una sola fuente de navegador en OBS.
 sidebar:
   order: 5
 ---
 
-Los triggers reproducen un sonido o un video en tu stream. Úsalos para bocinas, efectos de sonido y clips que quieras reproducir cuando decidas. Un trigger puede activarse desde una recompensa de puntos de canal, un comando del chat o el botón **Probar**. El módulo Triggers está disponible en todos los planes. Necesitas el permiso **Triggers y multimedia**: ser el propietario del canal o un administrador con ese permiso.
+Con Triggers puedes lanzar efectos de sonido, bocinas, clips de reacción o alertas personalizadas en tu stream justo cuando tú o tu chat los pidan. Se activan desde una recompensa de puntos de canal, un comando de chat o el botón **Probar** del panel. El módulo Triggers está incluido en todos los planes y puede usarlo el dueño del canal o cualquier administrador con el permiso **Triggers y multimedia**.
 
-## Configura la fuente de OBS
+## Conecta la fuente en OBS
 
-1. Abre **Módulos → Triggers** y selecciona **Copiar** junto a **URL del overlay para OBS**.
-2. En OBS, añade una fuente **Navegador**, pega la URL y ajusta su tamaño a **1920×1080**. Todos los triggers se reproducen en esta fuente.
-3. Mantén la fuente abierta mientras transmites.
-4. De vuelta en el panel, selecciona **Probar** en un trigger. El cuadro de prueba tiene su propia vista previa, así que puedes comprobar la reproducción sin tener OBS abierto.
+1. Ve a **Módulos → Triggers** y haz clic en **Copiar** junto a **URL del overlay para OBS**.
+2. En OBS, agrega una fuente **Navegador**, pega esa URL y dale un tamaño de **1920×1080**. Todos tus triggers saldrán por esta misma fuente.
+3. Deja la fuente activa mientras estés en vivo.
+4. Regresa al panel y haz clic en **Probar** en algún trigger. La ventana de prueba trae su propia vista previa, así que puedes revisar que suene y se vea bien aunque no tengas OBS abierto.
 
 [![Lista de triggers, URL de fuente de OBS y archivos de audio y video de ejemplo.](/guides/alerts/triggers-es.png)](/guides/alerts/triggers-es.png)
 
-*Configuración de Triggers con el trigger Victory y archivos de ejemplo. Datos de ejemplo de DemoStreamer.*
+*Panel de Triggers con el trigger Victory y archivos de ejemplo de DemoStreamer.*
 
-## Añade medios y crea un trigger
+## Sube tus archivos y crea un trigger
 
-1. Sube un archivo a la [Biblioteca multimedia](/es/media-library/) o agrega uno desde la biblioteca pública.
-2. Completa los datos del trigger y selecciona **Crear trigger**:
-   - **Nombre del trigger**: letras, números y guiones bajos, empezando con una letra, hasta 60 caracteres. Ejemplo: `Bocina` o `Toma_Agua`.
+1. Sube un archivo a la [Biblioteca multimedia](/es/media-library/) o toma uno de la biblioteca pública.
+2. Llena los campos del trigger y haz clic en **Crear trigger**:
+   - **Nombre del trigger**: solo letras, números y guiones bajos, empezando con una letra y con un máximo de 60 caracteres (por ejemplo, `Bocina` o `Toma_Agua`).
    - **Volumen**.
-   - **Crear una recompensa de puntos de canal** (opcional). Consulta más abajo.
+   - **Crear una recompensa de puntos de canal** (opcional; más detalles abajo).
 
-Un trigger reproduce una imagen, un GIF, un sonido o un video. Un diseño de trigger puede combinar varios. Los canales Free suben a la biblioteca pública. Los canales Premium y Pro pueden mantener los archivos privados. Los límites de tamaño y almacenamiento están en la [Biblioteca multimedia](/es/media-library/).
+Un trigger reproduce una imagen, un GIF, un sonido o un video, y con un diseño de trigger puedes combinar varios a la vez. Los canales en plan Gratis suben archivos a la biblioteca pública; en Premium y Pro puedes mantenerlos privados. Consulta los límites de tamaño y almacenamiento en la [Biblioteca multimedia](/es/media-library/).
 
-Después de crear un trigger, su archivo no se puede cambiar. Crea un trigger nuevo para usar otro archivo.
+Una vez creado el trigger, no se puede cambiar el archivo que usa. Si quieres otro archivo, crea un trigger nuevo.
 
 ## Diseños de triggers
 
-Selecciona **Crear diseño** en un trigger, o **Editar diseño** si ya tiene uno, para abrir el editor en pantalla completa. Un diseño puede combinar imágenes, GIF, videos, texto, formas, animaciones y sonidos. Consulta [Diseños de triggers en Overlay Studio](/es/overlay-studio/#diseños-de-triggers) para conocer el editor, la línea de tiempo y cómo guardar.
+Haz clic en **Crear diseño** en un trigger (o **Editar diseño** si ya tiene uno) para abrir el editor en pantalla completa. Ahí puedes combinar imágenes, GIF, videos, texto, formas, animaciones y sonidos en una misma línea de tiempo. Revisa [Diseños de triggers en Overlay Studio](/es/overlay-studio/#diseños-de-triggers) para ver cómo usar el editor, la línea de tiempo y cómo guardar.
 
-El diseño se reproduce en overlays de Overlay Studio en lugar del archivo normal; el enlace anterior del overlay de triggers sigue reproduciendo el archivo normal. El **Volumen** del trigger es el volumen general de todo el diseño. Si un overlay que ya estaba abierto en OBS todavía no muestra un diseño, actualiza una vez esa fuente de navegador.
+El diseño se reproduce dentro de los overlays de Overlay Studio en lugar del archivo suelto; el enlace anterior del overlay de triggers sigue reproduciendo solo el archivo. El **Volumen** del trigger controla el volumen general de todo el diseño. Si ya tenías el overlay abierto en OBS y aún no aparece un diseño recién guardado, actualiza una vez esa fuente de navegador.
 
-Añade `$(user)` al texto del diseño para mostrar quién activó el trigger, como la persona que escribió el comando o quien canjeó la recompensa. Si nadie lo activó, por ejemplo en un temporizador, muestra “Viewer”. Las vistas previas del editor y las pruebas de Studio usan un nombre de ejemplo; el resto del texto aparece tal como lo escribiste.
+Escribe `$(user)` en cualquier texto del diseño para mostrar quién disparó el trigger —ya sea la persona que usó el comando o quien canjeó la recompensa—. Si nadie lo activó directamente (como en un temporizador), mostrará “Viewer”. Las vistas previas del editor y las pruebas de Studio usan un nombre de ejemplo; el resto del texto sale tal cual lo escribiste.
 
-## Formas de reproducir un trigger
+## Formas de disparar un trigger
 
-- **Prueba desde el panel:** Selecciona **Probar** en un trigger. La prueba necesita un cliente de triggers conectado: la vista previa del panel o la fuente de OBS.
-- **Comando del chat:** Usa `$(trigger.send nombre_del_trigger)` en un comando o en el mensaje de una recompensa. Por ejemplo, `$(trigger.send bocina)`. El trigger debe existir y estar habilitado. Si no existe, el comando responde con un mensaje en lugar de reproducirlo.
-- **Recompensa de puntos de canal:** Activa **Crear una recompensa de puntos de canal** en el editor del trigger y define:
+- **Prueba desde el panel:** Haz clic en **Probar** en un trigger. Hace falta un cliente de triggers conectado: ya sea la vista previa del panel o tu fuente en OBS.
+- **Comando de chat:** Pon `$(trigger.send nombre_del_trigger)` dentro de un comando o en el mensaje de una recompensa (por ejemplo, `$(trigger.send bocina)`). El trigger debe existir y estar encendido; si no, el comando responderá con un aviso en lugar de reproducirlo.
+- **Recompensa de puntos de canal:** Prende **Crear una recompensa de puntos de canal** al configurar el trigger y llena:
   - **Nombre de la recompensa** y **Costo (puntos)**.
   - **Descripción para los espectadores**.
-  - **Se ejecuta al canjear**. Empieza como `$(trigger.send nombre)`. Puedes añadir más texto, como un mensaje en el chat.
+  - **Se ejecuta al canjear**, que ya viene con `$(trigger.send nombre)`. Puedes agregar texto extra si también quieres que salga un mensaje en el chat.
 
-  Los espectadores que canjean la recompensa reproducen el trigger. Si eliminas un trigger, también se quita su recompensa de Twitch.
+  Cada vez que alguien canjee la recompensa, el trigger se reproducirá en tu stream. Si borras el trigger, su recompensa también se elimina de Twitch.
 
 ## Solución de problemas
 
-- **La prueba dice que no se pudo enviar el trigger:** Comprueba que la fuente de navegador de OBS esté abierta, use la URL copiada y tenga 1920×1080. Actualiza la fuente de navegador y prueba de nuevo.
-- **No se reproduce nada en el stream:** Verifica que la fuente esté activa en la escena actual y que el trigger esté habilitado.
-- **Quieres que los espectadores paguen con Bits:** Usa [DimaFX](/es/dimafx/). DimaFX usa su propia fuente de OBS, así que no se reproduce a través de la fuente de Triggers.
+- **La prueba dice que no se pudo enviar el trigger:** revisa que la fuente de navegador de OBS esté abierta, tenga la URL exacta que copiaste y esté en 1920×1080. Actualiza la fuente en OBS e inténtalo de nuevo.
+- **No se reproduce nada en el stream:** asegúrate de que la fuente esté visible en tu escena actual y de que el trigger esté encendido.
+- **¿Quieres que tus espectadores activen sonidos con Bits?** Usa [DimaFX](/es/dimafx/). DimaFX tiene su propia fuente en OBS, así que no se reproduce por la fuente de Triggers.

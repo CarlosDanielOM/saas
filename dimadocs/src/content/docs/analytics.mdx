@@ -1,62 +1,64 @@
 ---
 title: Analytics
-description: What the Analytics hub and Follow Ledger show, who can open them, how often they update, and how long data is kept.
+description: Learn what the Analytics hub and Follow Ledger display, who has access, when follower data refreshes, and how long stream analytics are retained.
 sidebar:
   order: 8
 ---
 
-The **Analytics** hub groups your channel's audience tools in one place. It includes **Follow Ledger**, which lists followers from the latest sync, and **Stream Timeline**, which shows a stream’s audience and activity over time. The Analytics card in Modules is listed as **Premium**; Follow Ledger is locked on Free. The hub itself needs the **Analytics** view permission, and Stream Timeline is available on Free from the hub or dashboard.
+The **Analytics** hub brings your channel's audience tools together in one spot. Inside, you'll find **Follow Ledger**—a searchable roster of followers from your latest sync—and **Stream Timeline**, which tracks viewer counts and stream activity over time. Although the Analytics card in Modules is tagged **Premium** and Follow Ledger is locked on Free, anyone with the **Analytics** view permission can open the hub, and Stream Timeline is available on Free from either the hub or your dashboard.
 
-**Who can open it:** the channel owner, or an admin with the **Analytics** view permission.
+**Who can open it:** the channel owner, or an admin granted the **Analytics** view permission.
 
-The hub is marked **Beta**.
+The hub itself carries a **Beta** badge.
 
-[![Analytics hub showing Follow Ledger and Stream Timeline for DemoStreamer](/guides/growth/analytics-en.png)](/guides/growth/analytics-en.png)
+[![Analytics hub displaying Follow Ledger and Stream Timeline cards for DemoStreamer](/guides/growth/analytics-en.png)](/guides/growth/analytics-en.png)
 
-*Example Analytics modules and sample channel data.*
+*Sample Analytics tools and demo channel data.*
 
 ## Open Follow Ledger
 
-1. Open **Modules → Analytics**. The hub shows your plan status and the Follow Ledger card.
-2. Select **Open Follow Ledger**.
+1. Go to **Modules → Analytics** to see your plan tier and the Follow Ledger card.
+2. Click **Open Follow Ledger**.
 
-On a Free channel, the card and page show a locked notice. Owners see an **Upgrade to unlock** button there.
+On a Free channel, both the card and page display a locked notice; channel owners also see an **Upgrade to unlock** button.
 
 ## What Follow Ledger shows
 
-- **Current followers:** the number of people listed as following your channel in the latest sync.
-- **Mutual followers:** people you also follow back.
-- **Following you only:** people who follow you but whom you don't follow back.
+At the top, Follow Ledger breaks your synced followers into three summary totals:
 
-Select a total to filter the list. Then:
+- **Current followers:** total accounts currently following your channel as of the latest sync.
+- **Mutual followers:** followers you also follow back.
+- **Following you only:** followers you don't follow back yet.
 
-- **Search** by follower name, login, or ID.
-- **Sort** by follow date, **Newest** or **Oldest**.
-- Each row shows the follow date and how long ago it happened.
+Click any summary total to filter the table, then narrow it further:
 
-The default list shows current followers. Unfollows are marked as ended and hidden from this view; the page doesn't publish how long ended records are kept.
+- **Search** by follower display name, login, or Twitch user ID.
+- **Sort** by follow date, either **Newest** or **Oldest** first.
+- Inspect each row for the exact follow date and how long they've followed.
+
+By default, only active followers appear in the list. Unfollows are marked as ended and hidden from this view (the page does not state a retention window for ended records).
 
 ## How often it updates
 
-- The worker schedules a daily sync for **midnight UTC** and processes channels in sequence, so individual channels may finish later.
-- The **Refresh** button reloads the saved list. It doesn't fetch new data from Twitch, so a new follower may not appear until a later sync.
+- A background worker triggers a daily sync starting at **midnight UTC** and works through channels sequentially, so your channel's sync may finish a little later.
+- Clicking **Refresh** reloads your already-saved snapshot—it does not query Twitch directly, meaning brand-new followers may not show up until a later sync completes.
 
 ## Stream Timeline
 
-Open **Stream Timeline** from the Analytics hub, or from the dashboard while the channel is live. It shows available viewer, chat and event data for a selected stream. The owner can add private notes. Comparing streams requires Premium or Pro; individual command and emote breakdowns require Pro. Credit details require Pro and billing access. Data depends on what was collected.
+Open **Stream Timeline** from the Analytics hub, or jump straight to it from your dashboard while you're live. It plots available viewer, chat, and event data for whichever stream you pick, and the channel owner can attach private notes. Comparing streams requires Premium or Pro; per-command and per-emote breakdowns require Pro; and credit breakdowns require both Pro and billing access. Everything shown depends on what data was captured during the stream.
 
 ## Stream history on your dashboard
 
-Your main dashboard shows a daily summary for the last 30 days, including stream hours, viewers, follows, subs, Bits, and tips. This summary always covers 30 days, whatever your plan.
+Your main dashboard includes a rolling 30-day daily breakdown covering stream hours, viewers, follows, subs, Bits, and tips. This 30-day summary is identical across every plan.
 
 ## Data retention
 
-Stream Timeline data is available for **90 days on every plan**, and stored viewer snapshots older than 90 days are deleted for every plan. The public Pricing comparison currently shows different retention figures; use this 90-day period for timeline and viewer data. See [Plans](/plans/).
+Stream Timeline records remain available for **90 days on every plan**, and stored viewer snapshots older than 90 days are automatically purged on every plan. If the public Pricing comparison lists different retention numbers, treat these 90-day limits as the accurate figures for timeline and viewer data. See [Plans](/plans/).
 
-Follow Ledger doesn't publish a retention period.
+Follow Ledger does not publish a fixed retention window.
 
 ## Troubleshooting
 
-- **The Follow Ledger card is locked:** the page shows Premium or Pro as the required plan. You also need the **Analytics** view permission to open the hub and page.
-- **You can't open the page:** you need to be the channel owner or have the **Analytics** view permission. Your plan doesn't replace this access.
-- **Follow Ledger shows an error:** select **Refresh** and try again. If it keeps failing, check that the channel's Twitch authorization is current.
+- **The Follow Ledger card is locked:** Follow Ledger requires Premium or Pro, plus the **Analytics** view permission to access the hub and page.
+- **You can't open the page:** Make sure you are either the channel owner or an admin with the **Analytics** view permission—upgrading your plan alone doesn't grant role access.
+- **Follow Ledger shows an error:** Click **Refresh** to try again. If the error persists, verify that the channel's Twitch authorization is still active.

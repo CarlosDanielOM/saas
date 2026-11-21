@@ -1,6 +1,6 @@
 ---
 title: Comandos
-description: "Elige la guía correcta: usa comandos integrados, crea comandos personalizados simples o escribe respuestas avanzadas con AST."
+description: "Encuentra la guía adecuada según si quieres usar comandos integrados, crear comandos y temporizadores personalizados, o escribir lógica avanzada con AST."
 sidebar:
   label: Comandos
   order: 2
@@ -8,31 +8,31 @@ sidebar:
 
 import { LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-Los comandos son las palabras que escriben las personas en el chat, normalmente empezando con `!`, que hacen que el bot responda o actúe. Elige la página que coincida con lo que quieres hacer.
+Los comandos son palabras que tu chat escribe—casi siempre empezando con `!`—para que DomDimaBot responda o haga algo en tu canal. Elige la guía que vaya mejor con lo que quieres configurar.
 
 <CardGrid>
   <LinkCard
-    title="Usar un comando integrado"
+    title="Usar comandos integrados"
     href="/es/commands/built-in/"
-    description="Shoutouts, encuestas, predicciones, duelos, herramientas de moderación y más. Léela para ver lo que el bot ya hace."
+    description="Herramientas listas para shoutouts, encuestas, predicciones, duelos, moderación y más. Empieza aquí para ver todo lo que ya trae el bot."
   />
   <LinkCard
-    title="Crear un comando personalizado"
+    title="Crear comandos personalizados"
     href="/es/commands/overview/"
-    description="Crea !discord, !reglas o un mensaje que se repita. Define quién puede usarlo y cuánto deben esperar."
+    description="Crea respuestas como !discord o !reglas, palabras clave y mensajes repetitivos, controlando quién puede usarlos y su tiempo de espera."
   />
   <LinkCard
     title="Escribir respuestas avanzadas (AST)"
     href="/es/commands/advanced/"
-    description="Contadores, el nombre de quien escribe, el juego actual, resultados aleatorios y otra lógica dentro de una respuesta."
+    description="Agrega contadores, el nombre del espectador, el juego actual, resultados al azar y otra lógica dinámica dentro de un comando."
   />
 </CardGrid>
 
-## Dónde administrar los comandos
+## Dónde administrar tus comandos
 
-- **En el chat:** `!commands` muestra los comandos que puedes usar en este canal. Los moderadores pueden crear, editar y eliminar comandos personalizados con `!cc`, `!ec` y `!dc`.
-- **En el dashboard:** abre **Comandos** para activar o desactivar comandos, cambiar quién puede usarlos, definir los tiempos de espera y editar respuestas.
-- **Para espectadores:** la **Lista para espectadores** de la página Comandos muestra los comandos que cada espectador puede usar. Usa **Copiar enlace** para compartirla.
+- **En el chat:** Escribe `!commands` para ver qué comandos puedes usar en el canal. Los moderadores también pueden crear, editar y eliminar comandos personalizados directo en el chat con `!cc`, `!ec` y `!dc`.
+- **En el panel:** Abre **Comandos** para prender o apagar comandos, ajustar quién puede usarlos, cambiar tiempos de espera y editar sus respuestas.
+- **Para espectadores:** En la página Comandos encontrarás la **Lista para espectadores**, donde cada persona ve los comandos a los que tiene acceso. Haz clic en **Copiar enlace** para compartirla.
 
 [![La página Comandos de DemoStreamer muestra comandos, filtros por categoría y marcadores de respuesta](/guides/commands/comandos-list-dark.png)](/guides/commands/comandos-list-dark.png)
 

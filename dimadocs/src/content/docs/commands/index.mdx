@@ -1,6 +1,6 @@
 ---
 title: Commands
-description: "Choose the right commands guide: use built-in commands, create simple custom commands, or write advanced AST replies."
+description: "Find the right commands guide depending on whether you want built-in tools, custom commands and timers, or advanced AST logic."
 sidebar:
   label: Commands
   order: 2
@@ -8,31 +8,31 @@ sidebar:
 
 import { LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-Commands are the words viewers type in chat, usually starting with `!`, that make the bot reply or act. Pick the page that matches what you want to do.
+Chat commands are shortcuts viewers type—usually starting with `!`—to make DomDimaBot reply or take action in your channel. Pick the guide below that fits what you want to set up.
 
 <CardGrid>
   <LinkCard
-    title="Use a built-in command"
+    title="Use built-in commands"
     href="/commands/built-in/"
-    description="Shoutouts, polls, predictions, duels, moderator tools, and more. Read this to see what the bot already does."
+    description="Ready-made tools for shoutouts, polls, predictions, duels, moderation, and more. Start here to see what the bot already includes."
   />
   <LinkCard
-    title="Create a custom command"
+    title="Create custom commands"
     href="/commands/overview/"
-    description="Make !discord, !rules, or a repeating message. Set who can use it and how long viewers must wait."
+    description="Set up replies like !discord or !rules, keyword triggers, and repeating timer messages, with full control over access and cooldowns."
   />
   <LinkCard
-    title="Write advanced replies (AST)"
+    title="Build advanced replies (AST)"
     href="/commands/advanced/"
-    description="Counters, the viewer's name, the current game, random results, and other logic inside a reply."
+    description="Add counters, viewer names, live game info, random picks, conditionals, and other dynamic logic right inside a command."
   />
 </CardGrid>
 
 ## Where to manage commands
 
-- **In chat:** `!commands` lists the commands you can use in this channel. Moderators can create, edit, and delete custom commands with `!cc`, `!ec`, and `!dc`.
-- **On the dashboard:** open **Commands** to turn commands on or off, change who can use them, set cooldowns, and edit replies.
-- **For viewers:** the **Viewer list** on the Commands page lists the commands each viewer can use. Use **Copy link** to share it.
+- **In chat:** Run `!commands` to see which commands are available to you in the channel. Moderators can also create, edit, and remove custom commands on the fly with `!cc`, `!ec`, and `!dc`.
+- **On the dashboard:** Head to **Commands** to toggle commands on or off, adjust who can run them, configure cooldowns, and edit their replies.
+- **For viewers:** Share a read-only list of what each viewer can use from the **Viewer list** on the Commands page—just click **Copy link**.
 
 [![DemoStreamer’s Commands page with command rows, category filters, and reply placeholders](/guides/commands/commands-list-dark.png)](/guides/commands/commands-list-dark.png)
 

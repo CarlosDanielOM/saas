@@ -1,91 +1,91 @@
 ---
 title: Memorias
-description: Revisa, aprueba, edita y elimina lo que DomDimaBot recuerda sobre tu canal y tus espectadores.
+description: Revisa, aprueba, edita, archiva o elimina las notas que DomDimaBot aprende sobre tu canal y tus espectadores.
 sidebar:
   order: 7
 ---
 
 import { Steps } from '@astrojs/starlight/components';
 
-La página **Memorias** es donde revisas lo que DomDimaBot ha aprendido sobre tu canal y tus espectadores. Apruebas o rechazas lo que propone, y editas o eliminas lo que esté mal. Está disponible en **Free, Premium y Pro**.
+En **Memorias** revisas y administras todo lo que DomDimaBot ha aprendido sobre tu canal y tu comunidad. Puedes aprobar lo que esté bien, rechazar lo que no encaje y editar o borrar lo que ya no quieras guardar. Está disponible en **Gratis, Premium y Pro**.
 
-Para ver la página necesitas el permiso `memories:view`. Para aprobar, editar, archivar o eliminar necesitas `memories:manage`. La persona propietaria del canal tiene ambos.
+Para ver la página hace falta `memories:view`; para aprobar, editar, archivar o eliminar se necesita `memories:manage`. El dueño del canal tiene ambos permisos.
 
-## Abrir la página
+## Revisa tu cola
 
 <Steps>
 
-1. Inicia sesión y elige tu canal.
+1. Inicia sesión y selecciona tu canal.
 2. Abre **Módulos → Memorias**.
-3. Usa los filtros para ver primero las que están en **Requiere Revision**.
-4. Aprueba o rechaza cada memoria que revises.
+3. Filtra por **Por revisar** para ver primero las propuestas pendientes.
+4. Aprueba o rechaza cada memoria.
 
 </Steps>
 
-## Qué es una memoria
+## Qué contiene una memoria
 
-Una memoria es una nota corta y estructurada que el bot puede usar como contexto. No es una copia buscable de tu chat. Cada memoria tiene:
+Una memoria es una nota breve y estructurada que el bot consulta como contexto —no es un historial completo ni un buscador de tu chat—. Cada registro incluye:
 
-- **Tipo**: qué clase de nota es.
-- **Nivel de cuidado**: qué tan personal es, de **Riesgo Bajo** a **Riesgo Alto**.
-- **Sujeto**: todo el canal o un espectador concreto.
+- **Tipo**: a qué categoría pertenece la nota.
+- **Nivel de cuidado**: qué tan personal es el dato, desde **Normal** hasta **Delicada**.
+- **Sujeto**: si aplica a todo el canal o a un espectador en particular.
 - **Resumen y contenido**: una versión corta y la nota completa.
-- **Evidencia**: de dónde salió, como un fragmento del chat, el nombre de usuario, el ID de usuario, el ID del mensaje y la hora.
+- **Evidencia**: de dónde salió el dato, como un fragmento del chat, nombre de usuario, ID de usuario, ID del mensaje y hora.
 
 ## Tipos y estados
 
-| Tipo | Uso |
+| Tipo | Para qué sirve |
 |---|---|
-| **Preferencia** | Una preferencia del canal o de un espectador |
-| **Chiste Recurrente** | Una broma que se repite o una referencia compartida |
-| **Hecho de Usuario** | Un dato sobre un habitual concreto |
-| **Lore del Canal** | Algo que pasó en el canal |
-| **Limite** | Un límite que pone la streamer o los mods, como un tema que evitar |
+| **Preferencia** | Algo que le gusta o no le gusta al canal o a un espectador |
+| **Broma recurrente** | Una broma interna o referencia compartida |
+| **Dato de un espectador** | Un dato sobre un espectador habitual |
+| **Historia del canal** | Momentos memorables de la historia del canal |
+| **Límite** | Reglas o temas a evitar definidos por ti o tus mods |
 
-| Estado | Significado | ¿Se usa en el chat? |
+| Estado | Qué significa | ¿Se usa en el chat? |
 |---|---|---|
-| **Candidato** | Propuesta, aún sin revisar | No |
-| **Requiere Revision** | Espera tu decisión | No |
-| **Activo** | Confirmada | Sí, cuando encaja con el mensaje (ver abajo) |
-| **Rechazado** | La rechazaste | No |
-| **Archivado** | Oculto del uso activo. Puedes volver a activarlo. | No |
+| **Candidato** | Propuesta nueva sin revisar | No |
+| **Por revisar** | Espera tu decisión | No |
+| **Activa** | Confirmada y en uso | Sí, cuando viene al caso (ver abajo) |
+| **Rechazada** | La descartaste | No |
+| **Archivada** | Guardada fuera de uso activo; puedes restaurarla cuando quieras | No |
 
-## Revisar y editar
+## Aprobar, editar, archivar o eliminar
 
-En una memoria en estado **Candidato** o **Requiere Revision**, selecciona **Aprobar** para activarla o **Rechazar** para descartarla. La página pide confirmar cada cambio de estado.
+En las memorias marcadas como **Candidato** o **Por revisar**, haz clic en **Aprobar** para activarlas o en **Rechazar** para descartarlas; la página te pedirá confirmar cada cambio de estado.
 
-En cualquier memoria puedes:
+Además, en cualquier memoria puedes:
 
-- **Editar** su contenido, versión corta, tipo o nivel de cuidado.
-- **Archivar**. Las memorias archivadas quedan en el archivo y puedes restaurarlas con **Volver a activar**.
-- **Eliminar para siempre**. Esto borra la memoria de forma permanente, incluida la entrada vectorial que usa la búsqueda. No se puede deshacer.
+- **Editar** la nota completa, el resumen corto, el tipo o el nivel de cuidado.
+- **Archivar** para sacarla del chat sin perderla y recuperarla después con **Volver a activar**.
+- **Eliminar para siempre** para borrarla de forma definitiva, incluida su entrada vectorial usada para búsquedas. Esto no se puede deshacer.
 
-Archiva cuando quizá quieras recuperarla. Elimínala cuando nunca deba volver a usarse.
+Usa archivar si tal vez la quieras recuperar más adelante; elimina para siempre cuando no deba volver a usarse jamás.
 
 [![Cola de revisión de Memorias del canal de ejemplo DemoStreamer](/guides/growth/memories-es.png)](/guides/growth/memories-es.png)
 
-*Memorias de ejemplo y datos del canal de muestra.*
+*Ejemplo de cola de revisión de Memorias con datos de DemoStreamer.*
 
 ### Aprobación automática
 
-Las memorias de nivel de cuidado bajo pueden pasar a **Activo** sin revisión si **Saltar la revisión cuando está muy seguro** está activado y la confianza del bot alcanza **Saltar revisión por encima de** (82% por defecto). Las demás esperan tu revisión. Consulta [Personalidad IA](/es/ai-personality/) para ver todos los interruptores automáticos.
+Las memorias de nivel de cuidado bajo pueden pasar directo a **Activa** sin tu revisión si **Saltar la revisión cuando está muy seguro** está prendido y la confianza del bot llega a **Saltar revisión por encima de** (82% por defecto). Todas las demás esperan tu visto bueno. Revisa [Personalidad de IA](/es/ai-personality/) para ver todos los interruptores automáticos.
 
 ## Cuándo usa el bot una memoria
 
-Una memoria se usa en el chat solo si se cumplen todas estas condiciones:
+El bot solo usa una memoria en sus respuestas del chat si se cumplen estas cuatro condiciones:
 
-- Su estado es **Activo**.
-- No ha pasado su fecha de vencimiento, si tiene una.
-- Coincide con el canal, el sujeto y el mensaje actual.
+- Su estado es **Activa**.
+- No ha vencido su fecha de expiración, si tiene una.
+- Coincide con tu canal, el sujeto y el mensaje actual.
 - Tu política de memoria permite su tipo y su nivel de cuidado.
 
-Las respuestas del chat pueden usar memorias relevantes sobre el canal y sobre un espectador concreto. Una memoria sobre un espectador puede aparecer cuando el mensaje actual se relaciona con ella y **Gustos de los espectadores** está activado. Las memorias de espectadores aparecen con el nombre de esa persona.
+Las respuestas pueden apoyarse tanto en memorias del canal como en memorias de un espectador concreto. Una memoria de espectador puede usarse cuando el mensaje actual se relaciona con ella y **Gustos de los espectadores** está encendido; cada una lleva el nombre de esa persona.
 
-Cuando alguien pregunta qué recuerda el bot, este busca memorias confirmadas sobre una persona nombrada. Devuelve hasta 3 memorias en Free, 5 en Premium u 8 en Pro.
+Cuando alguien le pregunta al bot qué recuerda sobre un usuario específico, busca memorias confirmadas de esa persona y devuelve hasta 3 en Gratis, 5 en Premium u 8 en Pro.
 
-## Privacidad y quién puede añadir memorias
+## Privacidad y quién puede agregar memorias
 
-En [Personalidad IA](/es/ai-personality/), la política de memoria controla qué se puede guardar:
+Los interruptores de política en [Personalidad de IA](/es/ai-personality/) fijan qué se puede almacenar:
 
 | Política | Predeterminado |
 |---|---|
@@ -93,18 +93,18 @@ En [Personalidad IA](/es/ai-personality/), la política de memoria controla qué
 | **Gustos de los espectadores** (memorias sobre espectadores) | Activado |
 | **Bromas recurrentes** | Activado |
 
-Las personas del chat solo pueden guardar datos sobre sí mismas. Las memorias propuestas por espectadores que no son moderadores ni la streamer necesitan tu revisión antes de activarse.
+Quienes escriben en el chat solo pueden guardar datos sobre sí mismos. Cualquier memoria propuesta por espectadores que no sean moderadores ni el streamer espera tu aprobación antes de activarse.
 
-Las memorias guardan el texto, un resumen y la evidencia de origen, como un fragmento del mensaje, nombre de usuario, ID de usuario e ID de mensaje. Revisa el contenido antes de aprobarlo.
+Como cada memoria almacena el texto, un resumen y evidencia de origen, como un fragmento del mensaje, dale una leída rápida antes de aprobarla.
 
 ## Retención
 
-La comparación de planes indica una retención de memorias del chat de **15 días en Free, 45 días en Premium y 120 días en Pro**. El panel no muestra un temporizador para cada memoria. Una memoria deja de usarse cuando pasa su fecha de vencimiento, si tiene una. Las limpiezas semanales y mensuales también pueden archivar o eliminar memorias cuando sus interruptores están activados. Consulta [Planes](/es/plans/) para ver los detalles vigentes.
+La comparativa de planes señala una retención de memorias de chat de **15 días en Gratis, 45 días en Premium y 120 días en Pro**. El panel no muestra una cuenta regresiva por memoria; en cuanto vence su fecha de expiración (si tiene una), deja de usarse. Las limpiezas semanales y mensuales también pueden archivar o borrar memorias si esos interruptores están encendidos. Consulta [Planes](/es/plans/) para ver los detalles actuales.
 
 ## Límites y acceso
 
-- La página carga las memorias de 50 en 50. Selecciona **Cargar más** para ver más. Una solicitud de lista devuelve como máximo 200 registros.
-- Cada canal tiene un máximo de memorias por revisar (250 por defecto) y de memorias activas (2.000 por defecto). Puedes cambiar ambos en [Personalidad IA](/es/ai-personality/).
-- La página no tiene un plan mínimo. El límite de consultas y la retención de arriba varían según el plan. Aun así necesitas acceso al panel del canal.
+- La lista carga de 50 en 50; haz clic en **Cargar más** para seguir viendo (cada petición devuelve máximo 200 registros).
+- Cada canal arranca con un tope de 250 memorias por revisar y 2,000 memorias activas; ambos topes se ajustan en [Personalidad de IA](/es/ai-personality/).
+- Todos los planes pueden entrar a Memorias (solo cambian el límite de consulta y la retención según tu plan), siempre que tengas acceso al panel del canal.
 
-Para los controles de aprendizaje y cómo afectan las respuestas, consulta [Personalidad IA](/es/ai-personality/). Para ver las condiciones de cada plan, consulta [Planes](/es/plans/) y [Módulos](/es/modules/).
+Para ajustar los controles de aprendizaje y cómo responde el bot, ve a [Personalidad de IA](/es/ai-personality/); para ver los alcances de tu plan, revisa [Planes](/es/plans/) y [Módulos](/es/modules/).

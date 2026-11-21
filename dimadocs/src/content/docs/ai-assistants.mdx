@@ -1,23 +1,23 @@
 ---
 title: Create commands with an AI assistant
-description: Give an AI assistant the official DomDimaBot docs so it can help you build a chat command with the right syntax, permissions, and test steps.
+description: Point an external AI assistant to the official DomDimaBot docs so it can draft chat commands with accurate syntax, permissions, and test steps.
 ---
 
-Most AI assistants that can open public web pages can read these docs, including GPT, Grok, Gemini, and Kimi. Start with the [documentation index](/llms.txt). Every page also has a **Read Markdown** link at the bottom, which gives the same text, examples, and tables as plain text.
+Most AI assistants that can open public web pages—including GPT, Grok, Gemini, and Kimi—can read these docs directly. Point it to the [documentation index](/llms.txt) first. Every page also includes a **Read Markdown** link at the bottom that serves the exact same text, tables, and examples as plain text.
 
-To let an AI app work with your channel, see [Connect AI apps to Dima](/connect-ai-apps/).
+Want an AI app to read or edit your channel directly instead of just drafting commands? See [Connect AI apps to Dima](/connect-ai-apps/).
 
 ## Files the assistant can read
 
-| File | What it contains |
+| File | What it gives the assistant |
 |---|---|
-| [`/llms.txt`](/llms.txt) | The English index, with links to each page as plain text. Start here. |
-| [`/es/llms.txt`](/es/llms.txt) | The Spanish index. |
-| [`/llms-full.txt`](/llms-full.txt) | All English pages in one large file. |
-| [`/es/llms-full.txt`](/es/llms-full.txt) | All Spanish pages in one large file. |
-| `/<page>/index.txt` | One page as plain text, such as `/dashboard/index.txt`. Use the **Read Markdown** link on each page. |
+| [`/llms.txt`](/llms.txt) | The English documentation index with plain-text links to every page—start here. |
+| [`/es/llms.txt`](/es/llms.txt) | The Spanish documentation index. |
+| [`/llms-full.txt`](/llms-full.txt) | Every English page bundled into a single large file. |
+| [`/es/llms-full.txt`](/es/llms-full.txt) | Every Spanish page bundled into a single large file. |
+| `/<page>/index.txt` | Any individual guide in plain text (for example, `/dashboard/index.txt`), also linked via **Read Markdown** at the bottom of each page. |
 
-Each plain-text page includes its original web address, so the assistant can cite it. Prefer single pages for a focused question. The full files are useful when the assistant can read large documents.
+Every plain-text page includes its live web URL so the assistant can cite its sources accurately. Single pages work best for focused questions, while the full-site files are handy if your assistant handles large documents comfortably.
 
 ## A prompt you can use
 
@@ -33,33 +33,33 @@ Cite the pages you used. Ask about missing requirements, and do not invent
 functions or use another bot's syntax. If you cannot read a page, tell me.
 ```
 
-If your assistant cannot browse, open the relevant **Read Markdown** links and paste their content into the conversation.
+If your assistant can't browse the web, open the relevant **Read Markdown** links yourself and paste their contents straight into the chat.
 
 ## References to read before writing a command
 
-| Question | Reference |
+| What you need to check | Where to read |
 |----------|-----------|
-| How do I create, edit, or restrict a command? | [Commands overview](/commands/overview/) |
-| How do arguments, variables, strings, and conditions work? | [AST syntax and data](/commands/advanced/syntax/) |
-| Does a function exist, and which arguments does it take? | [AST functions reference](/commands/advanced/functions/) |
-| What are the execution rules, errors, and limits? | [AST execution](/commands/advanced/execution/) |
-| Is there a documented pattern for this task? | [AST recipes](/commands/advanced/recipes/) |
+| Creating, editing, or restricting a command | [Commands overview](/commands/overview/) |
+| Arguments, variables, strings, and conditionals | [AST syntax and data](/commands/advanced/syntax/) |
+| Available functions and exact parameter lists | [AST functions reference](/commands/advanced/functions/) |
+| Execution rules, error handling, and limits | [AST execution](/commands/advanced/execution/) |
+| Proven examples and ready-to-adapt patterns | [AST recipes](/commands/advanced/recipes/) |
 
-Also read the feature guide for [TTS](/tts/), [triggers](/triggers/), or [rewards](/rewards/) when your command uses them. Do not assume a function accepts the same arguments as a similarly named chat command.
+If your command touches [TTS](/tts/), [triggers](/triggers/), or [rewards](/rewards/), have the assistant read that feature's guide as well—never assume a function takes the same parameters as a similarly named chat command.
 
-## Give an answer that can be used
+## Getting a ready-to-use answer
 
-1. Confirm the command's purpose, inputs, who can run it, and the streamer's plan. For a command that stores data, decide whether the data belongs to the channel or to each viewer, and how long it must last.
-2. Use a plain text response when that is enough. For dynamic behavior, use DomDimaBot's syntax: `$(...)` calls a function, `%(...)` reads a variable the user created, and `&p1` reads the first argument. Placeholders such as `{user}` do not work here.
-3. Give the **command name**, **response body**, **cooldown**, and **user level** separately. For chat setup, also give the full `!cc` instruction. The name passed to `!cc` has no `!`. Viewers type the `!` when they run the saved command.
-4. Check each function's arguments, storage lifetime, plan requirement, and limits in the linked references. Set up any stored value before the command reads it. Limit commands that moderate chat or change channel settings to the people who should run them.
-5. Describe a normal input and its expected output. For arguments or stored data, also describe what happens when input is missing and on the first run. Label these results as expected. Do not claim a generated command ran unless you tested it.
+1. Spell out the command's goal, expected arguments, allowed user roles, and your plan tier. If the command saves data, specify whether values are per channel or per viewer and how long they should persist.
+2. Keep it as plain text when dynamic logic isn't needed. When you do need dynamic behavior, stick strictly to DomDimaBot syntax: `$(...)` calls a function, `%(...)` reads a saved variable, and `&p1` reads the first chat argument. Placeholders from other bots (like `{user}`) won't work.
+3. Ask for the **command name**, **response body**, **cooldown**, and **user level** broken out separately. If you're creating it in chat, ask for the full `!cc` command too—remember that the name passed to `!cc` omits `!`, while viewers include `!` when running the command.
+4. Double-check every function's parameters, storage lifetime, plan requirement, and limits in the references above. Initialize any stored variable before reading it, and lock down commands that moderate chat or change channel settings.
+5. Ask for a sample input alongside its expected output—plus what happens on the first run or when arguments are missing. Treat these as expected results only; never assume an assistant actually ran the command unless you tested it yourself.
 
-The assistant's function and command checks are simulations. They cannot prove that the supplied Twitch login exists, that Twitch API access and authorization are available, that a native shoutout will be accepted, or that a clip will play through a connected overlay. They do not measure actual Twitch request counts, delivered chat messages, or live cooldown state. Treat simulated output as a syntax aid, then test the command in the channel. The default `!so` reply includes a guard: missing or unrecognized targets return its usage message and skip the announcement, native shoutout, and clip actions. A quoted announcement message with interpolation can be valid at runtime even if a simulation cannot resolve its Twitch data; do not label that runtime behavior invalid based on simulated output alone.
+Keep in mind that any function or command checks an assistant runs are simulations only. They can't verify that a Twitch username exists, that your Twitch API access and authorization are active, that a native shoutout will be accepted, or that a clip will play on a connected overlay—nor do they track real Twitch rate limits, delivered chat messages, or live cooldowns. Use simulations strictly as a syntax sanity check, then verify the command live in your channel. Note that the default `!so` command includes a guard that prints usage text and skips the announcement, native shoutout, and clip when a target is missing or unrecognized. Also, a quoted announcement message containing interpolation can work fine live even if a simulation can't resolve Twitch data—don't reject valid runtime behavior based on simulated output alone.
 
 ## Worked example: a welcome command
 
-Goal: let viewers type `!hello` to get a welcome message with their own name.
+Goal: let viewers type `!hello` and receive a greeting with their username.
 
 | Setting | Value |
 |---------|-------|
@@ -68,13 +68,13 @@ Goal: let viewers type `!hello` to get a welcome message with their own name.
 | Cooldown | `10` seconds |
 | User level | `everyone` |
 
-As the broadcaster, or another moderator who can create commands, type this in Twitch chat:
+As the broadcaster—or a moderator allowed to create commands—send this in your Twitch chat:
 
 ```text
 !cc -cd=10 -ul=everyone hello Hello $(user)! Welcome to the stream.
 ```
 
-Or enter the settings above in the dashboard's **Commands** editor. In the response field, save only the response body, not the whole `!cc` line.
+Alternatively, enter those fields in the dashboard's **Commands** editor, putting only the response body (not the entire `!cc` line) into the response field.
 
 When a viewer named `Alex` types `!hello`, the expected reply is:
 
@@ -82,10 +82,10 @@ When a viewer named `Alex` types `!hello`, the expected reply is:
 Hello Alex! Welcome to the stream.
 ```
 
-This uses the documented [`$(user)` function](/commands/advanced/functions/). It needs no arguments or stored variables. Test it in your channel after you create it. Check that the command is enabled, and wait for the cooldown before you try again. To change an existing command, use `!ec`, as described in the [commands overview](/commands/overview/).
+This example relies on the documented [`$(user)` function](/commands/advanced/functions/) and needs no extra arguments or stored variables. Test it right in your chat after saving—verify the command is enabled and wait out the cooldown between test runs. To edit an existing command from chat later, use `!ec` as shown in the [commands overview](/commands/overview/).
 
-## What these files are
+## How these files work
 
-The index and plain-text pages are generated from the same documentation source on every site build, in English and Spanish. They include the original web address for citations, and links that the assistant can follow without running JavaScript or signing in.
+Every site build generates the index and plain-text guides directly from the same English and Spanish documentation sources. Each plain-text file carries its canonical URL for citations and direct links that assistants can follow without JavaScript or logging in.
 
-Readable docs do not guarantee that an AI provider indexes them, or that every generated answer is correct. Give the assistant the index address directly, ask it to cite the pages it actually read, and test the command before you rely on it.
+Making docs readable doesn't guarantee an AI provider has indexed them or that every generated command is bug-free. Hand your assistant the index URL directly, ask it to cite the exact pages it opened, and always test the result in your channel before relying on it live.

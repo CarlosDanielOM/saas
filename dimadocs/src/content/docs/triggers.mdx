@@ -1,56 +1,56 @@
 ---
 title: Triggers & Media
-description: Play sounds and videos on your stream from a Channel Points reward, a chat command, or the dashboard, through one OBS Browser Source.
+description: Play sounds, videos, images, or full animated alerts on your stream from a Channel Points reward, chat command, or the dashboard through one OBS Browser Source.
 sidebar:
   order: 5
 ---
 
-Triggers play a sound or video on your stream. Use them for airhorns, sound effects, and clips you want to play on demand. A trigger can run from a Channel Points reward, a chat command, or the **Test** button. The Triggers module is available on every plan. You need the **Triggers and media** permission: be the channel owner or an admin with that permission.
+Triggers let you fire sound effects, airhorns, reaction clips, or custom visual alerts on stream whenever you or your viewers call for them. They can run from a Channel Points reward, a chat command, or the dashboard's **Test** button. Triggers are included on every plan, and anyone with the **Triggers and media** permission (the channel owner or an authorized admin) can set them up.
 
-## Set up the OBS source
+## Connect the OBS source
 
-1. Open **Modules → Triggers** and select **Copy** next to **Overlay URL for OBS**.
-2. In OBS, add a **Browser** source, paste the URL, and set its size to **1920×1080**. Every trigger plays in this one source.
-3. Keep the source open while you stream.
-4. Back on the dashboard, select **Test** on a trigger. The test dialog has its own preview, so you can check playback without OBS open.
+1. Open **Modules → Triggers** and click **Copy** next to **Overlay URL for OBS**.
+2. In OBS, add a **Browser** source, paste the URL, and set its dimensions to **1920×1080**. All of your triggers play through this single source.
+3. Keep the source active while you're live.
+4. Back in the dashboard, click **Test** on any trigger. The test window includes its own built-in preview, so you can check playback even without OBS running.
 
 [![Trigger list, OBS source URL and sample audio/video library items.](/guides/alerts/triggers-en.png)](/guides/alerts/triggers-en.png)
 
-*Triggers settings with the Victory trigger and sample files. DemoStreamer example data.*
+*Triggers dashboard showing the Victory trigger and sample media for DemoStreamer.*
 
-## Add media and create a trigger
+## Upload media and build a trigger
 
-1. Upload a file to the [Media Library](/media-library/), or add one from the public library.
-2. Fill in the trigger, then select **Create trigger**:
-   - **Trigger name**: letters, numbers, and underscores, starting with a letter, up to 60 characters. Example: `Airhorn` or `Hydrate_Check`.
+1. Upload your file to the [Media Library](/media-library/) or pull one from the public library.
+2. Fill in the trigger details and click **Create trigger**:
+   - **Trigger name**: letters, numbers, and underscores only, starting with a letter, up to 60 characters (for example, `Airhorn` or `Hydrate_Check`).
    - **Volume**.
-   - **Create a channel points reward** (optional). See below.
+   - **Create a channel points reward** (optional—details below).
 
-A trigger plays an image, a GIF, a sound or a video. A trigger look can combine several of them. Free channels upload to the public library. Premium and Pro channels can keep files private. File size and storage limits are in the [Media Library](/media-library/).
+A trigger can play an image, a GIF, a sound or a video, and a trigger look can layer several of them together. Channels on the Free plan upload to the public library, while Premium and Pro channels can store files privately. Check the [Media Library](/media-library/) page for file size and storage limits.
 
-After a trigger is created, its media cannot be swapped. Create a new trigger to use a different file.
+Once you create a trigger, you can't swap out its underlying file—create a new trigger if you want to use different media.
 
 ## Trigger looks
 
-Select **Design look** on a trigger, or **Edit look** if it already has one, to open the full-screen editor. A look can combine images, GIFs, videos, text, shapes, animations, and sounds. See [Trigger looks in Overlay Studio](/overlay-studio/#trigger-looks) for the editor, timeline, and saving steps.
+Click **Design look** on a trigger (or **Edit look** if it already has one) to launch the full-screen editor. A look lets you mix images, GIFs, videos, text, shapes, animations, and audio on one timeline. See [Trigger looks in Overlay Studio](/overlay-studio/#trigger-looks) for full editor, timeline, and saving instructions.
 
-The look plays in Overlay Studio overlays instead of the plain file; the older trigger overlay link still plays the plain file. The trigger's **Volume** is the master volume for the whole look. If an overlay that was already open in OBS does not show a look yet, refresh that browser source once.
+Custom looks play inside Overlay Studio overlays instead of the raw file, while the older trigger overlay link continues playing the raw file. The trigger's **Volume** acts as the master volume for the entire look. If an overlay that was already open in OBS doesn't display a newly saved look right away, refresh that browser source once.
 
-Add `$(user)` to look text to show who fired the trigger, such as the chatter running a command or the viewer redeeming a reward. If nobody fired it, such as for a timer, it shows “Viewer”. Editor previews and Studio tests use a sample name; other text appears as written.
+Drop `$(user)` into any text layer in a look to display whoever triggered it—the chatter who ran the command or the viewer who redeemed the reward. When nobody triggered it directly (like a timer), it falls back to “Viewer”. Previews in the editor and Overlay Studio tests show a sample name; all other text renders literally as written.
 
-## Ways to play a trigger
+## Ways to fire a trigger
 
-- **Dashboard test:** Select **Test** on a trigger. The test needs a connected trigger client: the dashboard preview or the OBS source.
-- **Chat command:** Use `$(trigger.send trigger_name)` in a command or reward message. For example, `$(trigger.send airhorn)`. The trigger must exist and be enabled. If it does not, the command replies with a message instead of playing.
-- **Channel Points reward:** Turn on **Create a channel points reward** in the trigger editor, then set:
+- **Dashboard test:** Click **Test** on a trigger. You need an active trigger client connected—either the built-in dashboard preview or your OBS source.
+- **Chat command:** Put `$(trigger.send trigger_name)` inside a chat command or reward response (for example, `$(trigger.send airhorn)`). The trigger must exist and be turned on; otherwise the command posts an error message instead of playing.
+- **Channel Points reward:** Toggle on **Create a channel points reward** while creating the trigger and fill in:
   - **Reward name** and **Cost (points)**.
   - **Description viewers see**.
-  - **Runs when redeemed**. It starts as `$(trigger.send name)`. You can add more text, such as a chat message.
+  - **Runs when redeemed**, which starts prefilled with `$(trigger.send name)`. You can add extra text around it if you also want a chat message.
 
-  Viewers who redeem the reward play the trigger. Deleting a trigger also removes its reward from Twitch.
+  When a viewer redeems the reward, the trigger fires automatically. Deleting the trigger also deletes its linked reward on Twitch.
 
 ## Troubleshooting
 
-- **Test says it could not send the trigger:** Make sure the OBS Browser source is open, uses the copied URL, and is set to 1920×1080. Refresh the browser source, then test again.
-- **Nothing plays on stream:** Check that the source is active in the current scene and that the trigger is enabled.
-- **Want Bits-based sounds for viewers?** Use [DimaFX](/dimafx/). DimaFX uses its own OBS source, so it does not play through the Triggers source.
+- **Test says it could not send the trigger:** Confirm your OBS Browser source is open, has the exact copied URL, and is sized to 1920×1080. Refresh the source in OBS and test again.
+- **Nothing plays on stream:** Verify the browser source is visible in your active OBS scene and that the trigger itself is enabled.
+- **Want viewers to trigger sounds with Bits?** Use [DimaFX](/dimafx/) instead. DimaFX runs through its own OBS source rather than the Triggers source.

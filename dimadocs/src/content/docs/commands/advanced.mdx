@@ -1,28 +1,28 @@
 ---
 title: Advanced Custom Commands (AST)
-description: "When a custom command needs AST (counters, per-viewer memory, if/else, loops, and function calls), with links to syntax, functions, execution, and recipe guides."
+description: "See when a custom command calls for AST—counters, per-viewer state, conditionals, loops, and function calls—and jump to the syntax, functions, execution, and recipes guides."
 sidebar:
   order: 3
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-AST is the advanced layer behind custom commands. It lets one command remember values, make decisions, call functions, and run other commands. Use it when a fixed reply is not enough.
+AST is the scripting layer built into custom commands. Whenever a static reply falls short, AST lets a single command save values, branch on conditions, call Twitch or overlay functions, and trigger other commands.
 
 <Aside type="caution">
-This section is for advanced setups. If a fixed reply is enough, start with [Commands Overview](/commands/overview/).
+This guide covers advanced command scripting. If you only need fixed replies, head over to [Commands Overview](/commands/overview/) first.
 </Aside>
 
 ## Do you need AST?
 
-A command message is plain text by default. Once it uses an AST prefix (`$(`, `%(`, `*(`, `^(`, `%del(`, or `#(`), that part runs as AST.
+Every command reply starts as plain text. The moment you add an AST prefix—`$(`, `%(`, `*(`, `^(`, `%del(`, or `#(`—the bot evaluates that piece as AST.
 
 | Plain text is enough when... | Use AST when... |
 |------------------------------|-----------------|
-| The reply never changes | The reply has a number that changes, like a counter |
-| You only need a link or a fixed sentence | You need to remember something between uses |
-| | You need if/else logic, a random pick, or a loop |
-| | You want the command to call a function or another command |
+| The message stays the same every time | The reply tracks changing numbers, such as a counter |
+| You only want a link or a fixed blurb | The command needs to remember values across runs |
+| | You want if/else branching, random picks, or loops |
+| | You want to call a bot function or chain another command |
 
 **Plain text** (no AST):
 
@@ -30,28 +30,28 @@ A command message is plain text by default. Once it uses an AST prefix (`$(`, `%
 Join our Discord: example.com/discord
 ```
 
-**AST** (a counter that changes each time):
+**AST** (a counter that ticks up every run):
 
 ```bash
 *( ^(#wins) ? %(#wins *(%(#wins) + 1)) : %(#wins 1) ) $(user) has %(#wins) wins!
 ```
 
-What it does:
+Here is how that command runs:
 
-1. Checks whether `#wins` exists.
-2. If it exists, adds 1 to it. If not, creates it with `1`.
-3. Prints the updated total, such as `Carlos has 3 wins!`.
+1. Checks if `#wins` already exists.
+2. If it does, increments it by 1; otherwise, initializes it to `1`.
+3. Replies with the updated total—for example, `Carlos has 3 wins!`.
 
 <Aside type="note">
-`#wins` is a cache variable. It expires 24 hours after its last change. For a count that must last, use a database variable (`*wins`), which needs Premium or Pro.
+`#wins` lives in cache and expires 24 hours after its most recent update. If you need a counter that sticks around permanently, switch to a database variable (`*wins`), which requires Premium or Pro.
 </Aside>
 
 ## Important: variables are not built in
 
-DomDimaBot does **not** create AST variables for you.
+DomDimaBot does **not** pre-populate AST variables for you.
 
-- You create a variable by writing it: `%(name value)`.
-- Context data comes from **functions** like `$(user)` and `$(twitch.game)`, or from **arguments** like `&p1`.
+- You define a variable by assigning it directly: `%(name value)`.
+- Built-in context comes from **functions** such as `$(user)` and `$(twitch.game)`, or from chat **arguments** like `&p1`.
 
 ```bash
 %(#wins *(%(#wins) + 1)) $(user) now has %(#wins) wins!
@@ -59,60 +59,60 @@ DomDimaBot does **not** create AST variables for you.
 
 ## What AST is for
 
-- save counters and user progress
-- build replies that change
-- run if / else logic
-- work with lists and loops
-- call Twitch, moderation, availability, TTS, roulette, trigger, and EventSub functions
-- schedule delayed AST actions that survive bot restarts
-- chain commands together
+- tracking counters and viewer progress
+- crafting dynamic, personalized replies
+- branching with if / else logic
+- working with lists and loops
+- running Twitch, moderation, availability, TTS, roulette, trigger, and EventSub functions
+- scheduling delayed AST actions that persist across bot restarts
+- chaining commands together
 
 ## Start here
 
-This section is split into smaller guides:
+The AST documentation is organized into four focused references:
 
 1. **[AST Syntax & Data](/commands/advanced/syntax/)**
-   - prefixes and how a message is read
-   - variables and storage
-   - arguments and quotes
-   - escaping
+   - expression prefixes and how replies are parsed
+   - variables and storage tiers
+   - chat arguments and quoted strings
+   - escaping special characters
    - lists, operators, conditionals, and loops
-   - delete, exists checks, command references, and timers
+   - deleting values, existence checks, command references, and timers
 
 2. **[AST Functions Reference](/commands/advanced/functions/)**
-   - user and Twitch functions
+   - user and Twitch data functions
    - moderation, channel, availability, and roulette actions
-   - counters, clips, followage
-   - polls, predictions, EventSub, TTS, triggers, chat send
+   - counters, clips, and followage
+   - polls, predictions, EventSub, TTS, triggers, and chat sending
 
 3. **[AST Execution, Errors & Limits](/commands/advanced/execution/)**
-   - how the parser runs
-   - delayed timer execution and recovery
-   - common errors
+   - step-by-step parser execution
+   - delayed timer execution and restart recovery
+   - common error messages
    - loop and recursion limits
-   - debugging mindset
+   - practical debugging tips
 
 4. **[AST Recipes & Patterns](/commands/advanced/recipes/)**
-   - best practices
-   - initialize-or-increment
-   - guard checks
-   - user selectors
-   - timed actions and prediction results
+   - copy-ready best practices
+   - initialize-or-increment counters
+   - existence guard checks
+   - per-viewer selectors
+   - timed actions and prediction/poll patterns
 
 ## Quick mental model
 
-Think of AST commands as small scripts inside a custom command.
+Picture AST expressions as mini-scripts embedded inside a chat reply:
 
 - `%(...)` = read or write your own variables
-- `%del(...)` = delete a variable or list item
+- `%del(...)` = delete a variable or remove an item from a list
 - `$(...)` = call a function
-- `*(...)` = compute logic, or run a loop
-- `^(...)` = check whether something exists
-- `#(...)` = run another command from this command
+- `*(...)` = evaluate math, conditions, or a loop
+- `^(...)` = check whether a variable or list slot exists
+- `#(...)` = trigger another command after this one
 
 ## Plan-aware features
 
-Some AST features depend on the streamer's plan.
+A few AST limits and storage options scale with the streamer's plan:
 
 | Feature | Free | Premium | Pro |
 |---------|------|---------|-----|
@@ -123,17 +123,17 @@ Some AST features depend on the streamer's plan.
 | Passes per loop | 25 | 50 | 100 |
 
 <Aside type="note">
-Database variable writes require Premium or Pro. Cache values expire 24 hours after each write. See [Variables and storage](/commands/advanced/syntax/#variables-and-storage) for details.
+Saving to database variables requires Premium or Pro, while cache values expire 24 hours after each write. See [Variables and storage](/commands/advanced/syntax/#variables-and-storage) for the full breakdown.
 </Aside>
 
 ## Recommended workflow
 
-1. Start with a plain text response
-2. Add arguments like `&p1`
-3. Add functions like `$(user)` or `$(twitch.game)`
-4. Add variables only when you need state
-5. Add conditionals and loops last
+1. Start with a plain text reply.
+2. Mix in viewer arguments such as `&p1`.
+3. Drop in functions like `$(user)` or `$(twitch.game)`.
+4. Introduce variables only when the command actually needs state.
+5. Layer on conditionals and loops last.
 
 <Aside type="tip">
-Choose access for each command based on the actions you want to expose. For sensitive actions such as bans or role changes, consider restricting it to trusted moderators or the broadcaster.
+Match each command's access level to what it can do. If a command runs sensitive actions like bans or role changes, restrict it to trusted moderators or the broadcaster.
 </Aside>

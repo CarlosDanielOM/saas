@@ -1,48 +1,48 @@
 ---
-title: Personalidad IA
-description: Define cómo habla DomDimaBot en el chat, las reglas que sigue, los habituales que conoce y lo que puede recordar.
+title: Personalidad de IA
+description: Define cómo habla DomDimaBot en tu chat, qué reglas debe respetar, a qué habituales conoce y qué tiene permiso de recordar.
 sidebar:
   order: 6
 ---
 
 import { Steps } from '@astrojs/starlight/components';
 
-Usa **Módulos → Personalidad IA** para decidir cómo responde DomDimaBot en el chat. Es para streamers que quieren que el bot suene como su canal, siga algunas reglas de la casa y reconozca a los espectadores habituales. La página está disponible en todos los planes. Tu plan define cuántas personalidades, reglas y habituales puedes tener. La tabla de **Límites por plan**, más abajo, muestra cada plan.
+En **Módulos → Personalidad de IA** decides cómo suena DomDimaBot en tu chat. Puedes definir su personalidad, marcar reglas de la casa, presentarle a tus espectadores habituales y controlar cómo aprende de tus streams. Todos los planes tienen acceso a esta página; tu plan define cuántas personalidades, reglas y habituales puedes guardar (consulta **Límites por plan** más abajo).
 
-Para ver esta página necesitas el permiso `ai:view`. Para guardar cambios necesitas `ai:manage`. La persona propietaria del canal tiene ambos; las personas administradoras los reciben cuando la propietaria se los concede.
+Para ver la página necesitas `ai:view`, y para guardar cambios necesitas `ai:manage`. El dueño del canal tiene ambos permisos por defecto y puede otorgarlos a sus administradores.
 
-## Configurar la voz del bot
+## Dale voz al bot
 
 <Steps>
 
-1. Abre **Módulos → Personalidad IA** en el panel de tu canal.
-2. En **Activar o desactivar**, activa **Chat IA** para permitir respuestas a menciones directas. Este interruptor no controla los comandos `$(ai)`, que usan una ruta de invocación independiente.
-3. En **Personalidades**, edita la que quieras. Escribe cómo debe hablar el bot en **Cómo habla el bot**. Este texto guía cada respuesta.
-4. Selecciona **Usar en el chat** en esa personalidad. El bot habla como una personalidad a la vez.
-5. Añade **Reglas que siempre sigue** y **Habituales que conoce el bot** si los necesitas.
-6. Selecciona **Guardar cambios** y envía una mención en tu canal para probarlo.
+1. Abre **Módulos → Personalidad de IA** en el panel de tu canal.
+2. En **Activar o desactivar**, prende **Respuestas directas de IA** para que el bot conteste cuando lo mencionen en el chat. (Este interruptor es independiente de los comandos `$(ai)`, que corren por su propia ruta.)
+3. En **Personalidades**, abre la que quieras editar y describe en **Cómo habla el bot** el tono, idioma y estilo que quieres; ese texto guía cada respuesta.
+4. Haz clic en **Usar en el chat** en esa personalidad; el bot solo habla con una personalidad a la vez.
+5. Si quieres, agrega **Reglas que siempre sigue** y **Habituales que conoce el bot**.
+6. Haz clic en **Guardar cambios** y menciona al bot en tu chat para probar cómo contesta.
 
 </Steps>
 
-[![Ajustes de Personalidad IA del canal de ejemplo DemoStreamer](/guides/growth/ai-personality-es.png)](/guides/growth/ai-personality-es.png)
+[![Ajustes de Personalidad de IA del canal de ejemplo DemoStreamer](/guides/growth/ai-personality-es.png)](/guides/growth/ai-personality-es.png)
 
-*Ajustes de ejemplo y datos del canal de muestra.*
+*Ejemplo de configuración de Personalidad de IA con datos de DemoStreamer.*
 
 ## Límites por plan
 
 | Plan | Personalidades | Reglas | Habituales | Mensajes recientes del chat que lee |
 |---|---:|---:|---:|---:|
-| Free | 1 | 3 | 3 | 7 |
+| Gratis | 1 | 3 | 3 | 7 |
 | Premium | 2 | 5 | 10 | 15 |
 | Pro | 3 | Sin límite | Sin límite | 35 |
 
-La cantidad de mensajes recientes limita el contexto que lee el bot. No garantiza que cada mensaje reciba una respuesta.
+El número de mensajes recientes marca cuánto contexto del chat lee el bot al responder; no garantiza que vaya a contestar cada mensaje.
 
-## Qué usa el bot
+## Qué usa el bot en el chat y en resúmenes
 
-Solo la personalidad marcada con **Usar en el chat** define las respuestas. Las reglas y los habituales se aplican a todas las personalidades.
+Solo la personalidad marcada con **Usar en el chat** moldea las respuestas en vivo, mientras que tus reglas y habituales aplican con cualquier personalidad activa.
 
-| Ajuste | Respuestas del chat | Resúmenes de directos |
+| Ajuste | Respuestas del chat | Resúmenes de stream |
 |---|---|---|
 | **Cómo habla el bot** | Sí | Sí |
 | **Detalles de estilo** (modo y tono) | No | Sí |
@@ -50,67 +50,67 @@ Solo la personalidad marcada con **Usar en el chat** define las respuestas. Las 
 | **Reglas que siempre sigue** | Sí | No |
 | **Habituales que conoce el bot** | Sí | No |
 
-Las respuestas del chat también ven el título, el juego y el tiempo en vivo del directo, los nombres de emotes del canal y las memorias relevantes.
+Al contestar en el chat, el bot también ve el título de tu stream, el juego, el tiempo en vivo, los nombres de emotes del canal y las memorias relevantes.
 
 ## Habituales que conoce el bot
 
-Para cada habitual, añade un nombre de usuario de Twitch, **Quién es** (por ejemplo, mod o amigo) y **Qué debe saber el bot**. El bot usa esta información como contexto cuando esa persona escribe. No guardes aquí datos privados o sensibles.
+Para agregar a alguien habitual, escribe su usuario de Twitch, **Quién es** (por ejemplo, mod o amigo del canal) y **Qué debe saber el bot**. El bot usará esos apuntes como contexto cuando esa persona escriba. Evita guardar aquí información privada o sensible.
 
-Un canal nuevo empieza con un habitual de ejemplo y una personalidad predeterminada. Edita o elimina ambos.
+Todo canal nuevo arranca con un habitual de muestra y una personalidad inicial; puedes editarlos o borrarlos cuando quieras.
 
 ## Aprendizaje y memoria
 
-El bot puede aprender del chat y de tus resúmenes de directos. Tú decides qué puede guardar. Revisas lo que propone en la página de [Memorias](/es/memories/).
+DomDimaBot puede aprender del chat y de tus resúmenes de stream. Tú decides qué puede guardar y revisas sus propuestas en [Memorias](/es/memories/).
 
 ### Qué puede recordar
 
 | Control | Predeterminado | Qué permite |
 |---|---|---|
-| **Aprender del chat** | Activado | Controla el aprendizaje de recuerdos a partir del chat y si se aplican las acciones de memoria propuestas por los resúmenes. Si se desactiva, aún se puede generar el resumen y proponer cambios, pero el worker no los aplica. |
-| **Gustos de los espectadores** | Activado | Recuerda preferencias, como juegos favoritos. |
-| **Bromas recurrentes** | Activado | Recuerda chistes que se repiten y referencias compartidas. |
-| **Datos sensibles** | Desactivado | Permite datos personales que comparten los espectadores. Las memorias de riesgo medio y alto necesitan este control activado. |
+| **Aprender del chat** | Activado | Controla el aprendizaje desde el chat y decide si se aplican los cambios de memoria propuestos por los resúmenes de stream. Si lo apagas, el resumen puede generarse y sugerir cambios, pero el worker no los aplica. |
+| **Gustos de los espectadores** | Activado | Guarda preferencias, como juegos favoritos. |
+| **Bromas recurrentes** | Activado | Recuerda chistes internos y referencias compartidas del canal. |
+| **Datos sensibles** | Desactivado | Permite guardar datos personales que compartan espectadores; las memorias de nivel de cuidado medio y alto requieren esta opción encendida. |
 
-Los tres tipos anteriores no están disponibles para el aprendizaje de memorias si **Aprender del chat** está desactivado. Los resúmenes de stream usan sus propios interruptores para decidir si se genera una recapitulación, pero este mismo control de aprendizaje determina si se aplican las acciones de memoria propuestas. Consulta [Resúmenes de Directo](/es/stream-summaries/).
+Si apagas **Aprender del chat**, los tres tipos de memoria anteriores quedan deshabilitados para el aprendizaje. Los resúmenes de stream usan sus propios interruptores para decidir si se redacta una recapitulación, mientras que este control define si las acciones de memoria propuestas llegan a aplicarse. Consulta [Resúmenes de stream](/es/stream-summaries/).
 
 ### Mantenimiento automático
 
-Estos interruptores controlan lo que el bot puede hacer por su cuenta. Los valores predeterminados son los de los canales nuevos.
+Estos interruptores marcan lo que el bot puede hacer por su cuenta (los valores predeterminados corresponden a canales nuevos):
 
 | Control | Predeterminado | Qué hace |
 |---|---|---|
-| **Aprender después de cada directo** | Activado | Escribe sugerencias de memoria al terminar cada directo. También necesita **Resúmenes de streams** activado. |
-| **Saltar la revisión cuando está muy seguro** | Activado | Las memorias de riesgo bajo que alcanzan **Saltar revisión por encima de** se activan sin tu revisión. |
-| **Añadir memorias nuevas** | Activado | Guarda por sí solo las memorias nuevas que encuentra. |
-| **Actualizar memorias** | Activado | Corrige memorias cuyos datos cambiaron. |
-| **Archivar memorias viejas** | Activado | Archiva memorias que dejaron de ser ciertas. Puedes restaurarlas. |
-| **Limpieza semanal** y **Limpieza mensual** | Activado | La semanal corre los lunes a las 00:15 UTC. La mensual corre el día 1 a las 00:30 UTC. |
-| **Eliminar memorias para siempre** | Activado | Borra memorias de forma permanente. No se puede deshacer. Déjalo desactivado salvo que estés seguro. |
+| **Aprender después de cada stream** | Activado | Sugiere memorias al terminar cada stream (también necesita **Resúmenes de stream** encendido). |
+| **Saltar la revisión cuando está muy seguro** | Activado | Activa sin pedirte permiso las memorias de nivel de cuidado bajo que alcancen o superen **Saltar revisión por encima de**. |
+| **Agregar memorias nuevas** | Activado | Guarda por su cuenta las memorias nuevas que detecta. |
+| **Actualizar memorias** | Activado | Corrige memorias existentes cuando cambia un dato. |
+| **Archivar memorias viejas** | Activado | Manda al archivo memorias que ya no son vigentes (puedes restaurarlas). |
+| **Limpieza semanal** y **Limpieza mensual** | Activado | La semanal corre los lunes a las 00:15 UTC; la mensual, el día 1 a las 00:30 UTC. |
+| **Eliminar memorias para siempre** | Activado | Borra memorias de forma permanente y sin marcha atrás; apágalo salvo que estés seguro. |
 
 ### Ajustar los números
 
-Un porcentaje más alto significa que el bot debe estar más seguro antes de actuar.
+Entre más alto sea el porcentaje, más seguro tendrá que estar el bot antes de actuar.
 
 | Ajuste | Predeterminado |
 |---|---|
 | **Saltar revisión por encima de** | 82% |
-| **Añadir memoria por encima de** | 72% |
+| **Agregar memoria por encima de** | 72% |
 | **Actualizar memoria por encima de** | 74% |
 | **Archivar memoria por encima de** | 80% |
 | **Eliminar memoria por encima de** | 88% |
-| Resumir directos de más de (minutos) | 20 |
-| Resumir directos con al menos (mensajes) | 30 |
+| Resumir streams de más de (minutos) | 20 |
+| Resumir streams con al menos (mensajes) | 30 |
 | Máximo de cambios por pasada | 20 |
 | Máximo de eliminaciones por pasada | 5 |
 | Solo eliminar memorias de más de (días) | 30 |
 | Solo eliminar si no se usó en (días) | 21 |
 | Máximo de memorias por revisar | 250 |
-| Máximo de memorias activas | 2.000 |
+| Máximo de memorias activas | 2,000 |
 
 ## Cómo llegan las memorias al chat
 
-Las respuestas del chat usan solo memorias confirmadas y activas que encajan con el mensaje actual y con tu política de memoria. Una memoria sobre un espectador concreto también puede usarse así cuando el mensaje se relaciona con ella y **Gustos de los espectadores** está activado. El bot ve de quién es esa memoria.
+En sus respuestas del chat, el bot solo consulta memorias confirmadas y activas que encajen con el mensaje actual y con tu política de memoria. Las memorias sobre un espectador específico pueden usarse de la misma forma cuando el mensaje viene al caso y **Gustos de los espectadores** está prendido; el bot siempre sabe a quién pertenece cada memoria.
 
-Cuando alguien pregunta qué recuerda el bot, este busca memorias confirmadas sobre una persona nombrada. Devuelve hasta 3 resultados en Free, 5 en Premium u 8 en Pro. Consulta [Memorias](/es/memories/) para ver cómo funcionan la revisión y los estados.
+Si alguien pregunta qué recuerda el bot sobre un usuario del chat, busca memorias confirmadas de esa persona y devuelve hasta 3 resultados en Gratis, 5 en Premium u 8 en Pro. Revisa [Memorias](/es/memories/) para conocer el flujo de revisión y los estados.
 
-Las respuestas de IA pueden variar. Prueba una personalidad en tu canal y ajusta su texto y sus reglas si las respuestas no encajan con tu comunidad. Para filtros del chat y permisos temporales para enlaces, consulta [Moderación del Chat](/es/moderation/).
+Como las respuestas de IA siempre varían un poco, prueba tu personalidad en tu chat y ajusta el texto o las reglas hasta que quede al gusto de tu comunidad. Para filtros del chat y permisos temporales para enlaces, consulta [Moderación del Chat](/es/moderation/).

@@ -1,143 +1,151 @@
 ---
 title: Overlay Studio Alpha
-description: Diseña overlays para tu stream en el navegador, añádelos a OBS como fuente de navegador y conecta alertas, clips, triggers, TTS, encuestas y predicciones.
+description: Arma overlays para OBS desde tu navegador y conecta alertas, TTS, clips, triggers, encuestas, predicciones y widgets personalizados.
 ---
 
-Overlay Studio te permite diseñar uno o varios diseños para OBS. Cada diseño puede mostrar alertas, texto a voz, clips, medios de triggers, encuestas y predicciones de Twitch, texto, imágenes y videos. Overlay Studio está en **Alpha** y está disponible en todos los planes, desde Free. Solo el propietario del canal puede editar los overlays. Inicia sesión con la cuenta de Twitch que es dueña del canal.
+Con Overlay Studio puedes diseñar uno o varios overlays para OBS directo en tu navegador. En un mismo lienzo puedes juntar alertas, texto a voz, clips, archivos de triggers, encuestas y predicciones de Twitch, texto, imágenes y videos. Overlay Studio está en **Alpha** y viene incluido en todos los planes, desde el plan Gratis. Solo el dueño del canal puede editar los overlays, así que inicia sesión con la cuenta de Twitch dueña del canal.
 
 ## Configura un overlay
 
-1. Abre **Módulos → Estudio de overlays**.
-2. Selecciona **Nuevo overlay** o elige uno existente. Escribe un nombre y luego define **Ancho del lienzo** y **Alto del lienzo**. Cada valor puede ir de 100 a 7680 píxeles.
-3. Añade capas desde la paleta. Arrástralas en el lienzo o cambia su posición, tamaño, visibilidad, bloqueo y orden en el editor.
-4. Selecciona **Guardar borrador** mientras trabajas.
-5. Selecciona **Publicar en directo** cuando el overlay esté listo. Usa **Guardar y publicar en vivo** para los diseños de alerta.
-6. Abre **Fuente de navegador y publicación**, selecciona **Copiar URL** y añade la URL a OBS como **Fuente de navegador**. Ajusta el ancho y el alto al tamaño del lienzo que muestra el editor. Mantén la fuente activa.
+1. Abre **Módulos → Overlay Studio**.
+2. Selecciona **Nuevo overlay** (o elige uno que ya tengas), ponle un nombre y define **Ancho del lienzo** y **Alto del lienzo**, entre 100 y 7,680 píxeles cada uno.
+3. Agrega capas desde la paleta. Arrástralas directo en el lienzo o ajusta su posición, tamaño, visibilidad, bloqueo y orden desde el editor.
+4. Dale clic a **Guardar borrador** mientras trabajas para no perder cambios.
+5. Cuando quede listo, selecciona **Publicar en vivo** (o **Guardar y publicar en vivo** si estás editando un diseño de alerta).
+6. Abre **Fuente de navegador y publicación**, selecciona **Copiar URL** y agrega ese enlace en OBS como **Fuente de navegador**. Ponle el mismo ancho y alto que configuraste en el lienzo y mantén la fuente activa mientras transmites.
 
-Cada canal puede tener hasta 25 overlays, 50 diseños de alerta y 60 capas por lienzo. Al cambiar el tamaño del lienzo, cada capa se queda donde estaba. Si una capa queda fuera del borde, el editor muestra una advertencia, y puedes seleccionarla en **Capas** para moverla.
+Cada canal puede tener hasta 25 overlays, 50 diseños de alerta y 60 capas por lienzo. Si cambias el tamaño del lienzo, las capas se quedan en su posición actual; si alguna se sale del borde, el editor te avisa con una advertencia y puedes elegirla en **Capas** para volverla a acomodar.
 
 [![Editor de overlays con el lienzo principal, la capa de texto a voz seleccionada y la barra de publicación.](/guides/alerts/overlay-studio-es.png)](/guides/alerts/overlay-studio-es.png)
 
 *Editor principal de Overlay Studio con una capa de voz seleccionada. Datos de ejemplo de DemoStreamer.*
 
-## Capas que puedes añadir
+## Capas que puedes agregar
 
 | Capa | Qué muestra |
 |---|---|
-| Encuesta | Encuesta de Twitch y totales de votos en vivo |
-| Predicción | Predicción de Twitch, puntos y resultados |
-| Texto a voz | Mensajes hablados y alertas |
-| Alertas de triggers | Medios de triggers. Puedes limitar un widget de trigger a los triggers que elijas |
-| Clips | Clips de los espectadores |
-| Alertas | Un diseño de alerta guardado, en cualquier lugar |
+| Encuesta | Encuesta de Twitch y conteo de votos en vivo |
+| Predicción | Predicción de Twitch, puntos del canal y resultados |
+| Texto a voz | Mensajes leídos en voz alta y alertas |
+| Alertas de triggers | Archivos de triggers; puedes limitar el widget solo a los triggers que elijas |
+| Clips | Clips de tus espectadores |
+| Alertas | Un diseño de alerta guardado, ubicado donde quieras |
 | Imagen, Video | Una imagen fija o un video en bucle |
 | Forma | Un rectángulo o una elipse |
 
-Las encuestas y predicciones muestran datos reales de Twitch solo después de publicar el overlay y activar los eventos de Twitch desde el editor. Mientras tanto, el editor muestra datos de ejemplo.
+Las encuestas y predicciones muestran datos de ejemplo en el editor hasta que publiques el overlay y actives los eventos de Twitch desde ahí; después ya verás los datos reales de Twitch.
 
-Dentro de un diseño de alerta también puedes añadir capas de **Texto**, **Imagen**, **Video**, **Animación** y **Forma**.
+Dentro de un diseño de alerta también puedes agregar capas de **Texto**, **Imagen**, **Video**, **Animación** y **Forma**.
 
 ## Crea diseños de alerta
 
-Un diseño de alerta tiene su propia composición para **Seguimientos**, **Bits**, **Suscripciones** y **Raids**. Cada capa de alerta elige cuáles de esos eventos muestra. Un overlay puede tener varias capas de alerta. Puedes reutilizar un diseño guardado en otros overlays.
+Cada diseño de alerta tiene su propia composición para **Follows**, **Bits**, **Suscripciones** y **Raids**. En el lienzo, cada capa de alerta decide cuáles de esos eventos va a mostrar, así que puedes tener varias capas de alerta en un mismo overlay y reutilizar un mismo diseño guardado en varios overlays.
 
-- Editar un diseño compartido cambia todos los borradores que lo usan. Publica cada overlay para actualizar su versión en vivo.
-- Usa **Guardar como diseño nuevo** para copiar un diseño en lugar de modificarlo.
+- Si editas un diseño compartido, el cambio se refleja en todos los borradores que lo usan; solo publica cada overlay para llevarlo en vivo.
+- Si prefieres crear una versión aparte sin tocar el diseño original, usa **Guardar como diseño nuevo**.
 
-El texto de las alertas usa estos valores:
+En el texto de tus alertas puedes usar estas variables:
 
 | Valor | Muestra |
 |---|---|
 | `$(user)` | Nombre del espectador |
-| `$(cheer.amount)`, `$(cheer.message)` | Cantidad de Bits y mensaje |
-| `$(sub.tier)`, `$(sub.months)`, `$(gifted.user)` | Nivel de la suscripción, meses y destinatario del regalo |
-| `$(gift.count)` | Cantidad de suscripciones en un regalo (por ejemplo, 5); 0 si el evento no es un regalo |
-| `$(raid.channel)`, `$(raid.viewers)` | Canal que hace el raid y número de espectadores |
+| `$(cheer.amount)`, `$(cheer.message)` | Cantidad de Bits y mensaje del cheer |
+| `$(sub.tier)`, `$(sub.months)`, `$(gifted.user)` | Nivel de la suscripción, meses y quien recibe el regalo |
+| `$(gift.count)` | Cantidad de suscripciones regaladas (por ejemplo, 5), o 0 cuando no es regalo |
+| `$(raid.channel)`, `$(raid.viewers)` | Canal que hace el raid y cantidad de espectadores |
 
-Para Bits, usa `$(cheer.amount)`. `$(amount)` no funciona. El texto de la alerta puede dar formato a los valores (por ejemplo `upper` o `title`). No puede ejecutar comandos ni cambiar el estado.
+Para Bits, usa siempre `$(cheer.amount)`: `$(amount)` no funciona. El texto de la alerta acepta formatos como `upper` o `title`, pero no puede ejecutar comandos ni cambiar estados.
 
 ### Alertas predeterminadas
 
-La primera vez que abres Overlay Studio, tu overlay comienza con las alertas predeterminadas editables de Dima para nuevos seguidores, Bits, suscripciones, suscripciones regaladas y raids. Cada una tiene una tarjeta animada con una insignia, el nombre del espectador y un sonido; las de Bits, regalos y raids también muestran la cantidad. El texto usa el idioma inglés o español configurado en DomDimaBot.
+La primera vez que abres Overlay Studio, tu overlay ya trae las alertas predeterminadas de Dima listas para editar: follows, Bits, subs, subs regaladas y raids. Cada una incluye una tarjeta animada con insignia, el nombre del espectador y un sonido; las de Bits, regalos y raids también muestran la cantidad. El texto toma automáticamente el idioma inglés o español que tengas configurado en DomDimaBot.
 
-Las imágenes y los sonidos predeterminados vienen de la biblioteca de Dima. No usan tu almacenamiento ni aparecen en tu Biblioteca de recursos. Al seleccionar una imagen predeterminada, sus ajustes dicen: “De la biblioteca de Dima: no usa tu almacenamiento. Elige tu propia imagen para cambiarla.” Para cambiarlos, elige tu propia imagen con **Explorar biblioteca de recursos** o tu propio archivo de sonido.
+Las imágenes y sonidos predeterminados salen de la biblioteca de Dima, así que no consumen tu almacenamiento ni aparecen en tu Biblioteca de recursos. Si seleccionas una imagen predeterminada, verás el aviso: “De la biblioteca de Dima: no usa tu almacenamiento. Elige tu propia imagen para cambiarla.” Cuando quieras personalizarlas, cambia la imagen con **Explorar biblioteca de recursos** o elige tu propio archivo de sonido.
 
 ### Diseños por Bits
 
-En la pestaña **Bits**, tus [reglas de Bits](/es/chat-events/#reglas-de-bits) deciden qué diseño se reproduce. Son las mismas reglas que en Eventos de Chat.
+En la pestaña **Bits**, tus [reglas de Bits](/es/chat-events/#reglas-de-bits) son las que deciden qué diseño se reproduce. Son exactamente las mismas reglas que administras en Eventos de chat.
 
-- **Diseño predeterminado** se reproduce en cheers que no coinciden con ninguna regla y en reglas sin diseño propio.
-- Selecciona **Darle su propio diseño** en una regla para empezar un diseño a partir del predeterminado y edítalo en el lienzo. **Usar el diseño predeterminado** lo quita.
-- **Nueva regla** crea una regla (también aparece en Eventos de Chat) y le da su propio diseño de inmediato.
-- Una regla con la alerta del overlay apagada no reproduce alerta. Selecciona **Activar alerta** para cambiarlo.
-- Escribe una **Cantidad de ejemplo** para ver qué diseño reproduciría un cheer.
+- **Diseño predeterminado** se reproduce en los cheers que no coinciden con ninguna regla y en las reglas que no tienen diseño propio.
+- Selecciona **Darle su propio diseño** en cualquier regla para arrancar desde el diseño predeterminado y editarlo en el lienzo, o elige **Usar el diseño predeterminado** para quitarlo.
+- **Nueva regla** crea la regla directo desde aquí (también aparece en Eventos de chat) y le asigna su propio diseño de inmediato.
+- Si una regla tiene apagada su alerta del overlay, no sonará ni aparecerá nada; selecciona **Activar alerta** para encenderla.
+- Escribe una **Cantidad de ejemplo** para comprobar qué diseño se reproduciría con cierto monto de Bits.
 
-Los cambios en las reglas (cantidades, activada o apagada, alerta) se guardan y se aplican al instante, incluso en overlays publicados. Los diseños forman parte del diseño de alertas: guarda y publica el overlay para actualizarlos en OBS.
+Los cambios en las reglas (montos, activar/desactivar, alerta) se guardan y aplican al instante, incluso en overlays publicados. En cambio, los diseños visuales forman parte del diseño de alertas, así que guarda y publica el overlay para actualizarlos en OBS.
 
-Las suscripciones y los raids usan variantes: añade una para un nivel de suscripción o un tamaño mínimo de raid. Se reproduce la primera variante activa que coincida.
+Las suscripciones y los raids usan variantes en lugar de reglas: agrega una variante para cierto nivel de suscripción o un mínimo de espectadores en el raid, y se reproducirá la primera variante activa que coincida.
 
-En la pestaña **Suscripciones**, elige **Suscripciones regaladas (cualquier nivel)** en **Nivel de suscripción** para crear un diseño de regalos. Un regalo reproduce la primera variante activa de suscripciones regaladas; si no hay ninguna, usa las variantes de nivel o la alerta de suscripción como antes. El diseño predeterminado incluye **Suscripciones regaladas**. Para probarlo, elige **Suscripciones regaladas (cualquier nivel)** en **Nivel de prueba**; la cantidad de ejemplo es el número de suscripciones regaladas.
+En la pestaña **Suscripciones**, elige **Suscripciones regaladas (cualquier nivel)** en **Nivel de suscripción** para crear un diseño exclusivo de regalos. Cuando alguien regale subs, se reproducirá la primera variante activa de suscripciones regaladas; si no tienes ninguna, usará las variantes por nivel o la alerta normal de suscripción. El diseño predeterminado ya incluye **Suscripciones regaladas**. Para probarlo, elige **Suscripciones regaladas (cualquier nivel)** en **Nivel de prueba**, donde la cantidad de ejemplo representa cuántas subs se regalaron.
 
 ### Sonidos de alerta
 
-Selecciona **Agregar sonido** en **Sonidos** para añadir hasta 10 sonidos de la Biblioteca de recursos. Cada archivo MP3, WAV u Ogg puede durar hasta 10 minutos y pesar hasta 50 MB. Ajusta el volumen, retardo, entrada gradual, salida gradual y **Se detiene en (s)** de cada sonido. **Cambiar sonido** conserva sus tiempos al elegir otro archivo. Cada sonido se reproduce una vez y se detiene al terminar la alerta o el archivo, o en el momento elegido. Si el retardo supera la duración de la alerta, no suena; pon el volumen en 0 % para silenciarlo.
+En **Sonidos**, selecciona **Agregar sonido** para sumar hasta 10 archivos de audio desde tu Biblioteca de recursos. Puedes usar archivos MP3, WAV u Ogg de hasta 10 minutos y 50 MB cada uno.
+
+Para cada sonido puedes configurar volumen, retardo, entrada gradual, salida gradual y **Se detiene en (s)**. Si usas **Cambiar sonido**, reemplazas el archivo sin perder los tiempos que ya ajustaste. Cada sonido suena una sola vez y se detiene al terminar la alerta, al acabarse el audio o al llegar al tiempo de corte elegido. Si el retardo es más largo que la alerta, no sonará; para silenciarlo, pon el volumen en 0%.
 
 ### Línea de tiempo de la alerta
 
-Cada objeto y sonido tiene una fila en la **Línea de tiempo**. Arrastra el control izquierdo para definir su inicio y el derecho para definir su final. Deja el control derecho en el borde para que dure hasta que termine la alerta. Para usar valores exactos, ajusta **Retraso inicial (segundos)** y **Termina en (segundos)** en **Tiempos y velocidad** del objeto, o los campos de tiempo del sonido. Selecciona **Reproducir línea de tiempo** o mueve **Posición de vista previa (segundos)** para ver el resultado.
+Cada objeto y cada sonido aparece como una fila en la **Línea de tiempo**. Arrastra el control izquierdo para elegir cuándo empieza y el derecho para elegir cuándo termina; deja el control derecho pegado al borde final si quieres que dure toda la alerta.
+
+Si prefieres números exactos, ajusta **Retraso inicial (segundos)** y **Termina en (segundos)** en **Tiempos y velocidad** del objeto, o en los campos de tiempo del sonido. Usa **Reproducir línea de tiempo** o mueve **Posición de vista previa (segundos)** para revisar cómo queda.
 
 ## Imágenes y videos
 
-Selecciona **Explorar biblioteca de recursos** en una capa de imagen o video para elegir un recurso de diseño. También puedes escribir una **URL multimedia (HTTPS)**. Los videos de las capas globales se repiten sin sonido. En un diseño de alerta, activa **Reproducir su sonido** y ajusta el volumen, o usa **Repetir en bucle**. Sin bucle, el video se reproduce una vez desde su inicio y se queda en su último cuadro. Por defecto, se repite sin sonido. Consulta [Biblioteca multimedia](/es/media-library/#recursos-para-diseños) para ver los tipos de archivo y los límites de almacenamiento.
+En una capa de imagen o video, selecciona **Explorar biblioteca de recursos** para elegir un archivo de diseño o pega una **URL multimedia (HTTPS)**.
 
-El enlace del overlay es privado, pero todo lo que aparece en el stream lo ven los espectadores.
+Los videos en capas globales siempre se repiten en bucle sin sonido. Dentro de un diseño de alerta también se repiten sin sonido por defecto, pero puedes activar **Reproducir su sonido** con su propio volumen o encender y apagar **Repetir en bucle**. Con el bucle desactivado, el video se reproduce una vez desde su inicio y se queda fijo en el último cuadro. Consulta [Biblioteca multimedia](/es/media-library/#recursos-para-diseños) para ver los formatos admitidos y límites de espacio.
+
+Recuerda que el enlace del overlay es privado, pero todo lo que muestres en pantalla lo verán tus espectadores en el stream.
 
 ## Diseños de triggers
 
-Dale a un trigger una composición como una alerta con imágenes, GIF, videos, texto, formas, animaciones y hasta 10 sonidos. Ajusta el inicio y el final de cada objeto y sonido en la línea de tiempo. Un diseño puede durar hasta 120 segundos.
+Con los diseños de triggers puedes armar una composición tipo alerta para cualquier trigger usando imágenes, GIF, videos, texto, formas, animaciones y hasta 10 sonidos. Ajusta el inicio y final de cada elemento en la línea de tiempo, con una duración máxima de 120 segundos.
 
-1. En **Módulos → Triggers**, selecciona **Crear diseño** o **Editar diseño** para abrir el editor en pantalla completa. También puedes seleccionar un cuadro de trigger en Overlay Studio y usar **Diseños de triggers** en sus ajustes.
-2. Un diseño nuevo empieza con el archivo del trigger: un video se reproduce una vez con sonido, una imagen aparece durante 5 segundos y un archivo de audio se convierte en sonido. Si falta el archivo, el diseño empieza vacío.
-3. Elige o sube archivos en el selector de la biblioteca de triggers. Estos archivos son independientes de la Biblioteca de recursos usada para diseños de alerta.
-4. Selecciona **Guardar diseño**. Queda en vivo en la próxima reproducción; no hace falta publicar. Para volver al archivo normal, selecciona **Quitar diseño** en **Ajustes del diseño**.
+1. En **Módulos → Triggers**, selecciona **Crear diseño** (o **Editar diseño**) para abrir el editor en pantalla completa. También puedes elegir una capa de trigger en Overlay Studio y abrir **Diseños de triggers** en su configuración.
+2. Todo diseño nuevo arranca con el archivo que ya tiene el trigger: si es video se reproduce una vez con sonido, si es imagen aparece 5 segundos y si es audio entra como sonido. Si el trigger no tiene archivo, el diseño inicia vacío.
+3. Elige o sube archivos desde el selector de la biblioteca de triggers, que es independiente de la Biblioteca de recursos de los diseños de alerta.
+4. Selecciona **Guardar diseño**. Queda listo en vivo para la siguiente vez que se active, sin necesidad de publicar el overlay. Si quieres volver al archivo sencillo de antes, abre **Ajustes del diseño** y selecciona **Quitar diseño**.
 
-El **Volumen** del trigger es el volumen general de su diseño. Los diseños se reproducen en overlays de Overlay Studio; el enlace anterior del overlay de triggers reproduce el archivo normal. Si un overlay que ya estaba abierto en OBS todavía no muestra un diseño, actualiza una vez esa fuente de navegador.
+El **Volumen** del trigger controla el volumen general de todo su diseño. Estos diseños solo se reproducen en overlays de Overlay Studio; el enlace antiguo del overlay de triggers sigue reproduciendo el archivo normal. Si ya tenías abierto el overlay en OBS antes de guardar un diseño y todavía no aparece, actualiza esa fuente de navegador una vez.
 
-En el texto del diseño, añade `$(user)` para mostrar quién activó el trigger, como la persona que escribió el comando o quien canjeó la recompensa. Si nadie lo activó, por ejemplo en un temporizador, muestra “Viewer”. Las vistas previas del editor y las pruebas de Studio usan un nombre de ejemplo. El resto del texto aparece tal como lo escribiste.
+En el texto del diseño puedes incluir `$(user)` para mostrar quién disparó el trigger (por ejemplo, quien escribió el comando o canjeó una recompensa). Si nadie lo disparó directamente, como ocurre con un temporizador, muestra “Viewer”. Las vistas previas del editor y las pruebas de Studio usan un nombre de ejemplo; cualquier otro texto aparece tal cual lo escribiste.
 
 ## Widgets personalizados
 
-Importa un widget de StreamElements para añadirlo como capa, ajustar sus opciones y probarlo en Studio o en OBS. Consulta la guía para [usar widgets personalizados](/es/custom-widgets/) o [crear widgets con el SDK de Dima](/es/building-custom-widgets-dima-sdk/).
+Puedes importar widgets de StreamElements como capas, configurar sus opciones y probarlos en Studio o en OBS. Revisa la guía de [widgets personalizados](/es/custom-widgets/) para usarlos en tu canal, o [cómo crear widgets con el SDK de Dima](/es/building-custom-widgets-dima-sdk/) si quieres programar los tuyos.
 
 ## Publica y usa OBS
 
-- **Guardar borrador** guarda tus cambios, pero no cambia OBS.
-- **Publicar en directo** actualiza las fuentes conectadas. Cada fuente recibe la nueva versión y conserva su reproducción pendiente.
-- Al publicar se guarda una copia del overlay y de los diseños de alerta que usa. Los cambios posteriores del borrador no aparecen hasta que publiques de nuevo.
-- Un evento que ya se está reproduciendo conserva el diseño con el que empezó.
+- **Guardar borrador** guarda tus avances en el editor sin tocar lo que está saliendo en OBS.
+- **Publicar en vivo** manda la actualización a todas las fuentes conectadas en OBS, que cargan la versión nueva sin perder los eventos pendientes en cola.
+- Cada publicación toma una foto fija del overlay y de los diseños de alerta que utiliza, así que los cambios futuros en tu borrador no se verán en OBS hasta que vuelvas a publicar.
+- Si un evento ya se está reproduciendo, termina con el diseño con el que empezó.
 
-El enlace del overlay es privado y de solo lectura. Trátalo como una contraseña. **Reemplazar URL del overlay** crea un enlace nuevo, y el anterior deja de funcionar de inmediato. Actualiza tus fuentes de OBS después. La página del overlay no envía referente.
+El enlace del overlay es privado y de solo lectura: trátalo como una contraseña. Si seleccionas **Reemplazar URL del overlay**, se genera un enlace nuevo y el anterior deja de servir al instante, así que actualiza tus fuentes en OBS en cuanto lo hagas. La página del overlay no envía encabezado de referente.
 
 ### Prueba en OBS
 
-Usa la vista previa de **Pruébalo** para revisar el diseño y las alertas de ejemplo sin enviar nada a OBS. Para probar triggers, usa **Trigger para probar (aquí y en OBS)** para elegir uno o **Cualquier trigger**. Para una prueba real, publica primero. Después elige un evento en **Probar en OBS** y selecciona **Probar esta overlay en OBS**. Confirmas antes de que algo se reproduzca en el directo. La prueba necesita al menos una fuente publicada conectada.
+Usa **Pruébalo** para revisar tu acomodo y disparar alertas de ejemplo dentro del editor sin mandar nada a OBS. Para probar triggers, elige uno en **Trigger para probar (aquí y en OBS)** o selecciona **Cualquier trigger**.
+
+Cuando quieras hacer una prueba real en OBS, primero publica el overlay. Luego elige un evento en **Probar en OBS**, haz clic en **Probar este overlay en OBS** y confirma el aviso antes de que salga en el stream. Necesitas tener al menos una fuente publicada conectada.
 
 ## Colas y reproducción
 
-- **Esperar entre sí** es una opción para cada tipo de evento. Los eventos seleccionados comparten una cola y se reproducen uno a la vez. Los demás pueden reproducirse a la vez, pero las alertas que usan la misma capa de alerta esperan a que quede libre.
-- Una fuente conectada recibe los eventos nuevos mientras sigue conectada.
-- Una recarga o una desconexión breve recupera la reproducción pendiente en unos 2 minutos. Si una fuente sigue desconectada más tiempo, su reproducción pendiente se descarta, y los eventos de ese periodo no se reproducen cuando vuelve.
-- Cada fuente conserva hasta 200 eventos pendientes durante 30 minutos. Cada canal conserva hasta 512 MB de medios generados. Primero se eliminan los eventos más antiguos.
-- Añadir una fuente de Overlay Studio **no** apaga las fuentes de navegador antiguas de TTS, clips o triggers. Si ambas funcionan, los espectadores escucharán los eventos dos veces. Deja activa una sola ruta.
+- **Esperar entre sí** se configura por tipo de evento. Los tipos activados comparten una misma cola y salen uno tras otro; los demás pueden reproducirse al mismo tiempo, aunque las alertas que comparten una misma capa de alerta siempre esperan a que quede libre.
+- Mientras una fuente de OBS siga conectada, recibe todos los eventos nuevos en tiempo real.
+- Si recargas la fuente o se desconecta brevemente, recupera los eventos pendientes dentro de un margen de unos 2 minutos. Si dura desconectada más tiempo, la cola pendiente se descarta y lo que pasó en ese lapso no se reproduce al volver.
+- Cada fuente guarda hasta 200 eventos pendientes durante 30 minutos y cada canal conserva hasta 512 MB de medios generados; al llenarse, se eliminan primero los más antiguos.
+- Agregar una fuente de Overlay Studio **no** apaga tus fuentes de navegador antiguas de TTS, clips o triggers. Si dejas ambas activas, tus espectadores escucharán todo doble: deja encendida solo una.
 
 ## Solución de problemas
 
-- **No puedes abrir el editor:** Inicia sesión como propietario del canal. Solo el propietario puede editar los overlays. Los overlays publicados siguen funcionando tras cambiar de plan, siempre que la cuenta de Twitch vinculada exista.
-- **Un cambio no aparece en OBS:** Selecciona **Guardar borrador**, luego **Publicar en directo** y después actualiza la fuente de navegador.
-- **La fuente de OBS dejó de funcionar tras reemplazar la URL:** Usa la URL nueva. El enlace anterior ya no funciona.
-- **Una alerta o una capa multimedia no suena:** Comprueba que la fuente esté conectada, que la capa esté visible, que el evento esté seleccionado en esa alerta y que el evento no esté esperando detrás de otro evento en cola.
-- **No puedes seleccionar o borrar un recurso:** Revisa el tipo y el tamaño del archivo, el almacenamiento de tu plan y si un diseño guardado o un overlay publicado todavía lo usa.
+- **No puedes abrir el editor:** Inicia sesión con la cuenta dueña del canal, ya que solo el dueño puede editar overlays. Los overlays publicados siguen funcionando aunque cambies de plan, mientras la cuenta de Twitch vinculada siga existiendo.
+- **Un cambio no aparece en OBS:** Haz clic en **Guardar borrador**, luego en **Publicar en vivo** y recarga la fuente de navegador en OBS.
+- **La fuente de OBS dejó de funcionar tras reemplazar la URL:** Pega la URL nueva en OBS; el enlace anterior queda desactivado de inmediato.
+- **Una alerta o una capa multimedia no suena:** Revisa que la fuente esté conectada, que la capa esté visible, que el evento esté marcado en esa capa de alerta y que no esté esperando su turno en la cola.
+- **No puedes seleccionar o borrar un recurso:** Verifica el formato y tamaño del archivo, el espacio disponible en tu plan y si algún diseño guardado o overlay publicado todavía lo está usando.
 
 ## Todavía no disponible
 
-Overlay Studio Alpha no tiene una forma de vaciar la cola desde el texto de una alerta. Las capas de alerta eligen eventos, no triggers. Solo los widgets de trigger se pueden limitar a los triggers que elijas.
+Por ahora, Overlay Studio Alpha no tiene una forma de vaciar la cola desde el texto de una alerta. Además, las capas de alerta filtran por tipo de evento, no por triggers individuales: solo los widgets de trigger se pueden limitar a triggers específicos.

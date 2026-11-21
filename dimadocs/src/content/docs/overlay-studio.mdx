@@ -1,20 +1,20 @@
 ---
 title: Overlay Studio Alpha
-description: Design stream overlays in your browser, add them to OBS as a Browser Source, and connect alerts, clips, triggers, TTS, polls, and predictions.
+description: Build OBS stream overlays in your browser with alerts, TTS, clips, triggers, Twitch polls, predictions, and custom widgets.
 ---
 
-Overlay Studio lets you design one or more layouts for OBS. Each layout can show alerts, text-to-speech, clips, trigger media, Twitch polls and predictions, text, images, and videos. Overlay Studio is in **Alpha** and is available on every plan, starting with Free. Only the channel owner can edit overlays. Sign in as the Twitch account that owns the channel.
+Overlay Studio lets you put together one or more OBS layouts right in your browser. A single canvas can combine alerts, text-to-speech, clips, trigger media, Twitch polls and predictions, text, images, and videos. Overlay Studio is currently in **Alpha** and is included on every plan, starting with Free. Editing is restricted to the channel owner, so sign in with the Twitch account that owns the channel.
 
 ## Set up an overlay
 
-1. Open **Modules → Overlay studio**.
-2. Select **New overlay** or pick an existing one. Enter a name, then set **Canvas width** and **Canvas height**. Each can be 100 to 7,680 pixels.
-3. Add layers from the palette. Drag them on the canvas, or change their position, size, visibility, lock, and order in the editor.
-4. Select **Save draft** while you work.
-5. Select **Publish live** when the overlay is ready. Use **Save & publish live** for alert designs.
-6. Open **Browser source & publishing**, select **Copy URL**, and add the URL to OBS as a **Browser Source**. Set the width and height to the canvas size shown in the editor. Keep the source active.
+1. Go to **Modules → Overlay studio**.
+2. Click **New overlay** (or open an existing one), give it a name, and set **Canvas width** and **Canvas height** between 100 and 7,680 pixels each.
+3. Add layers from the palette. Drag them directly on the canvas, or fine-tune their position, size, visibility, lock state, and stacking order in the editor.
+4. Click **Save draft** as you work so you don't lose progress.
+5. When everything looks right, click **Publish live** (or **Save & publish live** when editing an alert design).
+6. Open **Browser source & publishing**, click **Copy URL**, and add that link to OBS as a **Browser Source** using the exact canvas width and height from the editor. Leave the source active while you stream.
 
-Each channel can have up to 25 overlays, 50 alert designs, and 60 layers per canvas. Changing the canvas size keeps every layer where it is. If a layer now sits past the edge, the editor shows a warning, and you can select it under **Layers** to move it.
+Each channel can store up to 25 overlays, 50 alert designs, and 60 layers per canvas. Resizing a canvas leaves every layer at its current coordinates—if a layer ends up outside the visible frame, the editor flags a warning so you can select it under **Layers** and bring it back into view.
 
 [![Overlay editor with the main canvas, selected speech layer and publish bar.](/guides/alerts/overlay-studio-en.png)](/guides/alerts/overlay-studio-en.png)
 
@@ -24,120 +24,128 @@ Each channel can have up to 25 overlays, 50 alert designs, and 60 layers per can
 
 | Layer | What it shows |
 |---|---|
-| Poll | Twitch poll and live vote totals |
-| Prediction | Twitch prediction, points, and results |
+| Poll | Live Twitch poll and vote totals |
+| Prediction | Twitch prediction, channel points, and outcomes |
 | Text to speech | Spoken messages and alerts |
-| Trigger alerts | Trigger media. You can limit a trigger widget to chosen triggers |
+| Trigger alerts | Trigger media, optionally restricted to specific triggers |
 | Clips | Viewer clips |
-| Alerts | A saved alert design, placed anywhere |
-| Image, Video | A permanent image or looping video |
+| Alerts | Any saved alert design, placed wherever you want |
+| Image, Video | A static image or a looping video |
 | Shape | A rectangle or ellipse |
 
-Polls and predictions show real Twitch data only after you publish the overlay and activate Twitch events from the editor. Until then, the editor shows sample data.
+Poll and prediction layers display sample data in the editor until you publish the overlay and activate Twitch events from the editor, after which they show real Twitch data.
 
-Inside an alert design you can also add **Text**, **Image**, **Video**, **Animation**, and **Shape** layers.
+When you're working inside an alert design, you can also add **Text**, **Image**, **Video**, **Animation**, and **Shape** layers.
 
 ## Build alert designs
 
-An alert design has its own layout for **Follows**, **Bits**, **Subscriptions**, and **Raids**. An alert layer picks which of those events it shows. An overlay can have several alert layers. You can reuse a saved design in other overlays.
+Each alert design holds separate layouts for **Follows**, **Bits**, **Subscriptions**, and **Raids**. Every alert layer on your canvas chooses which of those events it will display, so you can place several alert layers on one overlay and reuse the same saved design across multiple overlays.
 
-- Editing a shared design changes every draft that uses it. Publish each overlay to update its live version.
-- Use **Save as a new design** to copy a design instead of changing it.
+- Updating a shared design updates every draft that references it—remember to publish each affected overlay to push those changes live.
+- If you want to branch off without modifying the original, use **Save as a new design** to make a copy.
 
-Alert text uses these values:
+You can use these placeholders inside alert text:
 
 | Value | Shows |
 |---|---|
 | `$(user)` | Viewer name |
-| `$(cheer.amount)`, `$(cheer.message)` | Bits amount and message |
-| `$(sub.tier)`, `$(sub.months)`, `$(gifted.user)` | Subscription tier, months, and gift recipient |
-| `$(gift.count)` | Number of subs in a gift (for example, 5); 0 for events that aren't gifts |
-| `$(raid.channel)`, `$(raid.viewers)` | Raiding channel and viewer count |
+| `$(cheer.amount)`, `$(cheer.message)` | Bits amount and cheer message |
+| `$(sub.tier)`, `$(sub.months)`, `$(gifted.user)` | Subscription tier, months subscribed, and gift recipient |
+| `$(gift.count)` | Number of subs in a gift (for example, 5), or 0 for non-gift events |
+| `$(raid.channel)`, `$(raid.viewers)` | Raiding channel name and incoming viewer count |
 
-For Bits, use `$(cheer.amount)`. `$(amount)` does not work. Alert text can format values (for example `upper` or `title`). It cannot run commands or change state.
+For Bits alerts, always use `$(cheer.amount)`—`$(amount)` does not work. Alert text supports formatting helpers such as `upper` or `title`, but it cannot run chat commands or change state.
 
 ### Default alerts
 
-When you first open Overlay Studio, your overlay starts with Dima's editable default alerts for follows, Bits, subs, gifted subs, and raids. Each has an animated card with a badge, the viewer's name, and a sound; Bits, gifts, and raids also show their amount. The text uses the English or Spanish language set in DomDimaBot.
+The first time you open Overlay Studio, your overlay comes pre-loaded with Dima's editable default alerts for follows, Bits, subs, gifted subs, and raids. Each alert features an animated card with a badge, the viewer's name, and a sound, with Bits, gift subs, and raids also displaying their amount. The default copy automatically uses the English or Spanish language configured in DomDimaBot.
 
-The default pictures and sounds come from the Dima library. They don't use your storage or appear in your Asset Library. When you select a default picture, its settings say: “From the Dima library: it doesn't use your storage. Pick your own picture to replace it.” To replace them, choose your own picture with **Browse Asset Library**, or your own sound file.
+Default graphics and sounds live in the Dima library, so they don't count against your storage quota or clutter your Asset Library. Selecting a default picture shows: “From the Dima library: it doesn't use your storage. Pick your own picture to replace it.” Whenever you want to customize them, swap in your own artwork via **Browse Asset Library** or upload your own sound file.
 
 ### Bits looks
 
-On the **Bits** tab, your [Bits rules](/chat-events/#bits-rules) decide which look plays. They're the same rules as in Chat events.
+On the **Bits** tab, your [Bits rules](/chat-events/#bits-rules) decide which alert look plays. They're the exact same rules you manage in Chat events.
 
-- **Default look** plays for cheers that match no rule, and for rules without their own look.
-- Select **Give it its own look** on a rule to start a look from the default one, then edit it on the canvas. **Use the default look** removes it.
-- **New rule** creates a rule (it shows in Chat events too) and gives it its own look right away.
-- A rule with its overlay alert off plays no alert. Select **Turn alert on** to change that.
-- Type a **Sample amount** to see which look a cheer would play.
+- **Default look** plays whenever a cheer doesn't match a rule, or when a matching rule has no custom look of its own.
+- Click **Give it its own look** on any rule to clone the default look and customize it on the canvas, or click **Use the default look** to revert it.
+- Click **New rule** to create a rule right here (it also appears in Chat events) and immediately give it its own look.
+- Rules with their overlay alert turned off stay silent—click **Turn alert on** to enable playback.
+- Enter a **Sample amount** to check which look a given cheer size will trigger.
 
-Rule changes (amounts, on/off, alert) save and apply right away, even to published overlays. Looks are part of the design: save and publish the overlay to update them in OBS.
+Edits to the rules themselves (amounts, on/off toggles, and alert state) save and take effect right away, even on already-published overlays. Because the visual looks belong to the alert design, save and publish the overlay for visual changes to show up in OBS.
 
-Subscriptions and raids use variants instead: add one for a subscription tier or a minimum raid size. The first matching variant that's on plays.
+Subscriptions and raids work with variants instead: add variants for a specific subscription tier or a minimum raid viewer count, and the first enabled variant that matches will play.
 
-On the **Subscriptions** tab, choose **Gifted subs (any tier)** under **Subscription tier** for a gifted-subs look. A gift plays the first enabled gifted-subs variant; if there isn't one, it uses the tier variants or the sub alert as before. The default design includes **Gifted subs**. To try it, choose **Gifted subs (any tier)** under **Sample subscription tier**; the sample amount is the number of subs gifted.
+On the **Subscriptions** tab, pick **Gifted subs (any tier)** under **Subscription tier** to design a dedicated look for gift subs. When a gift comes in, Overlay Studio plays the first enabled gifted-subs variant; if none exists, it falls back to your tier variants or standard sub alert. The default design already includes **Gifted subs**. To preview it, pick **Gifted subs (any tier)** under **Sample subscription tier**, where the sample amount represents how many subs were gifted.
 
 ### Alert sounds
 
-Select **Add sound** under **Sounds** to add up to 10 sounds from the Asset Library. Each MP3, WAV, or Ogg file can be up to 10 minutes and 50 MB. Set each sound's volume, delay, fade in, fade out, and **Stops at (s)**. **Change sound** keeps its timing when you pick another file. Each sound plays once and stops when the alert or file ends, or at the chosen stop time. A delay longer than the alert is silent; set volume to 0% to mute it.
+Under **Sounds**, click **Add sound** to attach up to 10 audio files from your Asset Library. Supported formats are MP3, WAV, and Ogg, up to 10 minutes and 50 MB per file.
+
+For each sound, you can dial in volume, delay, fade in, fade out, and **Stops at (s)**. Choosing **Change sound** swaps the audio file while keeping your timing settings intact. Every sound plays once and stops when the alert finishes, when the audio track ends, or at your chosen stop time. Setting a delay longer than the alert duration silences the sound, and setting volume to 0% mutes it.
 
 ### Alert timeline
 
-Each object and sound has a row in **Alert timeline**. Drag the left grip to set its start and the right grip to set its end. Leave the right grip at the edge to keep it until the alert ends. For exact values, use **Start delay (seconds)** and **Ends at (seconds)** under the object's **Timing & speed**, or the sound's timing fields. Select **Play timeline** or move **Preview position (seconds)** to preview the result.
+Every visual element and sound has its own track in **Alert timeline**. Drag the left grip to control when it starts and the right grip to control when it ends—leave the right grip parked at the end edge to keep it active for the full alert.
+
+If you prefer exact numbers, enter **Start delay (seconds)** and **Ends at (seconds)** inside the object's **Timing & speed** section or the sound's timing fields. Click **Play timeline** or drag **Preview position (seconds)** to scrub through the result.
 
 ## Images and videos
 
-Select **Browse Asset Library** on an image or video layer to pick a design asset. You can also enter an HTTPS **Media URL**. Videos on global layers loop without sound. In an alert design, turn on **Play its sound** and adjust its volume, or use **Loop**. With **Loop** off, the video plays once from its start time and stays on its last frame. By default, it loops muted. See [Media Library](/media-library/#design-assets) for file types and storage limits.
+On an image or video layer, click **Browse Asset Library** to pick a design asset, or paste an HTTPS **Media URL**.
 
-The overlay link is private, but anything shown on stream is visible to viewers.
+Global video layers always loop muted. Inside an alert design, videos loop muted by default too, but you can turn on **Play its sound** with its own volume control or toggle **Loop**. When **Loop** is off, the video plays once from its start time and holds on its last frame. For supported file types and storage limits, see [Media Library](/media-library/#design-assets).
+
+Keep in mind that while your overlay link is private, anything rendered on stream is visible to your viewers.
 
 ## Trigger looks
 
-Give a trigger its own alert-style composition with pictures, GIFs, videos, text, shapes, animations, and up to 10 sounds. Set each object's and sound's start and end on the timeline. A look can last up to 120 seconds.
+Trigger looks let you turn any trigger into a full alert-style composition with images, GIFs, videos, text, shapes, animations, and up to 10 sounds. You can time each object and sound on the timeline, up to 120 seconds total.
 
-1. On **Modules → Triggers**, select **Design look** or **Edit look** to open the full-screen editor. Or select a trigger box in Overlay Studio and use **Trigger looks** in its settings.
-2. A new look starts with the trigger's file: a video plays once with sound, a picture shows for 5 seconds, and an audio file becomes a sound. If the file is missing, the look starts empty.
-3. Pick or upload files in the trigger media library picker. These files are separate from the Asset Library used for alert designs.
-4. Select **Save look**. It is live on the next play; no publishing is needed. To return to the plain file, select **Remove look** in **Look settings**.
+1. In **Modules → Triggers**, click **Design look** (or **Edit look**) to launch the full-screen editor. You can also select a trigger layer in Overlay Studio and open **Trigger looks** from its settings.
+2. New looks start from the trigger's existing media file: videos play once with sound, pictures display for 5 seconds, and audio files are added as sounds. If the trigger has no file, the look starts blank.
+3. Choose or upload assets from the trigger media library picker—this library is separate from the Asset Library used by alert designs.
+4. Click **Save look**. Changes go live on the very next play with no publishing step required. To go back to playing just the plain file, open **Look settings** and click **Remove look**.
 
-The trigger's **Volume** is the master volume for its look. Looks play in Overlay Studio overlays; the older trigger overlay link plays the plain file. If an overlay that was already open in OBS does not show a look yet, refresh that browser source once.
+The trigger's **Volume** acts as the master volume for its entire look. Looks only play in Overlay Studio overlays; the older standalone trigger overlay link continues to play the plain file. If an overlay was already open in OBS before you saved a look and doesn't show it yet, refresh that browser source once.
 
-In look text, add `$(user)` to show who fired the trigger, such as the chatter running a command or the viewer redeeming a reward. If nobody fired it, such as for a timer, it shows “Viewer”. Editor previews and Studio tests use a sample name. Other text appears as written.
+You can place `$(user)` in look text to display whoever fired the trigger—such as the chatter who ran a command or the viewer who redeemed a channel-point reward. When nobody triggered it directly (like a timer), it renders as “Viewer”. Editor previews and Studio tests fill in a sample name, while all other text displays exactly as written.
 
 ## Custom widgets
 
-Import a StreamElements widget to add it as a layer, adjust its settings, and test it in Studio or OBS. See [Custom widgets](/custom-widgets/) for the streamer guide, or [Building widgets (Dima SDK)](/building-custom-widgets-dima-sdk/) to create your own.
+You can import StreamElements widgets into Overlay Studio as layers, customize their settings, and test them in Studio or OBS. Head to [Custom widgets](/custom-widgets/) for the streamer setup guide, or [Building widgets (Dima SDK)](/building-custom-widgets-dima-sdk/) if you want to build your own.
 
 ## Publish and OBS
 
-- **Save draft** saves your changes but does not change OBS.
-- **Publish live** updates connected sources. Each source gets the new version and keeps its pending playback.
-- Publishing saves a snapshot of the overlay and the alert designs it uses. Later draft changes do not appear until you publish again.
-- An event that is already playing keeps the layout it started with.
+- **Save draft** stores your work in the editor without affecting what's live in OBS.
+- **Publish live** pushes the update to connected OBS sources, which pick up the new version while keeping any queued playback intact.
+- Publishing takes a snapshot of the overlay and every alert design it uses, so future draft edits stay hidden from OBS until you publish again.
+- Any event already mid-playback finishes using the layout it started with.
 
-The overlay URL is a private, read-only link. Treat it like a password. **Replace overlay URL** creates a new link, and the old link stops working right away. Update your OBS sources afterwards. The overlay page sends no referrer.
+Your overlay URL is a private, read-only link—treat it like a password. Clicking **Replace overlay URL** generates a fresh link and immediately revokes the old one, so remember to update your OBS sources right after. The overlay page sends no referrer header.
 
 ### Test in OBS
 
-Use the preview under **Try it** to check layout and sample alerts without sending anything to OBS. For trigger tests, use **Trigger to test (here and in OBS)** to choose a trigger or **Any trigger**. For a real test, publish first. Then choose an event under **Test in OBS** and select **Test this overlay in OBS**. You confirm before anything plays on stream. The test needs at least one connected, published source.
+Use **Try it** to preview your layout and trigger sample alerts inside the editor without sending anything to OBS. When testing triggers, use **Trigger to test (here and in OBS)** to pick a specific trigger or **Any trigger**.
+
+When you're ready for a live check in OBS, publish your overlay first. Pick an event under **Test in OBS**, click **Test this overlay in OBS**, and confirm the prompt before anything plays on stream. Live tests require at least one connected, published browser source.
 
 ## Queues and playback
 
-- **Wait for each other** is a setting for each event type. Selected events share one queue and play one at a time. Other events can play concurrently, but alerts using the same alert layer wait for that layer to become free.
-- A connected source gets new events while it stays connected.
-- A refresh or a brief disconnect recovers pending playback within about 2 minutes. If a source stays offline longer than that, its pending playback is dropped, and events from that time are not played when it returns.
-- Each source keeps up to 200 pending events for 30 minutes. A channel keeps up to 512 MB of generated media. Older events are removed first.
-- Adding an Overlay Studio source does **not** turn off older TTS, clip, or trigger browser sources. If both run, viewers will hear events twice. Keep only one path active.
+- **Wait for each other** is configurable per event type. Checked event types share a single queue and play back-to-back, one at a time. Unchecked types can overlap, though alerts sharing the same alert layer still wait for that layer to finish.
+- Connected OBS sources receive new events automatically as long as they stay online.
+- If a source refreshes or drops briefly, it recovers pending playback within about 2 minutes. Staying disconnected longer drops the pending queue, and events from that gap won't replay when the source reconnects.
+- Each source holds up to 200 pending events for 30 minutes, and each channel stores up to 512 MB of generated media—oldest events are pruned first when limits are reached.
+- Adding an Overlay Studio browser source does **not** disable your older TTS, clip, or trigger browser sources. Running both at the same time plays events twice for viewers, so keep only one active.
 
 ## Troubleshooting
 
-- **You cannot open the editor:** Sign in as the channel owner. Only the owner can edit overlays. Published overlays keep working after plan changes as long as the linked Twitch account exists.
-- **A change is missing in OBS:** Select **Save draft**, then **Publish live**, then refresh the browser source.
-- **OBS stopped after you replaced the URL:** Use the new URL. The old link no longer works.
-- **An alert or media layer is silent:** Check that the source is connected, the layer is visible, the event is selected for that alert, and the event is not waiting behind another queued event.
-- **An asset cannot be selected or deleted:** Check the file type, the file size, your plan's storage, and whether a saved design or published overlay still uses it.
+- **You cannot open the editor:** Make sure you're signed in as the channel owner—only the owner can edit overlays. Published overlays continue working across plan changes as long as the linked Twitch account still exists.
+- **A change is missing in OBS:** Click **Save draft**, then **Publish live**, and refresh the OBS browser source.
+- **OBS stopped after you replaced the URL:** Paste the newly generated URL into OBS, since the old link stops working immediately.
+- **An alert or media layer is silent:** Verify that the OBS source is connected, the layer is visible, the right event is enabled on that alert layer, and the event isn't waiting behind something else in the queue.
+- **An asset cannot be selected or deleted:** Check the file format, file size, your plan's remaining storage, and whether any saved alert design or published overlay still references it.
 
 ## Not yet available
 
-Overlay Studio Alpha does not have a way to clear the queue from an alert text value. Alert layers choose events, not triggers. Only trigger widgets can be limited to chosen triggers.
+Overlay Studio Alpha doesn't yet support clearing the playback queue from an alert text value. Alert layers filter by event type rather than individual triggers—only trigger widgets can be scoped to specific triggers.

@@ -1,80 +1,80 @@
 ---
-title: Resúmenes de Directo
-description: Consulta las métricas de cada stream, su recapitulación con IA y lo que el bot aprendió de él.
+title: Resúmenes de stream
+description: Consulta las métricas de tus streams pasados, su recapitulación escrita con IA y las memorias que DomDimaBot propuso o guardó de cada uno.
 sidebar:
   order: 8
 ---
 
 import { Steps } from '@astrojs/starlight/components';
 
-Después de que termina un stream, DomDimaBot puede escribir una recapitulación corta y guardar lo que aprendió como memorias. **Módulos → Resúmenes de Directo** muestra tus streams anteriores con sus números, la recapitulación y los cambios de memoria hechos a partir de cada uno. Está disponible en todos los planes.
+Cuando terminas un stream, DomDimaBot puede redactar una recapitulación corta y convertir los momentos clave en memorias del canal. En **Módulos → Resúmenes de stream** verás tu historial de transmisiones con sus métricas, el resumen y cada cambio de memoria generado. Está disponible en todos los planes.
 
-Para ver la lista necesitas el permiso `summaries:view`. Para aprobar o cambiar las memorias que propone necesitas `memories:manage`.
+Para consultar la lista necesitas `summaries:view`, y para aprobar o editar las memorias propuestas necesitas `memories:manage`.
 
-## Activar los resúmenes
+## Activa los resúmenes de stream
 
 <Steps>
 
-1. Abre **Módulos → Personalidad IA**.
-2. En **Activar o desactivar**, activa **Resumenes de stream**.
-3. En **Mantenimiento automático**, activa **Aprender después de cada directo**. Los dos interruptores deben estar activados.
-4. Mantén activado **Aprender del chat** si quieres que los resúmenes apliquen los cambios de memoria propuestos. Si lo desactivas, el resumen todavía puede generarse, pero el worker omite todas las acciones de memoria propuestas. Revisa los cambios en [Memorias](/es/memories/).
-5. Selecciona **Guardar cambios**.
-6. Cuando termine tu próximo stream, abre **Módulos → Resúmenes de Directo**. La primera recapitulación suele aparecer unos minutos después de que termine el stream.
+1. Ve a **Módulos → Personalidad de IA**.
+2. En **Activar o desactivar**, prende **Resúmenes de stream**.
+3. En **Mantenimiento automático**, prende **Aprender después de cada stream**; ambos interruptores tienen que estar activos.
+4. Deja activado **Aprender del chat** si quieres que se apliquen los cambios de memoria propuestos. Si lo apagas, el resumen puede generarse igual, pero el worker no aplica ninguna acción de memoria. Puedes revisar todo en [Memorias](/es/memories/).
+5. Haz clic en **Guardar cambios**.
+6. Al cerrar tu próximo stream, abre **Módulos → Resúmenes de stream**: tu primera recapitulación suele aparecer unos minutos después de que termine el stream.
 
 </Steps>
 
-El interruptor **Chat IA activado** controla solo las respuestas del chat. No activa ni desactiva los resúmenes.
+El interruptor **Respuestas directas de IA** solo controla las respuestas en el chat y no afecta si los resúmenes se generan o no.
 
-## Cuándo se escribe una recapitulación
+## Cuándo califica un stream para resumen
 
-Solo se escribe una recapitulación para un stream lo bastante largo y activo. Por defecto, un stream necesita al menos **20 minutos** y **30 mensajes** en el chat. Si no llega a cualquiera de los dos mínimos, muestra **Demasiado corto** y no genera recapitulación ni cambios de memoria.
+DomDimaBot omite pruebas rápidas y streams casi sin chat. Por defecto, hace falta al menos **20 minutos** al aire y **30 mensajes** en el chat; si no alcanza cualquiera de los dos mínimos, aparece como **Demasiado corto** y no genera resumen ni cambios de memoria.
 
-Puedes cambiar ambos mínimos en **Ajustar los números** de [Personalidad IA](/es/ai-personality/).
+Puedes cambiar ambos mínimos en **Ajustar los números** dentro de [Personalidad de IA](/es/ai-personality/).
 
-Las limpiezas semanales y mensuales también aparecen en la lista cuando esos interruptores están activados, con los nombres **Limpieza semanal de memorias** o **Limpieza mensual de memorias**.
+Cuando tienes prendidas las limpiezas programadas, esas corridas también salen en esta lista como **Limpieza semanal de memorias** o **Limpieza mensual de memorias**.
 
-## Leer un stream
+## Revisa un resumen
 
-Selecciona un stream de la lista. Los detalles muestran:
+Haz clic en cualquier stream de la lista para abrir su detalle:
 
-- **Duración**, **Media de espectadores** y **Pico**.
+- **Duración**, **Promedio de espectadores** y **Pico**.
 - **Follows**, **Subs**, **Bits** y **Propinas**.
-- **Qué pasó**: el título, la recapitulación y los momentos destacados.
-- **Qué aprendió el bot**: cada cambio de memoria, con el **Por qué:** y la evidencia del chat (**Del chat**) en la que se basa.
+- **Qué pasó**: titular, recapitulación y momentos destacados.
+- **Qué aprendió el bot**: cada propuesta de memoria con su **Por qué:** y los fragmentos del chat (**Del chat**) que la respaldan.
 
-Cada cambio de memoria muestra un resultado:
+Cada cambio de memoria indica su resultado:
 
-[![Detalle de Resúmenes de Directo del canal de ejemplo DemoStreamer](/guides/growth/stream-summaries-es.png)](/guides/growth/stream-summaries-es.png)
+[![Detalle de Resúmenes de stream del canal de ejemplo DemoStreamer](/guides/growth/stream-summaries-es.png)](/guides/growth/stream-summaries-es.png)
 
-*Recapitulación y actividad de memoria de ejemplo del canal de muestra.*
+*Ejemplo de recapitulación y actividad de memorias del canal de muestra DemoStreamer.*
 
-| Resultado | Significado |
+| Resultado | Qué pasó |
 |---|---|
-| **Guardada** | Se creó, actualizó, archivó o eliminó la memoria. |
-| **No se pudo guardar** | El cambio falló. |
+| **Guardada** | La memoria se creó, actualizó, archivó o eliminó. |
+| **No se pudo guardar** | Falló al aplicar ese cambio de memoria. |
 | **No guardada: el aprendizaje está apagado** | **Aprender del chat** está desactivado. |
-| **No guardada: el bot no estaba lo bastante seguro** | La confianza fue menor que el umbral de esa acción. |
-| **No guardada: el guardado automático está apagado para esto** | El interruptor automático correspondiente está desactivado. |
-| **No guardada: se alcanzó el límite por stream** | El stream llegó al máximo de cambios. |
-| **Se mantiene: aún se usa** | Se omitió una eliminación porque la memoria se usó o actualizó hace poco. |
+| **No guardada: el bot no estaba lo bastante seguro** | La confianza quedó debajo del umbral configurado para esa acción. |
+| **No guardada: el guardado automático está apagado para esto** | El interruptor de mantenimiento automático correspondiente está apagado. |
+| **No guardada: se alcanzó el límite por stream** | El stream llegó al tope máximo de cambios por pasada. |
+| **Se mantiene: aún se usa** | Se saltó la eliminación porque la memoria se usó o actualizó hace poco. |
 
-## Estado del stream
+## Estados del stream
 
-| Etiqueta | Significado |
+| Etiqueta | Qué significa |
 |---|---|
-| **Escribiendo…** | La recapitulación no ha terminado. Vuelve en unos minutos. |
-| **N memorias guardadas** | Se guardó al menos un cambio de memoria. No tienen que guardarse todas las propuestas. |
-| **Nada nuevo que recordar** | El bot terminó y no encontró nada que valiera la pena guardar. |
-| **Demasiado corto** | El stream no llegó al mínimo de duración o de mensajes del chat. |
-| **Sin cambios necesarios** | Una limpieza no encontró nada que cambiar. |
-| **No se pudo terminar** | El procesamiento falló. El próximo stream se resumirá con normalidad. |
+| **Escribiendo…** | El resumen todavía se está generando; vuelve a revisar en unos minutos. |
+| **N memorias guardadas** | Se aplicó al menos un cambio de memoria (no tienen que guardarse todas las propuestas). |
+| **Nada nuevo que recordar** | El bot terminó y no encontró nada nuevo que valiera la pena guardar. |
+| **Demasiado corto** | El stream no llegó al mínimo de duración o de mensajes en el chat. |
+| **Sin cambios necesarios** | Corrió una limpieza programada y no hubo nada que modificar. |
+| **No se pudo terminar** | El proceso falló; tu siguiente stream se resumirá con normalidad. |
 
-## Límites
+## Límites y consideraciones
 
-- La recapitulación y las sugerencias de memoria las genera un modelo de IA a partir de una muestra del chat y de los datos del stream. Pueden omitir eventos, interpretar mal el contexto o contener errores. Úsalas para ayudarte a revisar, no como transcripción completa.
-- El procesamiento puede demorarse o fallar si los datos o el proveedor de IA no están disponibles.
-- Si tu cuenta de Twitch está activa y tiene un correo registrado, el bot envía la recapitulación por correo cuando el resumen termina bien.
-- Generar resúmenes cuenta para el uso de IA de tu canal. Consulta [Planes](/es/plans/) para ver las asignaciones.
+- Tanto la recapitulación como las sugerencias de memoria salen de un modelo de IA que analiza una muestra del chat y las métricas del stream. Pueden pasar por alto eventos, malinterpretar bromas o tener errores: úsalos como apoyo de revisión, no como una transcripción exacta.
+- El proceso puede tardar más o fallar si faltan datos del stream o si el proveedor de IA no está disponible en ese momento.
+- Si tu cuenta de Twitch está activa y tiene un correo registrado, DomDimaBot te envía el resumen por correo cada vez que se genera bien.
+- Generar resúmenes consume uso de IA de tu canal; revisa [Planes](/es/plans/) para ver tus asignaciones.
 
-Para ver las asignaciones de cada plan, consulta [Planes](/es/plans/). Para revisar memorias y los controles de aprendizaje, consulta [Memorias](/es/memories/) y [Personalidad IA](/es/ai-personality/).
+Consulta [Planes](/es/plans/) para conocer los límites de cada plan, y entra a [Memorias](/es/memories/) o [Personalidad de IA](/es/ai-personality/) para afinar lo que aprende el bot.

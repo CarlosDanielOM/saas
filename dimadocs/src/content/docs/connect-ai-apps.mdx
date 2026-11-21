@@ -1,27 +1,27 @@
 ---
 title: Connect AI apps to Dima
-description: Connect an AI app to a channel and understand its access, limits, and credit use.
+description: Link an external AI app to your channel over MCP and review its permissions, safety guardrails, and AI credit costs.
 ---
 
-Connect an AI app to Dima using MCP to let it read or manage a channel. This is available on all plans. To use an assistant with the public documentation alone, see [Create commands with an AI assistant](/ai-assistants/).
+By connecting an AI app to Dima over MCP, you let it inspect or manage your channel directly—available on every plan. If you only want an AI assistant to read the public docs and draft commands for you, see [Create commands with an AI assistant](/ai-assistants/).
 
 ## Connect an app
 
-1. In your AI app, add a custom connector or remote MCP server over HTTP using this URL:
+1. Inside your AI app, add a custom connector or remote HTTP MCP server pointing to:
 
    ```text
    https://mcp.domdimabot.com/mcp
    ```
 
-2. The app opens a Dima sign-in page in your browser. Check the app name, whether it says **Recognized app** or **Unverified app**, the site after **Published by**, and the address after **After you choose, you return to**.
-3. Choose your own channel or a channel whose owner gave you **AI apps (MCP)** access in **Settings → Team**. Full access alone is not enough. Review what the app can do and the notice that tool calls use that channel's AI credits.
-4. Only continue if you started this connection yourself. Choose **Allow connection** or **Deny**.
+2. Your browser will open a Dima sign-in and consent screen. Verify the app name, whether it is labeled **Recognized app** or **Unverified app**, the domain listed under **Published by**, and the redirect address under **After you choose, you return to**.
+3. Pick your own channel—or another channel where the owner explicitly enabled **AI apps (MCP)** for you under **Settings → Team** (standard full access isn't enough). Check the requested permissions and the note explaining that tool calls spend that channel's AI credits.
+4. Proceed only if you initiated this connection yourself, then select **Allow connection** or **Deny**.
 
-Dima recognizes Claude (claude.ai, Desktop, and mobile), Claude Code, ChatGPT, Codex CLI, VS Code, Zed, goose, and Cursor. Other apps can still connect but appear as unverified.
+Dima automatically recognizes Claude (claude.ai, Desktop, and mobile), Claude Code, ChatGPT, Codex CLI, VS Code, Zed, goose, and Cursor. Other MCP clients can still connect, though they will display as unverified.
 
 ### Claude Code
 
-In a terminal, add the server, then use `/mcp` in Claude Code to sign in:
+Register the MCP server from your terminal, then run `/mcp` inside Claude Code to sign in:
 
 ```bash
 claude mcp add --transport http dima https://mcp.domdimabot.com/mcp
@@ -29,7 +29,7 @@ claude mcp add --transport http dima https://mcp.domdimabot.com/mcp
 
 ### VS Code
 
-Add this server to your VS Code `mcp.json`:
+Add Dima to your VS Code `mcp.json` configuration:
 
 ```json
 {
@@ -44,31 +44,31 @@ Add this server to your VS Code `mcp.json`:
 
 ## Permissions and capabilities
 
-The sign-in page describes these permissions:
+The consent screen breaks access into two scopes:
 
-- **See the channel's commands, timers, settings, chat and stream stats:** read only.
-- **Change commands, timers and settings:** every change can be undone in Dima.
+- **See the channel's commands, timers, settings, chat and stream stats:** read-only access.
+- **Change commands, timers and settings:** write access, with every change undoable in Dima.
 
-An app connected by an admin can only do what that admin is permitted to do. The AI can read the channel overview, commands, timers, settings, recent chat, stream stats, referral codes, and recent changes. It can search and read the Dima docs. It can create, edit, and delete commands; edit and delete timers; create and edit goals; and manage roulettes and their items, Bits rules, and chat events. A repeating message is a command with **repeat every N minutes**.
+If an admin connects an app, the app inherits only the permissions that admin actually holds. Connected apps can read your channel overview, commands, timers, settings, recent chat, stream stats, referral codes, and recent changes, as well as search and read the Dima docs. On the write side, they can create, edit, and delete commands; edit and delete timers; create and edit goals; and manage roulettes (and their items), Bits rules, and chat events. Repeating messages are simply commands configured with **repeat every N minutes**.
 
-In this version, it cannot delete goals or perform stream actions such as testing alerts, changing the stream title or category, or managing polls, predictions, or channel point rewards. It cannot change AI personality, moderation settings, or follow defense.
+Right now, connected apps cannot delete goals or trigger live stream actions—such as testing alerts, updating the stream title or category, or managing polls, predictions, or channel point rewards. They also cannot modify AI personality, moderation settings, or follow defense.
 
 ## Changes and safety
 
-Changes apply immediately, without an approval card. Every change can be undone: ask the AI to use `undo_change`, or undo it on the website in the assistant's **Changes** list. The AI can only undo changes it made itself.
+Edits take effect right away without an extra approval prompt. Every edit can be rolled back: ask your AI app to run `undo_change`, or revert it yourself on the website under the assistant's **Changes** list. Keep in mind an AI app can only undo edits it made itself.
 
-Commands and messages written by the AI can use only safe functions, such as names, random values, counters, text helpers, and read-only Twitch information. Set up functions that moderate, change the stream, speak with TTS, play Triggers or overlays, use AI, schedule, or run other commands on the website. The AI also cannot change items whose stored text could act on your stream until you fix them on the website. The AI treats chat messages as untrusted data.
+Any commands or messages written by an AI app are restricted to safe functions—like usernames, random picks, counters, text helpers, and read-only Twitch info. Whenever you need functions that moderate chat, alter your stream, speak via TTS, fire Triggers or overlays, call AI, schedule tasks, or invoke other commands, configure those directly on the website. Likewise, an AI app cannot edit existing items whose saved text could trigger live stream actions until you adjust them on the website. All Twitch chat messages are treated by the AI as untrusted input.
 
 ## AI credits
 
-Most calls that read channel data or change something cost **1 AI credit** from the connected channel. For example, checking your plan, listing commands, and creating one costs 3 credits. Searching and reading docs, undoing a change, and checking the channel’s AI credit balance are free. Checking the balance requires permission to view billing. Failed or refused calls cost nothing.
+Most tool calls that read channel data or make edits cost **1 AI credit** from the connected channel's balance—for instance, checking your plan, listing commands, and creating a new command takes 3 credits total. Searching or reading docs, undoing a change, and checking the channel's AI credit balance are all free (checking the balance requires billing view permission). Any call that fails or is refused costs nothing.
 
-When the channel runs out of AI credits, paid calls that read channel data or make changes stop until credits are added; checking the balance remains free. See [Plans and credits](/plans/).
+If your channel runs out of AI credits, paid calls that read channel data or apply edits pause until you add more credits, while balance checks stay free. See [Plans and credits](/plans/) for details.
 
 ## Manage connections
 
-DomDimaBot keeps a short record of each tool call (which tool, which app, whether it worked and the credits it used) for 90 days to help with support; it does not keep what the app sent or got back.
+For support purposes, DomDimaBot retains a brief log of each tool call for 90 days—recording which tool ran, which app called it, whether it succeeded, and how many credits it spent—without storing what the app sent or received.
 
-Open [Connected apps](https://domdimabot.com/oauth/connections) to see apps grouped by app and channel. You can disconnect one connection or the whole app from a channel.
+Visit [Connected apps](https://domdimabot.com/oauth/connections) to review connections grouped by app and channel, where you can revoke either a single connection or an entire app for a channel.
 
-If you connected an app to a channel you manage as an admin, it stops working on its next call if the owner removes **AI apps (MCP)** access, even if you keep website access, or if your admin access is removed. Deleting your Dima account disconnects everything.
+If you linked an app to a channel you help admin, it will stop working on its next call if the owner revokes your **AI apps (MCP)** permission (even if your website access stays active) or removes your admin role. Deleting your Dima account disconnects every linked app.

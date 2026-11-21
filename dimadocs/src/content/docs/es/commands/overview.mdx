@@ -1,22 +1,22 @@
 ---
 title: Comandos personalizados
-description: Crea, edita y elimina tus propios comandos de chat, palabras clave y mensajes que se repiten, con niveles de acceso y tiempos de espera.
+description: "Crea, edita y elimina tus propios comandos de chat, palabras clave y mensajes repetitivos con niveles de acceso y tiempos de espera a tu medida."
 sidebar:
   order: 2
 ---
 
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Los comandos personalizados son respuestas que escribes tú. Cuando alguien escribe `!discord`, el bot responde con tu enlace. Los moderadores pueden crearlos desde el chat o desde el dashboard.
+Los comandos personalizados te dejan definir tus propias respuestas para el chat—por ejemplo, mandar tu enlace cuando alguien escribe `!discord`. Tanto tú como tus moderadores pueden crearlos desde el chat o desde el panel.
 
-Para los comandos reservados que ofrece el bot, como `!poll`, consulta [Comandos integrados](/es/commands/built-in/). `!so` es un comando personalizado predeterminado que puedes editar: cambia su respuesta, tiempo de espera o ajuste **Quién puede usarlo** con `!ec` o desde el dashboard. El acceso guardado del comando decide quién puede ejecutarlo, incluso si la respuesta contiene funciones restringidas para el chat de IA.
+Si buscas herramientas listas que ya trae el bot, como `!poll`, revisa [Comandos integrados](/es/commands/built-in/). `!so` viene como un comando personalizado predeterminado que puedes editar: ajusta su respuesta, tiempo de espera o la opción **Quién puede usarlo** con `!ec` o en el panel. El acceso guardado del comando determina quién puede ejecutarlo, incluso si su respuesta usa funciones restringidas en el chat de IA.
 
 ## Crear un comando
 
 <Tabs>
 <TabItem label="Por chat">
 
-Escribe `!cc`, luego el nombre (sin `!`) y después la respuesta:
+Escribe `!cc`, seguido del nombre del comando (sin `!`) y su respuesta:
 
 ```
 !cc <nombre> <respuesta>
@@ -36,8 +36,8 @@ Escribe `!cc`, luego el nombre (sin `!`) y después la respuesta:
 
 | Opción | Qué define | Predeterminado |
 |--------|------------|----------------|
-| `-cd=` | Segundos que deben esperar los espectadores entre usos. Mínimo: Gratis `5`, Premium `3`, Pro `1`. `0` se permite en un solo comando editable por canal. | `10` |
-| `-ul=` | Quién puede usarlo. Usa un número del `1` al `10` o un nombre de la tabla. | `1` (todos) |
+| `-cd=` | Segundos de espera entre usos. Mínimos por plan: Gratis `5`, Premium `3`, Pro `1`. Se permite `0` en un solo comando editable por canal. | `10` |
+| `-ul=` | Nivel de acceso. Escribe un número del `1` al `10` o un nombre en minúsculas de la tabla de abajo. | `1` (todos) |
 
 | Número | Nombre | Quién |
 |--------|--------|-------|
@@ -52,23 +52,23 @@ Escribe `!cc`, luego el nombre (sin `!`) y después la respuesta:
 | `9` | `admin` | Admins o más |
 | `10` | `broadcaster` | Solo tú (`streamer` también funciona) |
 
-`-ul=7` y `-ul=mod` significan lo mismo. Pon las opciones antes del nombre; los nombres como `mod` van en minúsculas. Las respuestas creadas en chat pueden tener hasta 450 caracteres.
+`-ul=7` y `-ul=mod` significan exactamente lo mismo. Coloca siempre las opciones antes del nombre del comando y escribe niveles como `mod` en minúsculas. Las respuestas creadas por chat pueden tener hasta 450 caracteres.
 
-Mensajes del chat que puedes ver (el bot los muestra en inglés):
+Mensajes que puede devolverte el bot en el chat (aparecen en inglés):
 
-- `Command already exists`: el nombre ya está en uso, incluido el comando predeterminado `so`. Usa `!ec so <nueva respuesta>` para editarlo en vez de crear un duplicado con `!cc`.
-- `Command cooldown must be 0 or at least N seconds`: el valor de `-cd=` está por debajo del mínimo de tu plan.
-- `User level X is invalid`: el valor de `-ul=` no está en la tabla.
+- `Command already exists`: ese nombre ya existe, incluido el comando predeterminado `so`. Usa `!ec so <nueva respuesta>` para editarlo en lugar de duplicarlo con `!cc`.
+- `Command cooldown must be 0 or at least N seconds`: el valor de `-cd=` es menor al mínimo de tu plan.
+- `User level X is invalid`: el valor de `-ul=` no corresponde a ningún nivel de la tabla.
 
 </TabItem>
-<TabItem label="En el dashboard">
+<TabItem label="En el panel">
 
 1. Abre **Comandos** en la barra de navegación.
-2. Pulsa **Nuevo comando**. Usa **Nueva palabra clave** para palabras que deben activar una respuesta sin `!`.
-3. Completa **Nombre** (la palabra después de `!`) y **Respuesta**.
-4. Define **Espera entre usos** y **Quién puede usarlo**.
-5. Opcional: activa **Repetir este comando con un temporizador** y elige los minutos.
-6. Pulsa **Crear**.
+2. Haz clic en **Nuevo comando** (o en **Nueva palabra clave** si quieres que responda a una palabra sin `!`).
+3. Llena **Nombre** (la palabra después de `!`) y **Respuesta**.
+4. Configura **Espera entre usos** y **Quién puede usarlo**.
+5. Opcional: activa **Repetir este comando con un temporizador** y elige cada cuántos minutos se publica.
+6. Haz clic en **Crear**.
 
 [![El diálogo de nuevo comando en el panel Comandos de DemoStreamer](/guides/commands/comandos-create-dark.png)](/guides/commands/comandos-create-dark.png)
 
@@ -79,35 +79,35 @@ Mensajes del chat que puedes ver (el bot los muestra en inglés):
 
 ## Editar, desactivar o eliminar un comando
 
-- **Editar una respuesta de texto:** `!ec <nombre> <nueva respuesta>`. Edita las respuestas creadas con bloques desde el dashboard.
-- **Cambiar solo el tiempo de espera o el acceso:** `!ec -cd=<segundos> <nombre>` o `!ec -ul=<nivel> <nombre>`. Deja fuera la respuesta para conservarla. Pon las opciones antes del nombre.
-- **Eliminar:** `!dc <nombre>`. Los comandos integrados reservados no se pueden eliminar; las plantillas predeterminadas editables sí.
-- **Activar o desactivar:** `!enable <nombre>` o `!disable <nombre>`. El nombre funciona con o sin `!`.
+- **Editar una respuesta de texto:** Usa `!ec <nombre> <nueva respuesta>`. Las respuestas armadas con bloques se editan desde el panel.
+- **Cambiar solo el tiempo de espera o el acceso:** Usa `!ec -cd=<segundos> <nombre>` o `!ec -ul=<nivel> <nombre>`, poniendo las opciones antes del nombre y dejando fuera la respuesta para conservarla.
+- **Eliminar:** Usa `!dc <nombre>`. Los comandos integrados reservados no se pueden eliminar, pero las plantillas predeterminadas editables sí.
+- **Activar o desactivar:** Usa `!enable <nombre>` o `!disable <nombre>` (el `!` inicial es opcional).
 
-Solo puedes editar o eliminar un comando si tu nivel de acceso es igual o superior al que requiere. Los comandos con reglas de etiquetas o de cuentas solo pueden gestionarlos los moderadores desde el chat, y ahí no se puede usar `-ul=`. Cambia esas reglas desde el dashboard.
+Solo puedes editar o eliminar un comando si tu nivel de acceso es igual o mayor al que pide ese comando. Los comandos que usan reglas de etiquetas o cuentas solo pueden administrarlos moderadores en el chat, y ahí no funciona `-ul=`; cambia esas reglas directamente en el panel.
 
-El dashboard también ofrece un editor de **Bloques** para respuestas personalizadas. Puedes probarlo en Gratis; guardar cambios de bloques requiere Premium o Pro. Si cambias al plan Gratis, los bloques existentes quedan en modo de lectura.
+El panel también incluye un editor visual de **Bloques** para respuestas personalizadas. Puedes probarlo en Gratis, pero guardar cambios en bloques requiere Premium o Pro; si después bajas al plan Gratis, tus bloques existentes quedan en modo de solo lectura.
 
 ## Tiempos de espera y acceso
 
-- **El tiempo de espera es compartido por todo el canal.** Después de que un espectador usa un comando, nadie puede volver a usarlo hasta que termine la espera.
-- **Mínimos por plan:** Gratis `5` segundos, Premium `3`, Pro `1`. El formulario del dashboard acepta hasta 60 segundos.
-- **Espera de 0 segundos:** un comando editable por canal puede usar `0`. Los canales nuevos ya asignan ese espacio a `!s`, así que otro comando no puede usar `0` hasta que cambies `!s`.
-- **Quién puede usarlo:** elige un método por comando. **Nivel de usuario** usa un nivel, como Suscriptores o Moderadores. **Etiquetas y cuentas** permite o excluye grupos y agrega cuentas específicas de Twitch. Los dos métodos no se combinan.
+- **El tiempo de espera es compartido por todo el canal.** Cuando un espectador usa un comando, nadie más puede activarlo hasta que termine la espera.
+- **Mínimos por plan:** Gratis `5` segundos, Premium `3` y Pro `1`. El formulario del panel permite hasta 60 segundos.
+- **Espera de 0 segundos:** Cada canal tiene un espacio de `0` segundos para un comando editable. En canales nuevos ese espacio ya lo ocupa `!s`, así que otro comando no podrá usar `0` hasta que modifiques `!s`.
+- **Quién puede usarlo:** Elige un método por comando: **Nivel de usuario** (un nivel único, como Suscriptores o Moderadores) o **Etiquetas y cuentas** (permite o excluye grupos y agrega cuentas puntuales de Twitch). No se pueden combinar ambos.
 
 ## Palabras clave (sin `!`)
 
-Una palabra clave responde cuando aparece una palabra en el chat, así que los espectadores no necesitan escribir `!`. En el dashboard usa **Nueva palabra clave** y elige una regla de coincidencia:
+Una palabra clave hace que el bot responda cuando aparece cierta palabra en el chat, sin que nadie tenga que escribir `!`. En el panel haz clic en **Nueva palabra clave** y selecciona la regla de coincidencia:
 
-- **Al inicio del mensaje:** el mensaje empieza con la palabra.
-- **En cualquier parte del mensaje:** la palabra aparece en cualquier posición.
-- **Mensaje completo:** todo el mensaje es la palabra.
+- **Al inicio del mensaje:** se activa cuando el mensaje arranca con la palabra.
+- **En cualquier parte del mensaje:** se activa cuando la palabra aparece en cualquier punto del mensaje.
+- **Mensaje completo:** se activa únicamente si todo el mensaje es esa palabra.
 
-Las palabras clave siempre esperan al menos el mínimo de tu plan. No aparecen en `!commands`.
+Las palabras clave siempre respetan al menos el tiempo de espera mínimo de tu plan y no salen en `!commands`.
 
 ## Mensajes que se repiten (temporizadores)
 
-Los mensajes que se repiten se publican con un temporizador mientras tu canal está en vivo. Los moderadores pueden gestionarlos con `!cct`, `!ect` y `!dct`, o con `!timer create`, `!timer edit`, `!timer delete` y `!timer list`. `!timers` funciona igual.
+Los mensajes repetitivos se publican automáticamente en intervalos mientras tu canal está en vivo. Los moderadores pueden administrarlos con `!cct`, `!ect` y `!dct`, o bien con `!timer create`, `!timer edit`, `!timer delete` y `!timer list` (`!timers` hace lo mismo).
 
 ```text
 !cct redes 20 ¡Mira los enlaces del canal!
@@ -122,14 +122,14 @@ Los mensajes que se repiten se publican con un temporizador mientras tu canal es
 | Premium | Múltiplos de `5` desde `5` hasta `180` minutos | `15` |
 | Pro | Cualquier número entero de minutos desde `1` hasta `180` | `50` |
 
-- **Nombre:** hasta `30` caracteres: letras, números y guiones bajos. Se guarda en minúsculas y se busca sin distinguir mayúsculas.
-- **Mensaje:** hasta `350` caracteres. Los mensajes pueden usar funciones `$(...)`.
-- **Intervalo:** un número de minutos, o agrega `m` o `h` (por ejemplo `15m` o `1h`). Al editar, una primera palabra con formato de intervalo se interpreta como intervalo, no como comienzo del mensaje.
-- **Cambio de plan:** si un intervalo deja de estar permitido, el temporizador sigue funcionando. Elige un intervalo permitido antes de editarlo de nuevo.
+- **Nombre:** Hasta `30` caracteres entre letras, números y guiones bajos. Se guarda en minúsculas y se busca sin importar mayúsculas.
+- **Mensaje:** Hasta `350` caracteres, con soporte para funciones `$(...)`.
+- **Intervalo:** Escribe los minutos como número, o agrega `m` o `h` (por ejemplo `15m` o `1h`). Al editar, si la primera palabra después del nombre tiene formato de intervalo, se toma como el nuevo intervalo y no como inicio del mensaje.
+- **Cambio de plan:** Si después de cambiar de plan un intervalo deja de estar disponible, el temporizador sigue corriendo; solo elige un intervalo permitido la próxima vez que lo edites.
 
 ## Escribir una respuesta
 
-Las respuestas usan funciones `$(...)` para texto dinámico. El bot no reemplaza marcadores tipo `{user}`.
+Para insertar texto dinámico usa funciones `$(...)`. El bot no interpreta marcadores tipo `{user}`.
 
 | Escribes | El bot inserta |
 |----------|----------------|
@@ -138,16 +138,16 @@ Las respuestas usan funciones `$(...)` para texto dinámico. El bot no reemplaza
 | `$(twitch.game)` | El juego actual |
 | `$(random 10)` | Un número aleatorio del 0 al 9 |
 | `&p1`, `&p2` | La primera y la segunda palabra después del comando |
-| `&t` | El resto de lo que escribió el espectador |
+| `&t` | Todo el resto de lo que escribió el espectador |
 
-Para contadores, condiciones y más funciones, consulta las [guías de comandos avanzados](/es/commands/advanced/).
+Si quieres agregar contadores, condiciones, bucles o acciones más completas, revisa las [guías de comandos avanzados](/es/commands/advanced/).
 
 ## Ejemplos
 
 <Tabs>
 <TabItem label="Texto">
 
-Texto simple para información, enlaces y reglas.
+Texto fijo para información, enlaces y reglas.
 
 ```
 !cc discord ¡Mira mi Discord! discord.gg/ejemplo
@@ -162,7 +162,7 @@ Texto simple para información, enlaces y reglas.
 </TabItem>
 <TabItem label="Funciones">
 
-Usa funciones `$(...)` cuando la respuesta deba cambiar.
+Usa funciones `$(...)` cuando necesites datos que cambian en tiempo real.
 
 ```
 !cc infojuego $(twitch.channel) está jugando ahora mismo a $(twitch.game)
@@ -177,7 +177,7 @@ Usa funciones `$(...)` cuando la respuesta deba cambiar.
 </TabItem>
 <TabItem label="Argumentos">
 
-Usa `&p1`, `&p2` y `&t` para usar lo que el espectador escribe después del comando.
+Aprovecha `&p1`, `&p2` y `&t` para tomar lo que escribió el espectador después del comando.
 
 ```
 !cc abrazo $(user) le manda un cálido abrazo a &p1! 🤗
@@ -202,7 +202,7 @@ Usa `&p1`, `&p2` y `&t` para usar lo que el espectador escribe después del coma
 </TabItem>
 <TabItem label="Contadores">
 
-Las variables las creas tú. No existen hasta que les das un valor.
+Tú creas las variables: no existen hasta que tu comando les asigna un valor.
 
 ```
 !cc victorias *(^(#victorias) ? %(#victorias *(%(#victorias) + 1)) : %(#victorias 1)) $(user) lleva victorias: %(#victorias)
@@ -214,28 +214,28 @@ Las variables las creas tú. No existen hasta que les das un valor.
 🤖 DomDimaBot: Espectador lleva victorias: 1
 ```
 
-Cada uso siguiente suma una.
+Cada uso siguiente suma una victoria más.
 
 </TabItem>
 <TabItem label="Triggers y otros comandos">
 
-Una respuesta puede reproducir un trigger o ejecutar otro comando.
+Una respuesta también puede disparar un trigger o llamar a otro comando.
 
 ```
 !cc airhorn $(trigger.send airhorn) ¡AIRHORN!
 ```
 
-Si existe un trigger llamado `airhorn`, se reproduce cuando se ejecuta el comando.
+Si ya creaste un trigger llamado `airhorn`, se reproduce al ejecutarse el comando.
 
 ```
 !cc creador Mira mis enlaces aquí: #(discord)
 ```
 
-Esto ejecuta `discord` después de la respuesta de `creador` y envía su respuesta por separado.
+Esto envía primero la respuesta de `creador` y enseguida ejecuta `discord` como un mensaje separado.
 
 </TabItem>
 </Tabs>
 
 <Aside type="tip">
-La página **Comandos** del dashboard muestra todos los comandos, su estado y su nivel de acceso en un solo lugar.
+Desde la página **Comandos** del panel puedes ver todos tus comandos, si están encendidos y quién puede usarlos, todo en un solo lugar.
 </Aside>

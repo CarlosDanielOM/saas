@@ -1,55 +1,55 @@
 ---
 title: Chat sound
-description: Play a soft pop for chat messages in OBS or a browser tab and choose when it sounds.
+description: Play a gentle pop sound for incoming chat messages through OBS or a browser tab and control exactly when it chimes.
 ---
 
-Chat sound plays a soft pop when someone sends a chat message, using the same pop as DomDimaBot’s demo videos. Nothing appears on screen in OBS. The bot needs to be in your channel’s chat to receive the messages.
+Chat sound plays a soft pop whenever someone writes in your Twitch chat—the same subtle sound used in DomDimaBot’s demo videos. It's audio-only, so nothing shows up on screen in OBS. Just make sure the bot is connected to your channel's chat so it can see incoming messages.
 
-Chat sound is **Beta** and free on every plan. The channel owner and helpers with full access can open **Modules → Chat Sound**.
+Chat sound is in **Beta** and is free on every plan. The channel owner and full-access helpers can access it under **Modules → Chat Sound**.
 
 ## Set it up in OBS
 
-1. Open **Modules → Chat Sound**, create the overlay link, and copy it.
-2. In OBS, add a source with **+ → Browser** and paste the link as its URL. Any size works.
-3. In the source properties, turn on **Control audio via OBS** so the pop appears in the **Audio Mixer**.
-4. Choose **Test in OBS** on the Chat sound page and listen for the pop.
+1. Open **Modules → Chat Sound**, generate your overlay link, and copy it.
+2. In OBS, add a new browser source via **+ → Browser** and paste the URL (width and height don't matter).
+3. Inside the source properties, check **Control audio via OBS** so Chat sound shows up in your **Audio Mixer**.
+4. Back on the Chat sound page, click **Test in OBS** to confirm you hear the pop.
 
-Keep the link private. Replacing it disconnects old sources; update each source with the new link.
+Treat this link as private. If you ever replace it, older sources disconnect immediately and need to be updated with the new URL.
 
-You can instead open the link in a normal browser tab. Click **Allow sound** once and keep the tab open while you stream.
+Prefer not to route it through OBS? Open the link in a regular browser tab, click **Allow sound** once, and keep that tab open while you're live.
 
-## Choose when it plays
+## Control when it plays
 
-In **Settings**, turn **Play the pop** on or off. Off keeps the source connected but silent. Set **Volume** from 0–100%; the default is 70%.
+Under **Settings**, toggle **Play the pop** on or off—turning it off keeps your OBS source connected without making a sound. Adjust **Volume** anywhere from 0–100% (70% by default).
 
-Under **When it plays**, choose:
+Under **When it plays**, pick your pacing:
 
-- **Every message**: choose a **Shortest gap between pops** from 0.25–30 seconds; the default is 1 second. Messages within the gap stay silent.
-- **After a quiet chat**: only the first message after the chat has been quiet for the chosen time pops. **Chat was quiet for** offers 1–60 minutes and starts at 5 minutes when you choose this mode.
+- **Every message**: set a **Shortest gap between pops** between 0.25–30 seconds (default: 1 second). Any messages arriving inside that cooldown stay silent.
+- **After a quiet chat**: only pops on the first message after chat has been silent for your chosen duration. **Chat was quiet for** ranges from 1–60 minutes and defaults to 5 minutes when selected.
 
-Under **Which messages pop**, choose which messages to skip:
+Under **Which messages pop**, filter out noise:
 
-- **Skip bots** is on by default and skips DomDimaBot and common service bots such as Nightbot, StreamElements, and Streamlabs.
-- **Skip your own messages** is on by default.
-- **Skip commands** is off by default; it skips messages starting with `!`.
-- **Skip other channels in shared chat** is off by default; it skips messages from other channels in a Twitch Shared Chat.
+- **Skip bots** (on by default) ignores DomDimaBot along with common bots like Nightbot, StreamElements, and Streamlabs.
+- **Skip your own messages** (on by default).
+- **Skip commands** (off by default) ignores messages beginning with `!`.
+- **Skip other channels in shared chat** (off by default) ignores messages coming from partner channels during a Twitch Shared Chat.
 
-Skipped messages do not end the quiet time. Choose **Save** to apply settings; open sources use them right away.
+Filtered messages don't reset the quiet-chat timer. Click **Save** when you're done—any open source picks up the changes immediately.
 
-**Hear it here** plays the pop in your browser. **Test in OBS** sends one pop to every open source, including browser tabs. Both tests use the current slider volume before saving, and the OBS test works even when **Play the pop** is off.
+Use **Hear it here** to preview the pop locally in your browser, or **Test in OBS** to send one pop to every connected source (including open browser tabs). Both test buttons reflect your current volume slider even before saving, and **Test in OBS** works even while **Play the pop** is switched off.
 
-## Hear it yourself or in every scene
+## Hear it only in your headphones—or across every scene
 
-To hear the pop in your headphones without sending it to your stream, open the source’s **⋮** menu in the **Audio Mixer**, choose **Advanced Audio Properties**, and set **Audio Monitoring** to **Monitor Only (mute output)**.
+Want the pop strictly as a personal cue without viewers hearing it on stream? In OBS's **Audio Mixer**, open the source's **⋮** menu, click **Advanced Audio Properties**, and change **Audio Monitoring** to **Monitor Only (mute output)**.
 
-OBS plays sources in the live scene. To hear the pop in every scene, add the same source to each scene: in **+ → Browser**, pick the existing chat sound source instead of creating a new one. Each separate copy of the link plays its own pop, so one source means one pop.
+Because OBS only plays sources in your active scene, reuse the exact same source across every scene where you want the pop: go to **+ → Browser** and pick the existing chat sound source instead of creating a new one. Every separate browser source using the link plays its own pop, so keeping one shared source ensures you only hear one pop per message.
 
 ## Troubleshooting
 
-The status shows **Playing in OBS**, **Playing in a browser tab**, **Can't play sound yet**, **Not in OBS yet**, or **Off**.
+The status badge reports **Playing in OBS**, **Playing in a browser tab**, **Can't play sound yet**, **Not in OBS yet**, or **Off**.
 
-- **Can't play sound yet:** make sure the OBS source is visible in the current scene, then right-click it and choose **Refresh**. In a browser tab, click **Allow sound**.
-- **Not in OBS yet:** create the link and add it as a Browser source, or open it in a browser tab.
-- **Off:** turn on **Play the pop** and save.
-- **You hear the pop twice:** more than one copy of the link is open (the page then shows how many). Keep one source, add that same source to your other scenes, and close extra browser tabs.
-- If an old link no longer works, copy the current link and update the source. Check that the bot is in your chat and that your filters allow the message you are testing.
+- **Can't play sound yet:** confirm the OBS source is visible in your current scene, right-click it, and click **Refresh**. If you're using a browser tab, click **Allow sound**.
+- **Not in OBS yet:** generate your overlay link and add it as an OBS Browser source, or open it in a browser tab.
+- **Off:** switch **Play the pop** back on and hit save.
+- **You hear the pop twice:** more than one copy of the link is active (the page shows how many are connected). Keep a single OBS source, reuse it across your scenes, and close any extra browser tabs.
+- If a previously working link goes silent, copy the latest link and update your source. Also verify that the bot is in your chat and that your skip filters aren't blocking your test message.

@@ -1,26 +1,26 @@
 ---
 title: Clip overlay
-description: Set up the Clip overlay in OBS, pick a design, test it, and see how !clip, !promo, and !so create and play clips.
+description: Add the Clip overlay to OBS, pick and test a layout, and see how !clip, !promo, and !so create and play Twitch clips on stream.
 ---
 
-The **Clip overlay** plays a Twitch clip on your stream. Add its URL to OBS once. After that, the overlay plays a clip when a `!promo` runs or a `!so` finds a clip. Viewers can also create clips with `!clip`. See [Built-in commands](/commands/built-in/) for `!clip` and [Custom commands](/commands/overview/) for editing the default `!so` command.
+The **Clip overlay** plays Twitch clips directly on your stream. Drop its browser source URL into OBS once, and the overlay will automatically display a clip whenever someone runs `!promo` or when `!so` finds a clip for the shouted-out channel. Viewers can also capture live moments with `!clip`. For command details, see [Built-in commands](/commands/built-in/) (`!clip`) and [Custom commands](/commands/overview/) (customizing the default `!so` command).
 
 **Who can set it up:** the channel owner, or an admin with clip management permission.
 
 ## Set up the overlay
 
-1. Open your channel dashboard and choose **Modules → Clips**.
-2. Pick a design card. **Classic** and **Third** are free. The other designs need Premium or Pro.
-3. Set **Clip duration** from 1 to 30 seconds. The default is 30.
-4. Select **Copy** next to **Browser Source URL**. In OBS, add a **Browser Source** with that URL. Use a width of 800. For a height, use 450 for Third, Cinema, Pill, HUD, and Slash, and 225 for the others.
-5. Keep the overlay open. Opening the URL in a normal browser tab also connects it.
-6. Select **Test this design**. The page opens an embedded overlay preview and plays an available clip from your channel. If the overlay isn't connected yet, the page asks you to open the Browser Source URL first. Testing requires a clip to be available on your channel.
+1. In your dashboard, go to **Modules → Clips**.
+2. Choose a design card. **Classic** and **Third** are free; every other design requires Premium or Pro.
+3. Adjust **Clip duration** anywhere from 1 to 30 seconds (default is 30).
+4. Click **Copy** beside **Browser Source URL**, then add a **Browser Source** in OBS with that URL. Set the width to 800, and set the height to 450 for Third, Cinema, Pill, HUD, and Slash—or 225 for the other designs.
+5. Leave the overlay open so it stays connected (opening the URL in a standard browser tab connects it too).
+6. Click **Test on this page** to launch an embedded preview using an existing clip from your channel. You need at least one clip on your channel, and if the overlay isn't connected yet, the page will prompt you to open the Browser Source URL first.
 
-The design and duration are part of the URL. If you change either one, copy the new URL into OBS. The page remembers your choices for each channel in this browser only, so set them again on another computer.
+Because your chosen design and duration are baked into the URL, copy the refreshed URL back into OBS whenever you change either setting. Your selections are saved per channel in the current browser only, so you'll need to re-select them if you open the dashboard on another computer.
 
-[![Clip overlay design and OBS browser source settings for DemoStreamer](/guides/growth/clips-en.png)](/guides/growth/clips-en.png)
+[![Clip overlay design selector and OBS browser source settings for DemoStreamer](/guides/growth/clips-en.png)](/guides/growth/clips-en.png)
 
-*Example overlay configuration and sample channel data.*
+*Sample clip overlay configuration and demo channel data.*
 
 ## Designs
 
@@ -30,24 +30,24 @@ The design and duration are part of the URL. If you change either one, copy the 
 | Third | Free | Beta |
 | Tile, Cinema, Orbit, Pill, HUD, Slash | Premium or Pro | Beta |
 
-No design currently requires Pro.
+None of the current designs require Pro.
 
 ## Create clips in chat
 
-- **`!clip`** creates a Twitch clip and posts its link. Everyone can use it by default, with a 10-second cooldown.
-- **`!clip 20 Epic moment`** sets a length and a title. A length from 5 to 60 seconds is used; any other value falls back to 30 seconds.
+- **`!clip`** creates a Twitch clip and drops the link in chat. By default, anyone can use it with a 10-second cooldown.
+- **`!clip 20 Epic moment`** lets you pick both a clip length and a title. Lengths from 5 to 60 seconds are respected; anything outside that range falls back to 30 seconds.
 
-Twitch only creates clips while the channel is live. You can change who can use `!clip` in your command settings.
+Twitch only lets you create clips while your channel is live. You can tighten who is allowed to run `!clip` in your command settings.
 
 ## How clips reach the overlay
 
-- **`!promo <user>`** (moderators and above by default) shows a clip of that streamer in the overlay when one is available.
-- **`!so <user>`** (moderators and above by default) sends the shoutout and shows one of that streamer's clips when one is available. `!so` is an editable default custom command; its saved **Who can use it** setting controls access.
+- **`!promo <user>`** (moderators and above by default) plays one of that streamer's clips on the overlay if Twitch has one available.
+- **`!so <user>`** (moderators and above by default) posts the shoutout and plays one of that streamer's clips when available. Because `!so` is an editable default custom command, its saved **Who can use it** setting controls who can trigger it.
 
-Clips are processed one at a time; a clip requested while another is playing waits in the queue. The overlay must be connected when a clip is requested: a request made while disconnected is skipped rather than saved for later. Download failures or playback timeouts can also prevent a clip from playing.
+Clips play strictly one at a time, with extra requests lining up in a queue. Your overlay must be connected at the moment a clip is requested—requests sent while disconnected are skipped instead of held for later. Download errors or playback timeouts can also stop a clip from appearing.
 
 ## Troubleshooting
 
-- **The overlay isn't connected:** keep the overlay URL open in OBS or a browser tab. The test needs it to be open.
-- **No clip plays:** confirm the overlay is open and that Twitch has a clip available for the channel. Twitch can take a while to create or return a clip.
-- **The overlay looks like Classic:** the URL may be missing the design, or the design couldn't load. Copy the URL again from the page.
+- **The overlay isn't connected:** Make sure the overlay URL is actively open in OBS or a browser tab—testing requires an active connection.
+- **No clip plays:** Verify the overlay is open and that the target channel actually has clips on Twitch (Twitch can occasionally be slow to generate or return clips).
+- **The overlay falls back to Classic:** Your URL may be missing the design parameter, or that layout failed to load. Copy a fresh URL from the Clips page and update OBS.

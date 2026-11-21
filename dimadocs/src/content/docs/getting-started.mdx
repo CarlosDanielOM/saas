@@ -1,89 +1,85 @@
 ---
 title: Getting Started
-description: Log in with Twitch, turn the bot on from your dashboard, make your first command, and activate the bot when you want built-in commands and alerts.
+description: Sign in with Twitch, bring DomDimaBot into your chat from the dashboard, build your first command, and unlock full access when you need built-in commands and alerts.
 sidebar:
   order: 1
 ---
 
 import { Steps } from '@astrojs/starlight/components';
 
-This guide gets DomDimaBot working in your Twitch chat. You need the Twitch account that owns the channel and about 10 minutes. New accounts start on the **Free** plan, which is enough for this setup.
+In about 10 minutes, you can connect DomDimaBot to your Twitch channel and have it responding in chat. Make sure you sign in with the Twitch account that owns the channel. Every new account starts on the **Free** plan, which covers everything in this setup.
 
-Only the channel owner can turn the bot on or off or activate it. Helpers can use only the pages the owner gave them.
+Only the channel owner can turn the bot on or off, or grant it full access. Any helpers you invite can only access the pages you allow them to see.
 
 <Steps>
 
-1. **Log in with Twitch**
+1. **Sign in with Twitch**
 
-   Go to [domdimabot.com](https://domdimabot.com) and click **Login with Twitch**. Sign in with the Twitch account that owns the channel. Twitch asks you to approve; approve it, and you return to the dashboard.
-
-   You are done when the dashboard opens.
+   Open [domdimabot.com](https://domdimabot.com) and select **Login with Twitch** using the channel owner's Twitch account. Approve the prompt on Twitch, and you will land straight in your dashboard.
 
 2. **Turn the bot on**
 
-   In the dashboard header, click **Turn the bot on**. The bot joins your chat, and the header shows **Bot in your chat**.
+   Select **Turn the bot on** in the dashboard header. DomDimaBot joins your channel chat immediately, and the header status switches to **Bot in your chat**.
 
-   If the button says **Allow on Twitch** instead, click it. Twitch asks you to sign in again, and the bot joins your chat right after. This can happen on accounts made before this button existed.
+   If the button reads **Allow on Twitch** instead—which can happen on older accounts created before this control existed—click it and re-approve on Twitch. The bot joins your chat right after.
 
-   To take the bot out of your chat, click **Turn the bot off**, then click again when it says **Tap again to turn off**.
+   Need the bot to leave chat later? Select **Turn the bot off**, then click **Tap again to turn off** to confirm.
 
-   You are done when the dashboard header shows **Bot in your chat**.
+3. **Create your first command**
 
-3. **Add your first command**
+   A handful of built-in commands work right away, including `!commands` and `!s` for text to speech (once your speech overlay is active in OBS—see [Text to Speech](/tts/)).
 
-   Some built-in commands already work, such as `!commands` and `!s` (text to speech). `!s` reads a message aloud once the speech overlay is in OBS; see [Text to Speech](/tts/).
+   To build a custom command, open **Commands** and select **New command**. Type a trigger name like `hello`, write the reply you want, and save it. Viewers can now run `!hello` in chat.
 
-   To make your own, open **Commands** and click **New command**. Enter a name such as `hello`, a response, and save. Viewers then type `!hello` in your chat.
+   Test it in your Twitch chat to confirm it replies. If nothing happens, verify that the header still shows **Bot in your chat**, confirm the command is enabled, and make sure its cooldown isn't still active.
 
-   You are done when your test command replies in chat. If it does not, check that the dashboard header shows **Bot in your chat** and the command is enabled, then wait for its cooldown to end.
+   [![New command modal showing a sample hello command and reply text](/guides/commands/commands-create-dark.png)](/guides/commands/commands-create-dark.png)
 
-   [![The new command dialog with a hello command and sample reply](/guides/commands/commands-create-dark.png)](/guides/commands/commands-create-dark.png)
-
-   *Example data for DemoStreamer; the dialog shows where to enter a command name and reply.*
+   *Sample data for DemoStreamer showing where to enter the command name and reply.*
 
 4. **Activate Bot (optional)**
 
-   Your own commands, text to speech, Triggers, Overlay Studio and more work without this step. Click **Activate Bot** when you want the rest. You find it in the top bar, on the dashboard **Get started** card, and next to the features that need it. Twitch asks you to approve, and you return to the dashboard.
+   Custom commands, text to speech, Triggers, Overlay Studio, and several other tools already work without full access. When you want the complete feature set, click **Activate Bot** from the top bar, the dashboard's **Get started** card, or any feature that prompts for it, then approve the Twitch permission screen.
 
-   Activating the bot turns on:
+   Granting full access unlocks:
 
-   - More built-in commands, such as `!so`, `!poll`, `!title`, `!game`, `!followage`, and the mod and VIP tools.
+   - Additional built-in commands, including `!so`, `!poll`, `!title`, `!game`, `!followage`, and moderator/VIP management tools.
    - Chat events and alerts for follows, subs, Bits, raids, and going live.
-   - Automod and follow-bot protection.
+   - AutoMod and follow-bot protection.
    - Channel point rewards.
-   - Polls and predictions in overlays.
-   - Twitch goals on the dashboard.
-   - Follower and sub stats.
+   - Live polls and predictions in overlays.
+   - Twitch goals on your dashboard.
+   - Follower and subscriber stats.
 
-   Until then, those features show **Needs full access**.
+   Before you complete this step, those features display a **Needs full access** label.
 
-5. **Look at modules (optional)**
+5. **Browse modules (optional)**
 
-   Open **Modules** to see the features you can turn on, such as Text to Speech, Triggers, Chat Moderation, Clips, and Analytics. The catalog identifies each module’s plan and maturity; stable items have no status badge. For the channel owner, a locked card shows **Upgrade to Access**.
+   Head to **Modules** to explore features you can enable, such as Text to Speech, Triggers, Chat Moderation, Clips, and Analytics. Each card shows its required plan and maturity stage (stable modules don't show a status badge). As the channel owner, any module above your current plan shows an **Upgrade to Access** button.
 
-   Some Alpha tools need a closer look before you rely on them. **Overlay Studio** is available on Free and only the channel owner can open it. **Roulette** is available on Free and can be opened by the channel owner or a helper with full access.
+   Keep an eye on Alpha tools before relying on them mid-stream: **Overlay Studio** is included on Free (channel owner only), and **Roulette** is also included on Free (accessible to the owner and helpers with full access).
 
 </Steps>
 
-## Permission buttons in the top bar
+## Top bar permission buttons
 
-| Button | What it means | What to do |
+| Button | What it means | How to fix it |
 |---|---|---|
-| **Activate Bot** | The bot does not have full access yet. Your own commands still work. | Click it when you want the features that need full access, and approve on Twitch. |
-| **Reauthenticate** | You activated the bot, but it no longer has the Twitch access it needs. | Click it and approve again. |
-| **Update Permissions** | You activated the bot, and it now needs permissions it did not have before. | Click it and approve the new list. |
+| **Activate Bot** | The bot doesn't have full access yet, though your custom commands still run. | Click it when you want full-access features, then approve on Twitch. |
+| **Reauthenticate** | The bot was activated earlier, but its Twitch authorization is no longer valid. | Click it and re-approve access on Twitch. |
+| **Update Permissions** | The bot was activated earlier, and now needs newer Twitch permissions. | Click it and approve the updated permission list. |
 
-If a button appears again after you approved, reload the page and check that you are signed in with the channel owner's Twitch account. The dashboard stays usable while the button is showing.
+If a permission button comes back right after you approve it, refresh the page and confirm you are logged into the channel owner's Twitch account. You can keep using the rest of the dashboard while the button is visible.
 
-## Check that setup worked
+## Quick verification checklist
 
-- The dashboard header shows **Bot in your chat**.
-- Your test command replies in chat.
+- Your dashboard header reads **Bot in your chat**.
+- Your test command posts its reply in Twitch chat.
 
-## Where to go next
+## Next steps
 
-- [Dashboard](/dashboard/): the status, the bot on/off button, the **Get started** card, activity, and menus.
-- [Commands](/commands/): built-in and custom commands.
-- [Modules](/modules/): every feature, its plan, and its status.
-- [Plans](/plans/): compare Free, Premium, and Pro.
-- [Roulette](/roulette/) and [Overlay Studio](/overlay-studio/): Alpha tools.
+- [Dashboard](/dashboard/): tour of channel status, the bot toggle, the **Get started** card, activity cards, and navigation menus.
+- [Commands](/commands/): how built-in and custom commands work.
+- [Modules](/modules/): full list of features, minimum plans, and maturity stages.
+- [Plans](/plans/): side-by-side look at Free, Premium, and Pro.
+- [Roulette](/roulette/) and [Overlay Studio](/overlay-studio/): guides for the Alpha tools.

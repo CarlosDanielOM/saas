@@ -1,104 +1,101 @@
 ---
 title: Channel Rewards
-description: Create Twitch Channel Points rewards from DomDimaBot and set the chat message, sound, or text-to-speech action that runs when a viewer redeems them.
+description: Create Twitch Channel Points rewards directly from DomDimaBot and wire up the chat reply, sound trigger, or TTS voice that fires on every redeem.
 sidebar:
   order: 4
 ---
 
-A channel reward is a Twitch Channel Points reward that viewers spend points on. DomDimaBot creates the reward for you, listens for each redemption, and runs the message you wrote for it. Use it to post a chat message, play a [trigger](/triggers/) such as a sound or alert, or read the viewer's text aloud with [TTS](/tts/).
+Channel rewards let viewers spend their Twitch Channel Points to trigger actions on your stream. DomDimaBot creates the reward on Twitch for you, watches for incoming redemptions, and runs whatever message or action you attached—whether that's posting a chat reply, firing a [trigger](/triggers/), or reading a viewer's note out loud with [TTS](/tts/).
 
-**Who can do it:** the channel owner, or an admin with `rewards:manage`. Admins with `rewards:view` can see the list but cannot change it.
+- **Permissions:** Creating and editing rewards requires the channel owner or an admin with `rewards:manage`. Admins with `rewards:view` can browse the list read-only.
+- **Full access required:** Rewards unlock once you activate the bot. Before activation, **Modules → Redemptions** stays disabled with a **Needs full access** banner and an **Activate Bot** button. See [Getting Started](/getting-started/).
+- **Plan access:** Creating rewards, setting limits, and pausing work on every plan. Automatic price increases after each redemption require Premium or Pro.
+- **Twitch eligibility:** Channel Points availability is controlled by Twitch. DomDimaBot doesn't pre-check eligibility, so if your channel isn't eligible on Twitch, reward creation will fail.
 
-**Needs full access:** channel point rewards work once you activate the bot. Until then, **Modules → Redemptions** is turned off and shows a **Needs full access** note with an **Activate Bot** button. See [Getting Started](/getting-started/).
+## Build a new reward
 
-**Plans:** creating and managing rewards, limits, and pausing work on every plan. Raising the price after each redemption needs a Premium or Pro plan.
-
-**Twitch eligibility:** Channel Points are a Twitch feature, and Twitch sets who can use them. DomDimaBot does not check eligibility itself. If Twitch refuses to create the reward, creation fails.
-
-## Create a reward
-
-1. Go to **Modules → Redemptions** and click **New reward**.
-2. Under **The reward viewers see**, set the name, price, colour, and description.
-3. Under **When someone redeems it**, write the **Chat message** and set the other options.
-4. Optional: under **Limits**, choose how often it can be redeemed. See [Limits](#limits).
-5. Optional: under **Price that goes up**, set a price increase (Premium and Pro).
-6. Click **Create reward**. DomDimaBot creates the reward on Twitch and starts listening for redemptions.
+1. Open **Modules → Redemptions** and click **New reward**.
+2. In **The reward viewers see**, fill in the name, price, colour, and description.
+3. In **When someone redeems it**, write the **Chat message** and configure any extra behavior.
+4. Optional: configure redemption caps or cooldowns under **Limits** (see [Limits](#limits)).
+5. Optional: turn on escalating costs under **Price that goes up** (Premium and Pro).
+6. Click **Create reward**. DomDimaBot pushes the reward to Twitch and immediately starts listening for redemptions.
 
 [![Reward creation form with name, points price, colour, description and redemption message.](/guides/alerts/rewards-en.png)](/guides/alerts/rewards-en.png)
 
-*New reward form in Redemptions. DemoStreamer example data; no reward is submitted.*
+*Example new reward form inside Redemptions using DemoStreamer sample data.*
 
-### Reward fields
+### Field reference
 
-| Field | Limit | What it does |
+| Field | Limit | What it controls |
 |---|---|---|
-| **Name** | 45 characters | The title viewers see in the Channel Points menu. |
-| **Price (channel points)** | 1 or more | What viewers pay. |
-| **Colour** | Hex colour | The reward's background colour on Twitch. |
-| **Description on Twitch** | 200 characters | Text under the reward on Twitch. |
-| **Chat message** | 500 characters | What happens when someone redeems it. See [What happens on redeem](#what-happens-on-redeem). Leave empty to do nothing. |
-| **Viewer must type something** | On or off | Twitch asks the viewer for text. Put `&t` in the message to use it. |
-| **Skip the requests queue** | On or off | Under **More options**. Marks redemptions as done right away. Leave it off if you review redemptions in Twitch's queue. |
+| **Name** | 45 characters | Title displayed to viewers in Twitch's Channel Points menu. |
+| **Price (channel points)** | 1 or more | Points cost per redeem. |
+| **Colour** | Hex colour | Background colour of the reward tile on Twitch. |
+| **Description on Twitch** | 200 characters | Short description shown beneath the reward on Twitch. |
+| **Chat message** | 500 characters | Message or AST command run on redeem (see [What happens on redeem](#what-happens-on-redeem)). Leave blank to do nothing. |
+| **Viewer must type something** | On or off | Prompts the viewer for custom text; reference it with `&t` in your message. |
+| **Skip the requests queue** | On or off | Found under **More options**. Auto-completes redemptions immediately; keep it off if you prefer approving redemptions in Twitch's queue. |
 
-The limits have their own step. See [Limits](#limits).
+Redemption caps and cooldowns live in their own step—see [Limits](#limits).
 
 ## What happens on redeem
 
-When a viewer redeems a reward, DomDimaBot:
+Every time a viewer spends points on a reward, DomDimaBot runs three steps:
 
-1. Reads your **Chat message** and fills in the viewer's name, the reward name, and any text they typed.
-2. Posts the result in chat, if chat is enabled and the result is not empty.
-3. Runs any commands in the message, such as `$(trigger.send ...)` or `$(tts ...)`. These run even when chat is off.
+1. Evaluates your **Chat message**, filling in the viewer's username, reward name, and any text they entered.
+2. Posts the resulting text to Twitch chat—as long as chat is enabled and the output isn't blank.
+3. Executes any embedded AST commands like `$(trigger.send ...)` or `$(tts ...)`. These still fire even when chat output is turned off.
 
-Some useful messages:
+A few ready-to-use examples:
 
-| Chat message | What happens |
+| Chat message | Result |
 |---|---|
-| `$(user) just made me drink water 💧` | Posts that line in chat, using the viewer's name. |
-| `$(trigger.send airhorn)` | Plays the trigger named `airhorn`. The trigger's OBS browser source must be connected. |
-| `$(tts &t)` with **Viewer must type something** on | Reads what the viewer typed, using your default TTS voice. |
-| `$(user) says: &t` | Posts the viewer's text in chat. |
+| `$(user) just made me drink water 💧` | Posts the line in chat with the redeeming viewer's name. |
+| `$(trigger.send airhorn)` | Fires the `airhorn` trigger (requires your Triggers OBS browser source to be connected). |
+| `$(tts &t)` with **Viewer must type something** on | Speaks whatever the viewer typed using your default TTS voice. |
+| `$(user) says: &t` | Echoes the viewer's typed text into chat. |
 
-Fill-ins:
+Handy placeholders and functions:
 
-- `$(user)`: the viewer who redeemed.
-- `&t`: the text the viewer typed. It is empty unless **Viewer must type something** is on.
-- `$(tts ...)`: reads text aloud. See [Text to Speech](/tts/).
-- `$(trigger.send name)`: plays a trigger by its name.
+- `$(user)` — username of the viewer who redeemed.
+- `&t` — text the viewer typed (empty unless **Viewer must type something** is enabled).
+- `$(tts ...)` — speaks text aloud (see [Text to Speech](/tts/)).
+- `$(trigger.send name)` — fires a named trigger.
 
-A trigger can also create its own channel point reward. That reward's message is `$(trigger.send <trigger name>)`. On this page, such a reward shows **Plays** followed by the trigger's name. You can create them from the [Triggers](/triggers/) page.
+You can also generate a reward directly from the [Triggers](/triggers/) page. Those rewards use `$(trigger.send <trigger name>)` as their message and show up here labeled **Plays** followed by the trigger name.
 
 ## Limits
 
-The **Limits** step controls how often a reward can be redeemed. Each limit has a switch. Turn it on, then tap a quick pick or type a number. The box at the top of the step sums up your limits in one sentence, for example "Each viewer can redeem it up to 2× per stream. After each redeem, everyone waits 5 min."
+Use the **Limits** step to prevent spam and pace redemptions. Each limit has its own toggle—turn it on, then tap a preset or type your own number. A summary box at the top translates your settings into plain English, such as `"Each viewer can redeem it up to 2× per stream. After each redeem, everyone waits 5 min."`
 
-| Limit | What it does |
+| Limit | What it controls |
 |---|---|
-| **Per viewer, each stream** | How many times one viewer can redeem it during a stream. Quick picks: 1×, 2×, 3×, 5×. |
-| **Per stream, everyone together** | How many redemptions the whole chat gets per stream. When they are used up, the reward shows **Sold out this stream** until your next stream. Quick picks: 5×, 10×, 25×, 50×. |
-| **Cooldown after each redeem** | Twitch's **global cooldown**. After anyone redeems it, nobody can redeem it again until the wait ends. Pick seconds, minutes, hours, or days, from 1 second up to 7 days. |
+| **Per viewer, each stream** | Caps how many times a single viewer can redeem the reward during one stream. Quick picks: 1×, 2×, 3×, 5×. |
+| **Per stream, everyone together** | Caps total redemptions across all viewers per stream. Once hit, the reward displays **Sold out this stream** until you go live again. Quick picks: 5×, 10×, 25×, 50×. |
+| **Cooldown after each redeem** | Twitch's **global cooldown**. Blocks everyone from redeeming again until the timer runs out—choose seconds, minutes, hours, or days, from 1 second up to 7 days. |
 
-The per-viewer number cannot be higher than the per-stream number, because it would never apply. The form asks you to fix it before saving.
+Your per-viewer cap can't exceed your per-stream cap (otherwise it could never trigger); the form flags this before letting you save.
 
-Twitch only shows cooldowns of 1 minute or more to viewers. A shorter cooldown still works, but viewers do not see a countdown.
+Note that Twitch only shows cooldowns of 1 minute or more to viewers. Shorter cooldowns still work as expected, just without a visible countdown timer.
 
-Twitch enforces these limits, not DomDimaBot, and Twitch keeps them. DomDimaBot reads them from Twitch each time you open the page. If Twitch's copy cannot be loaded, the **Limits** step is locked and saving leaves your limits as they are.
+Twitch—not DomDimaBot—stores and enforces all limits, and DomDimaBot fetches the latest values from Twitch whenever you open this page. If Twitch's data can't be fetched, the **Limits** step locks so saving won't overwrite your existing caps.
 
-These settings are sent to Twitch: price, name, description, colour, the typed-text requirement, the queue setting, the limits, pause, and whether the reward is visible. The chat message is stored by DomDimaBot and used when a redemption arrives.
+Settings synced to Twitch include price, name, description, colour, typed-text requirement, queue behavior, limits, pause state, and viewer visibility. Your chat message stays stored inside DomDimaBot and runs whenever a redemption comes in.
 
-## Turn off, edit, or delete
+## Hide, pause, edit, or delete
 
-- To hide a reward from viewers without deleting it, switch off **Visible to viewers** on the [Redemptions](/redemptions/) page.
-- To keep a reward on the menu but stop redemptions for a while, use the pause button. See [Pause rewards](/redemptions/#pause-rewards).
-- To change a reward, click **Edit**, change the settings, and click **Save changes**.
-- To delete a reward, click the trash icon. The reward disappears from Twitch right away. If a trigger was linked to it, the trigger stays, but viewers can no longer play it with points.
+- **Hide without deleting:** toggle **Visible to viewers** off on the [Redemptions](/redemptions/) page.
+- **Pause temporarily:** keep the reward listed while blocking redemptions—see [Pause rewards](/redemptions/#pause-rewards).
+- **Edit:** click **Edit**, adjust any fields, and hit **Save changes**.
+- **Delete:** click the trash icon to remove the reward from Twitch immediately. Any linked trigger stays intact, though viewers can no longer fire it with points.
 
 ## Price increases (Premium and Pro)
 
-Price increases make a reward more expensive after each redemption, which slows down spam on popular rewards.
+Escalating prices automatically bump a reward's cost after each redemption—handy for keeping popular redemptions under control without hard caps.
 
-- **Raise the price by (points):** the amount added after each redemption. `0` keeps the price fixed. The form shows the first few prices, such as 500 → 550 → 600.
-- **Price it resets to:** the original price. Shown when you edit a reward.
-- **Reset the price when my stream ends:** when your stream ends, the price goes back to the original. This only applies on paid plans.
+- **Raise the price by (points):** points added after every redemption (`0` keeps the cost flat). A preview shows the first few jumps, like 500 → 550 → 600.
+- **Price it resets to:** the starting base price, visible when editing an existing reward.
+- **Reset the price when my stream ends:** restores the original cost automatically once your stream wraps up (paid plans only).
 
-On the Free plan these fields are locked.
+These options stay locked on the Free plan.

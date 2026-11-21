@@ -1,46 +1,46 @@
 ---
 title: Cómo crear widgets (SDK de Dima)
-description: Crea widgets personalizados para Overlay Studio con un manifiesto, campos editables y el SDK de Dima v1.
+description: Referencia técnica para crear widgets personalizados de Overlay Studio con manifiesto, campos editables y el SDK de Dima v1.
 ---
 
-Esta guía está dirigida a quienes crean widgets personalizados para Overlay Studio. Un widget es un paquete pequeño de HTML, CSS y JavaScript que se ejecuta en un marco aislado. Los widgets nativos usan el SDK de Dima; los paquetes de StreamElements usan una capa de compatibilidad basada en ese SDK.
+Esta referencia está pensada para desarrolladores que crean widgets personalizados para Overlay Studio. Cada widget es un paquete ligero de HTML, CSS y JavaScript que se ejecuta dentro de un iframe aislado. Los widgets nativos hablan directo con el SDK de Dima, mientras que los paquetes de StreamElements corren sobre una capa de compatibilidad construida encima del mismo SDK.
 
-Si quieres saber cómo importarlos y usarlos en tus overlays, consulta [Widgets personalizados](/es/custom-widgets/).
+¿Buscas la guía para importarlos y usarlos en tu stream? Revisa [Widgets personalizados](/es/custom-widgets/).
 
-También puedes escribir un widget directamente en Overlay Studio con **Nuevo widget** y la plantilla del SDK de Dima. Consulta [Escribe código en Studio](/es/custom-widgets/#escribe-código-en-studio).
+También puedes escribir código directo en Overlay Studio usando **Nuevo widget** y la plantilla del SDK de Dima en [Escribe código en Studio](/es/custom-widgets/#escribe-código-en-studio).
 
-Las definiciones de tipos del SDK se incluyen en [Descargar para tu editor](/es/custom-widgets/#usa-tu-propio-editor-de-código).
+Las definiciones de TypeScript del SDK vienen incluidas en [Descargar para tu editor](/es/custom-widgets/#usa-tu-propio-editor-de-código).
 
 ## Archivos del paquete
 
-Un paquete puede incluir estos archivos:
+Un paquete de widget puede traer estos archivos:
 
 | Archivo | Para qué sirve |
 |---|---|
-| `widget.json` | Manifiesto opcional para widgets Dima; permite declarar el motor Dima nativo y los datos que necesita. Los paquetes de StreamElements sin manifiesto se reconocen por su código. |
-| `widget.ini` | Mapa de StreamElements entre secciones y nombres de archivo. |
-| `html.txt` | Marcado que se inserta en el cuerpo del marco. |
-| `css.txt` | Estilos que se insertan en el marco. |
-| `js.txt` | Script JavaScript clásico que se ejecuta después del HTML. |
-| `fields.txt` | Objeto JSON que describe los ajustes editables. |
-| `data.txt` | Objeto JSON con los valores guardados de esos ajustes. |
+| `widget.json` | Manifiesto opcional para widgets nativos de Dima; sirve para declarar el motor Dima nativo y las categorías de datos que necesita. Los paquetes de StreamElements sin manifiesto se deducen desde su código. |
+| `widget.ini` | Mapa de StreamElements entre las secciones del paquete y sus nombres de archivo. |
+| `html.txt` | Marcado HTML que se inserta en el cuerpo del iframe. |
+| `css.txt` | Hoja de estilos inyectada dentro del iframe. |
+| `js.txt` | Script JavaScript clásico que corre después de insertar el HTML. |
+| `fields.txt` | Objeto JSON que define las opciones editables del usuario. |
+| `data.txt` | Objeto JSON con los valores guardados de esas opciones. |
 
-En un paquete de StreamElements, `widget.ini` indica dónde están los archivos de HTML, CSS, JavaScript, fields y data. Para un widget Dima nativo, usa `widget.json` y los mismos archivos de contenido; no hace falta `widget.ini`. El importador conserva el texto original de fields y data para poder exportarlo.
+Los paquetes de StreamElements usan `widget.ini` para ubicar los archivos de HTML, CSS, JavaScript, fields y data. Los widgets nativos de Dima usan `widget.json` junto con esos mismos archivos de contenido y no requieren `widget.ini`. Al importar, Studio conserva intacto el texto original de fields y data para poder exportarlo sin pérdidas.
 
 ### Manifiesto `widget.json`
 
-El manifiesto es un objeto JSON y admite estos campos:
+`widget.json` es un objeto JSON con estas propiedades:
 
 | Campo | Obligatorio | Significado |
 |---|---:|---|
-| `engine` | No | `"dima"` para código nativo del SDK de Dima o `"streamelements"` para activar la compatibilidad con StreamElements. Si el manifiesto existe, el valor predeterminado es `"dima"`; sin manifiesto, la importación usa StreamElements. |
-| `api` | No | Versión del SDK de Dima. El valor predeterminado es `1`; se rechazan las versiones no compatibles. |
-| `uses` | No | Lista de categorías que necesita el widget: `chat`, `alerts`, `storage`, `counters`, `session`, `signals`, `polls`, `goals`, `tts`, `triggers`, `rewards`, `pets`, `duels`, `roulette`, `dimafx`, `hypetrain` o `ads`. Si falta, queda vacía. Las categorías desconocidas se notifican y se ignoran. |
-| `name` | No | Nombre que se muestra en Studio. |
-| `author` | No | Nombre de quien creó el widget. |
+| `engine` | No | `"dima"` para código nativo del SDK de Dima, o `"streamelements"` para cargar la capa de compatibilidad con StreamElements. Si hay manifiesto, el valor por defecto es `"dima"`; sin manifiesto, la importación usa StreamElements. |
+| `api` | No | Versión principal del SDK de Dima. Por defecto es `1`; las versiones no compatibles se rechazan. |
+| `uses` | No | Arreglo con las categorías de datos que necesita el widget: `chat`, `alerts`, `storage`, `counters`, `session`, `signals`, `polls`, `goals`, `tts`, `triggers`, `rewards`, `pets`, `duels`, `roulette`, `dimafx`, `hypetrain` o `ads`. Por defecto queda vacío; las entradas desconocidas se notifican y se ignoran. |
+| `name` | No | Nombre que aparece en Studio. |
+| `author` | No | Nombre del autor o creador. |
 | `version` | No | Cadena de versión del paquete. |
-| `description` | No | Breve descripción del widget. |
-| `signals` | No | Declaraciones opcionales para preparar comandos en Studio (hasta 30). Cada una tiene `name` en minúsculas, `description` opcional (hasta 200 caracteres) y ejemplos opcionales en `values` (hasta 30, cada uno de hasta 60 caracteres). Las declaraciones no válidas se omiten y aparece la nota de importación «se omitió la declaración de señal». |
+| `description` | No | Resumen breve de lo que hace el widget. |
+| `signals` | No | Declaraciones opcionales de señales (hasta 30) para preparar comandos listos en Studio. Cada una lleva `name` en minúsculas, `description` opcional (hasta 200 caracteres) y ejemplos opcionales en `values` (hasta 30, cada uno de hasta 60 caracteres). Las declaraciones inválidas se omiten con la nota de importación «se omitió la declaración de señal». |
 
 ```json
 {
@@ -55,22 +55,30 @@ El manifiesto es un objeto JSON y admite estos campos:
 }
 ```
 
-Declara solo lo que el widget necesite. `chat` permite recibir eventos de chat, borrado y limpieza; `alerts` permite eventos de follow, suscripción, regalo, Bits, raid y propina; `storage` permite guardar valores persistentes; `counters` permite consultar contadores de comandos; `session` permite consultar eventos recientes y totales; `signals` permite controlar el widget con comandos del chat; `polls`, `goals`, `hypetrain` y `ads` permiten recibir su estado en directo; y `tts`, `triggers`, `rewards`, `pets`, `duels`, `roulette` y `dimafx` permiten recibir esos eventos del bot. Las propinas reales aún no están disponibles. En Studio, el propietario del canal ve la lista `uses`, y los widgets publicados solo reciben las categorías declaradas. Las pruebas de botones del editor están disponibles aparte de `uses`.
+Declara solo las categorías que tu widget realmente ocupe:
+
+- `chat` habilita mensajes de chat, borrados de mensajes y limpiezas del chat.
+- `alerts` habilita las categorías de follow, suscripción, regalo, Bits, raid y propina (las propinas reales todavía no están disponibles).
+- `storage` habilita almacenamiento persistente, `counters` permite leer contadores de comandos, `session` entrega eventos recientes y totales, y `signals` permite controlar el widget desde comandos del chat.
+- `polls`, `goals`, `hypetrain` y `ads` entregan su estado en vivo correspondiente.
+- `tts`, `triggers`, `rewards`, `pets`, `duels`, `roulette` y `dimafx` emiten esos eventos del bot.
+
+Al importar, Studio le muestra la lista `uses` al dueño del canal, y un widget publicado recibe únicamente las categorías que declaró. Las pruebas de botones del editor funcionan siempre, sin importar qué lleve `uses`.
 
 ## Ajustes editables
 
-`fields.txt` es un objeto JSON cuyas claves son los nombres de los ajustes. Cada entrada puede incluir `type`, `label`, `value` (valor predeterminado), `group` y opciones propias del tipo, como `min`, `max`, `step` y `options`. Los campos con el mismo nombre de grupo aparecen juntos en un grupo desplegable; los que no tienen grupo aparecen en **General**. Los valores ocultos siguen disponibles para tu código. La búsqueda de Studio usa las etiquetas de los ajustes. Cada capa guarda solo los valores que cambió; al restablecer un campo, se elimina ese cambio.
+`fields.txt` es un objeto JSON indexado por el nombre de cada ajuste. Cada entrada acepta `type`, `label`, `value` (valor predeterminado), `group` y opciones propias del tipo como `min`, `max`, `step` y `options`. Los campos con el mismo `group` se agrupan en una sección desplegable, y los que no tienen grupo aparecen en **General**. Los valores ocultos siguen accesibles desde tu código. La búsqueda en Studio filtra por las etiquetas de los campos. Cada capa guarda únicamente sus valores modificados; restablecer un campo borra ese cambio.
 
-Tipos disponibles:
+Tipos de campo disponibles:
 
-- `text`, `textarea`, `number` y `slider` (con `min`, `max` y `step` opcionales)
+- `text`, `textarea`, `number` y `slider` (`min`, `max` y `step` opcionales)
 - `checkbox`
 - `colorpicker`
-- `dropdown`, con `options` como objeto que relaciona valores y etiquetas
+- `dropdown` (`options` relaciona valores con etiquetas visibles)
 - `googleFont`
-- `image-input`, `video-input` y `sound-input`; usa `multiple: true` para aceptar una lista de URL
-- `button`, que envía un evento `button` solo para el editor
-- `hidden`, cuyo valor no aparece en el editor
+- `image-input`, `video-input` y `sound-input` (agrega `multiple: true` para aceptar una lista de URL)
+- `button` (dispara un evento `button` solo en el editor)
+- `hidden` (no se muestra en el editor)
 
 Por ejemplo:
 
@@ -82,11 +90,11 @@ Por ejemplo:
 }
 ```
 
-El valor final de un campo parte de su valor predeterminado, luego se aplica `data.txt` y, por último, el valor cambiado en esa capa. En HTML o CSS puedes usar `{key}` o `{{key}}`, por ejemplo `{{countLabel}}`. Solo se sustituyen claves conocidas; las listas se unen con comas y `null` se convierte en texto vacío. En los widgets Dima nativos, la sustitución solo se aplica a HTML y CSS; en JavaScript, lee los valores desde `Dima.fields`. En los widgets de StreamElements, también se aplica a JavaScript por compatibilidad. El importador protege las secuencias `</script` y `</style` de los valores sustituidos.
+El valor final de cada campo se resuelve en este orden: valor predeterminado → `data.txt` del paquete → valor modificado en esa capa. En HTML y CSS puedes interpolar valores con `{key}` o `{{key}}` (por ejemplo, `{{countLabel}}`). Solo se sustituyen claves conocidas; los arreglos se unen con comas y `null` se vuelve texto vacío. En widgets nativos de Dima la sustitución solo ocurre en HTML y CSS —en JavaScript lee siempre desde `Dima.fields`. En widgets de StreamElements también corre en JavaScript por compatibilidad. El importador protege las secuencias de cierre `</script` y `</style` dentro de los valores sustituidos.
 
 ## SDK de Dima v1
 
-El SDK está disponible como `Dima` dentro del marco del widget.
+Dentro del iframe del widget, el SDK está expuesto globalmente como `Dima`.
 
 ```js
 const ctx = await Dima.ready();
@@ -103,13 +111,15 @@ Dima.log('loaded'); // aparece en el Registro del widget de Studio
 await Dima.setField('accent', '#ff66aa'); // solo en el editor
 ```
 
-La API pública de Dima usa `Dima.storage.get/set`, el evento de actualización se llama `storage` y `widget.json` usa `"storage"`. StreamElements conserva `SE_API.store` y `kvstore:update`.
+La API pública de Dima usa `Dima.storage.get/set`, el evento `storage` y `"storage"` en el campo `uses` de `widget.json`, mientras que StreamElements conserva `SE_API.store` y `kvstore:update`.
 
-`Dima.setField(key, value, reload = true)` sirve para herramientas que solo funcionan en el editor. Cambia un ajuste desde el código y lo valida con la definición del campo. En modo directo devuelve un error. `Dima.done()` no hace nada en la versión 1. Los widgets Dima nativos tienen un espacio de almacenamiento propio. Los widgets de StreamElements comparten el espacio `se` del canal. El evento de actualización `storage` usa `DimaStorageUpdate { key, value, namespace }`. Cada widget solo recibe actualizaciones de su propio espacio de almacenamiento: el ID del widget Dima nativo o `se` para todos los widgets de StreamElements del canal. Así funciona el kvstore compartido de StreamElements.
+- `Dima.setField(key, value, reload = true)` es exclusivo para utilidades del editor: cambia un campo desde código, lo valida contra su definición y devuelve un error en modo en vivo.
+- `Dima.done()` no hace nada en v1.
+- Los espacios de almacenamiento de los widgets nativos de Dima están aislados por ID de widget, mientras que los widgets de StreamElements comparten el espacio `se` a nivel canal (igual que el kvstore compartido de StreamElements). Las actualizaciones llegan con `DimaStorageUpdate { key, value, namespace }`, y cada widget solo recibe actualizaciones de su propio espacio (su ID de widget en Dima nativo, o `se` en StreamElements).
 
 ### Señales de comandos
 
-Declara `"signals"` en `uses` para recibir señales de comandos. También puedes declarar hasta 30 señales en `widget.json`; Studio usa sus nombres, descripciones y ejemplos para preparar comandos: sin `values`, el comando no envía ningún valor; con ejemplos de una palabra envía la primera palabra del espectador (`&p1`); si algún ejemplo tiene espacios, envía todo el texto después del comando (`&t`). Los nombres usan letras minúsculas, números y `_`, hasta 40 caracteres. Las declaraciones no válidas se omiten y aparece la nota de importación «se omitió la declaración de señal».
+Agrega `"signals"` en `uses` para recibir señales enviadas desde comandos del chat. También puedes declarar hasta 30 señales en `widget.json` para que Studio arme comandos listos: si omites `values`, el comando no pasa valor; con ejemplos de una sola palabra pasa la primera palabra del espectador (`&p1`); si algún ejemplo lleva espacios, pasa todo el texto después del comando (`&t`). Los nombres aceptan solo letras minúsculas, números y `_` (hasta 40 caracteres); las declaraciones inválidas se omiten con la nota «se omitió la declaración de señal».
 
 ```json
 {
@@ -118,7 +128,7 @@ Declara `"signals"` en `uses` para recibir señales de comandos. También puedes
 }
 ```
 
-Suscríbete a todas las señales o solo a una. Los valores vienen del texto del espectador: muéstralos con `textContent` o `Dima.escape()`, nunca con `innerHTML`.
+Puedes escuchar todas las señales o suscribirte a un nombre puntual. Como los valores vienen del texto de espectadores, muéstralos siempre con `textContent` o `Dima.escape()`, nunca con `innerHTML`.
 
 ```js
 Dima.on('signal', signal => { /* procesa todas las señales */ });
@@ -127,13 +137,18 @@ Dima.on('signal:feed', signal => {
 });
 ```
 
-`DimaSignal` contiene `id`, `name`, `value` (el texto después del nombre o `''`), `json` (solo se analiza si el valor es un número, booleano, array u objeto JSON; si no, es `null`), `args` (el valor separado por espacios), `at` (milisegundos), `user`, `source` y `target`. `user` contiene `id`, `login`, `name` y los roles de insignias de Twitch verificadas (`broadcaster`, `moderator`, `vip`, `subscriber`), o `null` si se desconoce. `source` contiene `kind` (`command`, `keyword`, `event` o `studio`) y `name`. `target` es el nombre de la capa en una señal dirigida; de lo contrario, es `null`.
+Cada objeto `DimaSignal` trae:
 
-En widgets compatibles con StreamElements, los mismos datos llegan por `onEventReceived` con `listener: 'dima:signal'` (`obj.detail.event.name`, `.value`, `.user` y los demás campos), así que un mismo archivo puede admitir ambos motores.
+- `id`, `name`, `value` (texto después del nombre, o `''`), `json` (solo se parsea si `value` es un número, booleano, array u objeto JSON; si no, vale `null`), `args` (`value` dividido por espacios) y `at` (milisegundos).
+- `user`: `{ id, login, name }` más los roles de insignias verificadas de Twitch (`broadcaster`, `moderator`, `vip`, `subscriber`), o `null` si se desconoce.
+- `source`: `{ kind, name }`, donde `kind` es `command`, `keyword`, `event` o `studio`.
+- `target`: nombre de la capa cuando la señal va dirigida, o `null` en caso contrario.
+
+En modo de compatibilidad con StreamElements, los mismos datos llegan por `onEventReceived` con `listener: 'dima:signal'` (`obj.detail.event.name`, `.value`, `.user` y demás campos), así que un mismo código puede soportar ambos motores.
 
 ### Eventos
 
-Suscríbete con `Dima.on(type, handler)`. Devuelve una función para cancelar la suscripción. También puedes llamar a `Dima.off(type, handler)`.
+Suscríbete con `Dima.on(type, handler)`, que devuelve una función para cancelar la suscripción; también puedes quitar listeners con `Dima.off(type, handler)`.
 
 | Evento | Forma de `data` | Requiere `uses` |
 |---|---|---|
@@ -155,9 +170,9 @@ Suscríbete con `Dima.on(type, handler)`. Devuelve una función para cancelar la
 | `roulette` | `DimaRoulette` | `roulette` |
 | `dimafx` | `DimaDimafx` | `dimafx` |
 
-### Estado en directo
+### Estado en vivo
 
-Usa `Dima.state(name, handler)` para recibir el último valor conocido de encuestas, metas, hype train o pausa publicitaria y sus cambios posteriores. La instantánea actual se vuelve a enviar cuando una fuente de OBS se conecta o reconecta. El controlador se ejecuta en cuanto se conoce un valor y después cada vez que cambia. Si aún no se conoce, no se ejecuta; un valor desconocido no equivale a una encuesta vacía ni a una lista de metas vacía. La función que devuelve detiene la escucha. También puedes recibir todos los cambios con `Dima.on('state', ({ name, value }) => …)`.
+Usa `Dima.state(name, handler)` para obtener la última instantánea conocida y las actualizaciones siguientes de encuestas, metas, Hype Train o pausas publicitarias. Cada vez que una fuente de OBS se conecta o reconecta, la instantánea actual se vuelve a enviar. El controlador corre apenas se conoce un valor y después cada vez que cambia; si todavía no se conoce, no se ejecuta (desconocido no equivale a una encuesta vacía ni a una lista de metas vacía). La función devuelta detiene la suscripción. Para escuchar cualquier cambio de estado, usa `Dima.on('state', ({ name, value }) => …)`.
 
 ```js
 const stopPolls = Dima.state('polls', ({ poll, prediction }) => {
@@ -169,31 +184,33 @@ Dima.state('goals', goals => {
 // Después: stopPolls();
 ```
 
-`hypetrain` requiere `"hypetrain"` en `uses` y tiene el tipo `DimaHypeTrain` o `null`. Contiene el tren actual, incluido el que acaba de terminar; un tren finalizado sigue visible hasta que termina su cooldown (como máximo dos horas) y después el valor pasa a `null`. Si DomDimaBot no recibió el evento de fin, consulta a Twitch y borra el estado activo obsoleto cuando Twitch indica que ya no hay un tren. Incluye `id`, `phase` (`active` o `ended`), `level`, `total` (puntos en unidades de Twitch), `progress` y `goal` (puntos acumulados hacia el siguiente nivel y los que ese nivel necesita, ambos `null` al terminar), `topContributions`, `allTimeHigh`, `type` (`regular`, `golden_kappa` o `treasure`), `shared` (indica si es un tren compartido), `sharedParticipants`, `startedAt`, `expiresAt`, `endedAt` y `cooldownEndsAt`. Cada contribución (`DimaHypeContribution`) incluye `user` (`id`, `login`, `name`), `type` (`bits`, `subscription` u `other`) y `total` (sus puntos); Twitch muestra públicamente a los principales contribuidores. `allTimeHigh` es `{ level, total }` para el récord del canal o `null`. `sharedParticipants` enumera los canales de un tren compartido. Todas las horas están en milisegundos; `expiresAt` indica cuándo termina el tren salvo que alguien contribuya y es `null` cuando el tren ya terminó.
+- **`hypetrain`** (requiere `"hypetrain"` en `uses`): devuelve un `DimaHypeTrain` o `null`. Representa el tren activo o uno que acaba de terminar: un tren terminado sigue visible hasta que vence su tiempo de espera (como máximo dos horas) y luego pasa a `null`. Si DomDimaBot pierde el evento de cierre, consulta a Twitch y limpia el estado obsoleto si Twitch indica que ya no hay tren. Campos: `id`, `phase` (`active` o `ended`), `level`, `total` (puntos en unidades de Twitch), `progress` y `goal` (puntos acumulados y necesarios para el siguiente nivel; ambos `null` al terminar), `topContributions`, `allTimeHigh` (`{ level, total }` o `null`), `type` (`regular`, `golden_kappa` o `treasure`), `shared`, `sharedParticipants` (canales participantes en un tren compartido), `startedAt`, `expiresAt` (cuándo termina el tren si nadie contribuye; `null` al acabar), `endedAt` y `cooldownEndsAt`. Cada `DimaHypeContribution` trae `user` (`id`, `login`, `name`), `type` (`bits`, `subscription` u `other`) y `total` (puntos); Twitch publica los principales contribuidores. Todas las marcas de tiempo van en milisegundos.
+- **`ads`** (requiere `"ads"` en `uses`): devuelve `DimaAds`, con `active` (`null` o `DimaAdBreak` con `startedAt`, `endsAt`, `duration` en segundos y `automatic` si inició por programación) y `schedule` (`DimaAdSchedule` o `null` si se desconoce). `DimaAdSchedule` incluye `nextAt` (también `null` si no hay pausa programada o el canal está desconectado), `duration` (segundos), `lastAt`, `snoozes`, `snoozeRefreshAt` y `prerollFreeUntil`; cualquiera puede ser `null` si Twitch no lo entrega. Las marcas de tiempo van en milisegundos y las duraciones en segundos. Como Twitch no emite eventos cuando cambia la programación, DomDimaBot la consulta cerca de una vez por minuto mientras haya una fuente de OBS conectada con un widget de anuncios. Nunca se expone quién disparó la pausa. Si el streamer inició sesión antes de agregarse el permiso de programación de anuncios, puede necesitar volver a iniciar sesión para que `schedule` deje de llegar como `null`.
+- **`polls`** (requiere `"polls"` en `uses`): devuelve `DimaPolls` (`{ poll, prediction }`), donde cada valor es `null` o un `DimaPoll`. Cada `DimaPoll` contiene `kind` (`poll` o `prediction`), `id`, `title`, `phase` (`active`, `locked`, `completed`, `archived`, `terminated`, `resolved` o `canceled`), `choices`, `startedAt`, `deadline`, `endedAt`, `winnerId` y `revision`. Cada opción trae `id`, `title`, `votes`, `users` y `points`, más `channelPointsVotes` y `color` opcionales. Solo incluye totales agregados y nunca identifica a quienes votaron. Los datos llegan una vez activados los eventos de Twitch en la misma configuración **Encuestas y predicciones** de la pestaña Overlay.
+- **`goals`** (requiere `"goals"` en `uses`): devuelve un arreglo de `DimaGoal` provenientes del origen elegido en esa capa. Cada meta expone `id`, `source` (`'dima'` o `'twitch'`), `name`, `metric` (`follows`, `subs`, `subPoints`, `bits`, `cheerers` o `currency`), `mode`, `target`, `current`, `percent`, `currency` (código o `null`), `twitchType` (por ejemplo, `follow`, `subscription_count`, `new_bit`; `null` en metas de la página Metas), `achieved` (si Twitch marcó como cumplida una meta de Twitch terminada), `status` (`scheduled`, `active`, `reached` o `ended`), `startsAt`, `endsAt`, `windowSeconds` y `period`. Las metas de Twitch usan `mode: 'twitch'`; los montos monetarios van en unidades de la divisa (por ejemplo, `87.5`). El estado se actualiza en segundos al editar metas o su progreso, y al menos una vez por minuto para cambios por tiempo. Es de solo lectura y nunca ejecuta acciones al cumplirse una meta.
 
-`ads` requiere `"ads"` en `uses` y tiene el tipo `DimaAds`: `active` es `null` o un `DimaAdBreak` con `startedAt`, `endsAt`, `duration` (segundos) y `automatic` (iniciada por la programación); `schedule` es un `DimaAdSchedule` o `null` si se desconoce. Sus campos son `nextAt` (también `null` si no hay pausa programada o el canal está desconectado), `duration` (segundos), `lastAt`, `snoozes`, `snoozeRefreshAt` y `prerollFreeUntil`; cada campo de la programación puede ser `null` si Twitch no lo proporciona. Las horas están en milisegundos, salvo la duración, que está en segundos. Twitch proporciona la programación aproximadamente una vez por minuto mientras haya una fuente de OBS conectada con un widget de pausas publicitarias, porque Twitch no envía eventos cuando cambia la programación. Nunca se incluye quién inició la pausa. Si el streamer inició sesión antes de añadir el permiso para consultar la programación, puede que tenga que volver a iniciar sesión; hasta entonces, la programación permanece null.
-
-Los widgets de StreamElements compatibles reciben el estado mediante `onEventReceived`: `dima:hypetrain` usa `event.hypetrain` (null cuando no hay tren) y `dima:ads` usa `event.active` y `event.schedule`.
-
-`polls` requiere `"polls"` en `uses` y tiene la forma `DimaPolls` (`{ poll, prediction }`); cada valor es `null` o un `DimaPoll`. Una encuesta tiene `kind` (`poll` o `prediction`), `id`, `title`, `phase` (`active`, `locked`, `completed`, `archived`, `terminated`, `resolved` o `canceled`), `choices`, `startedAt`, `deadline`, `endedAt`, `winnerId` y `revision`. Cada opción tiene `id`, `title`, `votes`, `users` y `points`, y puede tener `channelPointsVotes` y `color`. Los datos de encuestas y predicciones solo incluyen totales, nunca identifican a quienes votaron. Llegan al widget cuando están activados los eventos de encuestas y predicciones de Twitch; los ajustes de la capa en Studio muestran la misma configuración **Encuestas y predicciones** que la pestaña Overlay.
-
-`goals` requiere `"goals"` en `uses` y es un array de valores `DimaGoal` del origen elegido para esa capa. Cada meta incluye `id`, `source` (`'dima'` o `'twitch'`), `name`, `metric` (`follows`, `subs`, `subPoints`, `bits`, `cheerers` o `currency`), `mode`, `target`, `current`, `percent`, `currency` (código o `null`), `twitchType` (el tipo de Twitch, como `follow`, `subscription_count` o `new_bit`; `null` para las metas de la página Metas), `achieved` (si Twitch contó una meta de Twitch terminada como cumplida), `status` (`scheduled`, `active`, `reached` o `ended`), `startsAt`, `endsAt`, `windowSeconds` y `period`. Las metas de Twitch usan `mode: 'twitch'`; los valores monetarios usan unidades de la divisa (por ejemplo, `87.5`). El estado cambia en segundos tras editar metas o su progreso y se envía al menos una vez por minuto para cambios basados en el tiempo. Incluye objetivos y estados; nunca ejecuta acciones de finalización de metas.
+Los widgets compatibles con StreamElements reciben el estado en vivo mediante `onEventReceived`: `dima:hypetrain` entrega `event.hypetrain` (`null` si no hay tren) y `dima:ads` entrega `event.active` y `event.schedule`.
 
 ### Eventos del bot
 
-Los eventos del bot normalmente solo se envían en directo: una fuente de OBS que se reconecta no recibe los eventos enviados mientras estaba desconectada. Los resultados de ruleta se leen de los giros guardados y pueden repetirse hasta dos minutos después de `endsAt`, como se explica más abajo. Todos incluyen `at` (milisegundos) y `test` (`true` en las pruebas de Studio).
+Casi todos los eventos del bot son solo en vivo: si una fuente de OBS se desconecta y vuelve, no recibe lo que ocurrió mientras estuvo fuera. Los resultados de ruleta son la excepción: provienen de giros guardados y pueden repetirse hasta dos minutos después de `endsAt`. Todos los eventos del bot traen `at` (milisegundos) y `test` (`true` en pruebas de Studio).
 
 | Evento | Datos | Notas |
 |---|---|---|
-| `tts` (`uses: ["tts"]`) | `DimaTts`: `id`, `phase` (`start` o `end`), `text`, `user`, `reason` | `text` es el texto filtrado que se pronunció. El inicio se envía al reproducir el audio; el final se envía una vez al terminar, con el motivo `ended`, `skipped`, `cleared` o `interrupted`. Ambas fases comparten `id`; los mensajes que nunca se reproducen no generan eventos. |
-| `trigger` (`uses: ["triggers"]`) | `DimaTrigger`: `id`, `triggerId`, `name`, `mediaType` (`audio`, `video`, `image` o `unknown`) | Se envía al enviar una alerta de trigger desde un comando, un canje de puntos del canal o una regla de Bits. No incluye la URL del medio. Un overlay que solo tenga widgets personalizados puede observar el envío, pero no reproduce el medio. |
-| `reward` (`uses: ["rewards"]`) | `DimaReward`: `id`, `reward: { id, title, cost }`, `user`, `input` | Se envía por cada canje de puntos del canal, incluso si la recompensa no tiene una acción del bot. `input` es el texto del espectador cuando lo proporciona; usa `textContent` o `Dima.escape()`, nunca `innerHTML`. |
-| `pet` (`uses: ["pets"]`) | `DimaPet`: `id`, `kind`, `phase`, `text`, `mood`, `result` | Se envía cuando la mascota empieza a hablar y una vez cuando termina, solo en respuestas que llegaron a hablar. Procesa `done` aunque antes no haya llegado `speaking`. `text` es lo que dijo la mascota, nunca la pregunta del espectador. Las respuestas privadas de la aplicación de escritorio de DomDimaBot no se envían a los widgets. |
-| `duel` (`uses: ["duels"]`) | `DimaDuel`: `id`, `phase`, `challenger`, `opponent`, `mode`, `winner`, `loser`, `endsAt` | Los nombres son logins de Twitch. Se envía `started` cuando se acepta un desafío o alguien desafía al streamer; `ended` llega una vez al terminar la pelea y solo entonces revela el resultado. |
-| `roulette` (`uses: ["roulette"]`) | `DimaRoulette`: `id`, `rouletteId`, `name`, `phase`, `label`, `endsAt` | Envía `spinning` y luego `result` con la opción elegida cuando termina el giro. El resultado viene del giro guardado, así que un reinicio de la API o una reconexión de OBS no lo pierde. Una fuente que se conecte o reconecte hasta dos minutos después de terminar el giro también lo recibe; comprueba `endsAt` si tu widget debe ignorar giros antiguos. |
-| `dimafx` (`uses: ["dimafx"]`) | `DimaDimafx`: `id`, `item`, `source`, `bits`, `credits`, `user`, `message` | Se envía una vez cuando empieza a reproducirse un artículo de DimaFX; el overlay de DimaFX debe estar conectado. Solo incluye la identidad del espectador si la compartió con la extensión. `message` es texto del espectador en los artículos de TTS personalizado; usa `textContent` o `Dima.escape()`, nunca `innerHTML`. |
+| `tts` (`uses: ["tts"]`) | `DimaTts`: `id`, `phase` (`start` o `end`), `text`, `user`, `reason` | `text` es el texto filtrado que se habló. `start` se envía al empezar el audio; `end` se envía una vez al terminar con `reason` igual a `ended`, `skipped`, `cleared` o `interrupted`. Ambas fases comparten `id`; los mensajes que nunca se reproducen no generan eventos. |
+| `trigger` (`uses: ["triggers"]`) | `DimaTrigger`: `id`, `triggerId`, `name`, `mediaType` (`audio`, `video`, `image` o `unknown`) | Se dispara cuando un comando, un canje de puntos del canal o una regla de Bits lanza una alerta de trigger. No trae la URL del medio, y un overlay con solo widgets personalizados observa el evento sin reproducir el archivo. |
+| `reward` (`uses: ["rewards"]`) | `DimaReward`: `id`, `reward: { id, title, cost }`, `user`, `input` | Se dispara por cada canje de puntos del canal, incluso si la recompensa no tiene acción del bot. Trata `input` como texto de espectador: usa siempre `textContent` o `Dima.escape()`, nunca `innerHTML`. |
+| `pet` (`uses: ["pets"]`) | `DimaPet`: `id`, `kind`, `phase`, `text`, `mood`, `result` | Se envía al empezar a hablar la mascota y una vez al terminar, solo para respuestas habladas. Procesa `done` aunque antes no haya llegado `speaking`. `text` es lo que dijo la mascota, nunca la pregunta del espectador. Las respuestas privadas de la aplicación de escritorio de DomDimaBot no se envían a los widgets. |
+| `duel` (`uses: ["duels"]`) | `DimaDuel`: `id`, `phase`, `challenger`, `opponent`, `mode`, `winner`, `loser`, `endsAt` | Los nombres son logins de Twitch. `started` llega cuando se acepta un reto o alguien reta al streamer; `ended` llega una vez al terminar la pelea y revela el resultado hasta ese momento. |
+| `roulette` (`uses: ["roulette"]`) | `DimaRoulette`: `id`, `rouletteId`, `name`, `phase`, `label`, `endsAt` | Envía `spinning` y después `result` con la opción ganadora al terminar. Como sale del giro guardado, ni un reinicio de la API ni una reconexión de OBS lo pierden; fuentes que conecten dentro de los dos minutos posteriores a `endsAt` aún lo reciben (revisa `endsAt` si quieres ignorar giros viejos). |
+| `dimafx` (`uses: ["dimafx"]`) | `DimaDimafx`: `id`, `item`, `source`, `bits`, `credits`, `user`, `message` | Se dispara una vez cuando empieza a reproducirse un artículo de DimaFX (el overlay de DimaFX debe estar conectado). Solo trae la identidad del espectador si la compartió con la extensión. En TTS personalizado, `message` es texto del espectador: usa `textContent` o `Dima.escape()`, nunca `innerHTML`. |
 
-`DimaPet.kind` puede ser `talk`, `ask` o `tts`; `phase` pasa de `speaking` a `done`. `mood` es `null` si los estados de ánimo están desactivados, y `result` es `completed` o `stopped` solo en `done`. `DimaDuel.phase` pasa de `started` a `ended`; `challenger` y `opponent` son logins de Twitch, `mode` es `overlay` o `chat`, `winner` y `loser` son `null` hasta `ended`, y `endsAt` puede ser `null`. `DimaRoulette.phase` pasa de `spinning` a `result`; `label` solo está disponible en `result`. En `DimaDimafx`, `item` es `{ id, name, type }`, `source` puede ser `bits`, `credits`, `saved` o `test`, y `bits` y `credits` son el importe pagado o `null`. `user` contiene `{ id, login, name }` solo si el espectador compartió su identidad con la extensión; en caso contrario, es `null`. `message` es el texto del espectador solo para artículos de TTS personalizado; en los demás casos es `null`.
+Detalle de campos para los cuatro eventos de funciones:
+
+- **`DimaPet`**: `DimaPet.kind` es `talk`, `ask` o `tts`; `phase` va de `speaking` a `done`; `mood` es `null` cuando los estados de ánimo están apagados; `result` vale `completed` o `stopped` únicamente en `done`.
+- **`DimaDuel`**: `DimaDuel.phase` va de `started` a `ended`; `challenger` y `opponent` son logins de Twitch; `mode` es `overlay` o `chat`; `winner` y `loser` quedan en `null` hasta `ended`; `endsAt` puede ser `null`.
+- **`DimaRoulette`**: `DimaRoulette.phase` va de `spinning` a `result`; `label` solo viene en `result`.
+- **`DimaDimafx`**: `item` es `{ id, name, type }`; `source` es `bits`, `credits`, `saved` o `test`; `bits` y `credits` son el monto pagado o `null`; `user` es `{ id, login, name }` solo si el espectador compartió su identidad con la extensión (si no, `null`); `message` contiene texto del espectador solo en artículos TTS personalizados (si no, `null`).
 
 ```js
 Dima.on('tts', event => {
@@ -213,17 +230,17 @@ Dima.on('roulette', event => {
 Dima.on('dimafx', event => console.log(event.item.name, event.source));
 ```
 
-Los tipos `DimaPet`, `DimaDuel`, `DimaRoulette` y `DimaDimafx` describen estos eventos. Los widgets compatibles con StreamElements reciben los mismos eventos mediante los listeners `dima:pet`, `dima:duel`, `dima:roulette` y `dima:dimafx` de `onEventReceived` (`obj.detail.event`). Los cuatro tipos incluyen `at` (milisegundos) y `test` (`true` en las pruebas de Studio). Pet, duel y DimaFX solo se envían en directo; los resultados de ruleta vienen del giro guardado y pueden repetirse hasta dos minutos después de `endsAt`.
+Las definiciones completas corresponden a `DimaPet`, `DimaDuel`, `DimaRoulette` y `DimaDimafx`. En widgets compatibles con StreamElements llegan por `onEventReceived` en los listeners `dima:pet`, `dima:duel`, `dima:roulette` y `dima:dimafx` (`obj.detail.event`). Los cuatro incluyen `at` (milisegundos) y `test` (`true` en pruebas de Studio). Pet, duel y DimaFX son solo en vivo; los resultados de ruleta salen del giro guardado y pueden repetirse hasta dos minutos después de `endsAt`.
 
 ### Pruebas de estado y eventos en Studio
 
-La fila **Eventos del bot** aparece cuando un widget del overlay usa alguna de estas categorías. Permite enviar TTS (inicio y final tres segundos después), Trigger, Puntos del canal, Encuesta de ejemplo, Metas de ejemplo, Hype train de ejemplo, Pausa publicitaria de ejemplo, Respuesta de la mascota, Duelo, Ruleta y Compra de DimaFX a la vista previa o a OBS. Los eventos emparejados envían la segunda fase unos tres segundos después. La vista previa del editor de código ofrece las mismas pruebas. El estado de ejemplo enviado a OBS se muestra durante aproximadamente un minuto y después vuelve el estado real. Las vistas previas de Studio empiezan con las encuestas, metas, hype train y pausas publicitarias reales del canal.
+Cuando algún widget del overlay declara una de estas categorías, Studio muestra la fila **Eventos del bot** para enviar TTS (`start` y `end` tres segundos después), Trigger, Puntos del canal, Encuesta de ejemplo, Metas de ejemplo, Hype Train de ejemplo, Pausa publicitaria de ejemplo, Respuesta de la mascota, Duelo, Ruleta y Compra de DimaFX a la vista previa o a OBS. Los eventos emparejados mandan su segunda fase unos tres segundos después, y la vista previa del editor de código ofrece exactamente las mismas pruebas. El estado de ejemplo enviado a OBS dura alrededor de un minuto antes de regresar al estado real; las vistas previas de Studio inician con las encuestas, metas, Hype Train y pausas publicitarias reales del canal.
 
-El botón **Repetir chat reciente** está en la fila **Chat** y solo funciona en la vista previa. Envía los últimos 20 mensajes almacenados del canal, del más antiguo al más reciente. La repetición solo incluye texto: no incluye emotes, colores de nombre ni imágenes de insignias, y puede mostrar mensajes borrados por moderadores, por eso no se envía a OBS.
+El botón **Repetir chat reciente** de la fila **Chat** solo funciona en la vista previa. Reenvía los últimos 20 mensajes guardados del canal del más antiguo al más reciente en texto plano (sin emotes, colores de nombre ni insignias) y puede mostrar mensajes borrados por moderadores, por eso nunca se manda a OBS.
 
-`Dima.ready()` devuelve un objeto con `widget: { id, layerId, name, revision }`, `channel: { id, login, name }`, `fields`, `mode` (`"editor"` o `"live"`), `muted`, `session` (o `null`) y `goalSource` (`'dima'` o `'twitch'`), el origen elegido para esta capa.
+`Dima.ready()` devuelve un objeto con `widget: { id, layerId, name, revision }`, `channel: { id, login, name }`, `fields`, `mode` (`"editor"` o `"live"`), `muted`, `session` (o `null`) y `goalSource` (`'dima'` o `'twitch'`), que indica el origen de metas configurado en esa capa.
 
-Un evento de chat tiene esta forma:
+Un evento de chat (`DimaChat`) tiene esta estructura:
 
 ```ts
 {
@@ -250,7 +267,7 @@ Un evento de chat tiene esta forma:
 }
 ```
 
-Un evento de alerta tiene esta forma:
+Un evento de alerta (`DimaAlert`) tiene esta estructura:
 
 ```ts
 {
@@ -264,19 +281,25 @@ Un evento de alerta tiene esta forma:
 }
 ```
 
-`DimaSession.data` es una instantánea compatible con el formato de StreamElements, con claves como `follower-latest`, `subscriber-recent`, `cheer-session` y `follower-week`. `recents` contiene alertas recientes. Los valores `*-session` abarcan el directo actual o las últimas 24 horas si no hay un inicio registrado; `*-week` abarca los últimos 7 días; y `*-month` (seguidores, subs, Bits y raids) abarca el mes calendario actual en UTC. Los valores `*-latest` y `*-recent` salen de las 500 alertas más recientes. Cada lista `*-recent` contiene hasta 25 elementos.
+`DimaSession.data` replica el formato de instantánea de sesión de StreamElements (claves como `follower-latest`, `subscriber-recent`, `cheer-session` y `follower-week`), mientras que `recents` reúne las alertas recientes:
 
-`follower-total` y `subscriber-total` son los totales actuales de seguidores y suscriptores que muestra el panel. Los follows se actualizan cuando ocurren. `cheer-total` y `raid-total` abarcan los últimos 90 días, el periodo de conservación de eventos del canal, por lo que pueden disminuir cuando vencen eventos antiguos. Los conteos de suscriptores incluyen una vez a cada suscriptor más las subs regaladas: un regalo comunitario de 5 subs suma 5.
+- `*-session` cubre el stream actual (o las últimas 24 horas si no hay inicio registrado), `*-week` cubre los últimos 7 días y `*-month` (seguidores, subs, Bits y raids) cubre el mes calendario actual en UTC.
+- `*-latest` y `*-recent` se calculan a partir de las 500 alertas más recientes, con hasta 25 elementos en cada lista `*-recent`.
+- `follower-total` y `subscriber-total` reflejan los totales actuales del panel (los follows se actualizan en vivo). `cheer-total` y `raid-total` abarcan los últimos 90 días (el periodo de retención de eventos del canal), así que pueden bajar conforme vencen eventos antiguos. Los conteos de suscriptores suman una vez a cada suscriptor más las subs regaladas: un regalo comunitario de 5 subs suma 5.
 
-Las claves de metas manuales de StreamElements `follower-goal`, `subscriber-goal`, `cheer-goal` y `tip-goal` tienen la forma `{ amount }` y usan el origen elegido para la capa en **Datos de metas**. Para la página Metas, cada clave usa la primera meta activa de ese tipo en la lista de Metas del streamer o, si no hay ninguna activa, la primera alcanzada. Para las metas de Twitch, las metas de seguidores corresponden a `follower-goal`, las metas de subs a `subscriber-goal` (primero los conteos y luego los puntos), las metas de Bits a `cheer-goal` y `tip-goal` es 0 porque Twitch no tiene metas de dinero. Una clave vale 0 si no hay una meta que corresponda. `amount` es el progreso, no el objetivo. En la página Metas eliges cómo se cuenta: desde su creación, conteo actual, fechas definidas, periodo móvil o mes calendario. Dinero (`tip-goal`) para una meta de la página Metas usa unidades monetarias (por ejemplo, `12.34`) e incluye todo lo que cuenta esa meta, como Bits, subs y artículos personalizados; no solo propinas. Las actualizaciones de sesión incluyen estos valores y llegan por el evento `session` de Dima o `onSessionUpdate` de StreamElements; los cambios de metas o progreso llegan a los widgets en OBS en segundos. Las pruebas actualizan los totales de sesión en la vista previa y envían los totales actualizados a OBS después de cada alerta de prueba, sin cambiar datos reales. Los valores de metas de Twitch no cambian con las alertas de prueba porque Twitch lleva sus propias cuentas; los conteos de sesión sí se actualizan. Los valores de eventos de propina (`tip-*`) permanecen en 0 hasta que DomDimaBot ofrezca las propinas.
+Las claves manuales de metas de StreamElements (`follower-goal`, `subscriber-goal`, `cheer-goal` y `tip-goal`) devuelven `{ amount }` según la opción elegida en **Datos de metas**:
 
-Algunos totales que aún no se pueden calcular aparecen en cero. Los controladores HTML `onerror="…"` de StreamElements pueden llamar a funciones definidas en el script del widget; los errores tempranos de imágenes esperan hasta que se ejecute ese script, igual que en StreamElements.
+- Con la página Metas, cada clave toma la primera meta activa de ese tipo en la lista del streamer, o la primera alcanzada si no hay ninguna activa. `amount` es el progreso actual —no el objetivo— según el modo elegido en la página Metas (desde su creación, conteo actual, fechas definidas, periodo móvil o mes calendario). Dinero (`tip-goal`) va en unidades monetarias (por ejemplo, `12.34`) e incluye todo lo que sume esa meta (Bits, subs y elementos personalizados, no solo propinas).
+- Con metas de Twitch, las de seguidores alimentan `follower-goal`, las de subs alimentan `subscriber-goal` (primero conteos y luego puntos), las de Bits alimentan `cheer-goal` y `tip-goal` vale 0 porque Twitch no tiene metas de dinero. Cualquier clave sin meta coincidente vale 0.
+- Los cambios viajan por el evento `session` de Dima o `onSessionUpdate` de StreamElements y llegan a OBS en segundos. Las alertas de prueba actualizan totales de sesión en la vista previa y envían los totales actualizados a OBS sin alterar datos reales; las metas de Twitch no cambian en pruebas porque Twitch lleva sus propias cuentas, aunque los conteos de sesión sí se actualizan. Los valores de eventos de propina (`tip-*`) permanecen en 0 hasta que DomDimaBot lance las propinas.
 
-`Dima.html(message)` escapa el texto y genera elementos `<img>` para los emotes de Twitch. Usa `Dima.escape` para escapar texto de espectadores que insertes tú mismo en HTML. Para otro texto dinámico, es preferible usar `textContent`.
+Los totales que aún no pueden calcularse llegan en cero. Los manejadores HTML en línea `onerror="…"` de StreamElements pueden invocar funciones definidas en el script del widget: los errores tempranos de imágenes esperan hasta que ese script corra, igual que en StreamElements.
+
+Usa `Dima.html(message)` para escapar el texto del mensaje y generar etiquetas `<img>` seguras para emotes de Twitch. Si armas HTML manualmente con texto de espectadores, escápalo con `Dima.escape`, o prefiere `textContent` para texto plano.
 
 ### Ejemplo nativo completo
 
-Este pequeño widget de chat está basado en el ejemplo `dima-chat`. Declara los datos que consulta, muestra el chat de forma segura, escucha los eventos de moderación y usa el almacenamiento y los contadores.
+Este widget de chat compacto parte del ejemplo `dima-chat`: declara sus permisos de datos, escapa mensajes de forma segura, atiende eventos de moderación y usa tanto almacenamiento como contadores de comandos.
 
 `widget.json`:
 
@@ -340,21 +363,25 @@ Dima.on('chat.delete', ({ messageId }) => {
 Dima.on('chat.clear', () => { chat.replaceChildren(); });
 ```
 
-El ejemplo nativo no lleva `widget.ini`; Studio añade estos archivos al overlay cuando importas el paquete.
+Fíjate que no lleva `widget.ini`: Studio importa estos archivos nativos directo a un overlay.
 
 ## Compatibilidad con StreamElements
 
-Usa `"engine": "streamelements"` (o importa un paquete sin manifiesto) para cargar la capa de compatibilidad. Esta escucha los eventos del SDK de Dima y ofrece los eventos de navegador habituales:
+Establecer `"engine": "streamelements"` (o importar un paquete sin `widget.json`) activa la capa de compatibilidad, que traduce los eventos del SDK de Dima a los eventos de navegador habituales de StreamElements:
 
-- `onWidgetLoad` se dispara después de `Dima.ready()` con `detail.channel`, `currency`, `fieldData`, `recents`, `session`, `overlay` y `emotes`.
-- `onEventReceived` recibe el chat con `listener: "message"`, el borrado de mensajes con `"delete-message"`, la limpieza de mensajes de un usuario con `"delete-messages"`, las alertas con `"follower-latest"`, `"subscriber-latest"`, `"cheer-latest"`, `"raid-latest"` o `"tip-latest"`, además de `"widget-button"`, `"kvstore:update"`, `"dima:signal"`, `"dima:polls"` (`event.poll`, `event.prediction`), `"dima:goals"` (`event.goals`), `"dima:tts"`, `"dima:trigger"` y `"dima:reward"`.
-- Las actualizaciones de sesión se envían mediante `onSessionUpdate` con `{ session }`.
+- `onWidgetLoad` se dispara tras `Dima.ready()` con `detail.channel`, `currency`, `fieldData`, `recents`, `session`, `overlay` y `emotes`.
+- `onEventReceived` entrega el chat con `listener: "message"`, el borrado de un mensaje con `"delete-message"`, la limpieza de un usuario con `"delete-messages"`, y alertas con `"follower-latest"`, `"subscriber-latest"`, `"cheer-latest"`, `"raid-latest"` o `"tip-latest"`, además de `"widget-button"`, `"kvstore:update"`, `"dima:signal"`, `"dima:polls"` (`event.poll`, `event.prediction`), `"dima:goals"` (`event.goals`), `"dima:tts"`, `"dima:trigger"` y `"dima:reward"`.
+- `onSessionUpdate` se dispara cuando cambia la sesión con `{ session }`.
 
-En el chat, `event.data` incluye `time`, etiquetas `tags` al estilo IRC, `nick`, `userId`, `displayName`, `displayColor`, `badges`, `channel`, `text`, `isAction`, `emotes` y `msgId`; `event.renderedText` es HTML escapado con emotes de Twitch. Los objetos de alerta incluyen, según el tipo, campos como `name`, `amount`, `tier`, `message`, `gifted`, `sender` o `currency`.
+En el chat, `event.data` incluye `time`, etiquetas `tags` estilo IRC, `nick`, `userId`, `displayName`, `displayColor`, `badges`, `channel`, `text`, `isAction`, `emotes` y `msgId`, y `event.renderedText` contiene HTML escapado con emotes de Twitch. Los objetos de alerta incluyen los campos de su tipo, como `name`, `amount`, `tier`, `message`, `gifted`, `sender` o `currency`.
 
-Los métodos `SE_API` disponibles son `store.get/set`, `counters.get(name)`, `sanitize({ message })`, `cheerFilter(text)`, `getOverlayStatus()`, `resumeQueue()` y `setField(key, value, reload)`. El almacenamiento Dima nativo es propio de cada widget; StreamElements conserva su espacio de nombres compartido por el canal mediante `SE_API.store`. `sanitize` devuelve el mensaje sin cambios. Si el widget tiene el ajuste `widgetDuration`, pone en cola los eventos de alerta que recibe `onEventReceived`. Las alertas se reproducen de una en una. Cada una espera esos segundos, hasta 300, salvo que `SE_API.resumeQueue()` libere antes la siguiente. Pueden esperar hasta 50 alertas. El chat y los demás eventos nunca esperan. Sin `widgetDuration`, las alertas no se ponen en cola. `setField` solo funciona en el editor. La capa no ofrece un token de API de StreamElements, llamadas exclusivas de esa plataforma ni emotes de terceros. StreamElements no tiene un evento para limpiar todo el chat. Una limpieza completa vuelve a cargar sus widgets para que empiecen de cero. La limpieza de un usuario se traduce a `delete-messages`. Los widgets Dima nativos reciben `chat.clear` con `userId: null` al limpiar todo el chat.
+Métodos `SE_API` compatibles: `store.get/set`, `counters.get(name)`, `sanitize({ message })`, `cheerFilter(text)`, `getOverlayStatus()`, `resumeQueue()` y `setField(key, value, reload)`. `sanitize` devuelve el mensaje sin cambios y `setField` solo funciona en el editor. Comportamientos clave:
 
-Los widgets de StreamElements sustituyen `{key}` y `{{key}}` en HTML, CSS y JavaScript. Los widgets Dima nativos solo sustituyen en HTML y CSS; JavaScript consulta los valores actuales en `Dima.fields`. Al cambiar ajustes en el editor, los widgets Dima nativos reciben un evento `fields`; los widgets de StreamElements vuelven a cargarse, como suelen hacer en su plataforma.
+- **Alcance del almacenamiento:** A diferencia de los widgets nativos de Dima (propios de cada widget), `SE_API.store` sigue siendo compartido por todo el canal.
+- **Cola de alertas:** Si el widget define `widgetDuration`, pone en cola las alertas de `onEventReceived` de una en una y espera esa cantidad de segundos (hasta 300), a menos que `SE_API.resumeQueue()` avance antes. Pueden esperar hasta 50 alertas; el chat y otros eventos nunca se encolan. Sin `widgetDuration`, las alertas no hacen fila.
+- **Limpieza total del chat:** Como StreamElements no tiene un evento para limpiar todo el chat, hacerlo recarga sus widgets desde cero, mientras que limpiar a un usuario se mapea a `delete-messages` (los widgets nativos de Dima reciben `chat.clear` con `userId: null`).
+- **No disponible:** No hay token de API de StreamElements, llamadas exclusivas de esa plataforma ni emotes de terceros.
+- **Sustitución y recarga:** Los widgets de StreamElements sustituyen `{key}` y `{{key}}` en HTML, CSS y JavaScript, y se recargan cuando cambias opciones en el editor, igual que en su plataforma original. Los widgets nativos de Dima solo sustituyen en HTML y CSS, leen opciones desde `Dima.fields` en JavaScript y reciben eventos `fields` en vivo en el editor.
 
 ## Límites y funcionamiento
 
@@ -375,14 +402,21 @@ Los widgets de StreamElements sustituyen `{key}` y `{{key}}` en HTML, CSS y Java
 | Llamadas desde un marco | 30 por segundo |
 | Mensajes de registro desde un marco | 200 por minuto |
 
-El marco envía una señal cada dos segundos. Si deja de responder durante diez segundos, Studio lo vuelve a cargar, hasta tres veces en cinco minutos; después lo apaga y muestra un error. Las llamadas o líneas de registro que superen el límite se descartan. Un bucle infinito muy ajustado todavía puede bloquear la página, porque el marco comparte proceso con ella. Mantén el trabajo acotado, evita los bucles que bloquean la ejecución y usa temporizadores para tareas repetidas.
+Cada marco del widget envía un latido cada dos segundos. Si deja de responder durante diez segundos, Studio lo recarga hasta tres veces en cinco minutos; si vuelve a fallar, lo apaga con un error. Las llamadas RPC o líneas de registro por encima del límite se descartan. Como el marco comparte proceso con la página, un bucle infinito cerrado todavía puede congelar el renderizado: mantén cada tarea ligera, evita bucles bloqueantes y usa temporizadores para trabajo periódico.
 
 ## Seguridad
 
-Cada widget se ejecuta en un iframe aislado con scripts activados y un origen opaco. No puede leer el almacenamiento ni el inicio de sesión del sitio, acceder a la página principal, otras capas o el enlace del overlay, abrir ventanas emergentes, diálogos, descargas o formularios, ni navegar la página. Solo el propietario del canal puede importar o editar el código del widget. El widget se comunica con DomDimaBot mediante el SDK con límite de frecuencia; puede leer y escribir sus propios valores guardados y leer contadores de comandos. El SDK elimina la API de control de páginas de OBS `window.obsstudio` antes de ejecutar el código del widget, como mejor esfuerzo; un marco interno o una página que abra el widget recibe una copia nueva, así que los **Permisos de página** de la fuente del navegador de OBS siguen siendo importantes: recomienda **Sin acceso a OBS** en las fuentes que muestran widgets importados.
+Cada widget se ejecuta en un iframe aislado con scripts activados y origen opaco. No puede leer el almacenamiento ni la sesión del sitio, acceder a la página principal, otras capas o el enlace privado del overlay, abrir ventanas emergentes, diálogos, descargas o formularios, ni navegar por la página. Solo el dueño del canal puede importar o editar código de widgets. El widget se comunica con DomDimaBot mediante el SDK con límite de frecuencia: puede leer y escribir sus propios valores guardados y leer contadores de comandos. Como mejor esfuerzo, el SDK retira la API de OBS `window.obsstudio` antes de ejecutar el código del widget; como un marco interno o una página que abra el widget recibe una copia limpia, los **Permisos de página** de la fuente de navegador de OBS siguen importando: recomienda **Sin acceso a OBS** para fuentes con widgets importados.
 
-De forma predeterminada, el código del widget puede cargar archivos y código de cualquier sitio web y enviar a otros servidores los datos públicos del canal que recibe (mensajes del chat, alertas y nombres). Esos servidores pueden ver la dirección IP de la PC de streaming. Un widget también puede mostrar cualquier contenido en pantalla y usar la CPU y la memoria del PC. Los scripts o estilos que carga desde otro sitio se ejecutan como parte del widget y pueden cambiar después de importarlo. El diálogo de importación muestra **Este widget carga código de otros sitios**, indica los dominios detectados, avisa que el código puede cambiar y enviar a otros sitios los datos recibidos, y ofrece la casilla controlada por el propietario **Bloquear conexiones externas para este widget**, desactivada de forma predeterminada. Los ajustes de la capa muestran **Carga código de …** en estos widgets. El propietario puede cambiar **Bloquear conexiones externas** en los ajustes de la capa; `widget.json` no puede establecer ni reemplazar esta opción.
+De forma predeterminada, el código del widget puede cargar archivos y scripts desde cualquier sitio web, enviar a servidores externos los datos públicos del canal que recibe (mensajes de chat, alertas y nombres), exponiendo la dirección IP de la computadora de streaming, mostrar cualquier contenido en pantalla y usar CPU y memoria. Los scripts o estilos cargados desde otro sitio corren como parte del widget y pueden cambiar tras importarlo. Cuando Studio detecta scripts o estilos externos, el diálogo de importación muestra **Este widget carga código de otros sitios**, enlista los dominios detectados, advierte que el código puede cambiar y mandar datos recibidos a otros lados, y ofrece la casilla controlada por el dueño **Bloquear conexiones externas para este widget** (desactivada por defecto). La configuración de la capa también muestra **Carga código de …**. El dueño puede cambiar **Bloquear conexiones externas** en cualquier momento desde la configuración de la capa; `widget.json` no puede activar ni anular esta opción.
 
-Con la opción activada, la política Content-Security-Policy del marco es `default-src 'none'` con scripts en línea y `eval` permitidos, `connect-src 'none'`, `frame-src 'none'` y `worker-src 'none'`. Solo se ejecuta código en línea: ningún script de otros orígenes (tampoco de StreamElements); los estilos también pueden venir de Google Fonts. Las imágenes, fuentes, audio y video solo se cargan de DomDimaBot, archivos copiados, `cdn.streamelements.com`, `static.streamelements.com`, Google Fonts y `static-cdn.jtvnw.net` para emotes e insignias de Twitch. Se bloquean las solicitudes fetch, los sockets, WebRTC, los marcos internos y los workers, y la precarga de DNS está desactivada. El marco también lleva la política en su atributo `csp`; un marco que navega o se recarga (incluso antes de su primera carga) se detiene. El código y los ajustes del propio widget siguen funcionando. Incluye las bibliotecas en el código o usa archivos copiados. Los widgets que dependen de bibliotecas o fuentes externas, como las de cdnjs o jsDelivr, pueden dejar de funcionar. La vista previa de Studio aplica la misma regla, y las fuentes de OBS conectadas vuelven a cargar el widget cuando el propietario lo cambia. Esto bloquea el seguimiento, las cargas y los cambios de código posteriores habituales, pero no es una protección total contra un autor decidido: cuando el marco se detiene, la solicitud de la página a la que navegó ya se envió, y las indicaciones DNS explícitas aún pueden resolverse.
+Con el bloqueo encendido, el iframe aplica la política Content-Security-Policy `default-src 'none'` (permitiendo scripts en línea y `eval`), `connect-src 'none'`, `frame-src 'none'` y `worker-src 'none'`:
 
-El SDK proporciona versiones en memoria de `localStorage` y `sessionStorage`; no confíes en que esos valores persistan entre marcos. Solo se entregan las categorías de datos en directo declaradas en `uses`. Escapa el texto que escriben los espectadores antes de insertarlo en HTML o usa `textContent` para mostrar texto sin formato.
+- Solo corre código en línea: ningún script de otros orígenes, incluido StreamElements. Los estilos sí pueden cargarse desde Google Fonts.
+- Imágenes, fuentes, audio y video solo pueden cargarse desde DomDimaBot, archivos copiados, `cdn.streamelements.com`, `static.streamelements.com`, Google Fonts y `static-cdn.jtvnw.net` para emotes e insignias de Twitch.
+- Se bloquean solicitudes fetch, sockets, WebRTC, marcos internos y workers, se desactiva la precarga de DNS y la política también se coloca en el atributo `csp` del iframe: cualquier navegación o recarga (incluso antes de la primera carga) se detiene.
+- El código propio y las opciones del widget siguen funcionando. Incluye las bibliotecas dentro del código del widget o usa archivos copiados; los widgets que dependan de bibliotecas o fuentes externas como cdnjs o jsDelivr pueden dejar de funcionar.
+- La vista previa de Studio aplica exactamente la misma regla, y las fuentes de OBS conectadas recargan el widget en cuanto el dueño cambia el ajuste.
+- Esto bloquea el rastreo habitual, las subidas de datos y los cambios remotos de código, pero no es una protección total contra un autor decidido: cuando se detiene una navegación, la solicitud de esa página ya se lanzó, y las indicaciones DNS explícitas todavía pueden resolverse.
+
+El SDK ofrece además una implementación en memoria de `localStorage` y `sessionStorage`, así que no confíes en que esos datos persistan entre recargas. Solo se entregan las categorías de datos declaradas en `uses`. Escapa siempre el texto escrito por espectadores antes de insertarlo en HTML, o usa `textContent` para texto plano.

@@ -1,154 +1,178 @@
 ---
 title: Widgets personalizados
-description: Importa widgets de StreamElements en Overlay Studio, ajusta sus opciones, pruébalos y publícalos en OBS.
+description: Importa widgets de StreamElements o crea los tuyos en Overlay Studio, ajusta su configuración por capa, pruébalos y publícalos en OBS.
 ---
 
-Los widgets personalizados te permiten añadir a un overlay de Overlay Studio un widget personalizado de StreamElements. Impórtalo una vez y después añádelo como capa; cada capa puede tener sus propios ajustes. Los widgets de StreamElements y los widgets Dima nativos se ejecutan en una zona aislada.
+Los widgets personalizados te permiten integrar widgets de StreamElements —o tu propio código— directo en cualquier overlay de Overlay Studio. Importas el widget una sola vez, lo agregas como capa cuantas veces quieras y configuras cada capa por separado. Tanto los widgets de StreamElements como los widgets nativos de Dima corren en un entorno aislado.
 
-Para consultar el formato completo y el SDK de Dima, visita [Cómo crear widgets (SDK de Dima)](/es/building-custom-widgets-dima-sdk/).
+Si quieres consultar el formato completo del paquete y la referencia del SDK de Dima, revisa [Cómo crear widgets (SDK de Dima)](/es/building-custom-widgets-dima-sdk/).
 
 ## Importa un widget
 
-Abre **Módulos → Estudio de overlays**, elige un overlay y selecciona **Importar widget**. Puedes elegir el `.zip` o `.rar`, la carpeta o los archivos del widget. También puedes arrastrar los archivos al área de importación. Muchos widgets de StreamElements vienen en archivos `.rar`, que se importan igual que los `.zip`. No se pueden abrir archivos protegidos con contraseña ni archivos divididos; primero extráelos y elige la carpeta. Ambos formatos admiten hasta 300 archivos y 8 MB descomprimidos. Un paquete normal de StreamElements contiene:
+Abre **Módulos → Overlay Studio**, elige un overlay y selecciona **Importar widget**. Puedes cargar un archivo `.zip` o `.rar`, elegir una carpeta, seleccionar archivos sueltos o arrastrarlos al área de importación.
+
+Muchos widgets de StreamElements vienen en `.rar` y se importan exactamente igual que un `.zip`. Los archivos con contraseña o divididos en partes no se pueden abrir: extráelos primero en tu computadora y elige la carpeta resultante. Ambos formatos aceptan hasta 300 archivos y 8 MB descomprimidos.
+
+Un paquete típico de StreamElements trae estos archivos:
 
 | Archivo | Qué contiene |
 |---|---|
-| `widget.ini` | Las rutas de los demás archivos del widget. |
+| `widget.ini` | Las rutas hacia los demás archivos del widget. |
 | `html` | La estructura y el contenido de la página. |
-| `css` | El aspecto del widget. |
-| `js` | Su comportamiento y los controladores de eventos. |
-| `fields` | Un objeto JSON que describe los ajustes que puedes cambiar. |
-| `data` | Un objeto JSON con los valores guardados de esos ajustes. |
+| `css` | El diseño y los estilos del widget. |
+| `js` | Su lógica y los controladores de eventos. |
+| `fields` | Un objeto JSON que define las opciones editables. |
+| `data` | Un objeto JSON con los valores guardados de esas opciones. |
 
-Los archivos HTML, CSS, JavaScript, fields y data forman el paquete, aunque fields y data pueden dejarse vacíos si faltan. El paquete debe incluir al menos HTML, CSS o JavaScript. Overlay Studio también acepta un manifiesto `widget.json` para widgets Dima nativos; normalmente los paquetes de StreamElements no lo incluyen.
+Studio espera HTML, CSS, JavaScript, fields y data como conjunto, aunque fields y data pueden venir vacíos si faltan; eso sí, el paquete debe traer algo de HTML, CSS o JavaScript. También acepta un manifiesto `widget.json` para widgets nativos de Dima (los paquetes de StreamElements normalmente no lo traen).
 
-Antes de añadir el widget, Overlay Studio muestra su motor y la lista **Usa:**. La lista sale del manifiesto del widget o, en los paquetes de StreamElements, se deduce a partir del código. Indica qué datos en directo solicita:
+Antes de terminar de agregar el widget, Overlay Studio te muestra qué motor usa y su lista **Usa:** —leída del manifiesto o deducida del código de StreamElements— para que sepas exactamente qué datos en vivo pide:
 
-- **Mensajes del chat** — mensajes nuevos, mensajes borrados y limpieza del chat.
-- **Follows, subs, Bits y raids** — eventos de alerta. La categoría de propinas aparece como compatible, pero las propinas reales aún no se envían.
-- **Guarda sus propios datos** — almacenamiento persistente de pares clave y valor del widget.
-- **Los comandos pueden controlarlo** — los comandos del chat pueden enviar señales a las que reacciona el widget.
-- **Contadores de comandos** — consulta el número de usos de los comandos.
-- **Eventos recientes y totales del directo** — alertas recientes y totales de la sesión.
-- **Encuestas y predicciones de Twitch** — consulta los totales actuales de encuestas y predicciones, sin identificar a quienes votaron.
-- **Metas y su avance** — consulta las metas y su avance actual desde el origen que elijas para la capa: la página Metas o tus metas de Twitch.
-- **Hype trains** — consulta el tren actual, su nivel y progreso, y los principales contribuidores públicos.
-- **Pausas publicitarias** — consulta la pausa activa y la programación de Twitch cuando esté disponible.
-- **Mensajes de texto a voz**, **Alertas de trigger** y **Canjes de puntos del canal** — observa estos eventos del bot cuando ocurren.
-- **La mascota hablando** — observa cuándo empieza y termina una respuesta hablada de la mascota.
-- **Duelos** — observa cuándo empiezan y terminan los duelos.
-- **Giros de ruleta** — observa el giro y su resultado.
-- **Compras de DimaFX** — observa un artículo de DimaFX cuando empieza a reproducirse.
+- **Mensajes del chat** — mensajes nuevos, mensajes borrados y limpiezas del chat.
+- **Follows, subs, Bits y raids** — eventos de alerta (la categoría de propinas aparece como compatible, pero las propinas reales todavía no se disparan).
+- **Guarda sus propios datos** — almacenamiento persistente de clave/valor propio del widget.
+- **Los comandos pueden controlarlo** — comandos de chat que envían señales a las que el widget responde.
+- **Contadores de comandos** — consulta cuántas veces se ha usado un comando.
+- **Eventos recientes y totales del stream** — alertas recientes y totales de la sesión.
+- **Encuestas y predicciones de Twitch** — totales actuales de encuestas y predicciones, sin revelar quién votó.
+- **Metas y su progreso** — metas y avance actual según el origen elegido para esa capa (la página Metas o tus metas de Twitch).
+- **Hype Train** — tren actual, nivel, progreso y principales contribuidores públicos.
+- **Pausas publicitarias** — pausa activa y programación de Twitch cuando está disponible.
+- **Mensajes de texto a voz**, **Alertas de trigger** y **Canjes de puntos del canal** — observa estos eventos del bot en tiempo real.
+- **La mascota hablando** — detecta cuándo tu mascota empieza y termina una respuesta hablada.
+- **Duelos** — detecta cuándo inician y terminan los duelos.
+- **Giros de ruleta** — detecta cada giro y su resultado.
+- **Compras de DimaFX** — detecta cuándo empieza a reproducirse un artículo de DimaFX.
 
-Si un widget no solicita datos en directo, no recibe ninguno. Overlay Studio solo le entrega las categorías que haya declarado.
+Si un widget no pide datos en vivo, no recibe ninguno: Overlay Studio solo entrega las categorías declaradas aquí.
 
 ## Escribe código en Studio
 
-En el panel Añadir, elige **Nuevo widget** en la lista de widgets personalizados. Ponle un nombre y elige una plantilla. Recomendamos **SDK de Dima**: sus ajustes se actualizan en directo e incluye un `widget.json`. **Compatible con StreamElements** usa `onWidgetLoad` y `onEventReceived`; los mismos archivos también funcionan en StreamElements. Pulsa **Empezar a programar** y luego **Crear widget** para guardarlo y añadirlo al overlay actual. Los widgets nuevos cuentan para el límite de widgets personalizados de tu plan: Free 1, Premium 5 y Pro 25.
+Para programar un widget directo en el editor, abre el panel Agregar y elige **Nuevo widget** en la lista de widgets personalizados. Ponle nombre y elige una plantilla:
 
-Elige **Editar código** en los ajustes de una capa de widget personalizado para abrir el mismo editor con cualquier widget importado o creado.
+- **SDK de Dima** (recomendada): incluye `widget.json` y actualiza sus opciones en vivo sin recargar.
+- **Compatible con StreamElements**: usa `onWidgetLoad` y `onEventReceived`, así que los mismos archivos también sirven en StreamElements.
 
-El botón con el lápiz junto al nombre del widget se llama **Cambiar el nombre del widget**. Escribe el nombre y elige **Cambiar nombre** o pulsa Intro; pulsa Escape para cancelar. El nombre nuevo se guarda de inmediato y no forma parte de los archivos, así que no crea una versión. Si `widget.json` aún tiene el nombre anterior, el editor también lo cambia como una edición sin guardar; guarda para conservarlo, porque ese nombre se usa al importar. Las capas que aún muestran el nombre anterior del widget adoptan el nuevo; las capas a las que cambiaste el nombre conservan el suyo.
+Selecciona **Empezar a programar** y luego **Crear widget** para guardarlo y agregarlo al overlay actual. Los widgets nuevos cuentan para el límite de widgets personalizados de tu plan: Gratis 1, Premium 5 y Pro 25.
 
-Las pestañas contienen HTML, CSS, JS, **Ajustes** (`fields.txt`, los ajustes que aparecen en el panel derecho), **Datos** (valores iniciales de `data.txt`; los cambios del panel derecho siguen teniendo prioridad en cada capa) y `widget.json`. Un widget de StreamElements sin `widget.json` muestra **Añadir widget.json**. Esta opción crea un manifiesto a partir de lo que Studio dedujo del código.
+Puedes abrir este mismo editor con cualquier widget importado o creado seleccionando **Editar código** en la configuración de su capa.
 
-La vista previa ejecuta el código sin guardar al tamaño de la capa y en la misma zona aislada que el overlay. En teléfonos, cambia entre **Código** y **Vista previa**. **Pruébalo** envía mensajes de prueba y alertas, pero solo de los tipos que aparecen en el `widget.json` del widget. Pulsa **Reiniciar** para reiniciar la vista previa. El registro del widget muestra sus mensajes, avisos y errores.
+Para renombrarlo, haz clic en el ícono de lápiz **Cambiar el nombre del widget**, escribe el nuevo nombre y selecciona **Cambiar nombre** o presiona Intro (Escape cancela). El cambio se guarda al instante y no genera una nueva versión porque no forma parte de los archivos. Si `widget.json` todavía conserva el nombre viejo, el editor lo actualiza como cambio sin guardar; guarda si quieres conservar ese nombre para futuras importaciones. Las capas que aún mostraban el nombre anterior del widget adoptan el nuevo automáticamente, mientras que las capas a las que ya les habías cambiado el nombre mantienen el suyo.
 
-El JSON incorrecto o los archivos que superan los límites de tamaño son errores. La pestaña muestra cuántos hay; elige un error para ir a su línea. Los errores bloquean el guardado y la vista previa conserva la última versión que funcionó. Los ajustes o valores que se omitirían aparecen como cosas por revisar, pero no bloquean el guardado.
+Las pestañas del editor incluyen HTML, CSS, JS, **Configuración** (`fields.txt`, las opciones que se ven en el panel derecho), **Datos** (valores iniciales de `data.txt`; los cambios hechos en el panel derecho siguen mandando en cada capa) y `widget.json`. Si un widget de StreamElements no tiene manifiesto, verás **Agregar widget.json** para crearlo a partir de lo que Studio dedujo del código.
 
-**Guardar** (o Ctrl/⌘+S) crea una versión nueva. Las capas de Studio la usan enseguida. Los overlays en OBS conservan su versión hasta que los publiques. Los cambios sin guardar se conservan en este navegador hasta que los guardes o descartes; al volver a abrir el editor se restauran.
+La vista previa ejecuta tu código sin guardar al tamaño exacto de la capa y dentro del mismo entorno aislado del overlay (en celular, alterna entre **Código** y **Vista previa**). **Pruébalo** dispara mensajes de chat y alertas de prueba —solo de los tipos declarados en `widget.json`— y **Reiniciar** recarga la vista previa. El registro del widget muestra sus mensajes, avisos y errores.
 
-Si el widget cambió en otro lugar después de abrirlo, por ejemplo en otra pestaña, al guardar recibirás un aviso y podrás elegir **Guardar de todos modos**.
-
-**Versiones** muestra las 10 versiones más recientes y cualquier versión que use un overlay publicado. **Abrir** carga una versión como cambios sin guardar. Guárdala para volver a usarla.
-
-Escape dentro del código no cierra el editor. Pulsa Escape y luego Tab para mover el foco fuera del código.
-
-Al escribir, aparecen sugerencias de llamadas al SDK de Dima, eventos (incluida la entrada `uses` que necesiten en `widget.json`), datos de los controladores, tus ajustes después de `Dima.fields.` y en los marcadores `{key}`, además de `SE_API`, los detalles de eventos y los nombres de listeners de StreamElements. También se sugieren claves y valores válidos en `widget.json` y Ajustes; pasa el cursor sobre `Dima` o `SE_API` para ver qué hacen. Escape cierra la lista de sugerencias.
+- **Validación y guardado:** Un JSON roto o un archivo que rebase el límite de tamaño cuenta como error. La pestaña muestra cuántos errores hay y al seleccionar uno saltas directo a su línea. Los errores impiden guardar y la vista previa conserva la última versión que funcionó. Los ajustes o valores que se omitirían aparecen como puntos a revisar sin bloquear el guardado.
+- **Versiones y recuperación:** **Guardar** (o Ctrl/⌘+S) crea una versión nueva. Las capas en Studio la toman de inmediato, mientras que los overlays en OBS conservan su versión publicada hasta que vuelvas a publicar. Los cambios sin guardar se quedan en este navegador hasta que los guardes o los descartes, y se restauran si vuelves a abrir el editor. Si el widget cambió en otro lado (como otra pestaña) desde que lo abriste, Studio te avisa y te ofrece **Guardar de todos modos**. **Versiones** muestra las 10 más recientes más cualquier versión usada por un overlay publicado; elige **Abrir** para cargarla como edición sin guardar y guarda para volverla activa.
+- **Teclado y autocompletado:** Presionar Escape dentro del código no cierra el editor; presiona Escape y luego Tab para salir del campo de código. Mientras escribes, aparecen sugerencias para llamadas al SDK de Dima, eventos (junto con la entrada `uses` que necesitan en `widget.json`), campos de datos del controlador, tus ajustes tras `Dima.fields.` o dentro de `{key}`, `SE_API`, detalles de eventos y nombres de listeners de StreamElements, además de claves y valores válidos en `widget.json` y Configuración. Pasa el cursor sobre `Dima` o `SE_API` para ver su descripción; Escape cierra el menú de sugerencias.
 
 ## Usa tu propio editor de código
 
-En la columna de vista previa, abre **Usa tu propio editor de código** y elige **Descargar para tu editor**. El zip contiene `widget.html`, `widget.css`, `widget.js`, `fields.json`, `data.json`, `widget.json` si el widget lo tiene y `widget.ini` para volver a importarlo. También incluye `dima.d.ts` y `jsconfig.json` con sugerencias y comprobaciones del SDK de Dima, sus eventos y tus ajustes en editores como VS Code, además de una carpeta `.vscode` con comprobaciones para `fields.json` y `widget.json`.
+Si prefieres trabajar en tu computadora, abre **Usa tu propio editor de código** en la columna de vista previa y selecciona **Descargar para tu editor**. El `.zip` trae `widget.html`, `widget.css`, `widget.js`, `fields.json`, `data.json`, `widget.json` (si el widget tiene uno) y `widget.ini` para poder volver a importarlo. También incluye `dima.d.ts` y `jsconfig.json` para tener autocompletado y revisiones del SDK de Dima, eventos y ajustes en editores como VS Code, además de una carpeta `.vscode` con validaciones para `fields.json` y `widget.json`.
 
-Edita los archivos y luego elige **Cargar una carpeta** o **Cargar archivos** con un `.zip`, `.rar` o archivos individuales. Solo los archivos cargados reemplazan las pestañas correspondientes y quedan como cambios sin guardar. Si no incluyes `widget.json`, se conserva el manifiesto actual. Comprueba la vista previa y guarda. Se aplican los mismos límites y restricciones de archivos con contraseña o divididos que al importar. En los widgets de StreamElements, los marcadores `{key}` de `widget.js` se reemplazan antes de ejecutar el código, así que tu editor podría marcarlos.
+Cuando termines de editar, usa **Cargar una carpeta** o **Cargar archivos** con un `.zip`, `.rar` o archivos sueltos. Solo los archivos que cargues reemplazan sus pestañas correspondientes como cambios sin guardar; si omites `widget.json`, se conserva tu manifiesto actual. Revisa la vista previa y guarda. Aplican los mismos límites de archivo y restricciones para archivos divididos o con contraseña que al importar. En widgets de StreamElements, los marcadores `{key}` en `widget.js` se sustituyen antes de correr el código, así que es normal que tu editor local los marque.
 
-## Añade y ajusta una capa
+## Agrega y ajusta una capa
 
-Añade el widget importado desde la paleta de capas y abre sus **Ajustes**. Los campos aparecen en grupos desplegables; los que no tienen grupo aparecen en **General**. Usa **Buscar un ajuste** para encontrar un campo. La marca **Cambiado** señala los ajustes distintos de los valores guardados del widget. Pulsa **Restablecer** para devolver un ajuste a su valor original o **Restablecer todo** para recuperar todos los valores.
+Agrega tu widget desde la paleta de capas y abre su **Configuración**. Las opciones se organizan en grupos desplegables (las que no tienen grupo van en **General**) y puedes filtrarlas con **Buscar un ajuste**. La etiqueta **Cambiado** señala cada opción distinta a los valores guardados del widget; usa **Restablecer** para un campo o **Restablecer todo** para volver a los valores originales.
 
-Los ajustes se guardan por capa. Puedes añadir el mismo widget varias veces y dar un estilo distinto a cada copia. **Guardar borrador** guarda los ajustes de las capas del overlay. **Publicar en directo** envía una copia a las fuentes de navegador conectadas en OBS. Los cambios posteriores del borrador no llegan a OBS hasta que vuelvas a publicar.
+La configuración se guarda por capa, así que puedes colocar el mismo widget varias veces y personalizar cada copia a tu gusto. **Guardar borrador** guarda tus ajustes en el editor y **Publicar en vivo** envía una copia a las fuentes de navegador conectadas en OBS (los cambios posteriores del borrador no llegan a OBS hasta que publiques otra vez).
 
-Al reemplazar los archivos del widget, se conservan los ajustes que cambiaste salvo que los archivos nuevos eliminen esos campos. Las capas del borrador usan los archivos más recientes. Un overlay ya publicado conserva la versión del widget con la que se publicó hasta que vuelvas a publicar ese overlay.
+Si más adelante reemplazas los archivos del widget, tus opciones modificadas se conservan a menos que los archivos nuevos eliminen esos campos. Las capas en borrador usan los archivos más nuevos, mientras que un overlay ya publicado conserva la versión con la que se publicó hasta que lo vuelvas a publicar.
 
 ## Los comandos pueden controlarlo
 
-Un widget que incluya `"signals"` en `uses` puede reaccionar al ejecutar un comando del chat. En los **Ajustes** de la capa, el bloque **Comandos** muestra cada señal declarada en `widget.json`, su descripción y ejemplos, una respuesta lista para copiar, **Copiar** y **Crear un comando**. Si el widget no declara señales, Studio ofrece una entrada **Cualquier comando**.
+Cualquier widget que declare `"signals"` en `uses` puede reaccionar cuando alguien usa un comando en el chat. En la **Configuración** de la capa, el bloque **Comandos** muestra cada señal declarada en `widget.json` con su descripción, valores de ejemplo, una respuesta lista para pegar, **Copiar** y **Crear un comando**. Si el widget no declara señales, Studio ofrece la entrada genérica **Cualquier comando**.
 
-**Crear un comando** abre la página Comandos en otra pestaña con el comando rellenado (por ejemplo, `!feed`), incluido su nombre, respuesta y descripción. No se guarda nada hasta que pulses **Guardar**. Elige el acceso y el tiempo de espera del comando como siempre; para efectos visuales puedes limitarlo a moderadores. Un comando para una mascota podría responder `$(user) fed Mochi! $(widget.signal feed &p1)`: en el chat aparece “Ada fed Mochi!” y la mascota come. Los widgets de mascotas de Etsy o StreamElements encajan bien con comandos como `!pet` y `!feed`. Los valores usan la sintaxis normal de argumentos, como `&p1`, `&p2` y `&t` (todo el texto después del comando), no `$(1)`.
+**Crear un comando** abre la página Comandos en otra pestaña con el nombre, la respuesta y la descripción ya llenados (por ejemplo, `!feed`). Nada se guarda hasta que hagas clic en **Guardar**. Configura permisos y tiempo de espera como de costumbre; para efectos visuales puedes dejarlo solo para mods. Por ejemplo, un comando para mascota puede responder `$(user) fed Mochi! $(widget.signal feed &p1)`: el chat muestra “Ada fed Mochi!” mientras la mascota come. Los widgets de mascotas de Etsy o StreamElements quedan perfectos con comandos como `!pet` y `!feed`. Para pasar argumentos del comando usa `&p1`, `&p2` y `&t` (todo el texto después del comando), no `$(1)`.
 
-Una señal puede llegar a todos los widgets compatibles de los overlays publicados y abiertos en OBS. Si otro widget del mismo overlay también usa señales, Studio sugiere una respuesta dirigida como `$(widget.signal.to "Pet" feed &p1)`, para que reaccione solo esa capa. La dirección funciona si el nombre de la capa usa letras sencillas, números, espacios y `_ ' . , ! ? -`. Si no, Studio avisa de que los otros widgets también podrían reaccionar y recomienda un nombre más sencillo. Dos capas con el mismo nombre reaccionan las dos. Si cambias el nombre de la capa, actualiza sus comandos. Studio también avisa si hay otra capa con el mismo nombre y muestra cuántas señales de comandos se omitieron hace poco.
+Por defecto, una señal llega a todos los widgets compatibles en overlays publicados que estén abiertos en OBS. Cuando otro widget del mismo overlay también usa señales, Studio sugiere una respuesta dirigida como `$(widget.signal.to "Pet" feed &p1)` para que solo responda esa capa:
 
-Las señales solo se envían desde comandos reales del chat de Twitch, keywords, comandos a los que hacen referencia (`#(name)`) y mensajes de eventos de Chat, como anuncios de follow, sub y raid. Los temporizadores, las recompensas de puntos del canal, la ruleta, las solicitudes de IA y las pruebas del panel o del asistente de documentación no pueden enviarlas; devuelven `Error: widget_signal_context_required`. El texto escrito por un espectador que parece `$(...)` nunca se ejecuta. Los nombres se convierten a minúsculas y solo admiten letras minúsculas, números y `_` (hasta 40 caracteres); por ejemplo, `FOCUS` pasa a `focus`, mientras que `pet.feed` devuelve `Error: invalid_widget_signal_name`. Los valores pueden tener hasta 500 caracteres (`Error: widget_signal_too_long`). Se permiten hasta 5 señales por ejecución de comando, compartidas con los comandos referenciados, y hasta 30 por canal cada 10 segundos; las adicionales se descartan en silencio y se cuentan. Si Twitch entrega dos veces el mismo mensaje, la señal no se envía dos veces. Las señales solo se envían en directo y no se repiten cuando OBS se reconecta, como el chat.
+- El direccionamiento funciona si el nombre de la capa usa letras sencillas, números, espacios y `_ ' . , ! ? -`; si no, Studio avisa que los otros widgets también pueden reaccionar y sugiere un nombre más simple.
+- Si dos capas tienen el mismo nombre, reaccionan las dos, y si renombras una capa debes actualizar sus comandos. Studio avisa cuando hay nombres repetidos y muestra cuántas señales se omitieron hace poco.
+
+Toma en cuenta estas reglas y límites de las señales:
+
+- **Dónde funcionan:** Solo en comandos reales del chat de Twitch, keywords, comandos referenciados (`#(name)`) y mensajes de Eventos de chat (anuncios de follow, sub y raid). Temporizadores, recompensas de puntos del canal, ruleta, peticiones de IA y pruebas del panel o del asistente de documentación no pueden enviar señales y devuelven `Error: widget_signal_context_required`. Si un espectador escribe algo que parece `$(...)`, nunca se ejecuta.
+- **Formato y límites:** Los nombres se convierten a minúsculas y solo aceptan letras minúsculas, dígitos y `_`, hasta 40 caracteres (`FOCUS` pasa a `focus`, mientras que `pet.feed` devuelve `Error: invalid_widget_signal_name`). Los valores tienen un límite de 500 caracteres (`Error: widget_signal_too_long`). Se permiten hasta 5 señales por ejecución de comando (compartidas con comandos referenciados) y hasta 30 por canal cada 10 segundos; las que sobren se descartan en silencio y se contabilizan.
+- **Entrega:** Si Twitch entrega dos veces el mismo mensaje de chat, la señal no se duplica. Igual que el chat, las señales solo corren en vivo y no se repiten cuando OBS se reconecta.
 
 ## Prueba en Studio
 
-Abre **Probar** y busca **Pruebas de widgets personalizados**. Elige **Vista previa** para enviar las pruebas solo a la vista previa del editor. La fila **Señal de comando** permite escribir un nombre (o elegir una señal declarada), un valor opcional y pulsar **Enviar señal** para probar la vista previa. Elige **OBS** para enviarla a OBS tras la confirmación habitual; las pruebas de OBS cuentan para el límite de 30 cada 10 segundos y aparecen como broadcaster con origen `studio`. Las pruebas de chat incluyen **Espectador**, **Suscriptor**, **VIP**, **Moderador**, **Tú**, **Primer mensaje**, **Emotes**, **Respuesta**, **Mensaje largo** y **!comando**. Las pruebas de alertas incluyen **Follow**, **Sub**, **Resub**, **Sub regalada**, **5 subs regaladas**, **Bits**, **Raid** y **Propina**. Las pruebas de moderación incluyen **Borrar último mensaje** y **Limpiar chat**.
+Abre **Probar** y entra a **Pruebas de widgets personalizados**. Elige **Vista previa** para probar solo dentro del editor, u **OBS** para mandar pruebas a las fuentes conectadas de la versión publicada (tras la confirmación habitual, porque pueden salir en tu stream).
 
-Los botones propios del widget, que aparecen en sus ajustes, también envían un evento de botón a ese widget en la vista previa. No envían una alerta ni un mensaje real.
+- **Señales de comando:** En la fila **Señal de comando**, escribe un nombre (o toca una señal declarada), agrega un valor opcional y haz clic en **Enviar señal**. Si pruebas en OBS, cuenta hacia el límite de 30 cada 10 segundos y llega como broadcaster con origen `studio`.
+- **Chat, alertas y moderación:** Las pruebas de chat incluyen **Espectador**, **Suscriptor**, **VIP**, **Moderador**, **Tú**, **Primer mensaje**, **Emotes**, **Respuesta**, **Mensaje largo** y **!comando**. Las de alertas incluyen **Follow**, **Sub**, **Resub**, **Sub regalada**, **5 subs regaladas**, **Bits**, **Raid** y **Propina** (solo datos de ejemplo; las propinas reales todavía no están disponibles). Moderación incluye **Borrar último mensaje** y **Limpiar chat**. Los botones propios que un widget traiga en su configuración también mandan un evento de botón en la vista previa sin enviar alertas ni mensajes reales.
+- **Eventos del bot y estado en vivo:** Cuando algún widget del overlay usa categorías de estado en vivo o eventos del bot, aparece la fila **Eventos del bot** con **Mensaje TTS**, **Trigger**, **Puntos del canal**, **Encuesta de ejemplo**, **Metas de ejemplo**, **Hype Train de ejemplo**, **Pausa publicitaria de ejemplo**, **Respuesta de la mascota**, **Duelo**, **Ruleta** y **Compra de DimaFX**. Los eventos emparejados envían su segunda fase unos tres segundos después. El editor de código tiene las mismas pruebas. El estado de ejemplo enviado a OBS dura alrededor de un minuto antes de volver al estado real, y las vistas previas de Studio arrancan con las encuestas, metas, Hype Train y pausas publicitarias reales de tu canal.
+- **Repetir chat reciente:** El botón **Repetir chat reciente** de la fila **Chat** solo funciona en la vista previa. Reenvía los últimos 20 mensajes guardados del canal del más antiguo al más reciente en texto plano —sin emotes, colores de nombre ni insignias— y puede incluir mensajes borrados por moderadores, por eso nunca se manda a OBS.
 
-Cuando un widget del overlay usa una categoría de estado en directo o de eventos del bot, la fila **Eventos del bot** ofrece **Mensaje de texto a voz**, **Trigger**, **Puntos del canal**, **Encuesta de ejemplo**, **Metas de ejemplo**, **Hype train de ejemplo**, **Pausa publicitaria de ejemplo**, **Respuesta de la mascota**, **Duelo**, **Ruleta** y **Compra de DimaFX**. Los eventos emparejados envían la segunda fase unos tres segundos después. Las mismas pruebas están disponibles en la vista previa del editor de código. Elige **Vista previa** u **OBS** como destino; el estado de ejemplo enviado a OBS aparece durante aproximadamente un minuto y luego vuelve el estado real. Las vistas previas de Studio empiezan con las encuestas, metas, hype train y pausas publicitarias reales del canal.
+Así llegan el estado en vivo y los eventos del bot a los widgets:
 
-Los widgets leen los totales de encuestas y predicciones con `Dima.state('polls', handler)` y las metas con `Dima.state('goals', handler)`. El controlador se ejecuta cuando se conoce el valor por primera vez y cada vez que cambia. Si no se ejecuta, el valor aún no se conoce; no significa que no haya encuestas ni metas. Las encuestas llegan al widget cuando se activan sus eventos de Twitch. Abre el ajuste **Encuestas y predicciones** de la capa, el mismo que aparece en la pestaña Overlay. El estado de las encuestas nunca identifica a quienes votaron. El estado de las metas solo incluye el origen elegido para esa capa en **Datos de metas**: **Tus metas de aquí** o **Tus metas de Twitch**. Incluye objetivos y progreso, se actualiza en segundos cuando cambian las metas o el progreso y se renueva al menos una vez por minuto para los cambios basados en tiempo. No ejecuta acciones de finalización de metas.
+- Los widgets leen encuestas y predicciones con `Dima.state('polls', handler)`, metas con `Dima.state('goals', handler)`, Hype Train con `Dima.state('hypetrain', handler)` (declarando `hypetrain` en `uses`) y pausas publicitarias con `Dima.state('ads', handler)` (declarando `ads` en `uses`). El controlador corre en cuanto se conoce un valor y cada vez que cambia: que no corra significa que todavía no se conoce el valor, no que esté vacío.
+- Encuestas y predicciones llegan cuando activas sus eventos de Twitch en la configuración **Encuestas y predicciones** de la capa (la misma de la pestaña Overlay) y nunca revelan quién votó. El estado de metas refleja solo el origen elegido en **Datos de metas** (**Tus metas de aquí** o **Tus metas de Twitch**), incluye objetivos y progreso, se actualiza en segundos al cambiar, se renueva al menos cada minuto para cambios basados en tiempo y nunca ejecuta acciones al completarse una meta. El Hype Train vale `null` cuando no hay uno visible y la programación de anuncios puede quedarse en `null` si Twitch no la entrega.
+- Casi todos los eventos del bot son solo en vivo y no se repiten al reconectarse OBS. Los resultados de ruleta salen de giros guardados y pueden repetirse hasta dos minutos después de `endsAt`. TTS envía `start` al empezar el audio y `end` una vez al terminar (los mensajes que nunca suenan no generan eventos). Los eventos de trigger indican qué alerta salió sin pasar la URL del archivo ni reproducirlo en un overlay que solo tenga widgets personalizados. Los eventos de puntos del canal cubren todos los canjes, incluso sin acción del bot; trata siempre el texto del espectador con `textContent` o `Dima.escape()`.
 
-Los hype trains y las pausas publicitarias también son estados en directo: declara `hypetrain` o `ads` en `uses` y consúltalos con `Dima.state('hypetrain', handler)` o `Dima.state('ads', handler)`. El hype train es `null` cuando no hay uno visible; la programación de anuncios puede permanecer en `null` si Twitch no la proporciona.
-
-La mayoría de los eventos del bot solo se envían en directo y no se repiten cuando OBS se reconecta. Los resultados de ruleta vienen de giros guardados y pueden repetirse hasta dos minutos después de `endsAt`. El texto a voz envía `start` al reproducir el audio y `end` una vez cuando termina; si un mensaje nunca se reproduce, no envía eventos. Los eventos de trigger indican qué alerta se envió, pero no incluyen la URL del medio ni lo reproducen en un overlay que solo contiene widgets personalizados. Los eventos de puntos del canal incluyen todos los canjes, incluso los que no tienen una acción del bot. Trata el texto del canje como texto del espectador: muéstralo con `textContent` o `Dima.escape()`.
-
-El botón **Repetir chat reciente** de la fila **Chat** solo funciona en la vista previa. Envía los últimos 20 mensajes almacenados del canal, del más antiguo al más reciente. La repetición solo incluye texto: no incluye emotes, colores de nombre ni imágenes de insignias, y puede mostrar mensajes borrados por moderadores; por eso no se envía a OBS.
-
-Las alertas de prueba también actualizan los datos de sesión, así que los widgets que escuchan sus actualizaciones reaccionan en la vista previa y en OBS. Studio envía los totales actualizados después de cada alerta de prueba en OBS. Los valores de metas de Twitch no cambian con las alertas de prueba porque Twitch lleva sus propias cuentas; los conteos de sesión sí se actualizan. Las pruebas son datos de ejemplo y nunca cambian tus totales ni metas reales.
-
-Elige **OBS** en el panel de pruebas para enviar las pruebas a las fuentes conectadas con la versión publicada de este overlay. Si cambiaste el widget, publica primero. El editor te pide confirmar porque las pruebas de chat y las alertas podrían verse en directo. La prueba de propina solo envía datos de ejemplo; las propinas reales todavía no están disponibles.
+Las alertas de prueba también actualizan los datos de sesión en la vista previa y en OBS (Studio manda los totales actualizados después de cada alerta de prueba en OBS). Las metas que vienen de Twitch no cambian con alertas de prueba porque Twitch lleva sus propias cuentas, aunque los conteos de sesión sí se actualizan. Las pruebas son datos de ejemplo y nunca alteran tus totales ni metas reales. Si editaste el widget, publica primero antes de mandar pruebas a **OBS**.
 
 ## Registro del widget
 
-Abre los **Ajustes** del widget para consultar su **Registro del widget**. Allí aparecen los mensajes de `console.log` o `Dima.log`, las advertencias y los errores del widget. En Studio también anota cada señal de comando que recibe el widget, por ejemplo “Señal feed → pizza de Ada”. Pulsa **Borrar registro** para eliminar las entradas actuales. Se conservan hasta 200 entradas recientes; si el widget escribe demasiados mensajes en un minuto, se descartan los que superen el límite. Si se congela varias veces, Studio lo reinicia y finalmente lo apaga. Corrige el código o reemplaza los archivos y luego vuelve a cargar el overlay.
+En la **Configuración** del widget, **Registro del widget** muestra lo que imprima con `console.log` o `Dima.log`, además de advertencias y errores. En Studio también registra cada señal de comando que recibe, por ejemplo “Señal feed → pizza de Ada”. Usa **Borrar registro** para limpiarlo.
+
+El registro conserva hasta 200 entradas recientes y descarta mensajes extra si el widget escribe demasiados en un minuto. Si el widget se congela varias veces, Studio lo reinicia y termina apagándolo; corrige el código o reemplaza los archivos y vuelve a cargar el overlay.
 
 ## Archivos multimedia de StreamElements
 
-Después de importar el widget, Overlay Studio busca imágenes, videos y sonidos que carga desde StreamElements. Se pueden copiar las imágenes, los videos y los sonidos alojados en `cdn.streamelements.com` o `static.streamelements.com`. Todo lo demás seguirá cargándose desde su enlace original. Pulsa **Copiar a mi almacenamiento** para guardar los archivos compatibles en tu Biblioteca de recursos. El widget usará esas copias y los medios seguirán funcionando aunque StreamElements elimine los archivos originales. La copia ocupa espacio de almacenamiento para diseños de tu plan; los archivos de más de 50 MB o los que no se puedan copiar seguirán enlazados a StreamElements.
+Al importar un widget, Overlay Studio revisa si carga imágenes, videos o sonidos desde StreamElements. Los archivos alojados en `cdn.streamelements.com` o `static.streamelements.com` se pueden copiar a tu almacenamiento; cualquier otro enlace sigue cargando desde su origen.
 
-Elige **Seguir cargando desde StreamElements** para conservar los enlaces actuales. Así no ocupas tu espacio, pero los medios podrían dejar de aparecer si StreamElements elimina un archivo o el enlace deja de funcionar. También puedes copiarlos más adelante desde los ajustes del widget.
+- **Copiar a mi almacenamiento**: guarda los archivos compatibles en tu Biblioteca de recursos para que el widget use esas copias y no se rompa si StreamElements borra los originales. Ocupa espacio del almacenamiento para diseños de tu plan; los archivos mayores a 50 MB o que no puedan copiarse siguen apuntando a StreamElements.
+- **Seguir cargando desde StreamElements**: deja los enlaces intactos sin gastar tu almacenamiento, aunque los medios podrían dejar de verse si StreamElements elimina el archivo o falla el enlace. Siempre puedes copiarlos después desde la configuración del widget.
 
 ## Exporta para StreamElements
 
-En los ajustes del widget, selecciona **Exportar para StreamElements** para descargar un `.zip` compatible. El archivo incluye `widget.ini`, los archivos originales de HTML, CSS, JavaScript y fields, además de un `data.txt` con los valores de esa capa. Usa el zip para importar el widget en StreamElements.
+En la configuración del widget, selecciona **Exportar para StreamElements** para descargar un `.zip` compatible con `widget.ini`, los archivos originales de HTML, CSS, JavaScript y fields, más un `data.txt` con los valores actuales de esa capa, listo para importarlo en StreamElements.
 
 ## Límites del plan
 
-Cada canal puede importar hasta **5 widgets personalizados en Free**, **20 en Premium** o **100 en Pro**. El límite cuenta los widgets importados, no las capas de overlay que los usan. Al eliminar un widget también se borran sus archivos. Primero debes quitarlo de todos los overlays, tanto borradores como publicados, que lo usen.
+Cada canal puede importar hasta **5 widgets personalizados en Gratis**, **20 en Premium** o **100 en Pro**. El límite cuenta los widgets importados, no cuántas capas de overlay los usan. Al eliminar un widget se borran sus archivos de forma definitiva, así que primero debes quitarlo de todos los overlays (borradores y publicados) donde aparezca.
 
 ## Datos de metas
 
-En Overlay Studio, abre los ajustes de una capa y elige el origen en **Datos de metas**: **Tus metas de aquí** (la página Metas, opción predeterminada) o **Tus metas de Twitch**. En los widgets de StreamElements, las claves **Manual** `follower-goal`, `subscriber-goal`, `cheer-goal` y `tip-goal` usan la primera meta activa que coincida con el origen elegido; si no hay una activa, usan la primera alcanzada. Con las metas de Twitch, las metas de seguidores corresponden a `follower-goal`, las metas de subs a `subscriber-goal` (primero se usan los conteos y luego los puntos), las metas de Bits a `cheer-goal` y `tip-goal` es 0 porque Twitch no tiene metas de dinero. Una clave vale 0 si no hay una meta correspondiente en ese origen. **Abrir Metas** abre **Panel → Metas** en una pestaña nueva.
+En la configuración de una capa, elige el origen en **Datos de metas**: **Tus metas de aquí** (la página Metas, opción por defecto) o **Tus metas de Twitch**. Haz clic en **Abrir Metas** para ir a **Panel → Metas** en una pestaña nueva.
 
-Para el origen de la página Metas, el valor manual es el progreso de la meta, no su objetivo. En la página Metas eliges cómo se cuenta: desde su creación, conteo actual, fechas definidas, periodo móvil o mes calendario. Los valores de dinero usan unidades monetarias (por ejemplo, `12.34`) e incluyen todo lo que cuenta esa meta, como Bits, subs y artículos personalizados; no solo propinas. Los widgets se actualizan en segundos cuando cambia el progreso o las metas. Los valores de Twitch cambian cuando Twitch actualiza sus metas. Al cambiar el origen, el widget se reinicia en la vista previa de Studio; en OBS se aplica después de la siguiente publicación. Las capas existentes siguen usando la página Metas.
+- **Claves de metas de StreamElements:** Las claves **Manual** `follower-goal`, `subscriber-goal`, `cheer-goal` y `tip-goal` toman la primera meta activa de ese tipo en el origen elegido, o la primera alcanzada si no hay ninguna activa. Con metas de Twitch, seguidores van a `follower-goal`, subs a `subscriber-goal` (primero conteos y luego puntos), Bits a `cheer-goal` y `tip-goal` vale 0 porque Twitch no tiene metas de dinero. Si no hay una meta que coincida, la clave vale 0.
+- **Cómo se calculan:** Cuando el origen es la página Metas, el valor manual es el progreso actual (no el objetivo) según el modo elegido en la página Metas: desde su creación, conteo actual, fechas definidas, periodo móvil o mes calendario. Los valores de dinero van en unidades monetarias (por ejemplo, `12.34`) e incluyen todo lo que sume esa meta —Bits, subs y elementos personalizados, no solo propinas.
+- **Actualizaciones:** Los cambios en la página Metas llegan a los widgets en segundos; las metas de Twitch se actualizan cuando Twitch las refresca. Cambiar de origen reinicia el widget en la vista previa de Studio y se aplica en OBS en la siguiente publicación. Las capas existentes siguen usando la página Metas.
 
-Los datos de sesión también incluyen `follower-month`, `subscriber-month`, `cheer-month` y `raid-month` para el mes calendario actual en UTC. `follower-total` y `subscriber-total` son los totales actuales del panel; los follows se actualizan cuando ocurren. `cheer-total` y `raid-total` abarcan los últimos 90 días y pueden disminuir cuando vencen eventos antiguos. Los conteos de suscriptores incluyen una vez a cada suscriptor más las subs regaladas: un regalo comunitario de 5 subs suma 5. `*-session` abarca el directo actual o las últimas 24 horas si no hay un inicio registrado; `*-week` abarca los últimos 7 días. Los valores de eventos de propina (`tip-*`) permanecen en 0 hasta que DomDimaBot ofrezca las propinas; el valor `tip-goal` de **Dinero** puede mostrar una meta de la página Metas cuando ese sea el origen elegido.
+Los datos de sesión también ofrecen contadores acumulados y por periodo:
+
+- `follower-month`, `subscriber-month`, `cheer-month` y `raid-month` cubren el mes calendario actual en UTC.
+- `follower-total` y `subscriber-total` muestran los totales actuales de tu panel (los follows se actualizan al momento), mientras que `cheer-total` y `raid-total` abarcan los últimos 90 días y pueden bajar conforme vencen eventos antiguos.
+- Los conteos de suscriptores cuentan una vez a cada suscriptor más las subs regaladas: un regalo comunitario de 5 subs suma 5.
+- `*-session` cubre el stream actual (o las últimas 24 horas si no hay inicio registrado) y `*-week` cubre los últimos 7 días.
+- Los valores de eventos de propina (`tip-*`) permanecen en 0 hasta que DomDimaBot lance las propinas, pero el valor `tip-goal` de **Dinero** sí puede mostrar una meta de la página Metas cuando eliges ese origen.
 
 ## Funciones que aún no están disponibles
 
-- Sincronización en directo desde un editor local.
-- Los widgets personalizados no reciben propinas reales hasta que DomDimaBot ofrezca la función de propinas; la prueba **Propina** de Studio solo envía datos de ejemplo.
-- No se admiten los emotes de 7TV, BetterTTV (BTTV) ni FrankerFaceZ (FFZ).
-- No están disponibles los tokens de la API de StreamElements ni las API exclusivas de StreamElements.
+- Sincronización en vivo desde un editor de código local.
+- Las propinas reales todavía no activan widgets personalizados hasta que DomDimaBot lance esa función (la prueba **Propina** de Studio solo envía datos de ejemplo).
+- Emotes de 7TV, BetterTTV (BTTV) y FrankerFaceZ (FFZ) no son compatibles.
+- Tokens de la API de StreamElements ni APIs exclusivas de StreamElements.
 
 ## Seguridad
 
-Los widgets se ejecutan en un marco aislado. No pueden leer tu inicio de sesión de DomDimaBot, el sitio, Studio, otras capas ni el enlace del overlay; abrir ventanas emergentes, diálogos, descargas o formularios; ni navegar por la página. El SDK elimina la API de control de páginas de OBS antes de ejecutar el widget, como mejor esfuerzo. En las fuentes del navegador de OBS que muestran widgets importados, pon **Permisos de página** en **Sin acceso a OBS**. Los widgets solo reciben las categorías de datos en directo que aparecen en **Usa:**. Antes de publicar un widget, revisa su código y lo que muestra en pantalla.
+Todos los widgets corren dentro de un marco aislado. No pueden leer tu sesión de DomDimaBot, el sitio, Studio, otras capas ni el enlace privado del overlay; tampoco pueden abrir ventanas emergentes, diálogos, descargas o formularios, ni navegar por la página. Como mejor esfuerzo, el SDK retira la API de control de OBS antes de que corra el código del widget, y cada widget recibe únicamente las categorías listadas en **Usa:**. Aun así, considera cualquier widget como algo que saldrá en tu stream y revisa su código antes de publicar.
 
-De forma predeterminada, un widget puede cargar archivos y código de cualquier sitio web, enviar a otros servidores los datos públicos del canal que recibe (como mensajes del chat, alertas y nombres), revelarles la dirección IP de tu PC de streaming, mostrar cualquier contenido en pantalla y usar la CPU y la memoria de tu PC. El código que carga desde otro sitio puede cambiar después de importar el widget. Si un paquete carga scripts o estilos de otros sitios, el diálogo de importación muestra **Este widget carga código de otros sitios**, indica esos dominios, avisa que el código puede cambiar y enviar a otros sitios los datos recibidos, y ofrece la casilla opcional **Bloquear conexiones externas para este widget**. Los ajustes de la capa muestran **Carga código de …** en esos widgets.
+Por defecto, un widget puede cargar archivos y scripts desde cualquier sitio web, enviar a servidores externos los datos públicos del canal que recibe (mensajes de chat, alertas, nombres), revelar la dirección IP de tu computadora de streaming a esos servidores, mostrar cualquier cosa en pantalla y consumir CPU y memoria. Además, el código cargado desde otro sitio puede cambiar después de importarlo. Si un paquete carga scripts o estilos externos, el diálogo de importación muestra **Este widget carga código de otros sitios**, enlista esos dominios, avisa que el código puede cambiar y enviar los datos recibidos a otros lados, y ofrece la casilla opcional **Bloquear conexiones externas para este widget** (la configuración de la capa también muestra **Carga código de …**).
 
-El diálogo de importación ofrece **Bloquear conexiones externas para este widget**, desactivado de forma predeterminada. También puedes cambiar **Bloquear conexiones externas** más tarde en los **Ajustes** de la capa; solo el propietario del canal controla esta opción y el autor del widget no puede desactivarla. Al activarla, solo se ejecuta el código del propio widget: no puede cargar scripts de ningún otro sitio, tampoco de StreamElements (los estilos de Google Fonts son la única excepción). Las imágenes, fuentes, sonidos y videos solo se cargan de DomDimaBot, archivos copiados, `cdn.streamelements.com` y `static.streamelements.com` de StreamElements, Google Fonts y emotes e insignias de Twitch desde `static-cdn.jtvnw.net`. No puede conectarse a otros servidores, abrir sockets, usar WebRTC ni cargar marcos internos o workers. Si el widget intenta abrir otra página o recargarse, se detiene. El código y los ajustes del propio widget siguen funcionando. Algunos widgets que necesitan fuentes o bibliotecas externas, por ejemplo de cdnjs o jsDelivr, pueden dejar de funcionar. La vista previa de Studio aplica la misma regla, y las fuentes de OBS abiertas vuelven a cargar el widget en cuanto lo cambias. Esto bloquea el seguimiento, las cargas y los cambios de código posteriores habituales, pero no es una protección total contra un autor decidido: por ejemplo, los datos aún pueden salir en la dirección de una página que el widget intenta abrir (se detiene después de esa solicitud) o mediante consultas DNS.
+**Bloquear conexiones externas para este widget** viene desactivado por defecto y puedes cambiar **Bloquear conexiones externas** cuando quieras en la **Configuración** de la capa: solo el dueño del canal controla esta opción y el autor del widget no puede desactivarla. Al encenderla:
 
-En OBS, pon **Permisos de página** de la fuente del navegador en **Sin acceso a OBS** cuando muestre widgets importados (el valor predeterminado, **Acceso de lectura a la información de estado de OBS**, solo deja ver si estás en directo o grabando). Los permisos superiores permiten que cualquier página de esa fuente, incluido un widget que esquive el SDK, cambie de escena o detenga tu stream.
+- Solo se ejecuta el código propio del widget: no puede cargar scripts de ningún otro sitio, incluido StreamElements (los estilos de Google Fonts son la única excepción).
+- Imágenes, fuentes, audio y video solo cargan desde DomDimaBot, tus archivos copiados, `cdn.streamelements.com` y `static.streamelements.com` de StreamElements, Google Fonts y emotes/insignias de Twitch en `static-cdn.jtvnw.net`.
+- Se bloquean conexiones a otros servidores, sockets, WebRTC, marcos internos y workers, y se detiene cualquier intento de abrir otra página o recargarse.
+- El código y las opciones del widget siguen funcionando, aunque los widgets que dependan de fuentes o bibliotecas externas como cdnjs o jsDelivr pueden dejar de funcionar.
+- La vista previa de Studio aplica la misma regla y las fuentes de OBS abiertas recargan el widget al instante en cuanto cambias el ajuste.
+
+Esto bloquea el rastreo habitual, las subidas de datos y los cambios remotos de código, pero no es una protección total contra un autor decidido: por ejemplo, pueden filtrarse datos en la dirección de una página que el widget intente abrir (se detiene después de lanzar la solicitud) o mediante consultas DNS.
+
+En OBS, cambia **Permisos de página** a **Sin acceso a OBS** en cualquier fuente de navegador que muestre widgets importados. El valor predeterminado (**Acceso de lectura a la información de estado de OBS**) solo deja ver si estás en vivo o grabando, pero permisos más altos permiten que cualquier página en esa fuente —incluido un widget que esquive el SDK— cambie de escena o detenga tu stream.

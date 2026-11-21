@@ -1,6 +1,6 @@
 ---
 title: DomDimaBot Docs
-description: "Guides for DomDimaBot: set up the bot, commands, alerts, text to speech, channel points, AI and stream protection."
+description: "Practical guides to setting up DomDimaBot on Twitch: commands, alerts, text to speech, channel points, AI tools, and chat safety."
 template: splash
 editUrl: false
 prev: false
@@ -9,7 +9,7 @@ sidebar:
   hidden: true
 hero:
   title: DomDimaBot Docs
-  tagline: Guides for streamers
+  tagline: Streamer guides for Twitch
   actions: []
 ---
 
@@ -19,39 +19,39 @@ import DocsHomeSearch from '../../components/DocsHomeSearch.astro';
 <div class="lf-docs not-content">
   <section class="lf-tile lf-home-hero">
     <p class="lf-kicker"><span class="lf-kicker__dot" aria-hidden="true"></span> Documentation</p>
-    <h1 class="lf-title">How can we help?</h1>
-    <p class="lf-copy">Step-by-step guides for setting up DomDimaBot on your Twitch channel, written for streamers, not developers.</p>
+    <h1 class="lf-title">What do you want to set up?</h1>
+    <p class="lf-copy">Clear, practical guides for running DomDimaBot on your Twitch channel—written for streamers, without the dev jargon.</p>
     <DocsHomeSearch lang="en" />
   </section>
 
   <section class="lf-start">
     <div class="lf-tile lf-start__steps">
-      <p class="lf-kicker">New here</p>
-      <h2 class="lf-h2">Get the bot running in 3 steps</h2>
+      <p class="lf-kicker">Just getting started</p>
+      <h2 class="lf-h2">Go live with the bot in 3 steps</h2>
       <ol class="lf-steps">
           <li class="lf-step">
-            <p class="lf-step__title">Log in with Twitch</p>
-            <p class="lf-step__desc">On domdimabot.com, click **Login with Twitch** with the account that owns the channel.</p>
+            <p class="lf-step__title">Sign in with Twitch</p>
+            <p class="lf-step__desc">Head to domdimabot.com and select **Login with Twitch** using the Twitch account that owns your channel.</p>
           </li>
           <li class="lf-step">
             <p class="lf-step__title">Turn the bot on</p>
-            <p class="lf-step__desc">On your dashboard, click **Turn the bot on** in the header.</p>
+            <p class="lf-step__desc">Select **Turn the bot on** in your dashboard header so it joins your chat.</p>
           </li>
           <li class="lf-step">
-            <p class="lf-step__title">Make your first command</p>
-            <p class="lf-step__desc">Open **Commands** and add one. Optional: click **Activate Bot** for more built-in commands and alerts.</p>
+            <p class="lf-step__title">Create your first command</p>
+            <p class="lf-step__desc">Go to **Commands** to add one. Whenever you want extra built-in commands and alerts, select **Activate Bot**.</p>
           </li>
       </ol>
       <div class="lf-actions">
-        <LinkButton href="/getting-started/" variant="primary" icon="right-arrow">Read the full setup guide</LinkButton>
+        <LinkButton href="/getting-started/" variant="primary" icon="right-arrow">Open the setup guide</LinkButton>
       </div>
     </div>
     <div class="lf-tile lf-start__jump">
-      <p class="lf-kicker">Already set up?</p>
-      <h2 class="lf-h2">Jump to</h2>
+      <p class="lf-kicker">Already connected?</p>
+      <h2 class="lf-h2">Quick links</h2>
       <ul class="lf-jump">
-          <li><a href="/dashboard/">Dashboard tour</a></li>
-          <li><a href="/modules/">What each module does</a></li>
+          <li><a href="/dashboard/">Around the dashboard</a></li>
+          <li><a href="/modules/">All modules at a glance</a></li>
           <li><a href="/plans/">Plans & credits</a></li>
           <li><a href="/commands/built-in/">Built-in commands</a></li>
       </ul>
@@ -60,8 +60,8 @@ import DocsHomeSearch from '../../components/DocsHomeSearch.astro';
 
   <section class="lf-section">
     <div class="lf-section__head">
-      <p class="lf-kicker">Browse by topic</p>
-      <h2 class="lf-h2">Find the guide you need</h2>
+      <p class="lf-kicker">Explore by category</p>
+      <h2 class="lf-h2">Pick a topic</h2>
     </div>
     <div class="lf-topics">
       <div class="lf-tile lf-topic">
@@ -69,9 +69,9 @@ import DocsHomeSearch from '../../components/DocsHomeSearch.astro';
           <span class="lf-topic__icon"><Icon name="comment" /></span>
           <h3 class="lf-topic__title">Chat & commands</h3>
         </div>
-        <p class="lf-topic__desc">Reply to chat automatically and give viewers fun commands.</p>
+        <p class="lf-topic__desc">Automate chat replies, timers, and custom viewer commands.</p>
         <ul class="lf-topic__links">
-          <li><a href="/commands/">Which command page?</a></li>
+          <li><a href="/commands/">Which command page to use</a></li>
           <li><a href="/commands/built-in/">Built-in commands</a></li>
           <li><a href="/commands/overview/">Custom commands & timers</a></li>
           <li><a href="/commands/advanced/">Advanced commands (AST)</a></li>
@@ -83,7 +83,7 @@ import DocsHomeSearch from '../../components/DocsHomeSearch.astro';
           <span class="lf-topic__icon"><Icon name="laptop" /></span>
           <h3 class="lf-topic__title">Alerts, sound & overlays</h3>
         </div>
-        <p class="lf-topic__desc">Show alerts, play media and read messages aloud on stream.</p>
+        <p class="lf-topic__desc">Put alerts, media clips, and spoken chat messages right on stream.</p>
         <ul class="lf-topic__links">
           <li><a href="/triggers/">Triggers & media</a></li>
           <li><a href="/media-library/">Media library</a></li>
@@ -97,7 +97,7 @@ import DocsHomeSearch from '../../components/DocsHomeSearch.astro';
           <span class="lf-topic__icon"><Icon name="star" /></span>
           <h3 class="lf-topic__title">Channel points</h3>
         </div>
-        <p class="lf-topic__desc">Turn Twitch channel point rewards into actions.</p>
+        <p class="lf-topic__desc">Wire your Twitch channel point rewards into live actions.</p>
         <ul class="lf-topic__links">
           <li><a href="/rewards/">Channel rewards</a></li>
           <li><a href="/redemptions/">Redemptions</a></li>
@@ -106,9 +106,9 @@ import DocsHomeSearch from '../../components/DocsHomeSearch.astro';
       <div class="lf-tile lf-topic">
         <div class="lf-topic__head">
           <span class="lf-topic__icon"><Icon name="random" /></span>
-          <h3 class="lf-topic__title">AI features</h3>
+          <h3 class="lf-topic__title">AI tools</h3>
         </div>
-        <p class="lf-topic__desc">Give the bot a personality and get summaries of your streams.</p>
+        <p class="lf-topic__desc">Shape your bot's personality, remember regulars, and recap streams.</p>
         <ul class="lf-topic__links">
           <li><a href="/ai-personality/">AI personality</a></li>
           <li><a href="/memories/">Memories</a></li>
@@ -121,7 +121,7 @@ import DocsHomeSearch from '../../components/DocsHomeSearch.astro';
           <span class="lf-topic__icon"><Icon name="approve-check-circle" /></span>
           <h3 class="lf-topic__title">Safety</h3>
         </div>
-        <p class="lf-topic__desc">Keep your chat and follower count safe from bots and spam.</p>
+        <p class="lf-topic__desc">Defend your chat and follower list against spam, scams, and bot waves.</p>
         <ul class="lf-topic__links">
           <li><a href="/follow-defense/">Follow defense</a></li>
           <li><a href="/moderation/">Chat moderation</a></li>
@@ -132,7 +132,7 @@ import DocsHomeSearch from '../../components/DocsHomeSearch.astro';
           <span class="lf-topic__icon"><Icon name="rocket" /></span>
           <h3 class="lf-topic__title">Growth & stats</h3>
         </div>
-        <p class="lf-topic__desc">See how your channel is doing and invite other streamers.</p>
+        <p class="lf-topic__desc">Track channel trends, showcase clips, and share referral links.</p>
         <ul class="lf-topic__links">
           <li><a href="/analytics/">Analytics & follow ledger</a></li>
           <li><a href="/clips/">Clips</a></li>
@@ -145,28 +145,28 @@ import DocsHomeSearch from '../../components/DocsHomeSearch.astro';
   <section class="lf-section">
     <div class="lf-section__head">
       <p class="lf-kicker">New · Alpha</p>
-      <h2 class="lf-h2">Try the newest features</h2>
+      <h2 class="lf-h2">Preview what's new</h2>
     </div>
     <div class="lf-bento lf-bento--2">
       <a class="lf-tile lf-feature" href="/roulette/">
         <p class="lf-feature__label">Roulette <span class="lf-chip lf-chip--accent">Free</span></p>
-        <p class="lf-feature__desc">Weighted prize draws with a live result in an OBS browser source.</p>
+        <p class="lf-feature__desc">Run weighted prize spins with live results inside an OBS browser source.</p>
       </a>
       <a class="lf-tile lf-feature" href="/overlay-studio/">
         <p class="lf-feature__label">Overlay Studio <span class="lf-chip lf-chip--accent">Free</span></p>
-        <p class="lf-feature__desc">Build browser overlays for alerts and reusable scenes.</p>
+        <p class="lf-feature__desc">Design custom browser overlays for alerts and reusable stream scenes.</p>
       </a>
     </div>
   </section>
 
   <section class="lf-tile lf-cta">
     <div class="lf-cta__copy">
-      <p class="lf-kicker">Can't find it?</p>
-      <h2 class="lf-h2">Get help</h2>
-      <p class="lf-note">Search every guide, or tap **Ask the docs** and ask in your own words. The assistant answers from these docs and links the right page.</p>
+      <p class="lf-kicker">Still stuck?</p>
+      <h2 class="lf-h2">Need a hand?</h2>
+      <p class="lf-note">Use search to scan every guide, or tap **Ask the docs** to describe what you need in plain language. The assistant pulls answers from these pages and links straight to the source.</p>
     </div>
     <div class="lf-cta__actions">
-      <LinkButton href="https://domdimabot.com" variant="primary" icon="external">Open the dashboard</LinkButton>
+      <LinkButton href="https://domdimabot.com" variant="primary" icon="external">Open dashboard</LinkButton>
       <LinkButton href="/ai-assistants/" variant="minimal" icon="right-arrow">Use these docs with ChatGPT or Claude</LinkButton>
     </div>
   </section>

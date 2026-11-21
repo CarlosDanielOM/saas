@@ -1,116 +1,116 @@
 ---
 title: Chat Events
-description: Choose which Twitch events (follows, subs, raids, Bits, ad breaks) the bot announces in your chat, and edit each message.
+description: Pick which Twitch events DomDimaBot announces in your chat—like follows, subs, raids, Bits, and ad breaks—and customize every message.
 ---
 
-Chat Events makes the bot post a message in your chat when something happens on your channel, such as a follow, a raid, or a Bits cheer. Each event is a card you can turn on, turn off, and customize. The bot gets these events from Twitch through EventSub, Twitch's event notification system. You don't need to set EventSub up yourself.
+When something happens on your Twitch channel—a new follow, a raid, a Bits cheer, an ad break—Chat Events lets DomDimaBot announce it in chat automatically. Each event has its own card that you can turn on, turn off, and rewrite to fit your channel's voice. DomDimaBot listens through Twitch's EventSub notification system behind the scenes, so you never have to configure EventSub manually.
 
-**Who can change events:** the channel owner, or an admin with the events **Manage** permission. Other admins can only view the page.
-
-**Needs full access:** chat events start working once you activate the bot. Until then, the page shows a **Needs full access** note with an **Activate Bot** button. See [Getting Started](/getting-started/).
-
-**Plans:** some events need Premium or Pro. Locked cards show an **Upgrade** button.
+- **Permissions:** Only the channel owner or an admin with the events **Manage** permission can make changes. Other admins have view-only access.
+- **Full access required:** Chat events only start working after you activate the bot. Until then, the page displays a **Needs full access** notice with an **Activate Bot** button. See [Getting Started](/getting-started/).
+- **Plan access:** Certain events require Premium or Pro; locked cards show an **Upgrade** button.
 
 ## Set up an event
 
-1. Open **Modules → Chat Events**. The page shows how many events are on and groups them into **Community moments** and **Your stream**.
-2. Open a card and fill in its **Configuration** fields. The fields depend on the event; the **What each event can do** table below lists them.
-3. Select **Save Changes**.
-4. Turn the event on with its toggle. If the channel has no subscription for that event yet, the dashboard creates one with Twitch.
+1. Go to **Modules → Chat Events**. At the top you'll see how many events are active, organized into **Community moments** and **Your stream**.
+2. Open any event card and fill out its **Configuration** fields. Available options vary by event—check the **What each event can do** table below.
+3. Click **Save Changes**.
+4. Flip the card's toggle on. If your channel doesn't have a Twitch subscription for that event yet, the dashboard sets one up automatically.
 
-To remove an event, open its configuration and select **Delete Event**.
+Want to take an event off completely? Open its configuration and click **Delete Event**.
 
 [![DemoStreamer’s Chat Events configuration for a subscription alert, with its message and settings](/guides/commands/chat-events-en.png)](/guides/commands/chat-events-en.png)
 
-*Example subscription event settings for DemoStreamer.*
+*Example subscription event setup for DemoStreamer.*
 
-## Turn off, delete, or silence
+## Pause, delete, or mute an event
 
-- **Off** (the toggle) keeps the Twitch subscription. Turn it on again any time.
-- **Delete Event** removes the subscription, except for Poll ended and Prediction ended. You can add the event back later.
-- **Stream online** and **Stream offline** can't be turned off or deleted. To silence them, clear their message.
+- **Off** (toggling the switch off) pauses the announcement while keeping your Twitch subscription active, so you can re-enable it anytime.
+- **Delete Event** removes the Twitch subscription altogether—except for Poll ended and Prediction ended. You can always set the event up again later.
+- **Stream online** and **Stream offline** cannot be switched off or deleted; if you want them quiet, simply clear their message box.
 
-Leave a message empty if you don't want the bot to say anything for that event.
+Leaving any event's message blank silences it in chat.
 
 ## What each event can do
 
-Put these variables in an event's message. The bot replaces each one with the real value when the event happens.
+Drop these variables into an event's message and the bot will swap in live details when the event fires:
 
 | Event | Variables | Extra settings |
-|-------|-----------|----------------|
+|---|---|---|
 | Follow | `$(user)` | |
 | Stream online | `$(twitch.channel)`, `$(twitch.game)` | |
 | Stream offline | `$(twitch.channel)` | |
-| Incoming raid | `$(raid.channel)`, `$(raid.login)`, `$(raid.viewers)` | Minimum viewers for announcements. Smaller raids are skipped. Clip switch. |
-| Outgoing raid | `$(raid.channel)`, `$(raid.login)`, `$(raid.viewers)` | Tracks channels you raid for your dashboard. The message is optional; an empty message still tracks the raid. |
-| Ad break | `$(ad.time)` (seconds) | Ending message with its own on/off switch |
+| Incoming raid | `$(raid.channel)`, `$(raid.login)`, `$(raid.viewers)` | Minimum viewer count (smaller raids are skipped) and a clip toggle. |
+| Outgoing raid | `$(raid.channel)`, `$(raid.login)`, `$(raid.viewers)` | Logs channels you raid in your dashboard. The chat message is optional—even with it empty, the raid is still tracked. |
+| Ad break | `$(ad.time)` (seconds) | Optional end-of-break message with its own toggle. |
 | Subscription | `$(user)`, `$(sub.tier)` | |
 | Gifted subscription | `$(user)`, `$(sub.tier)`, `$(gifted.user)` | |
 | Resubscription | `$(user)`, `$(sub.tier)`, `$(sub.months)` | |
-| Bits (cheer) | `$(user)`, `$(cheer.amount)`, `$(cheer.message)` | [Bits rules](#bits-rules) for different amounts |
+| Bits (cheer) | `$(user)`, `$(cheer.amount)`, `$(cheer.message)` | [Bits rules](#bits-rules) for custom behavior by cheer size. |
 | Hype Train | `$(hypetrain.level)`, `$(hypetrain.progress)`, `$(hypetrain.end)` | |
 | Shoutout received | `$(shoutout.channel)`, `$(twitch.channel)` | |
-| Chat Notifications | `$(user)`, `$(twitch.streak)`, `$(twitch.modiversary)` | Watch streaks and moderator anniversaries, each with its own switch and message |
+| Chat Notifications | `$(user)`, `$(twitch.streak)`, `$(twitch.modiversary)` | Watch streaks and moderator anniversaries, each with an independent toggle and message. |
 
-Use the placeholder shown by each control. If a control doesn't list a variable, don't assume the event supports it.
+Stick to the placeholders shown inside each field—if a variable isn't listed there, don't expect that event to support it.
 
-Incoming and outgoing raids have separate cards and settings. Outgoing raid tracking does not run incoming raid announcements, clips, or shoutouts. See [Follow Defense](/follow-defense/) for follow protection during incoming raids.
+Incoming and outgoing raids live on separate cards with independent settings. Tracking an outgoing raid won't trigger incoming raid messages, clips, or shoutouts. If you want protection against follow bots during incoming raids, head to [Follow Defense](/follow-defense/).
 
 ## Poll and prediction ended
 
-The **Poll ended** and **Prediction ended** cards appear under **Your stream**, are available on Free, and need full Twitch access, including poll and prediction permissions.
+You'll find **Poll ended** and **Prediction ended** under **Your stream**. Both are included on the Free plan and require full Twitch access, including poll and prediction permissions.
 
-**Poll ended** runs its message once when a poll finishes with a result: after its full time, when ended early on Twitch, or with `$(end.poll)`. It does not run if canceled with `$(cancel.poll)` or deleted on Twitch. Default message:
+**Poll ended** fires once whenever a poll wraps up with a result—whether the timer runs out, you end it early on Twitch, or you run `$(end.poll)`. It won't fire if the poll is canceled with `$(cancel.poll)` or deleted on Twitch. Default message:
 
 ```bash
 *($(poll.tied) ? "The poll ended in a tie!" : "${$(poll.result)} won the poll!")
 ```
 
-**Prediction ended** runs once when the streamer chooses the winning outcome, not when canceled. Default message:
+**Prediction ended** fires once when you lock in the winning outcome, and stays silent if the prediction is canceled. Default message:
 
 ```bash
 $(prediction.result) won the prediction!
 ```
 
-The message is a normal command script and can use any function, for example to fill and spin a roulette. The `poll.*` or `prediction.*` functions read the final numbers of the event that just ended. An empty message or a switched-off event sends nothing. Deleting either event only turns it off: its message is kept, and the Twitch connection stays because Overlay Studio's poll and prediction widgets share it. If you already use the poll widget, **Poll ended** appears on with an empty message until you write one. See the [tie-breaker recipe](/commands/advanced/recipes/#poll-results).
+Both messages run as full command scripts, so you can call any AST function—for instance, loading tied options into a roulette wheel and spinning it. The `poll.*` and `prediction.*` functions pull the final counts from the event that just finished. If the message is blank or the card is off, nothing gets sent.
 
-These subscriptions are not on by default: they are enabled from this page, by Overlay Studio's poll or prediction widgets, or automatically the first time a command uses a poll or prediction read function.
+Deleting either card only turns it off: its message is kept, and the underlying Twitch subscription stays alive because Overlay Studio's poll and prediction widgets share it. If you already run the poll widget, **Poll ended** will show up enabled with a blank message until you write one. Check out the [tie-breaker recipe](/commands/advanced/recipes/#poll-results) for a ready-to-use example.
+
+These subscriptions are not on by default. They get activated when you enable them here, when you add Overlay Studio's poll or prediction widgets, or automatically the first time a command calls a poll or prediction read function.
 
 ## Bits rules
 
-Bits rules let you treat some amounts differently. Open the **Cheers** card and select **Configure**. The rules are below the default message.
+Want a 69-Bit cheer to say one thing and a 1,000-Bit cheer to trigger a completely different message and alert? Open the **Cheers** card, click **Configure**, and scroll below the default message to set up Bits rules.
 
-Each rule has three parts:
+Every rule defines three things:
 
-- **Which cheers:** an exact amount (69 Bits), a range (100–499 Bits), or an amount and up (1,000+ Bits).
-- **What the bot says:** the default message, its own message, or nothing.
-- **Overlay alert:** on or off. With it on, the alert plays your default Bits look until you give the rule its own look in [Overlay Studio](/overlay-studio/#bits-looks).
+- **Which cheers:** an exact amount (69 Bits), a range (100–499 Bits), or a minimum threshold (1,000+ Bits).
+- **What the bot says:** your default message, a custom message just for that rule, or nothing at all.
+- **Overlay alert:** on or off. When enabled, it plays your default Bits alert until you assign that rule its own design in [Overlay Studio](/overlay-studio/#bits-looks).
 
-One cheer uses one rule. When several rules match, the most specific one wins: an exact amount beats a range, and a narrower range beats a wider one. The order of the list doesn't matter. Rules that are off are skipped. A cheer that matches no rule gets the default message and the default alert.
+Each cheer triggers at most one rule. If multiple rules match, the most specific one wins: an exact number beats any range, and a tighter range beats a broader one. List order doesn't affect priority, and disabled rules are ignored. Cheers that don't match any rule fall back to your default message and default alert.
 
-Type an amount in **Try an amount** to see which rule it uses and what happens in chat and on the overlay.
+Enter any number into **Try an amount** to preview which rule matches and what will happen in chat and on your overlay.
 
-- Rules save as soon as you add, edit, switch, or delete them. **Save changes** only saves the default message.
-- The rules are shared with Overlay Studio. A change on either page shows on the other.
-- Every plan can use Bits rules, up to 50 per channel.
-- Channel admins with view-only access see the rules but can't change them.
-- If the Cheers event is off, rules still pick overlay alerts, but nothing is sent to chat.
+- Adding, editing, toggling, or deleting a rule saves immediately—**Save changes** only saves the default message.
+- Bits rules sync directly with Overlay Studio, so edits on either page update both.
+- Available on every plan, with up to 50 per channel.
+- View-only channel admins can inspect rules but cannot edit them.
+- Even if the Cheers chat event is switched off, your rules still drive overlay alerts—nothing is sent to chat.
 
 ## Plan requirements
 
-Each card shows its plan requirement. The server checks the plan every time you create or change a subscription.
+Every event card displays the plan tier it needs. The server verifies your plan each time you create or update a subscription.
 
 ## Events the bot listens for
 
-By default, the bot subscribes to these Twitch events: chat messages, follows, stream online and offline, raids, Hype Train, received shoutouts, ad breaks, subscriptions, gifted subscriptions, resubscriptions, Bits, channel and user updates, and AutoMod held messages.
+Out of the box, DomDimaBot subscribes to chat messages, follows, stream online and offline, raids, Hype Train, received shoutouts, ad breaks, subscriptions, gifted subscriptions, resubscriptions, Bits, channel and user updates, and AutoMod held messages.
 
-Bits use the current `channel.bits.use` event. Older `channel.cheer` and `channel.bit.use` subscriptions appear on the same Bits card.
+Bits run on Twitch's current `channel.bits.use` event; any legacy `channel.cheer` or `channel.bit.use` subscriptions still map to the same Bits card.
 
-Not every subscription has a card. The cards come from the bot's catalog, so a subscription without a card doesn't appear on this page.
+Not every underlying subscription gets a card here—only events listed in the bot's catalog appear on this page.
 
 ## Troubleshooting
 
-- **An event is missing:** the bot's catalog doesn't include it. A Twitch subscription alone doesn't create a card.
-- **Enabling fails:** check that your account has the events Manage permission, that your plan includes the event (the message names the plan it needs), and that Twitch authorization is current.
-- **The event is on but nothing appears in chat:** check that the message isn't empty and that its settings are right. A raid below the minimum viewers is skipped on purpose.
-- **A Bits rule doesn't fire:** check that the rule is on, then type the amount in **Try an amount**. A narrower rule for the same amount wins, and a rule set to **Say nothing** sends no message.
+- **An event is missing:** Only events in DomDimaBot's catalog get a card. Having a raw Twitch subscription doesn't add one automatically.
+- **Enabling fails:** Confirm you have the events Manage permission, your plan covers that event (the error message names the required tier), and your Twitch authorization hasn't expired.
+- **The event is on but nothing appears in chat:** Make sure the message box isn't empty and double-check any filters—incoming raids below your minimum viewer count are skipped on purpose.
+- **A Bits rule doesn't fire:** Check that the rule is enabled, then test the cheer value in **Try an amount**. A narrower rule covering the same number takes priority, and a rule set to **Say nothing** won't post in chat.

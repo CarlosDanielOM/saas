@@ -13,22 +13,22 @@ runpy.run_path(str(Path.cwd() / 'ops/checks/docs_llms.py'))
 base = os.environ['SAAS_PREVIEW_URL'].rstrip('/')
 for prefix, expected in [
     ('', [
-        "Chat protection checks each new chatter's first message on Free, first two on Premium, and first three on Pro",
-        'A second or third message is read together with what that chatter wrote before.',
-        'These included checks do not use AI credits on any plan.',
-        'checks every message after those included checks.',
-        'Asking people to follow the streamer whose chat this is does not count.',
-        'The overall check must also agree that the message contains unwanted behavior before a ban.',
-        'Well-known service bots such as Nightbot, StreamElements, SoundAlerts, and StreamlootsBot are skipped too.',
+        "chat protection automatically reviews their first message on Free, their first two messages on Premium, and their first three messages on Pro",
+        "Second and third messages are evaluated alongside what that chatter already sent earlier.",
+        "None of these included new-chatter checks spend AI credits on any plan.",
+        "continues checking every message after a chatter's included initial checks.",
+        "encouraging viewers to follow the channel's own streamer is ignored",
+        "Before banning, the overall assessment must also confirm that the message contains unwanted behavior.",
+        "recognized service bots (such as Nightbot, StreamElements, SoundAlerts, and StreamlootsBot) are always bypassed.",
     ]),
     ('/es', [
-        'La protección del chat revisa el primer mensaje de cada persona nueva en Free, los primeros dos en Premium y los primeros tres en Pro',
-        'El segundo o tercer mensaje se lee junto con lo que esa persona escribió antes.',
-        'Estas revisiones incluidas no consumen créditos de IA en ningún plan.',
-        'revisa cada mensaje después de esas revisiones incluidas.',
-        'Pedir que sigan al streamer dueño de este chat no cuenta.',
-        'la revisión general también debe coincidir en que el mensaje contiene una conducta no deseada.',
-        'También se omiten bots de servicios conocidos como Nightbot, StreamElements, SoundAlerts y StreamlootsBot.',
+        "la protección revisa automáticamente su primer mensaje en Gratis, sus primeros dos mensajes en Premium y sus primeros tres mensajes en Pro",
+        "El segundo y el tercer mensaje se evalúan junto con lo que esa misma persona escribió antes.",
+        "Ninguna de estas revisiones incluidas gasta créditos de IA en ningún plan.",
+        "sigue revisando todos los mensajes posteriores a las revisiones iniciales incluidas.",
+        "invitar a seguir al streamer dueño de este chat no cuenta",
+        "la evaluación general debe confirmar que el mensaje contiene una conducta no deseada antes de aplicar el ban.",
+        "bots de servicio conocidos (como Nightbot, StreamElements, SoundAlerts y StreamlootsBot) siempre se omiten.",
     ]),
 ]:
     for suffix in ['/', '/index.txt']:

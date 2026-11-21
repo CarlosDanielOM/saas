@@ -1,28 +1,28 @@
 ---
 title: Comandos Personalizados Avanzados (AST)
-description: "Cuándo un comando personalizado necesita AST (contadores, memoria por viewer, if/else, bucles y llamadas a funciones), con enlaces a las guías de sintaxis, funciones, ejecución y recetas."
+description: "Descubre cuándo conviene usar AST en tus comandos—contadores, datos por espectador, condiciones, bucles y funciones—y navega a las guías de sintaxis, funciones, ejecución y recetas."
 sidebar:
   order: 3
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-AST es la capa avanzada detrás de los comandos personalizados. Te permite que un comando recuerde valores, tome decisiones, llame funciones y ejecute otros comandos. Úsalo cuando una respuesta fija no alcanza.
+AST es la capa de programación detrás de los comandos personalizados. Cuando una respuesta fija se queda corta, AST permite que un mismo comando guarde valores, tome decisiones, llame funciones de Twitch o de tus overlays y dispare otros comandos.
 
 <Aside type="caution">
-Esta sección es para configuraciones avanzadas. Si basta con una respuesta fija, empieza por [Comandos](/es/commands/overview/).
+Esta guía es para configuraciones avanzadas. Si solo necesitas respuestas fijas, empieza mejor en [Comandos](/es/commands/overview/).
 </Aside>
 
 ## ¿Necesitas AST?
 
-Un mensaje de comando es texto plano por defecto. Cuando usa un prefijo de AST (`$(`, `%(`, `*(`, `^(`, `%del(` o `#(`), esa parte se ejecuta como AST.
+Cualquier respuesta de comando es texto plano por defecto. En cuanto agregas un prefijo AST (`$(`, `%(`, `*(`, `^(`, `%del(` o `#(`), el bot evalúa ese bloque como AST.
 
 | El texto plano basta cuando... | Usa AST cuando... |
 |--------------------------------|-------------------|
-| La respuesta nunca cambia | La respuesta tiene un número que cambia, como un contador |
-| Solo necesitas un enlace o una frase fija | Necesitas recordar algo entre usos |
-| | Necesitas lógica if/else, un elemento al azar o un bucle |
-| | Quieres que el comando llame una función u otro comando |
+| La respuesta es igual en cada uso | Quieres mostrar un número que cambia, como un contador |
+| Solo necesitas un enlace o una frase fija | El comando debe recordar datos entre ejecuciones |
+| | Necesitas lógica if/else, resultados al azar o bucles |
+| | Quieres llamar una función del bot o encadenar otro comando |
 
 **Texto plano** (sin AST):
 
@@ -30,28 +30,28 @@ Un mensaje de comando es texto plano por defecto. Cuando usa un prefijo de AST (
 Únete a nuestro Discord: example.com/discord
 ```
 
-**AST** (un contador que cambia cada vez):
+**AST** (un contador que suma en cada uso):
 
 ```bash
 *( ^(#wins) ? %(#wins *(%(#wins) + 1)) : %(#wins 1) ) $(user) tiene %(#wins) wins!
 ```
 
-Qué hace:
+Así funciona paso a paso:
 
-1. Comprueba si `#wins` existe.
-2. Si existe, le suma 1. Si no, lo crea con `1`.
-3. Muestra el total actualizado, por ejemplo `Carlos tiene 3 wins!`.
+1. Revisa si `#wins` ya existe.
+2. Si existe, le suma 1; si no, lo inicializa en `1`.
+3. Publica el total actualizado, por ejemplo `Carlos tiene 3 wins!`.
 
 <Aside type="note">
-`#wins` es una variable de caché. Expira 24 horas después de su último cambio. Para un contador que debe durar, usa una variable de base de datos (`*wins`), que requiere Premium o Pro.
+`#wins` se guarda en caché y expira 24 horas después de su último cambio. Si necesitas un contador permanente, usa una variable de base de datos (`*wins`), disponible en Premium o Pro.
 </Aside>
 
 ## Importante: las variables no vienen creadas
 
-DomDimaBot **no** crea variables AST por ti.
+DomDimaBot **no** crea variables AST automáticamente por ti.
 
-- Creas una variable escribiéndola: `%(nombre valor)`.
-- Los datos de contexto vienen de **funciones** como `$(user)` y `$(twitch.game)`, o de **argumentos** como `&p1`.
+- Tú creas cada variable al asignarle un valor: `%(nombre valor)`.
+- Los datos de contexto salen de **funciones** como `$(user)` y `$(twitch.game)`, o de **argumentos** del chat como `&p1`.
 
 ```bash
 %(#wins *(%(#wins) + 1)) $(user) ahora tiene %(#wins) wins!
@@ -59,63 +59,63 @@ DomDimaBot **no** crea variables AST por ti.
 
 ## Para qué sirve AST
 
-- guardar contadores y progreso de usuarios
-- construir respuestas que cambian
-- ejecutar lógica if / else
-- trabajar con listas y bucles
+- llevar contadores y progreso por espectador
+- armar respuestas dinámicas que cambian en cada uso
+- ejecutar lógica condicional if / else
+- manejar listas y bucles
 - llamar funciones de Twitch, moderación, disponibilidad, TTS, ruleta, triggers y EventSub
-- programar acciones AST con delay que sobreviven reinicios del bot
-- encadenar comandos entre sí
+- programar acciones AST con retraso que sobreviven a reinicios del bot
+- encadenar varios comandos entre sí
 
 ## Empieza aquí
 
-Esta sección está dividida en guías más pequeñas:
+Esta sección se divide en cuatro guías puntuales:
 
 1. **[Sintaxis y Datos de AST](/es/commands/advanced/syntax/)**
-   - prefijos y cómo se lee un mensaje
-   - variables y almacenamiento
-   - argumentos y comillas
-   - escapes
+   - prefijos y cómo se interpreta un mensaje
+   - variables y tipos de almacenamiento
+   - argumentos del chat y texto entre comillas
+   - escapes de caracteres especiales
    - listas, operadores, condicionales y bucles
-   - borrado, comprobación de existencia, referencias a comandos y timers
+   - borrado, verificación de existencia, referencias a comandos y timers
 
 2. **[Referencia de Funciones AST](/es/commands/advanced/functions/)**
-   - funciones de usuario y Twitch
+   - funciones de usuario y datos de Twitch
    - acciones de moderación, canal, disponibilidad y ruleta
-   - contadores, clips, followage
-   - encuestas, predicciones, EventSub, TTS, triggers y chat send
+   - contadores, clips y followage
+   - encuestas, predicciones, EventSub, TTS, triggers y envío al chat
 
 3. **[Ejecución, Errores y Límites de AST](/es/commands/advanced/execution/)**
-   - cómo corre el parser
+   - cómo corre el parser paso a paso
    - ejecución y recuperación de timers
-   - errores comunes
+   - mensajes de error frecuentes
    - límites de bucles y recursión
-   - mentalidad de debugging
+   - enfoque práctico para depurar
 
 4. **[Recetas y Patrones AST](/es/commands/advanced/recipes/)**
-   - buenas prácticas
-   - inicializar o incrementar
-   - guard checks
-   - selectores de usuario
-   - acciones temporizadas y resultados de predicciones
+   - buenas prácticas listas para copiar
+   - contadores que inicializan o incrementan
+   - verificaciones de existencia
+   - selectores por espectador
+   - acciones temporizadas y resultados de encuestas y predicciones
 
 ## Modelo mental rápido
 
-Piensa en los comandos AST como pequeños scripts dentro de un comando personalizado.
+Piensa en los comandos AST como pequeños scripts incrustados en una respuesta del chat:
 
-- `%(...)` = leer o escribir tus variables
-- `%del(...)` = borrar una variable o un elemento de lista
+- `%(...)` = leer o escribir tus propias variables
+- `%del(...)` = borrar una variable o un elemento de una lista
 - `$(...)` = llamar una función
-- `*(...)` = calcular lógica, o ejecutar un bucle
-- `^(...)` = comprobar si algo existe
-- `#(...)` = ejecutar otro comando desde este comando
+- `*(...)` = calcular matemáticas, condiciones o ejecutar un bucle
+- `^(...)` = verificar si existe una variable o posición en una lista
+- `#(...)` = ejecutar otro comando al terminar este
 
 ## Funciones según el plan
 
-Algunas funciones AST dependen del plan del streamer.
+Algunas capacidades y límites de AST dependen del plan del streamer:
 
-| Función | Free | Premium | Pro |
-|---------|------|---------|-----|
+| Función | Gratis | Premium | Pro |
+|---------|--------|---------|-----|
 | Variables en memoria | Sí | Sí | Sí |
 | Variables de caché (`#`, `##`) | Sí | Sí | Sí |
 | Variables de base de datos (`*`, `**`) | Las escrituras se ignoran | Sí | Sí |
@@ -123,17 +123,17 @@ Algunas funciones AST dependen del plan del streamer.
 | Iteraciones por bucle | 25 | 50 | 100 |
 
 <Aside type="note">
-Las escrituras en variables de base de datos requieren Premium o Pro. Los valores de caché expiran 24 horas después de cada escritura. Consulta [Variables y almacenamiento](/es/commands/advanced/syntax/#variables-y-almacenamiento) para más detalles.
+Guardar en variables de base de datos requiere Premium o Pro, mientras que los valores de caché expiran 24 horas después de cada escritura. Revisa [Variables y almacenamiento](/es/commands/advanced/syntax/#variables-y-almacenamiento) para todos los detalles.
 </Aside>
 
 ## Flujo recomendado
 
-1. Empieza con una respuesta de texto plano
-2. Añade argumentos como `&p1`
-3. Añade funciones como `$(user)` o `$(twitch.game)`
-4. Añade variables solo cuando necesites estado
-5. Añade condicionales y bucles al final
+1. Empieza con una respuesta de texto plano.
+2. Agrega argumentos del chat como `&p1`.
+3. Suma funciones como `$(user)` o `$(twitch.game)`.
+4. Agrega variables solo cuando de verdad necesites guardar estado.
+5. Deja los condicionales y bucles para el final.
 
 <Aside type="tip">
-Elige el acceso de cada comando según las acciones que quieras poner a disposición. Para acciones sensibles como baneos o cambios de roles, considera restringirlo a moderadores de confianza o al broadcaster.
+Configura el nivel de acceso de cada comando según las acciones que ejecuta. Si incluye acciones delicadas como baneos o cambios de rol, limítalo a moderadores de confianza o al dueño del canal.
 </Aside>

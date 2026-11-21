@@ -1,54 +1,54 @@
 ---
 title: Referrals
-description: Create referral codes, share signup links, and see how signups, paid conversions, and reward credits are counted.
+description: Generate referral codes, share invite links with other streamers, and understand how signups, paid conversions, and reward credits are tracked.
 sidebar:
   order: 9
 ---
 
-Referrals lets you invite people to DomDimaBot with your own link. When someone signs up through it and buys a plan, you earn reward credits. Open **Modules → Referrals** in your dashboard.
+Referrals lets you invite other streamers to DomDimaBot using your own custom link. Whenever someone creates a new account through that link and subscribes to a paid plan, you earn reward credits. Find it under **Modules → Referrals** in your dashboard.
 
-**Who can manage codes:** the channel owner can create and delete codes. Admins with the referrals view permission can see the codes and stats, but can't change them.
+**Who can manage codes:** only the channel owner can create or delete referral codes. Admins with the referrals view permission can review codes and stats in read-only mode.
 
 ## Create and share a code
 
-1. Open **Modules → Referrals** for your own channel.
-2. Select **Add referral code**. In the **Create referral code** dialog, enter a **Referral code** of 1–16 letters, numbers, or underscores. Codes aren't case-sensitive; they're saved in lowercase. You can also add an optional **Card label** of up to 50 characters.
-3. On the new card, select **Copy link**. The link looks like `https://domdimabot.com/r/yourcode`. Send it to the person you're inviting.
+1. Open **Modules → Referrals** on your own channel.
+2. Click **Add referral code**. In the **Create referral code** dialog, type a **Referral code** between 1 and 16 characters using letters, numbers, or underscores (codes aren't case-sensitive and are saved in lowercase). You can also add an optional **Card label** up to 50 characters to tell campaigns apart.
+3. Click **Copy link** on the new card to copy your invite URL (`https://domdimabot.com/r/yourcode`) and share it with anyone you want to invite.
 
-Each plan has a limit on active codes: **Free 1, Premium 5, Pro 15**. The page shows how many you've used. Deleting a code frees its slot.
+Your plan sets how many active codes you can hold at once: **Free 1, Premium 5, Pro 15**. The page tracks how many slots you're using, and deleting a code immediately frees its slot.
 
-[![Referral codes, signup counts, and reward balance for DemoStreamer](/guides/growth/referrals-en.png)](/guides/growth/referrals-en.png)
+[![Referral codes, signup counts, and reward credit balance for DemoStreamer](/guides/growth/referrals-en.png)](/guides/growth/referrals-en.png)
 
-*Example referral records and sample channel data.*
+*Sample referral records and demo channel data.*
 
 ## How a signup is attributed
 
-1. The new person opens your link while **signed out**. The site checks the code. If it's valid, the site keeps it in that browser tab.
-2. The person signs up by logging in with Twitch for the first time. The code is attached to the new account at that moment.
+1. Your invitee opens your referral link while **signed out**. DomDimaBot validates the code and stores it in that browser tab.
+2. They create their account by logging in with Twitch for the first time, attaching your code to the new account at that moment.
 
-The pending code is stored for that tab and expires after 30 days. Sign up in the same tab before it expires.
+That pending code lives only in that browser tab and expires after 30 days, so they need to complete signup in the same tab before it runs out.
 
-Keep these rules in mind:
+Keep a few edge cases in mind:
 
-- If the code is invalid or inactive, the link just sends the visitor to the home page. Nothing is attached, and no error appears.
-- If the visitor is already signed in when they open the link, any pending code is cleared and they go to the home page.
-- Existing accounts can't add a code later.
-- You can't refer your own account.
+- Invalid or inactive codes simply redirect the visitor to the home page with no error message and no code attached.
+- If the visitor is already signed in when opening your link, any pending code is cleared and they land on the home page.
+- Existing accounts can't attach a referral code retroactively.
+- Self-referrals aren't allowed.
 
 ## What the numbers mean
 
-The **Referrals** page shows four totals:
+At the top of **Referrals**, four summary totals track your results (referred signups and paid conversions also appear on each individual code card):
 
-- **Current balance:** the reward credits in your account now.
-- **Total earned:** all the reward credits you have earned.
-- **Referred signups:** new accounts attributed to your codes.
-- **Paid conversions:** referred accounts whose active referral code received at least one completed paid Premium or Pro subscription reward. Each account counts once, at its first paid purchase. Renewals don't add conversions.
+- **Current balance:** reward credits currently sitting in your account.
+- **Total earned:** cumulative reward credits you have earned over time.
+- **Referred signups:** new accounts attributed to your active codes.
+- **Paid conversions:** referred accounts whose active code has earned at least one completed paid Premium or Pro subscription reward. Each account counts once on its first paid purchase. Renewals do not add conversions.
 
-Each card repeats the signup and conversion counts for its code. A free signup counts as a signup, but it doesn't earn a reward.
+A free signup counts toward your referred signups total, but doesn't generate reward credits.
 
 ## Reward credits
 
-Each confirmed, nonzero paid Premium or Pro subscription order from a referred account adds credits to your balance. This includes subscription renewals; replaying the same order does not add the reward twice. Free orders, trials, and one-time credit purchases do not earn referral rewards. Amounts depend on the plan and billing period:
+You earn credits on every confirmed, nonzero paid Premium or Pro subscription order placed by a referred account, including subscription renewals (replaying the same order never awards credits twice). Free orders, trials, and one-time credit packs do not earn referral rewards. Credit payouts depend on the tier and billing cycle:
 
 | Plan bought | Monthly | Yearly |
 |-------------|---------|--------|
@@ -56,21 +56,21 @@ Each confirmed, nonzero paid Premium or Pro subscription order from a referred a
 | Premium | 50 | 500 |
 | Pro | 100 | 1,000 |
 
-Referral credits are separate from the AI credits used by clip analysis. The module doesn't show a way to spend your balance.
+Referral credits are tracked separately from the AI credits used for clip analysis, and the module does not currently offer a way to spend your balance.
 
-**If you delete a code:** the referred accounts you already have keep their history, but their future paid orders no longer credit you. Those rewards go to the bot's account instead. The deleted code's signups and conversions also leave the summary and cards. Credits you already earned stay in your balance.
+**If you delete a code:** already-referred accounts keep their history and any credits you already earned remain in your balance, but future paid orders from those accounts stop crediting you (those rewards go to the bot's account instead). The deleted code's signups and conversions are also removed from your summary totals and cards.
 
 ## People and history
 
-Below the cards, **People & history** has two views:
+Under your code cards, **People & history** offers two tabs:
 
-- **Referred people** lists each referred account with the code it used, its sign-up date, its current plan, and the credits it has earned you. A plan can be a trial, and credits count only completed rewards.
-- **Timeline** lists signups and reward events by date.
+- **Referred people** shows every referred account along with the code it used, signup date, current plan (which may be a trial), and completed reward credits earned for you.
+- **Timeline** lists signup and reward events in chronological order.
 
 ## Troubleshooting
 
-- **Nothing was attached after signup:** the person must open the link while signed out, in the same browser tab, and then sign up with Twitch. Check that the code is still active.
-- **I can't create a code:** only the channel owner can create codes. Check that you're viewing your own channel and have a free slot.
-- **A signup has no paid conversion:** the account must make its first paid purchase. Free signups don't count as conversions.
+- **A signup wasn't attributed:** Confirm the person opened your link while signed out, completed Twitch signup in that same browser tab, and used a code that is still active.
+- **You can't add a code:** Only the channel owner can create codes—make sure you're on your own channel dashboard and haven't hit your plan's active-code limit.
+- **A signup shows no paid conversion:** Conversions only count after an account completes its first paid subscription purchase; free signups don't count.
 
-See [Plans](/plans/) for plan tiers and [Modules](/modules/) for dashboard access.
+Check [Plans](/plans/) to compare code limits across tiers, or [Modules](/modules/) for dashboard role access.

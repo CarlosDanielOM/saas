@@ -1,32 +1,32 @@
 ---
 title: AI Personality
-description: Set how DomDimaBot talks in chat, the rules it follows, the regulars it knows, and what it may remember.
+description: Shape how DomDimaBot talks in your chat, set the rules it must follow, introduce regular viewers, and decide what the bot is allowed to remember.
 sidebar:
   order: 6
 ---
 
 import { Steps } from '@astrojs/starlight/components';
 
-Use **Modules → AI Personality** to decide how DomDimaBot replies in chat. It is for streamers who want the bot to sound like their channel, follow a few house rules, and recognize regular viewers. The page is available on every plan. Your plan sets how many personalities, rules, and regulars you can have. The table under **Plan limits** below shows each plan.
+Open **Modules → AI Personality** to give DomDimaBot a voice that actually fits your channel. You can define how it replies, lay down house rules, introduce regular chatters, and fine-tune how it learns from your streams. Every plan can open this page—your tier determines how many personalities, rules, and regulars you can save (see **Plan limits** below).
 
-Viewing this page needs the `ai:view` permission. Saving changes needs `ai:manage`. The channel owner has both; admins get them when the owner grants them.
+Viewing the page requires `ai:view`; saving changes requires `ai:manage`. Channel owners have both automatically, and can grant them to admins.
 
-## Set up the bot's voice
+## Give the bot a voice
 
 <Steps>
 
-1. Open **Modules → AI Personality** in your channel dashboard.
-2. Under **On or off**, turn on **AI chat** to enable replies to direct mentions. This switch does not control `$(ai)` commands, which use a separate command invocation path.
-3. In **Personalities**, edit the one you want. Write how the bot should talk in **How the bot talks**. This text guides every reply.
-4. Select **Use in chat** on that personality. The bot talks as one personality at a time.
-5. Add **Rules it always follows** and **Regulars the bot knows** if you need them.
-6. Select **Save changes**, then send a mention in your channel to test it.
+1. Go to **Modules → AI Personality** in your channel dashboard.
+2. Under **On or off**, turn on **Direct AI replies** so the bot responds when mentioned in chat. (This toggle is separate from `$(ai)` commands, which run through their own command path.)
+3. Under **Personalities**, open the personality you want and describe its tone and behavior in **How the bot talks**—this prompt guides every reply.
+4. Click **Use in chat** on that personality; only one personality speaks in chat at a time.
+5. Optionally add **Rules it always follows** and **Regulars the bot knows**.
+6. Click **Save changes**, then mention the bot in your chat to test how it sounds.
 
 </Steps>
 
 [![AI Personality settings for the DemoStreamer sample channel](/guides/growth/ai-personality-en.png)](/guides/growth/ai-personality-en.png)
 
-*Example settings and sample channel data.*
+*Example AI Personality configuration with DemoStreamer sample data.*
 
 ## Plan limits
 
@@ -36,11 +36,11 @@ Viewing this page needs the `ai:view` permission. Saving changes needs `ai:manag
 | Premium | 2 | 5 | 10 | 15 |
 | Pro | 3 | Unlimited | Unlimited | 35 |
 
-The number of recent chat messages limits the context the bot reads. It does not guarantee that every message gets a response.
+The recent-messages cap sets how much chat context the bot reads when answering—it doesn't guarantee a reply to every message.
 
-## What the bot uses
+## What feeds into replies vs. summaries
 
-Only the personality set to **Use in chat** shapes replies. Rules and regulars apply to every personality.
+Only the active personality marked **Use in chat** shapes live replies, while your rules and regulars apply no matter which personality is active.
 
 | Setting | Chat replies | Stream summaries |
 |---|---|---|
@@ -50,46 +50,46 @@ Only the personality set to **Use in chat** shapes replies. Rules and regulars a
 | **Rules it always follows** | Yes | No |
 | **Regulars the bot knows** | Yes | No |
 
-Chat replies also see the live stream title, game, and uptime, the channel's emote names, and relevant memories.
+When replying in chat, the bot also sees your live stream title, game, uptime, channel emote names, and relevant saved memories.
 
 ## Regulars the bot knows
 
-For each regular, add a Twitch username, **Who they are** (for example, mod or friend), and **What the bot should know**. The bot uses this as background when they chat. Do not store private or sensitive details here.
+Add a regular by entering their Twitch username, **Who they are** (such as a mod or longtime friend), and **What the bot should know**. The bot pulls those notes as background whenever they speak in chat. Keep private or sensitive personal information out of these notes.
 
-A new channel starts with one sample regular and a default personality. Edit or remove both.
+Fresh channels come preloaded with one example regular and a starter personality—feel free to edit or delete both.
 
 ## Learning and memory
 
-The bot can learn from chat and from your stream summaries. You control what it may keep. You review what it proposes on the [Memories](/memories/) page.
+DomDimaBot can pick up context from chat and from your stream summaries. You set the boundaries on what it's allowed to store, and review proposals on the [Memories](/memories/) page.
 
 ### What it can remember
 
 | Control | Default | What it allows |
 |---|---|---|
-| **Learn from chat** | On | Controls chat-based memory learning and whether proposed stream-summary memory actions are applied. When off, summaries may still generate a recap and proposed changes, but the worker skips applying those changes. |
-| **Viewer likes and dislikes** | On | Remembers preferences, such as favorite games. |
-| **Running jokes** | On | Remembers recurring bits and shared references. |
-| **Sensitive details** | Off | Allows personal details viewers share. Medium and high care-level memories need this on. |
+| **Learn from chat** | On | Enables chat-based learning and controls whether memory actions proposed by stream summaries are applied. If switched off, summaries can still produce a recap and propose updates, but the worker skips applying them. |
+| **Viewer likes and dislikes** | On | Stores preferences, like favorite games. |
+| **Running jokes** | On | Captures recurring inside jokes and shared references. |
+| **Sensitive details** | Off | Permits personal details shared by viewers; medium and high care-level memories require this toggle on. |
 
-The three kinds above are unavailable to memory learning while **Learn from chat** is off. Stream summaries use their own switches to decide whether to generate a recap, but this same learning control gates whether proposed memory actions are applied. See [Stream Summaries](/stream-summaries/).
+Turning off **Learn from chat** pauses all three memory categories above for learning. Stream summaries rely on their own switches to decide whether to write a recap, while this switch governs whether their proposed memory changes actually get applied. See [Stream Summaries](/stream-summaries/).
 
 ### Automatic upkeep
 
-These switches control what the bot may do on its own. Defaults shown are for new channels.
+These switches define what the bot can handle on its own (defaults shown are for new channels):
 
 | Control | Default | What it does |
 |---|---|---|
-| **Learn after each stream** | On | Writes memory suggestions after each stream. Also needs **Stream summaries** on. |
-| **Skip review when it's very sure** | On | Low care-level memories at or above **Skip review above** go active without your review. |
-| **Add new memories** | On | Saves newly found memories on its own. |
-| **Update memories** | On | Corrects memories whose facts changed. |
-| **Archive old memories** | On | Archives memories that stopped being true. You can restore them. |
-| **Weekly cleanup** and **Monthly cleanup** | On | Weekly runs on Mondays at 00:15 UTC. Monthly runs on the 1st at 00:30 UTC. |
-| **Delete memories forever** | On | Permanently deletes memories. This cannot be undone. Turn it off unless you are sure. |
+| **Learn after each stream** | On | Generates memory proposals once a stream wraps up (also requires **Stream summaries** to be on). |
+| **Skip review when it's very sure** | On | Activates low care-level memories automatically when confidence meets or beats **Skip review above**. |
+| **Add new memories** | On | Saves newly discovered memories automatically. |
+| **Update memories** | On | Edits existing memories when details change. |
+| **Archive old memories** | On | Moves outdated memories into the archive (reversible anytime). |
+| **Weekly cleanup** and **Monthly cleanup** | On | Weekly runs Mondays at 00:15 UTC; monthly runs on the 1st at 00:30 UTC. |
+| **Delete memories forever** | On | Permanently removes memories—this cannot be undone, so turn it off unless you're comfortable with automatic deletion. |
 
 ### Fine-tune the numbers
 
-Higher percentages mean the bot must be more sure before it acts.
+Raising a percentage threshold makes the bot require higher confidence before taking that action.
 
 | Setting | Default |
 |---|---|
@@ -107,10 +107,10 @@ Higher percentages mean the bot must be more sure before it acts.
 | Maximum memories waiting for review | 250 |
 | Maximum active memories | 2,000 |
 
-## How memories reach chat
+## How memories show up in chat
 
-Chat replies use only confirmed, active memories that fit the current message and your memory policy. A memory about a specific viewer can be used the same way when the message relates to it and **Viewer likes and dislikes** is on. The bot sees whose memory it is.
+Chat replies only pull confirmed, active memories that match the current conversation and fit your memory policy. Viewer-specific memories can be referenced the same way whenever the message relates to them and **Viewer likes and dislikes** is turned on—and the bot knows which viewer each memory belongs to.
 
-When someone asks what the bot remembers, the bot searches confirmed memories about a named chatter. It returns up to 3 results on Free, 5 on Premium, or 8 on Pro. See [Memories](/memories/) for how review and statuses work.
+If someone asks what the bot remembers about a specific chatter, it searches confirmed memories for that person and returns up to 3 on Free, 5 on Premium, or 8 on Pro. Check [Memories](/memories/) to see how approvals and statuses work.
 
-AI replies can vary. Test a personality in your channel, then adjust its text and rules if the replies do not fit your community. For chat filtering and temporary link permits, see [Chat Moderation](/moderation/).
+Because AI responses naturally vary, test your personality in live chat and tweak the prompt or rules until it feels right for your community. For message filtering and temporary link permits, see [Chat Moderation](/moderation/).

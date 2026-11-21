@@ -1,39 +1,42 @@
 ---
 title: Roulette Alpha
-description: Crea sorteos ponderados de rueda, carrete, cartas y último en pie, conecta la superposición de OBS y automatiza Roulette con AST.
+description: Crea sorteos con pesos en rueda, carrete, cartas o último en pie, conecta el overlay en OBS y automatiza tus giros con comandos AST.
 ---
 
-Roulette Alpha ofrece al propietario del canal una biblioteca de premios guardados, una vista previa del sorteo y una fuente de navegador de OBS de solo lectura. Roulette está disponible en **Gratis**, Premium y Pro. Durante la fase Alpha, el propietario y los administradores con acceso total pueden administrar sus roulettes.
+Roulette Alpha te da una biblioteca de ruletas guardadas, vista previa en vivo y una fuente de navegador de solo lectura para OBS: ideal para sorteos, retos o elegir el próximo juego. Está disponible en **Gratis**, Premium y Pro. Durante Alpha, el dueño del canal y los administradores con acceso total pueden administrar las ruletas del canal.
 
-## Abrir Roulette
+## Crea tu primera ruleta
 
-1. Inicia sesión como propietario del canal o administrador con acceso total.
-2. Abre el panel del canal y selecciona **Módulos → Roulette**.
-3. Elige **Nueva ruleta**, escribe un nombre y elige un estilo. El **ID para comandos** (alias) se rellena a partir del nombre, como `giveaways`; puedes editarlo.
+1. Inicia sesión como dueño del canal o administrador con acceso total.
+2. Abre el panel del canal y ve a **Módulos → Roulette**.
+3. Haz clic en **Nueva ruleta**, ponle un nombre y elige un estilo. El **ID para comandos** (alias) se llena solo a partir del nombre (por ejemplo, `giveaways`), pero puedes cambiarlo.
 
-Puedes guardar hasta 20 roulettes por canal. Usa el alias en AST; debe comenzar con una letra y puede contener letras minúsculas, números, guiones bajos y guiones. Si el alias contiene un guion, escríbelo entre comillas en las expresiones AST.
+Puedes guardar hasta 20 ruletas por canal. Ese alias se usa en comandos AST: debe empezar con una letra y admite letras minúsculas, números, guiones bajos y guiones. Si el alias lleva guion, ponlo entre comillas dentro de expresiones AST.
 
-## Añadir premios y ajustar las probabilidades
+## Agrega premios y ajusta las probabilidades
 
-Elige **Añadir premio** y escribe el premio, sus **Espacios** y su **Peso**. Los espacios (el multiplicador) crean esa cantidad de copias con posiciones independientes en la rueda, el carrete o el tablero. El peso controla la probabilidad de selección de cada copia sin ocupar más sitio. Por ejemplo, un premio con 3 espacios y peso 2 aporta seis boletos ponderados. Su probabilidad es el total de sus boletos dividido entre el total de boletos de la roulette. El editor muestra la probabilidad resultante antes de guardar, y cada fila de premio muestra su probabilidad actual.
+Haz clic en **Agregar premio** y captura el nombre del premio, sus **Espacios** y su **Peso**:
+
+- **Espacios** (el multiplicador) agregan esa cantidad de copias independientes en la rueda, el carrete o el tablero.
+- **Peso** aumenta las probabilidades de cada copia sin ocupar más lugar en pantalla. Por ejemplo, un premio con 3 espacios y peso 2 aporta seis boletos ponderados; su probabilidad es el total de sus boletos entre el total de boletos de toda la ruleta. El editor te muestra la probabilidad resultante antes de guardar, y cada fila enseña su probabilidad actual.
 
 [![Panel de Roulette con una rueda de sorteo de ejemplo, estado del overlay de OBS y comandos de chat.](/guides/alerts/roulette-es.png)](/guides/alerts/roulette-es.png)
 
-*Panel de Roulette con la rueda Friday giveaways. Datos de ejemplo de DemoStreamer.*
+*Panel de Roulette con la rueda Friday giveaways, el estado del overlay de OBS y los comandos de chat (DemoStreamer).*
 
-En **Después de cada sorteo → Más opciones**, elige cómo se agregan las copias nuevas:
+En **Después de cada sorteo → Más opciones**, elige cómo entran las copias nuevas:
 
-- **Los espacios nuevos van:** **Al final** las agrega al final; **En posiciones aleatorias** inserta cada copia nueva en una posición aleatoria.
-- **Al añadir un nombre que ya existe:** **Crea un premio nuevo** conserva como elementos distintos las etiquetas repetidas; **Le suma espacios** añade copias al elemento existente con la misma etiqueta. Para sumar espacios, los pesos y las acciones deben coincidir.
+- **Los espacios nuevos van:** **Al final** los coloca al cierre de la lista; **En posiciones aleatorias** reparte cada copia nueva al azar.
+- **Al agregar un nombre que ya existe:** **Crea un premio nuevo** lo deja como un elemento aparte, mientras que **Le suma espacios** agrega copias al premio existente (para sumarle espacios, el peso y el comando deben coincidir).
 
-La capacidad depende del estilo: la rueda admite 10 000 copias; el carrete admite 60; último en pie admite 100; las cartas admiten 50, 75 o 100 copias en tamaño grande, mediano o pequeño. La sección **Premios** muestra cuántos espacios están en uso. El peso afecta las probabilidades del sorteo, no el tamaño visual del elemento.
+La capacidad depende del estilo: la rueda soporta hasta 10,000 copias, el carrete 60, último en pie admite 100 y las cartas admiten 50, 75 o 100 copias según elijas tamaño grande, mediano o pequeño. En **Premios** verás cuántos espacios llevas ocupados. Toma en cuenta que el peso solo cambia las probabilidades, no el tamaño visual del premio.
 
 ## Importar una lista o un CSV
 
-En **Premios**, elige **Importar** para agregar muchos premios a la vez. Pega el texto o elige un archivo `.txt` o `.csv`. En la computadora también puedes soltar el archivo en la ventana.
+¿Tienes una lista larga de participantes o premios? En **Premios**, haz clic en **Importar** y pega el texto o sube un archivo `.txt` o `.csv` (en tu computadora también puedes arrastrar y soltar el archivo en la ventana).
 
-- **Lista de nombres:** separa los nombres con comas o saltos de línea. Cada nombre es un espacio con peso 1, y repetir un nombre le da más espacios. `Premio 1, Premio 1, Premio 2` agrega Premio 1 con 2 espacios y Premio 2 con 1.
-- **Nombre, peso, cantidad (CSV):** un premio por línea. Peso y cantidad son opcionales (1 si están vacíos). Una cuarta columna opcional es el comando que el premio ejecuta cuando gana. Una fila de encabezado como `nombre,peso,cantidad,accion` (o `name,weight,count,action`) se omite y puede listar las columnas en cualquier orden. Las comas, los puntos y comas y las tabulaciones funcionan como separadores; pon el nombre entre comillas si contiene alguno.
+- **Lista de nombres:** separa cada nombre con comas o saltos de línea. Cada entrada vale un espacio con peso 1, y repetir un nombre le da más espacios: `Premio 1, Premio 1, Premio 2` agrega Premio 1 con 2 espacios y Premio 2 con 1.
+- **Nombre, peso, cantidad (CSV):** un premio por renglón. El peso y la cantidad son opcionales (valen 1 si van vacíos), y una cuarta columna opcional define el comando AST que corre cuando ese premio gana. Una fila de encabezado como `nombre,peso,cantidad,accion` (o `name,weight,count,action`) se omite sola y puede venir en cualquier orden. Puedes separar con comas, puntos y comas o tabulaciones; si un nombre lleva separador, enciérralo entre comillas.
 
 ```text
 nombre,peso,cantidad
@@ -41,40 +44,40 @@ VIP por un día,5,2
 Elegir el juego,1,3
 ```
 
-La ventana de importación detecta el formato, y puedes cambiarlo. La vista previa muestra cada premio con su probabilidad, los espacios después de importar y las líneas omitidas con el motivo. Los nombres que ya están en la ruleta siguen el ajuste **Al agregar un nombre que ya existe**; con **Le suma espacios**, una línea con otro peso u otro comando queda marcada y hay que corregirla primero. Toda la importación se guarda en un solo paso: si algo se rechaza, no se agrega nada, y reintentar después de perder la conexión nunca agrega la lista dos veces.
+El importador detecta el formato automáticamente, aunque puedes cambiarlo a mano. La vista previa te enseña la probabilidad de cada premio, el total de espacios al terminar y las filas omitidas con el motivo. Los nombres repetidos siguen tu ajuste de **Al agregar un nombre que ya existe**; si elegiste **Le suma espacios**, cualquier fila con otro peso o comando queda marcada para que la corrijas primero. Todo se guarda en un solo paso: si algo se rechaza, no se agrega nada, y reintentar tras un corte de conexión nunca agrega la lista dos veces.
 
-Activa **Reemplazar los premios actuales** para cambiar toda la lista en lugar de sumarla. Reemplazar espera a que termine un sorteo en curso. Para editar los premios en una hoja de cálculo, elige **Descargar CSV** en la ventana de importación, cambia el archivo e impórtalo con **Reemplazar**. Una importación admite hasta 10 000 premios de un archivo de hasta 2 MB, dentro del límite de espacios del estilo. Guarda los archivos de Excel (`.xlsx`) como CSV primero.
+Activa **Reemplazar los premios actuales** si quieres cambiar toda la lista en vez de sumar nuevos premios (el reemplazo espera a que acabe cualquier giro en curso). Para editar en una hoja de cálculo, haz clic en **Descargar CSV** dentro del importador, ajusta el archivo y vuelve a importarlo con **Reemplazar**. Cada importación acepta hasta 10,000 premios desde un archivo de máximo 2 MB, respetando el límite de espacios del estilo. Si trabajas en Excel (`.xlsx`), guárdalo primero como CSV.
 
-## Configurar y ejecutar un sorteo
+## Configura y corre un sorteo
 
-En **Aspecto**, elige un estilo:
+En **Aspecto**, elige el formato visual:
 
 - **Rueda:** gira y frena bajo el puntero.
-- **Carrete:** una tira de cartas pasa a toda velocidad y se detiene en el ganador.
-- **Cartas:** un resaltado salta por un tablero de cartas y cae en una. El tamaño de carta solo se aplica a este estilo.
-- **Último en pie:** las entradas quedan eliminadas una a una hasta que solo queda el ganador. Es ideal para sorteos entre espectadores.
+- **Carrete:** una tira de cartas avanza rápido y se detiene sobre el ganador.
+- **Cartas:** un resaltado brinca por el tablero hasta caer en una carta (el tamaño de carta solo aplica aquí).
+- **Último en pie:** va eliminando opciones una por una hasta dejar un único ganador; perfecto para sorteos con tu chat.
 
-Después elige una paleta o edita hasta 12 colores, y ajusta la duración con el control deslizante (1–60 segundos) o escribe hasta 120 segundos en la casilla. Los cambios de aspecto sin guardar aparecen en la vista previa del escenario; usa **Guardar** en la barra inferior para aplicarlos, o **Descartar**.
+Elige una paleta o personaliza hasta 12 colores, y fija la duración del giro con el control deslizante (1–60 segundos) o escribe hasta 120 segundos en la casilla. Los cambios visuales sin guardar se ven al momento en el escenario de prueba; haz clic en **Guardar** en la barra inferior para aplicarlos, o en **Descartar** para cancelar.
 
-En **Después de cada sorteo**, elige qué pasa con **El premio ganador**: **Se queda**, **Pierde un espacio** (elimina solo su copia ganadora) o **Sale del sorteo** (elimina el premio entero). También puedes mostrar la superposición al iniciar un sorteo, ocultarla unos segundos después del resultado y, en **Más opciones**, mezclar antes de cada sorteo.
+En **Después de cada sorteo**, elige qué pasa con **El premio ganador**: **Se queda**, **Pierde un espacio** (quita solo la copia que ganó) o **Sale del sorteo** (elimina el premio completo). También puedes mostrar el overlay en automático al iniciar un giro, ocultarlo tras ciertos segundos al revelarse el resultado y, en **Más opciones**, mezclar antes de cada sorteo.
 
-El servidor elige y guarda el ganador cuando comienza el sorteo. La fuente de OBS muestra ese mismo sorteo guardado, por lo que reconectarla durante el giro no cambia el resultado. Solo puede ejecutarse un sorteo a la vez por canal. Si ya hay uno en curso, espera a que termine antes de iniciar otro o cambiar de roulette. Ocultar la superposición no cancela el sorteo.
+El servidor decide y guarda al ganador en el instante en que arranca el sorteo. Tu fuente en OBS reproduce exactamente ese resultado guardado, así que reconectar a mitad del giro no cambia al ganador. Solo puede correr un sorteo a la vez por canal: espera a que termine antes de lanzar otro o cambiar de ruleta. Ocultar el overlay tampoco cancela un sorteo en marcha.
 
-Cuando un premio ejecuta un comando, aparece el campo **Sortear para** encima de **Iniciar sorteo**. Indica un nombre de usuario de Twitch como objetivo de un sorteo iniciado desde el panel; si lo dejas en blanco, el objetivo es el streamer. El script AST opcional del elemento ganador se ejecuta una vez después de terminar el sorteo, sin importar su multiplicador. Puede usar al objetivo seleccionado como `$(user)` y leer las variables de contexto con `%(roulette_id)`, `%(roulette_draw_id)`, `%(roulette_item_id)` y `%(roulette_item)`. Usa únicamente acciones AST que quieras ejecutar con la autoridad del propietario del canal.
+Cuando algún premio ejecuta un comando, aparece el campo **Sortear para** arriba de **Iniciar sorteo**. Escribe ahí un usuario de Twitch como objetivo de un sorteo manual desde el panel (si lo dejas vacío, el objetivo eres tú). El script AST opcional del ganador se ejecuta una sola vez cuando termina el sorteo, sin importar cuántos espacios tuviera. Dentro del script, `$(user)` toma al objetivo elegido y puedes consultar los datos del giro con `%(roulette_id)`, `%(roulette_draw_id)`, `%(roulette_item_id)` y `%(roulette_item)`. Usa solo acciones AST que estés seguro de ejecutar con permisos del dueño del canal.
 
-## Añadir la superposición a OBS
+## Agrega el overlay a OBS
 
-1. En el panel de Roulette, busca la franja **Overlay de OBS** y elige **Crear enlace del overlay**. Si ya existe uno, elige **Reemplazar enlaces del overlay** y confirma.
-2. Añade la URL a OBS como **Fuente de navegador** y deja la fuente conectada en la escena.
-3. Usa **Copiar** o **Abrir overlay** en la franja cuando lo necesites.
+1. En el panel de Roulette, busca la barra **Overlay de OBS** y haz clic en **Crear enlace del overlay** (o en **Reemplazar enlaces del overlay** y confirma si ya tienes uno).
+2. Agrega esa URL en OBS como **Fuente de navegador** y déjala activa en tu escena.
+3. Usa **Copiar** o **Abrir overlay** en esa barra cuando lo necesites.
 
-La URL contiene un token privado de solo lectura. Trátala como una contraseña: cualquier persona que tenga el enlace puede ver la superposición de Roulette. El enlace se guarda para el canal; el streamer y los administradores autorizados usan el mismo enlace. Al reemplazarlo, se revoca el anterior y se desconectan las fuentes de OBS existentes, así que actualiza cada fuente con la URL nueva. Cambiar los ajustes de Roulette no invalida el enlace. El token no permite cambiar la configuración.
+La URL incluye un token privado de solo lectura: cuídala como una contraseña, porque cualquiera con el enlace puede ver tu overlay de Roulette. El enlace se guarda para el canal, así que el streamer y los administradores autorizados usan el mismo enlace. Al reemplazarlo se revoca el anterior y se desconectan las fuentes abiertas en OBS, por lo que tendrás que pegar la URL nueva. Cambiar los ajustes de Roulette no invalida el enlace, y el token no permite modificar la configuración.
 
-La vista previa del panel puede ejecutar un sorteo sin OBS. OBS es necesario para mostrarlo en la transmisión. La superposición solo muestra la ruleta activa, no toda la biblioteca guardada.
+Puedes correr sorteos en la vista previa del panel sin abrir OBS, pero necesitas OBS para mostrarlos en tu stream. El overlay enseña únicamente la ruleta activa, no toda tu biblioteca.
 
-## Automatizar Roulette con AST
+## Automatiza Roulette con AST
 
-Las funciones Roulette están disponibles en comandos y otros contextos AST. Están disponibles en Gratis, Premium y Pro. Estos ejemplos usan el alias `giveaways`:
+Las funciones de Roulette funcionan en comandos y otros scripts AST en Gratis, Premium y Pro. Aquí tienes un ejemplo básico con el alias `giveaways`:
 
 ```text
 $(roulette.add giveaways "VIP por un día" 3 10)
@@ -82,17 +85,24 @@ $(roulette.start giveaways)
 $(roulette.result giveaways)
 ```
 
-Las funciones son `roulette.create`, `roulette.delete`, `roulette.clear`, `roulette.fill`, `roulette.add`, `roulette.remove`, `roulette.update`, `roulette.shuffle`, `roulette.switch`, `roulette.show`, `roulette.hide`, `roulette.start` y `roulette.result`. `add` acepta un alias, una etiqueta entre comillas, un multiplicador opcional y un peso opcional. `remove` y `update` reciben el alias y el ID del elemento; copia el ID de un premio desde su editor. La sección **Úsala desde el chat** muestra cada función con el alias de esta ruleta y un botón para copiarla; `create` y `delete` están en **Crear o eliminar una ruleta**. Consulta [Funciones de ruleta](/es/commands/advanced/functions/#funciones-de-ruleta) para conocer los detalles de cada función. `start` puede omitir el alias para usar la ruleta activa. `result` devuelve la etiqueta del último ganador cuyo sorteo terminó, o texto vacío si todavía no terminó ninguno.
+Las funciones disponibles son `roulette.create`, `roulette.delete`, `roulette.clear`, `roulette.fill`, `roulette.add`, `roulette.remove`, `roulette.update`, `roulette.shuffle`, `roulette.switch`, `roulette.show`, `roulette.hide`, `roulette.start` y `roulette.result`.
 
-Por ejemplo, un script del premio ganador puede usar `$(timer 300 $(user), puedes volver a hablar.)` para programar un recordatorio al objetivo seleccionado. El recordatorio de un temporizador no aplica un timeout por sí solo; agrega la acción de moderación por separado si eso es lo que quieres.
+- `add` recibe el alias, el nombre del premio entre comillas, un multiplicador opcional y un peso opcional.
+- `remove` y `update` reciben el alias y el ID del premio (cópialo desde el editor de ese premio).
+- `start` puede omitir el alias para girar la ruleta activa.
+- `result` devuelve el nombre del último ganador completado, o texto vacío si todavía no termina ningún sorteo.
+
+La sección **Úsala desde el chat** muestra cada función con el alias de esta ruleta y un botón para copiarla, mientras que `create` y `delete` están en **Crear o eliminar una ruleta**. Consulta [Funciones de ruleta](/es/commands/advanced/functions/#funciones-de-ruleta) para ver todos los detalles.
+
+En el script de un premio ganador, por ejemplo, `$(timer 300 $(user), puedes volver a hablar.)` programa un recordatorio para el espectador objetivo. Recuerda que el recordatorio de un temporizador no aplica un timeout por sí solo; si buscas silenciar al usuario, agrega la acción de moderación aparte.
 
 ## Desempatar una encuesta
 
-Puedes llenar una ruleta con las opciones empatadas y girarla cuando termine una encuesta. Consulta la [receta de resultados de encuestas](/es/commands/advanced/recipes/#resultados-de-encuestas) y configura el mensaje en [Eventos de chat](/es/chat-events/#fin-de-encuesta-y-predicción).
+Puedes cargar una ruleta con las opciones empatadas y girarla en automático al cerrar una encuesta. Revisa la [receta de resultados de encuestas](/es/commands/advanced/recipes/#resultados-de-encuestas) y pon el mensaje en [Eventos de chat](/es/chat-events/#fin-de-encuesta-y-predicción).
 
 ## Límites y solución de problemas
 
-- **Roulette no está disponible:** confirma que hayas iniciado sesión como propietario o administrador con acceso total y que el enlace del overlay esté vigente.
-- **No se inicia el sorteo:** añade al menos un elemento, revisa el límite de copias del diseño y espera a que termine cualquier sorteo activo.
-- **OBS no muestra Roulette:** abre la URL generada en OBS, confirma que la superposición esté visible y genera un token nuevo si se rotó el enlace.
-- **No se ejecutó una acción ganadora:** la acción se ejecuta al terminar el sorteo. El sistema hace como máximo un intento; una interrupción del proceso después de reclamar la acción puede impedir que termine.
+- **Roulette no está disponible:** confirma que iniciaste sesión como dueño del canal o administrador con acceso total y que el enlace del overlay esté vigente.
+- **No arranca el sorteo:** agrega al menos un premio, revisa el límite de copias de tu estilo y espera a que acabe cualquier sorteo en curso.
+- **OBS no muestra nada:** asegúrate de haber pegado la URL generada en OBS, verifica que el overlay esté visible y actualiza la fuente si reemplazaste el enlace.
+- **No corrió la acción del ganador:** la acción se dispara al terminar el sorteo y el sistema hace un solo intento; si el servidor se reinicia justo después de tomar la acción, no se vuelve a ejecutar.

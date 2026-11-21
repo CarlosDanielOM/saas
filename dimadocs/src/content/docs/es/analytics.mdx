@@ -1,62 +1,64 @@
 ---
 title: Analíticas
-description: Qué muestran el Hub de Analíticas y el Registro de Seguidores, quién puede abrirlos, cada cuánto se actualizan y cuánto tiempo se guardan los datos.
+description: Conoce qué muestran el Hub de analíticas y el Registro de seguidores, quién tiene acceso, cada cuánto se sincronizan los datos y cuánto tiempo se conservan.
 sidebar:
   order: 8
 ---
 
-El **Hub de Analíticas** reúne las herramientas de audiencia de tu canal en un solo lugar. Incluye el **Registro de Seguidores** (Follow Ledger), que muestra los seguidores de la última sincronización, y la **Cronología del stream**, que muestra audiencia y actividad a lo largo de una transmisión. La tarjeta Analíticas de Módulos aparece como **Premium**; el Registro de Seguidores está bloqueado en Gratis. El hub requiere el permiso para ver **Analíticas** y la Cronología del stream está disponible en Gratis desde el hub o el panel.
+El **Hub de analíticas** reúne las herramientas de audiencia de tu canal en un mismo lugar. Incluye el **Registro de seguidores** (Follow Ledger), que lista a tus seguidores según la última sincronización, y la **Cronología del stream**, donde ves la evolución de espectadores y actividad durante tus transmisiones. Aunque la tarjeta de Analíticas en Módulos aparece como **Premium** y el Registro de seguidores está bloqueado en Gratis, cualquier persona con permiso para ver **Analíticas** puede entrar al hub, y la Cronología del stream está disponible en Gratis desde el hub o el panel.
 
-**Quién puede abrirlo:** el propietario del canal o un administrador con el permiso de **Analíticas** para ver.
+**Quién puede abrirlo:** el dueño del canal o un administrador con permiso para ver **Analíticas**.
 
-El hub aparece como **Beta**.
+El hub aparece marcado como **Beta**.
 
-[![Hub de Analíticas con Registro de Seguidores y Cronología del stream para DemoStreamer](/guides/growth/analytics-es.png)](/guides/growth/analytics-es.png)
+[![Hub de analíticas con el Registro de seguidores y la Cronología del stream para DemoStreamer](/guides/growth/analytics-es.png)](/guides/growth/analytics-es.png)
 
-*Módulos de Analíticas y datos de ejemplo del canal de muestra.*
+*Herramientas de Analíticas y datos de ejemplo del canal de muestra.*
 
-## Abrir el Registro de Seguidores
+## Abrir el Registro de seguidores
 
-1. Abre **Módulos → Analíticas**. El hub muestra el estado de tu plan y la tarjeta del Registro de Seguidores.
-2. Pulsa **Abrir Registro de Seguidores**.
+1. Entra a **Módulos → Analíticas** para ver el estado de tu plan y la tarjeta del Registro de seguidores.
+2. Haz clic en **Abrir registro de seguidores**.
 
-En un canal Free, la tarjeta y la página muestran un aviso de bloqueo. Los propietarios ven ahí el botón **Mejorar plan para desbloquear**.
+En un canal en el plan Gratis, tanto la tarjeta como la página muestran un aviso de bloqueo; el dueño del canal ve ahí el botón **Mejorar plan para desbloquear**.
 
-## Qué muestra el Registro de Seguidores
+## Qué muestra el Registro de seguidores
 
-- **Seguidores actuales:** el número de personas que aparecen siguiendo tu canal en la última sincronización.
-- **Seguidores mutuos:** personas a las que también sigues.
-- **Solo te siguen:** personas que te siguen pero a las que tú no sigues.
+En la parte superior verás tres totales de tu última sincronización:
 
-Pulsa un total para filtrar la lista. Después puedes:
+- **Seguidores actuales:** cuántas cuentas siguen tu canal según la sincronización más reciente.
+- **Seguidores mutuos:** personas a las que tú también sigues de vuelta.
+- **Solo te siguen:** personas que te siguen pero a las que tú todavía no sigues.
 
-- **Buscar** por nombre, login o ID del seguidor.
-- **Ordenar** por fecha de follow: **Más nuevos** o **Más antiguos**.
-- Ver en cada fila la fecha del follow y hace cuánto ocurrió.
+Haz clic en cualquiera de esos totales para filtrar la lista y después ajusta la vista:
 
-La lista predeterminada muestra los seguidores actuales. Los unfollows se marcan como finalizados y se ocultan en esta vista; la página no indica cuánto tiempo se conservan esos registros.
+- **Buscar** por nombre visible, usuario (login) o ID de Twitch del seguidor.
+- **Ordenar** por fecha de follow, ya sea **Más nuevos** o **Más antiguos** primero.
+- Revisar en cada fila la fecha del follow y cuánto tiempo lleva siguiéndote.
+
+De forma predeterminada solo ves seguidores activos. Quienes dejaron de seguirte se marcan como finalizados y se ocultan de esta vista (la página no especifica cuánto tiempo se guardan esos registros finalizados).
 
 ## Cada cuánto se actualiza
 
-- El worker programa una sincronización diaria para las **00:00 UTC** y procesa los canales en secuencia, así que cada canal puede terminar más tarde.
-- El botón **Actualizar** recarga la lista guardada. No pide datos nuevos a Twitch, así que un seguidor nuevo puede tardar en aparecer hasta una sincronización posterior.
+- Un proceso en segundo plano programa una sincronización diaria a las **00:00 UTC** y recorre los canales uno por uno, por lo que tu canal puede terminar un poco después.
+- El botón **Actualizar** únicamente recarga la lista ya guardada; no consulta directo a Twitch, así que un seguidor recién llegado puede tardar hasta una sincronización posterior en aparecer.
 
 ## Cronología del stream
 
-Abre la **Cronología del stream** desde el hub de Analíticas o desde el panel cuando el canal está en directo. Muestra los datos disponibles de espectadores, chat y eventos de una transmisión. El propietario puede añadir notas privadas. Comparar transmisiones requiere Premium o Pro; el desglose individual de comandos y emotes requiere Pro. Los detalles de créditos requieren Pro y acceso a facturación. Los datos dependen de lo recopilado.
+Abre la **Cronología del stream** desde el Hub de analíticas o directo desde tu panel mientras estás en vivo. Ahí se muestran los datos disponibles de espectadores, chat y eventos del stream que elijas, y el dueño del canal puede agregar notas privadas. Comparar transmisiones requiere Premium o Pro; el desglose individual de comandos y emotes requiere Pro; y los detalles de créditos exigen Pro más acceso a facturación. Toda la información depende de los datos que se hayan recopilado durante el stream.
 
 ## Historial de stream en tu panel
 
-Tu panel principal muestra un resumen diario de los últimos 30 días, con horas de transmisión, espectadores, seguidores, subs, Bits y propinas. Este resumen siempre cubre 30 días, sin importar tu plan.
+Tu panel principal presenta un resumen diario de los últimos 30 días con horas de transmisión, espectadores, seguidores, subs, Bits y propinas. Ese bloque de 30 días es igual en todos los planes.
 
 ## Retención de datos
 
-Los datos de la Cronología del stream están disponibles durante **90 días en todos los planes** y las instantáneas guardadas de espectadores de más de 90 días se eliminan en todos los planes. La comparación pública de Precios muestra actualmente otras cifras de retención; usa este periodo de 90 días para datos de cronología y espectadores. Consulta [Planes](/es/plans/).
+Los datos de la Cronología del stream se conservan durante **90 días en todos los planes**, y las instantáneas guardadas de espectadores con más de 90 días se eliminan automáticamente en todos los planes. Si la tabla pública de Precios muestra otras cifras de retención, toma estos 90 días como referencia para la cronología y las instantáneas de espectadores. Consulta [Planes](/es/plans/).
 
-El Registro de Seguidores no publica un periodo de retención.
+El Registro de seguidores no publica un plazo fijo de retención.
 
 ## Solución de problemas
 
-- **La tarjeta del Registro de Seguidores aparece bloqueada:** la página indica que se requiere Premium o Pro. También necesitas el permiso para ver **Analíticas** para abrir el hub y la página.
-- **No puedes abrir la página:** debes ser el propietario del canal o tener el permiso de **Analíticas** para ver. Tu plan no reemplaza este acceso.
-- **El Registro de Seguidores muestra un error:** pulsa **Actualizar** e inténtalo de nuevo. Si sigue fallando, revisa que la autorización de Twitch del canal esté vigente.
+- **La tarjeta del Registro de seguidores está bloqueada:** necesita Premium o Pro, además del permiso para ver **Analíticas** para entrar al hub y a la página.
+- **No puedes abrir la página:** necesitas ser el dueño del canal o contar con permiso para ver **Analíticas**; cambiar de plan no sustituye este permiso de rol.
+- **El Registro de seguidores marca un error:** haz clic en **Actualizar** e intenta de nuevo. Si el error continúa, revisa que la autorización de Twitch de tu canal siga vigente.

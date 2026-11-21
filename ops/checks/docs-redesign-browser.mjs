@@ -11,7 +11,7 @@ const shots = process.env.SAAS_SCREENSHOT_DIR;
 // verify copies this script alone, so reference the checked-in export check directly.
 execFileSync('python3', [process.env.DOCS_LLMS_CHECK || '/root/saas/ops/checks/docs_llms.py'], { stdio: 'inherit', env: process.env });
 const home = await (await fetch(base + '/index.txt')).text();
-assert.match(home, /Find the guide you need/);
+assert.match(home, /Pick a topic/);
 assert.doesNotMatch(home, /DocsHomeSearch|Coming soon|data-docs/, 'interactive homepage parts stay out of text export');
 
 // Fake docs assistant API (same wire format as dimabot's /docs-assistant). No model calls.

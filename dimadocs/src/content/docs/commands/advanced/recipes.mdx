@@ -1,13 +1,13 @@
 ---
 title: AST Recipes & Patterns
-description: "Copy-ready AST patterns for counters, conditions, user lookups, timed actions, and prediction results, with the plan rules and limits each one depends on."
+description: "Copy-ready AST templates for counters, conditionals, viewer lookups, timed actions, polls, and predictions, along with the plan rules and limits each one relies on."
 sidebar:
   order: 4
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-These recipes are starting points. Each one is a complete custom command reply, or a pair of commands where noted. Test any recipe that changes channel state in a command only you can use before you open it to others. Syntax details are on [AST Syntax & Data](/commands/advanced/syntax/), and common functions are listed on [AST Functions Reference](/commands/advanced/functions/).
+Treat these recipes as ready-to-adapt starting points—each snippet is a full custom command reply (or a pair of commands where noted). Before opening any channel-changing recipe to chat, test it in a command restricted to yourself. For syntax rules see [AST Syntax & Data](/commands/advanced/syntax/), and for individual functions see [AST Functions Reference](/commands/advanced/functions/).
 
 ## Counters
 
@@ -18,10 +18,10 @@ These recipes are starting points. Each one is a complete custom command reply, 
 $(user) has %(#wins) wins!
 ```
 
-The first line starts the count at `1` when the value doesn't exist yet, and adds `1` after that. The second line posts the total.
+The first line initializes `#wins` to `1` if it doesn't exist yet and increments it by `1` on every run after that; the second line posts the updated total.
 
-- Channel values (`#`) expire **24 hours after their last write**. If nobody triggers the command for a day, the count starts over.
-- For a count that must last, use a database variable: `%(*wins ...)` for one count per channel, or `%(**wins ...)` for one count per viewer. **Database writes need Premium or Pro.** On Free, the write is skipped without an error. See [Execution, Errors & Limits](/commands/advanced/execution/).
+- Cache variables (`#`) expire **24 hours after their last write**. If a full day passes without anyone running the command, the count resets.
+- When the count needs to last permanently, switch to a database variable: `%(*wins ...)` for a channel-wide counter, or `%(**wins ...)` for a per-viewer counter. **Database writes need Premium or Pro.** On Free, writes are skipped silently without an error. See [Execution, Errors & Limits](/commands/advanced/execution/).
 
 ### Look up another viewer's value
 
@@ -29,7 +29,7 @@ The first line starts the count at `1` when the value doesn't exist yet, and add
 %(##rank(&p1))
 ```
 
-`&p1` is the first word the viewer typed, so the command reads `!rank ronchi` as the login `ronchi`. Leave out the selector and `##` and `**` values belong to the person running the command.
+Because `&p1` captures the first word after the command, `!rank ronchi` reads the value stored for the login `ronchi`. Omit the selector and `##` or `**` variables automatically target whoever ran the command.
 
 ## Conditions
 
@@ -39,7 +39,7 @@ The first line starts the count at `1` when the value doesn't exist yet, and add
 *( %(#ready) == 1 ? "Ready" : "Not ready" )
 ```
 
-A ternary `*( condition ? yes : no )` runs one branch. Put any action that changes the channel only in the branch where it should run.
+A ternary `*( condition ? yes : no )` only evaluates the matching branch, so keep any channel-changing action strictly inside the branch where it belongs.
 
 ### Run an action only when a condition is true
 
@@ -47,74 +47,74 @@ A ternary `*( condition ? yes : no )` runs one branch. Put any action that chang
 *( %(#ready) == 1 ? "Ready" : "" )
 ```
 
-With an empty second branch, nothing is posted when the condition is false.
+Leaving the false branch as an empty string ensures nothing prints when the condition isn't met.
 
 ## Timed actions
 
 ### Pause a command for a set time
 
-This turns `!spoilers` off for five minutes, then restores its previous state:
+This temporarily turns `!spoilers` off for five minutes and then restores whatever state it had before:
 
 ```bash
 $(disable.command spoilers 300)
 !spoilers is paused for five minutes.
 ```
 
-The duration is in seconds, from `1` to `604800`. The command returns to the state it had before the change, even if the bot restarts in between. See [Availability functions](/commands/advanced/functions/#availability-functions).
+Durations are given in seconds from `1` to `604800`, and the command restores to its prior state even if the bot restarts in the meantime. See [Availability functions](/commands/advanced/functions/#availability-functions).
 
 ### Send a message and an action later
 
-The timer returns right away. Its message and action are scheduled for five minutes later and can survive a bot restart:
+The timer finishes immediately in the outer command while scheduling its message and action for five minutes later—and it can survive a bot restart:
 
 ```bash
 $(timer 300 "Five minutes are up!" $(trigger.send airhorn))
 ```
 
-A timer runs at most once, and it expires at 10 minutes late. Execution is not guaranteed if a failure occurs after the timer is claimed. See [Execution, Errors & Limits](/commands/advanced/execution/#delay-and-timer-limits).
+Every timer executes at most once and expires if it reaches 10 minutes late; execution is not guaranteed if a failure happens after the timer is claimed. See [Execution, Errors & Limits](/commands/advanced/execution/#delay-and-timer-limits).
 
 ## Prediction results
 
-Use two commands, so a moderator picks the winner after seeing the choices. For this example, set both commands to **Moderators** access.
+Split prediction resolution across two commands so a moderator can review the numbered outcomes before picking a winner. Set both commands to **Moderators** access.
 
-**Command 1, `!predictions`**: shows the question and the numbered choices.
+**Command 1, `!predictions`**: displays the question along with its numbered choices.
 
 ```bash
 $(get.prediction)
 ```
 
-**Command 2, `!winner`**: resolves the prediction. The moderator types the choice's title or its number.
+**Command 2, `!winner`**: resolves the prediction using either the outcome's title or its number.
 
 ```bash
 $(end.prediction &t)
 ```
 
-Then a moderator types `!winner Yes` or `!winner 1`. `&t` keeps a title with several words together. `end.prediction` looks up the current prediction on Twitch each time and rejects a number that doesn't exist or a title that matches two choices.
+A moderator can then run `!winner Yes` or `!winner 1`. Using `&t` preserves multi-word outcome titles. Every time it runs, `end.prediction` fetches the current Twitch prediction and refuses both non-existent numbers and titles that match more than one choice.
 
 <Aside type="caution">
-Don't put `$(end.prediction 1)` in the same reply as `$(get.prediction)`. The winner is then picked without anyone reading the choices first. Keep the two steps in separate commands.
+Never combine `$(end.prediction 1)` with `$(get.prediction)` in the same reply—that picks a winner immediately before anyone sees the options. Always keep them in two separate commands.
 </Aside>
 
 ## Poll results
 
 ### Break a tie with the wheel
 
-Run this once, or create the roulette on the Roulette page with ID `polls`. Then add it to an OBS overlay.
+Run this command once—or create a roulette with ID `polls` on the Roulette page—and add the wheel to an OBS overlay:
 
 ```bash
 $(roulette.create polls "Poll tie-breaker")
 ```
 
-Put this message in the [Poll ended](/chat-events/#poll-and-prediction-ended) event:
+Next, paste this script into your [Poll ended](/chat-events/#poll-and-prediction-ended) event message:
 
 ```bash
 *($(poll.tied) ? "${$(roulette.fill polls $(poll.tied))}${$(roulette.start polls)}Tie! The wheel decides." : "${$(poll.result)} won the poll!")
 ```
 
-On a tie, the tied options replace the prizes and the wheel spins; otherwise the winner is announced. Inside quoted text, `${ }` runs a function. `roulette.fill` and `roulette.start` post nothing, so only the sentence is sent.
+When the poll ties, the tied choices replace the roulette items and the wheel spins; otherwise, chat gets the winner right away. Inside double quotes, `${ }` evaluates each function, and since `roulette.fill` and `roulette.start` produce no output, only the chat sentence is sent.
 
 ### Announce the wheel winner later
 
-This message also announces the winner eight seconds later. Keep the timer longer than the spin (four seconds by default). The timer text is not quoted, so `roulette.result` is read when the timer runs.
+This version also announces the wheel's winner eight seconds later. Set the timer longer than the spin duration (four seconds by default), and leave the timer text unquoted so `roulette.result` evaluates when the timer fires rather than immediately:
 
 ```bash
 *($(poll.tied) ? "${$(roulette.fill polls $(poll.tied))}${$(roulette.start polls)}${$(timer 8 The wheel picked $(roulette.result polls)!)}Tie! The wheel decides." : "${$(poll.result)} won the poll!")
@@ -122,7 +122,7 @@ This message also announces the winner eight seconds later. Keep the timer longe
 
 ### Handle a poll with no votes
 
-With no votes, every option counts as tied. This message handles that case separately:
+When a poll ends with zero votes, every option counts as tied. Check `poll.total` first to handle that case cleanly:
 
 ```bash
 *($(poll.total) == 0 ? "Nobody voted." : *($(poll.tied) ? "${$(roulette.fill polls $(poll.tied))}${$(roulette.start polls)}Tie! The wheel decides." : "${$(poll.result)} won the poll!"))
@@ -130,7 +130,7 @@ With no votes, every option counts as tied. This message handles that case separ
 
 ### Make a wheel weighted by votes
 
-Set this command to moderator access. Each vote is a slice; options with no votes are left out.
+Restrict this command to moderators. Every vote becomes one slice on the wheel, and options with zero votes are skipped:
 
 ```bash
 $(roulette.clear polls)*(for #o in $(poll.options) { %(ids[] $(roulette.add polls #o 1 $(poll.votes #o))) })$(roulette.start polls)Every vote is a slice. Spinning!
@@ -138,7 +138,7 @@ $(roulette.clear polls)*(for #o in $(poll.options) { %(ids[] $(roulette.add poll
 
 ### Say who is ahead
 
-This command reports the leader while the poll runs. On a tie the name is blank, so use a condition if needed.
+Use this command to announce the current leader while a poll is live. Because `poll.result` is blank during a tie, check `poll.tied` first:
 
 ```bash
 *($(poll.tied) ? "It is a tie so far." : "${$(poll.result)} leads with ${$(poll.votes $(poll.result))} of ${$(poll.total)} votes.")
@@ -147,37 +147,37 @@ This command reports the leader while the poll runs. On a tie the name is blank,
 
 ## Split a large command into smaller ones
 
-When one command gets hard to read, move parts into their own commands and call them with `#(commandName args...)`.
+If a command grows hard to maintain, break pieces into separate commands and chain them with `#(commandName args...)`:
 
 ```bash
 Welcome $(user)!
 #(rules)
 ```
 
-Here `!welcome` posts its greeting, then `!rules` runs and posts its own reply. If the argument has punctuation such as `;`, `?`, or `/`, wrap it in quotes, like `#(poll "Best map?;Nuke/Mirage")`. Without quotes, those characters can be changed on the way through.
+In this setup, `!welcome` posts its greeting first, and then `!rules` runs and posts its own reply. Whenever an argument includes punctuation such as `;`, `?`, or `/`, wrap it in quotes—for example `#(poll "Best map?;Nuke/Mirage")`—so those characters aren't altered along the way.
 
-Keep these limits in mind:
+Keep these rules in mind:
 
-- At most **five** levels of calls can be nested, and a single run can make at most **50** calls.
-- A command can't call itself, directly or through another command.
-- The called command **doesn't check its own access setting** when a command you wrote calls it. Only the calling command's access applies. Choose the calling command’s access carefully, since it determines who can trigger the called command.
-- Each called command posts its own reply, after the main reply.
+- Chains can nest up to **five** levels deep, with a cap of **50** total calls per run.
+- A command cannot call itself, either directly or indirectly through another command.
+- Called commands **don't check their own access setting** when triggered from one of your commands—only the calling command's access is checked, so set the outer command's access carefully.
+- Every called command sends its own separate reply after the outer reply.
 
-See [Execution, Errors & Limits](/commands/advanced/execution/#command-reference-limits) for the details.
+See [Execution, Errors & Limits](/commands/advanced/execution/#command-reference-limits) for the full rules.
 
 ## Pattern summary
 
 | Pattern | Syntax | Purpose |
 |---------|--------|---------|
-| Count or start a count | `*(^(#x) ? %(#x *(%(#x) + 1)) : %(#x 1))` | Create a missing counter or add `1` |
-| Viewer lookup | `%(##rank(&p1))` | Read a value saved for one viewer |
-| Persistent viewer value | `%(**rank(&p1))` | Read a viewer's database value (Premium or Pro to save) |
-| Condition | `*(condition ? YES : NO)` | Choose one of two results |
-| Conditional action | `*(condition ? ACTION : "")` | Do something only when a condition is true |
-| Timed action | `$(timer seconds "message" $(action))` | Run later, at most once |
-| Poll results | `poll.result`, `poll.tied` | Read results or break a tie with a wheel |
-| Call another command | `#(commandName args...)` | Run a separate command after the reply |
+| Count or start a count | `*(^(#x) ? %(#x *(%(#x) + 1)) : %(#x 1))` | Initialize a missing counter or add `1` |
+| Viewer lookup | `%(##rank(&p1))` | Read a cached value saved for a specific viewer |
+| Persistent viewer value | `%(**rank(&p1))` | Read a viewer's database value (requires Premium or Pro to save) |
+| Condition | `*(condition ? YES : NO)` | Pick one of two outputs |
+| Conditional action | `*(condition ? ACTION : "")` | Run an action only when a condition is true |
+| Timed action | `$(timer seconds "message" $(action))` | Schedule a message and action to run later, at most once |
+| Poll results | `poll.result`, `poll.tied` | Check live/final poll winners or break ties with a wheel |
+| Call another command | `#(commandName args...)` | Trigger a follow-up command after the main reply |
 
 <Aside type="tip">
-Need to know what a function does, or which plan it needs? Check [AST Functions Reference](/commands/advanced/functions/). For the limits, see [Execution, Errors & Limits](/commands/advanced/execution/).
+Looking for what a specific function does or which plan it needs? Visit [AST Functions Reference](/commands/advanced/functions/), and check [Execution, Errors & Limits](/commands/advanced/execution/) for every hard limit.
 </Aside>
