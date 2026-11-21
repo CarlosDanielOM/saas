@@ -1,6 +1,6 @@
 # SaaS Workspace Agent Guide
 
-**This is the root navigation document for the entire monorepo.** All agents must read this file first.
+**This is the root navigation document for the entire monorepo.** All agents must read this file first. It holds every shared rule; `CLAUDE.md` imports it (`@AGENTS.md`) and adds only Claude-specific notes, so change shared rules here, never in a copy. Sections are ordered by importance: Codex loads only the first 32 KiB of this file, so the mandatory rules come first and reference material last. Keep it that way when adding sections.
 
 ## Production Host & Delivery Workflow
 
@@ -69,14 +69,176 @@ Fully verify each new or changed worker against the exact candidate image. Retes
 | `dimafx` server | Helper target `dimafx-server` uses `dimafx/docker-compose.yml` |
 | `dimadb` | Helper target `dimadb` uses `dimadb/docker-compose.yaml`; `dimadb/data/` is persistent production data |
 | `dima-analytics` | First install uses `ops/bootstrap_analytics.py`; later releases use helper target `analytics` and `dima-analytics/docker-compose.yaml` |
+| `dima-hoststats` | Helper target `hoststats` uses `dima-hoststats/docker-compose.yaml`; read-only host/container stats sidecar (holds the Docker socket, see its `AGENTS.md`) |
 
 The static sites have their own Compose files in their project directories. Nginx Proxy Manager fronts them; it does not own their Compose lifecycle. Content updates do not require nginx restarts. Nginx configuration changes require validation and a targeted reload.
 
 Changes limited to repository guidance (such as `AGENTS.md` or architecture Markdown) require documentation checks, not application builds, test containers, or deployment. Published documentation-site content still follows the `dimadocs` preview/build/deploy workflow. In the final report, state what was verified, what was deployed, and any unresolved limitations.
 
+## Subagents and Reviews
+
+These rules apply to every orchestrator, whichever model the owner is talking to. Model names are fixed here; provider and model IDs and option names come from the live T3 `orchestrator_capabilities` catalog, because they differ per machine and change over time. Call it once per thread before the first `delegate_task`, and again after an error or a provider change. Notes on choosing between models: [`orchestrator-notes/README.md`](orchestrator-notes/README.md).
+
+### Setup
+
+- The owner talks to one orchestrator in T3 Code. It plans the work, does small work itself, gives bigger jobs to subagents, checks what they did, and gives the owner one result. The owner has the final word on every decision.
+- Non-Claude subagents run with `runtimeMode: 'full-access'` when the catalog advertises it and the parent session and platform permit it. This host runs agents as Unix root (UID 0), so Claude subagents never get full access or bypassed permissions; they use a supported mode. Full access loosens no other rule: deleting data, touching other projects, deploying, pushing and publishing still follow this file. If a mode is refused or unavailable, report it and use an authorized supported alternative.
+
+### Team (set by the owner on 2026-11-21)
+
+The roles are the owner's decisions; the effort and option values are the orchestrator's defaults.
+
+| Role | Model | Settings (T3 provider / model on this host) |
+|---|---|---|
+| Orchestrator | Whoever the owner talks to: Claude Opus 5.5, Claude Fable 5.2, GPT-6.2 Sol or GPT-6.2 Astra | Set by the owner's session |
+| Worker | Claude Opus 5.5 | effort `high` or `xhigh` (`claudeAgent` / `claude-opus-5-5`) |
+| Worker | GPT-6.2 Sol | `reasoningEffort` `high` or `xhigh` (`codex` / `gpt-6.2-sol`) |
+| Main reviewer | Gemini 4 Neon | `reasoning_effort: high` (`cursor` / `gemini-4-neon`; see the availability note below) |
+| Second reviewer | GPT-6.2 Sol | `reasoningEffort: high`, always `serviceTier: priority` (fast mode); when it reviews is under Reviews |
+| Documentation | GPT-6.1 Terra | `reasoningEffort: high`; Claude Haiku 5.5 fallback under Documentation Work |
+| Research (read-only) | GPT-6.1 Terra, GPT-6 Luna, Claude Haiku 5.5, or a native Claude explorer | Terra on `high`, others to fit the job |
+
+- Claude Fable 5.2 and GPT-6.2 Astra are not recommended for subagent work: use them as orchestrators, when the owner talks to them directly, unless the owner asks for one as a subagent. As orchestrators they do work themselves when no subagent is needed and give bigger jobs to Opus 5.5 or Sol workers.
+- Grok, MiniMax and the old GPT-led capability ladder (Luna → MiniMax → DeepSeek → Grok → Sol → Astra) no longer apply.
+- DeepSeek V4.1 Flash has no fixed role yet; the owner will decide where it fits. Interim default (the orchestrator's, not the owner's): read-only research at `high` or `max`, with each outcome recorded in the orchestrator notes.
+- **UI and UX** are created or changed only by Claude Opus 5.5, or by Claude Fable 5.2 when the owner talks to it directly. Any other orchestrator (GPT-6.2 Sol, GPT-6.2 Astra) gives even small UI changes to an Opus 5.5 worker. Other models may read, test, review and report on UI code. UI and UX design decisions stay with the Claude agent unless the owner says otherwise.
+- Use exactly the model and settings the owner names. If a model is missing, call `orchestrator_capabilities` again (the owner may have updated), then tell the owner. Never swap in another model quietly.
+- When the catalog offers a newer version of a model named here, use it and update every guide that names it (this file, `CLAUDE.md`, `orchestrator-notes/README.md`); keep dated evidence as recorded.
+- Set every option explicitly: effort (Sol and Terra default to `low`) and `serviceTier` on every GPT task.
+
+### Quota and fast mode
+
+- `node scripts/agent-limits.mjs` (read-only, about a second) prints the GPT weekly limit, its pace, host load and free memory, and which Sol-review and fast-mode rules apply right now. Run it before a batch of subagents and before a Sol review. The Claude limit has no reading on this host. A reading older than one hour counts as unknown: do not assume there is plenty, and say so when planning a big batch.
+- Pace = percent of the limit left ÷ percent of the week left. 1.5 or more: go hard. From 1 up to (not including) 1.5: work normally. From 0.5 up to 1: smaller batches. Under 0.5: only essential work, and tell the owner.
+- GPT fast mode (`serviceTier: priority`) costs twice the quota. The Sol reviewer always uses it. Sol workers use `default`; `priority` is allowed, not required, while more than 60% of the weekly GPT limit is left.
+- Subagents use host memory too: check the script's host line (or `free -m`) before a batch, and start no new ones at the limits in Host resource safety rule 6.
+
+### Starting a subagent
+
+- Background work and every non-Claude model go through T3 `delegate_task`. A native same-provider subagent tool is only for short work the orchestrator waits on.
+- Do not poll a running delegate. Follow the `next` it returns, and cancel delegates you no longer need with `task_cancel`.
+- Run work in parallel only on independent scopes. Workers that could touch the same files get separate worktrees.
+- Subagents run no heavy job (builds, previews, browsers, `saas-ops`) unless their brief assigns one; only one agent runs heavy jobs at a time (Host resource safety rule 5).
+- When another session is working on this checkout (its `saas-ops`, build or preview shows in `ps`), message it before building, deploying or committing in a shared area, and agree who goes first.
+
+### Orchestrator duties
+
+- Do small changes, and work that needs no subagent, yourself. Delegate when it makes bigger work faster or better. Do not delegate recursively.
+- A subagent's report is not proof. Read its diff and run the relevant checks before accepting it.
+- Build block by block: finish the block the owner asked for and do not start the next one alone.
+- The orchestrator integrates the work and owns verification, deployment, commits and the final report under the delivery workflow above. Delegation adds no approval gate.
+
+### Writing a brief
+
+- Give the goal, the files the subagent owns, the facts it needs, what it must not touch, how to verify, and what to send back. Fix the outside contract and leave the inside to the worker.
+- Always say: "Do not end your turn while a command is still running."
+- For GPT/Codex, forbid `rm -rf`, `rm -f`, `git reset`, `git clean`, `git checkout --` and `git restore` in its own shell; Codex asks the owner to approve them even in full access. Temporary files go in `tmp/` inside its worktree (ignored by git, and on disk rather than in RAM-backed `/tmp`), deleted with plain `rm` or `find tmp/<dir> -delete`.
+- Subagents do not stop to ask for approval. Within the brief they make reasonable choices and report them. They start no subagents of their own unless told to.
+- Give reviewers the brief and the code, not your conclusion, and ask them to hunt for problems, not to confirm.
+
+### Workers and researchers
+
+- Workers report what changed (diff or commit hash), the checks they ran with results, anything left unverified, and whether the docs need an update.
+- Each change gets one committer. By default that is the orchestrator, after verifying, because verification here usually needs the `saas-ops` lock: workers hand back a diff. A worker commits only when its brief says so, in its own worktree, after running the checks the brief names.
+- Researchers are read-only. They start at this file and the owning project's `AGENTS.md`, and return short findings with file paths or sources.
+
+### Reviews
+
+- **A reviewer is a coworker, not the boss; the owner is the boss.** Its findings are input, not authority: verify them and decide. You may defend your choice; settle it on evidence (code, reproductions, checks). Tell the owner what you took, what you set aside and why; when you still disagree on something that matters, give both views and let the owner decide.
+- Reviewers read and report. They never edit files, deploy, commit or run `scripts/dima-update`.
+- Review plans before large work, and every non-trivial diff before it is deployed or reported done, even when every check passes. Skip tiny changes.
+- Gemini 4 Neon reviews every non-trivial change. GPT-6.2 Sol (fast mode) also reviews, with the same brief and without seeing Neon's findings, when **more than 30% of the weekly GPT limit is left, or the weekly reset is less than 24 hours away** (unused quota is lost at the reset). Otherwise Neon reviews alone. `scripts/agent-limits.mjs` prints which case applies.
+- If Neon is unavailable, say so in the report; Sol's review still runs under its own rule. If neither reviewer can run, tell the owner and ask before deploying a non-trivial change. Never swap in another model for a reviewer unless the owner says so. On 2026-11-21 the `cursor` provider refused Neon on this host ("not included in your weekly usage") and the `antigravity` provider listed no models.
+- Each new review round is a new task with the brief, earlier findings and your objections. Fix small findings yourself, without a new delegate.
+- Credit reviewers on an `Agent:` line when their review shaped the change.
+
+### Outside services
+
+- Heavy use of our own disposable test services is fine. Outside services (model providers, Twitch, search engines, other sites) get one request at a time, as one person would make them. Tests never send real chat messages or emails, and never create Polar events or payments.
+
+### Lessons we paid for
+
+- Every non-trivial change gets a review, even when all checks pass. In a 2026-11-20 comparison in the owner's Dima Agent project, three builds of one job passed the same 141 checks and only the review separated them. Same-family reviewers go easy on their own family's code.
+- A stand-in model sends tidy arguments; the real one does not. A new AI tool is not verified until the real model has used it once.
+- Codex raises approval prompts for commands it considers destructive even in full access, so briefs forbid them.
+- Stacked heavy jobs crashed production on 2026-11-07 and 2026-11-13.
+- A build from an older HEAD reverted another agent's live work (2026-10-19), and staging ahead of time let another session sweep files into its commit (2026-11-04).
+
+## Agent Commit Policy (Important)
+
+Every change that belongs in git history **must** be committed, by one agent (the orchestrator, or a worker whose brief says to commit; see Workers and researchers), signed with real model names and harnesses. Agents that change nothing do not commit.
+
+### Commit Message Format
+
+```
+<type>(<area>): <what changed>
+
+<optional body explaining the change>
+
+Why: <reason>
+Verified: <checks and results, plus anything not verified>
+Agent: <Model> via <harness> (T3 Code); effort=<level>; role=<orchestrator|worker|reviewer|docs>
+```
+
+- Add one `Agent:` line per agent that wrote, reviewed or researched for the change in a way that shaped it; for a reviewer, say briefly what its review caught.
+- Claude agents put the harness's `Co-Authored-By` line after the `Agent:` lines.
+- The git author stays the owner's; the `Agent:` lines are the signature.
+
+### Example (illustrative)
+
+```
+feat(admin): Servers tab shows worker restarts
+
+Why: the owner could not see which cron worker kept restarting.
+Verified: admin candidate passed servers-tab.mjs (restart count, empty state, dark/light, phone/desktop); live page checked after deploy. Not verified: a real restart burst.
+Agent: Claude Opus 5.5 via claude-code (T3 Code); effort=xhigh; role=orchestrator
+Agent: Gemini 4 Neon via cursor (T3 Code); effort=high; role=reviewer (missed empty state)
+Agent: GPT-6.2 Sol via codex (T3 Code); effort=high; role=reviewer (stale count after refresh)
+```
+
+### Rules
+
+- **Verification required before commit**: An agent **must not** create a commit unless the changes have been verified to compile and run without errors introduced by *their own work*.
+  - Follow the production workflow above: use isolated builds/runtime checks before deployment. For changes limited to repository guidance, review the diff, validate referenced paths/commands, and run `git diff --check`; application builds and runtime checks are unnecessary. Published documentation-site content still requires its preview/build/deploy checks.
+  - If the project has tests, at minimum ensure the changed code paths do not introduce new failures.
+- **Multi-agent concurrent work**: When two or more agents are editing the codebase simultaneously and one agent's incomplete changes cause build errors for another:
+  - The committing agent should first attempt to verify their changes in a separate worktree/copy. Never stash, reset, overwrite, or commit another contributor's unrelated changes. Do not deploy their incomplete work as part of your task.
+  - If verification is impossible due to the other agent's work, the commit message **must** explicitly note the known issue and attribute it to the other agent (e.g., "Build currently fails due to parallel work by GPT-6.2 Sol on X feature – will be resolved once that work lands").
+  - Never commit broken code and blame "the other agent" without clear documentation.
+- **Commit in one step with named paths**: `git commit -- <paths>` (or `git add <paths> && git commit -- <paths>` in one command). Never stage ahead of time: another session's commit can sweep staged files in. Check `git show --stat HEAD` afterwards.
+- **Build only your own changes.** `saas-ops build` snapshots tracked and untracked working files, so before building check `git status`: if it shows changes that aren't yours, build from an isolated worktree with `--source-dir` ([ops/README.md → Isolating unrelated working changes](ops/README.md#isolating-unrelated-working-changes)).
+- **Commit right after each deploy** (API first), not at the end of the task. Right before `saas-ops deploy`, check that `git log -1` is still the commit you built from and that no newer run of the same target exists; if either changed, rebuild on top.
+- Unfinished handoffs say `wip` in the subject and list what still fails.
+- No amend, rebase, reset or force-push of recorded work unless the owner asks. Fix mistakes with a new commit.
+- **Push only when the owner asks.** The GitHub repository is public, so every push publishes code and commit messages.
+- Always commit when the change is complete and verified (or the multi-agent exception is documented).
+- Never leave uncommitted work that belongs in the monorepo history.
+- Use conventional commit types (`feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `perf`).
+
+## Polar Usage Events (Billing) – Read Before Touching Costs or Credits
+
+Every AI and voice charge reaches Polar as one `ai_usage` event. Its metadata units are easy to mix up, so follow them exactly:
+
+- `_cost.amount`: what the **provider really charged us**, in **cents** (`100` = $1, `0.041` = $0.00041). Polar's cost and profit dashboards read it. Never put our price here.
+- `cost`: the same charge in **USD**, exactly as the provider reports it (`0.00041`), so the JSON reads in dollars. The Polar "AI Usage" meter sums it. (Until 2026-11-16 LLM events put cents here; older history mixes units.)
+- `credits`: what the **streamer pays** (1 credit = $0.00001). The "AI Credits" meter sums it; plans and credit packs grant it.
+  - LLM calls: OpenRouter's `usage.cost` (USD) goes in `cost` as is; × 100 = cents for `_cost`; credits = cents × 1000, so credits follow the real cost 1:1.
+  - Voice (TTS): credits are a fixed price per character (`dimabot/src/utils/tts_usage.ts`) that does **not** follow the provider's price or promotions; `_cost`/`cost` still carry the real charge.
+  - Fixed-price charges with no provider cost (MCP tools, clip picks, credit grants): no `_cost`; `cost` is our price in USD.
+- OpenRouter speech (Fish Drama 3, Kokoro) returns only audio plus an `x-generation-id` header; the charge appears at `GET /api/v1/generation?id=…` some 20–60 s later. Those lines wait in MongoDB (`tts_usage_pending`) with their credits already taken locally, and the `tts-usage` cron worker sends the event once the charge is known. Fish's own API reports no charge (list price per UTF-8 byte); Piper runs on our host (cost 0).
+- Polar events cannot be edited or deleted: a wrong event stays wrong, so get it right before shipping.
+
+Code: `dimabot/src/utils/polarsh.ts` (`ingestPolarSHEvent`), `dimabot/src/utils/tts_usage.ts`, `dimabot/src/utils/tts/tts_provider_cost.ts`.
+
+## Documentation Work
+
+- When the active agent or harness provides GPT-6.1 Terra, use GPT-6.1 Terra in **high reasoning/thinking mode** for documentation updates (T3 Code: `delegate_task` with provider `codex`, model `gpt-6.1-terra`, `reasoningEffort: high`; its default effort is low, so set it explicitly). If Terra is unavailable, use Claude Haiku 5.5 in **high thinking mode** instead (T3 Code: provider `claudeAgent`, model `claude-haiku-5-5`, `effort: high`; its default is medium). Use exactly Haiku 5.5: not Haiku 4.5, and not a generic `haiku` alias that may resolve to an older model.
+- For a broad docs refresh, delegate source-backed audits to separate agents when the harness permits it. Give each agent a non-overlapping set of files and feature sources, stay within the actual concurrency limit, and have one integrator reconcile terminology and English/Spanish parity.
+- Delegation does not replace verification. Repository guidance changes need a reviewed diff and `git diff --check`; published `dimadocs` content still needs the docs preview, candidate build, behavior check, deployment, and production verification described above.
+
 ## Monorepo Structure
 
-This workspace is a **single git repository** (`saas/`) containing seven existing application projects and the `dima-rust/` Rust project. There are no nested `.git` folders. Run repository operations from the relevant checkout root; use isolated worktrees/copies when required by the production workflow above.
+This workspace is a **single git repository** (`saas/`) containing eight existing application projects and the `dima-rust/` Rust project. There are no nested `.git` folders. Run repository operations from the relevant checkout root; use isolated worktrees/copies when required by the production workflow above.
 
 - Each application subproject manages its own `package.json` and `package-lock.json`; `dima-rust/` uses Cargo manifests and a tracked `Cargo.lock`.
 - Root `.gitignore` explicitly allows per-project lockfiles.
@@ -93,11 +255,12 @@ This workspace is a **single git repository** (`saas/`) containing seven existin
 | `dimafx/`   | Twitch Extension (client + server)   | HTML/JS + Node.js           | `server/src/server.ts`, `panel.html`, `config.html` |
 | `dimadb/`   | Internal DB console (Redis first)    | Angular v22 + Node          | `src/app/app.routes.ts`, `server/index.mjs`         |
 | `dima-analytics/` | Private observability and resource analytics service | Node.js / Express + PostgreSQL | `src/index.mjs`, `src/store.mjs`, `src/collectors.mjs` |
+| `dima-hoststats/` | Read-only host and container stats sidecar | Node.js | `src/index.mjs`, `src/parse.mjs` |
 | `dima-rust/` | Historical Rust library and worker sources | Rust | `Cargo.toml`, `src/lib.rs`, `src/workers/`, `src/bin/` |
 
 ### Rust migration status
 
-The Rust cron workers were retired on 2026-11-13 because compiling them slowed every cron build. All 26 worker definitions now use TypeScript under the Node supervisor. `dima-rust/` remains as historical reference pending the owner's decision; its worker, supervisor, and binary sources are not built or deployed by cron, and its library utilities were not used in production. Do not resume the paused migration without user direction. See [the TypeScript return record](migration-notes/typescript-workers-return.md).
+The Rust cron workers were retired on 2026-11-13 because compiling them slowed every cron build. Every worker definition now uses TypeScript under the Node supervisor. `dima-rust/` remains as historical reference pending the owner's decision; its worker, supervisor, and binary sources are not built or deployed by cron, and its library utilities were not used in production. Do not resume the paused migration without user direction. See [the TypeScript return record](migration-notes/typescript-workers-return.md).
 
 **Rule**: When asked to make a change, first identify which project owns the feature, then read that project's `AGENTS.md` (if present) before editing.
 
@@ -105,29 +268,13 @@ The Rust cron workers were retired on 2026-11-13 because compiling them slowed e
 
 Before implementing data-dependent features or functions that may duplicate existing behavior, search and trace the relevant collectors, schemas, registries, events, workers, caches/aggregations, APIs/services, and their callers. Record which existing sources are reusable and the specific gap that remains. Prefer direct reuse or a safe extension before adding a parallel path. A derived read model or rollup is appropriate when it serves a distinct query need and reuses existing data. A dedicated function is appropriate when adapting an existing path would be too coupled or costly; where real logic overlaps, consider a small modular shared core. Do not force a universal abstraction, and do not add a confirmation gate for this discovery or routine reuse decision.
 
-## GPT-Led Orchestration
-
-- This policy applies only to GPT-led sessions. For GPT-led UI/UX and design tasks, use DeepSeek V4.1 Flash or GPT-6.2 Sol with the existing effort preferences. The user may manually ask Claude to refine the result later; this guidance does not impose a default on Claude-led sessions.
-- Before substantive delegation, read [`orchestrator-notes/README.md`](orchestrator-notes/README.md) for current routing notes. Treat the user's ascending capability coding tier—GPT-6 Luna → MiniMax M3.1 Flash → DeepSeek V4.1 Flash → Grok 4.7 → GPT-6.2 Sol → GPT-6.2 Astra—as a starting preference, not a mandatory sequential ladder. Choose the best available model for the task up front; do not choose Astra directly because work seems difficult or to obtain an independent review. Astra is a last resort only after GPT-6.2 Sol has actually failed on the same substantive task: from a high start, try xhigh then max before Astra; from xhigh, try max before Astra; from max, Astra may follow a failure. An unavailable required Sol effort is a reported limitation, not a failure that permits silently skipping to Astra. Use evidence-backed task-specific routing adjustments without asking for approval, retain the user-provided baseline, and record dated reasons and evidence. Update notes after meaningful verified outcomes or user feedback. Model IDs and effort options must come from the live catalog; do not treat notes as permanent capability data. See the [2026-10-26 escalation clarification](orchestrator-notes/2026-10-26-sol-escalation.md).
-- Keep `orchestrator-notes/README.md` an approximately one-page routing summary with confidence and evidence links; put detailed observations in dated files and link release/migration evidence instead of copying release diaries. Follow its maintenance policy. Make justified task-specific routing adjustments without approval; do not infer a broad tier reorder from unmatched tasks or one result.
-- GPT-led sessions must delegate substantive implementation through bounded tasks by default. Direct edits are appropriate for truly small tasks, such as an isolated typo, a short copy change, or a tiny mechanical adjustment; this exception does not cover a feature or multi-file implementation.
-- Choose delegates by task: DeepSeek V4.1 Flash via OpenCode Go suits scoped exploration at high or max; based on the user's experience, Grok 4.7 is their preferred option with stronger reasoning for more demanding/deeper exploration, and is also available for scoped implementation through Cursor and Grok CLI. Use Grok 4.7 at high or xhigh when the live catalog advertises those effort levels. This is a user routing preference, not a verified benchmark. MiniMax Code M3.1 Flash is suitable for exploration or implementation at high, xhigh, or max, scaled to complexity; GPT-6 Luna at high is mainly for exploration (documentation updates use GPT-6.1 Terra at high, see Documentation Work); GPT-6.2 Sol at high/xhigh remains eligible for substantial coding. GPT-6.1 Terra (`gpt-6.1-terra`) is a provisional, unranked eligible option for bounded coding, refactoring, integration, and scoped review at high; use xhigh for difficult tasks or when high is insufficient. When Terra and Sol are equally suitable for the same development job, prefer Terra based on the user's report that Terra has higher TPS. This also applies to UI work when Terra is established as equally suitable for that specific job; existing UI defaults otherwise remain. This is a user-reported throughput preference, not independently measured evidence or a broad quality ranking. Terra failure or moving from high to xhigh does not unlock Astra or replace the required Sol escalation through max. GPT-6.2 Astra follows only the Sol-first escalation policy above. Avoid using GPT-6.1 models or Astra for routine exploration. DeepSeek and MiniMax are also good implementation choices when the scope fits.
-- Before delegation, inspect the live `orchestrator_capabilities` catalog for provider/model availability, exact selection identifiers, supported options, and native child-task support. Use the newest version of a named model that the catalog offers: when a newer version of a model named in this guide appears (as GPT-6.2 Sol and GPT-6.2 Astra did on 2026-11-17), use it instead of the older one and update this guide and `orchestrator-notes/README.md`. Use native subagents for supported same-provider models; use T3 `delegate_task` for cross-provider work or models unavailable through native subagents. Do not hardcode stale IDs or invent effort settings. If a preferred model exposes only a thinking variant or lacks the requested high/xhigh/max control, preserve the preference as far as its advertised options allow and report the limitation; do not fabricate options.
-- For delegated non-Claude work, default to `runtimeMode: 'full-access'` when advertised and permitted by the parent and platform. For MiniMax full-access work, use `permissionMode: 'bypassPermissions'` when advertised. Do not launch Claude as Unix root (UID 0) with full access or bypassed permissions; use a supported mode or another provider. Always inspect the live catalog and honor parent limits. If a requested mode is refused or unavailable, report the limitation and use an authorized supported alternative; do not invent options, bypass a refusal, or add an approval gate. Stay within the task's authorization and the production workflow above.
-- The GPT lead defines bounded tasks, shares only the context each needs, and assigns parallel work only to independent scopes within actual concurrency capacity. Do not recursively delegate by default. The lead reviews findings and changes, integrates them, and owns the required verification, deployment, and final report under the existing workflows. Delegation adds no approval gate.
-
-## Documentation Work
-
-- When the active agent or harness provides GPT-6.1 Terra, use GPT-6.1 Terra in **high reasoning/thinking mode** for documentation updates (T3 Code: `delegate_task` with provider `codex`, model `gpt-6.1-terra`, `reasoningEffort: high`; its default effort is low, so set it explicitly). If Terra is unavailable, use Claude Haiku 5.5 in **high thinking mode** instead (T3 Code: provider `claudeAgent`, model `claude-haiku-5-5`, `effort: high`; its default is medium). Use exactly Haiku 5.5: not Haiku 4.5, and not a generic `haiku` alias that may resolve to an older model.
-- For a broad docs refresh, delegate source-backed audits to separate agents when the harness permits it. Give each agent a non-overlapping set of files and feature sources, stay within the actual concurrency limit, and have one integrator reconcile terminology and English/Spanish parity.
-- Delegation does not replace verification. Repository guidance changes need a reviewed diff and `git diff --check`; published `dimadocs` content still needs the docs preview, candidate build, behavior check, deployment, and production verification described above.
-
 ## Where to Edit – Quick Reference
 
 **Backend (dimabot)**:
-- HTTP routes: `dimabot/src/server/routes/*.route.ts`
+- HTTP routes: `dimabot/src/server/routes/**/*.route.ts`
 - Route registration: `dimabot/src/server/server.ts`
 - WebSocket events/contracts: `dimabot/src/server/websocket.ts`
+- MCP architecture and operations: `dimabot/MCP.md`
 - Bot commands/handlers: `dimabot/src/commands/**`, `dimabot/src/handlers/**`, `dimabot/src/functions/**`
 - Cron workers: `dimabot/src/workers/*.worker.ts` (register in `cron.index.ts`)
 
@@ -142,6 +289,8 @@ Before implementing data-dependent features or functions that may duplicate exis
 
 **Admin Site**:
 - Pages/services: `admin/src/app/**`
+- Owner-only API routes: `dimabot/src/server/routes/admin_site/*.route.ts`
+- Activity logging: `dimabot/src/utils/activity_log.ts`; see `dimabot/ADMIN_CONSOLE.md` for the console design and rules.
 - Internal-only tooling and moderation interfaces
 - **Design system: Live First** — read the `live-first` skill (section "Admin site") before any admin UI work; tokens + shared primitives in `admin/src/styles.css`
 
@@ -152,6 +301,33 @@ Before implementing data-dependent features or functions that may duplicate exis
 **Twitch Extension**:
 - Extension server: `dimafx/server/src/**`
 - Extension UI (panel/config): `dimafx/panel.html`, `dimafx/config.html`, `dimafx/*.css`, `dimafx/*.js`
+
+## API Contracts – How to Stay Current
+
+**Do not** rely on static documentation in this file for endpoint shapes.
+
+- All HTTP routes are defined in `dimabot/src/server/routes/**/*.route.ts`.
+- Route mounting and middleware order live in `dimabot/src/server/server.ts`.
+- WebSocket contracts are in `dimabot/src/server/websocket.ts`.
+
+**Always read the source** for the most up-to-date request/response shapes, authentication requirements, and error formats. The envelope convention `{ error, message, status, data }` is used across most endpoints.
+
+## Per-Project Agent Guides
+
+Each major project now contains its own `AGENTS.md` for domain-specific rules:
+
+- `dimasite/AGENTS.md` – Angular patterns, design system, component guidelines, styling details, hybrid CSS policy.
+- `dimabot/AGENTS.md` – Backend architecture, command patterns, worker guidelines, API entry points.
+- `dimabot/MCP.md` – MCP architecture and operations.
+- `admin/AGENTS.md` – Internal admin panel patterns and access control.
+- `dimadocs/AGENTS.md` – Astro + MDX documentation authoring guidelines.
+- `dimafx/AGENTS.md` – Twitch Extension client/server patterns.
+- `dimadb/AGENTS.md` – Internal DB console (single Node container, Angular CSR).
+- `dima-analytics/AGENTS.md` – Private analytics service, data scopes, retention, and first-install workflow.
+- `dima-hoststats/AGENTS.md` – Read-only host/container stats sidecar and its Docker socket boundary.
+- `dima-rust/AGENTS.md` – historical Rust library and worker reference, and resource limits for any separately authorized Rust work.
+
+Root rules in this file always take precedence. Project-specific files add detail, never contradict.
 
 ## Cron Workers Architecture (Important)
 
@@ -241,105 +417,14 @@ The `dimabot-site` nginx container bind-mounts `dimasite/dist/dimasite/browser/`
 
 4. **Migration note**: Large existing component stylesheets (triggers, dimafx, follow-defense, etc.) may remain in place. New work should prefer component-scoped files unless the styles are genuinely global.
 
-## Polar Usage Events (Billing) – Read Before Touching Costs or Credits
+## Demo Videos (marketing/video)
 
-Every AI and voice charge reaches Polar as one `ai_usage` event. Its metadata units are easy to mix up, so follow them exactly:
+Promo videos are JSON scene scripts rendered frame by frame from the real UI: `cd marketing && npm ci && npm run demo -- <scene> [--vertical|--landscape] [--lang en|es]`. Read [`marketing/video/README.md`](marketing/video/README.md) before writing a scene or a new building block.
 
-- `_cost.amount`: what the **provider really charged us**, in **cents** (`100` = $1, `0.041` = $0.00041). Polar's cost and profit dashboards read it. Never put our price here.
-- `cost`: the same charge in **USD**, exactly as the provider reports it (`0.00041`), so the JSON reads in dollars. The Polar "AI Usage" meter sums it. (Until 2026-11-16 LLM events put cents here; older history mixes units.)
-- `credits`: what the **streamer pays** (1 credit = $0.00001). The "AI Credits" meter sums it; plans and credit packs grant it.
-  - LLM calls: OpenRouter's `usage.cost` (USD) goes in `cost` as is; × 100 = cents for `_cost`; credits = cents × 1000, so credits follow the real cost 1:1.
-  - Voice (TTS): credits are a fixed price per character (`dimabot/src/utils/tts_usage.ts`) that does **not** follow the provider's price or promotions; `_cost`/`cost` still carry the real charge.
-  - Fixed-price charges with no provider cost (MCP tools, clip picks, credit grants): no `_cost`; `cost` is our price in USD.
-- OpenRouter speech (Fish Drama 3, Kokoro) returns only audio plus an `x-generation-id` header; the charge appears at `GET /api/v1/generation?id=…` some 20–60 s later. Those lines wait in MongoDB (`tts_usage_pending`) with their credits already taken locally, and the `tts-usage` cron worker sends the event once the charge is known. Fish's own API reports no charge (list price per UTF-8 byte); Piper runs on our host (cost 0).
-- Polar events cannot be edited or deleted: a wrong event stays wrong, so get it right before shipping.
-
-Code: `dimabot/src/utils/polarsh.ts` (`ingestPolarSHEvent`), `dimabot/src/utils/tts_usage.ts`, `dimabot/src/utils/tts/tts_provider_cost.ts`.
-
-## API Contracts – How to Stay Current
-
-**Do not** rely on static documentation in this file for endpoint shapes.
-
-- All HTTP routes are defined in `dimabot/src/server/routes/*.route.ts`.
-- Route mounting and middleware order live in `dimabot/src/server/server.ts`.
-- WebSocket contracts are in `dimabot/src/server/websocket.ts`.
-
-**Always read the source** for the most up-to-date request/response shapes, authentication requirements, and error formats. The envelope convention `{ error, message, status, data }` is used across most endpoints.
-
-## Per-Project Agent Guides
-
-Each major project now contains its own `AGENTS.md` for domain-specific rules:
-
-- `dimasite/AGENTS.md` – Angular patterns, design system, component guidelines, styling details, hybrid CSS policy.
-- `dimabot/AGENTS.md` – Backend architecture, command patterns, worker guidelines, API entry points.
-- `admin/AGENTS.md` – Internal admin panel patterns and access control.
-- `dimadocs/AGENTS.md` – Astro + MDX documentation authoring guidelines.
-- `dimafx/AGENTS.md` – Twitch Extension client/server patterns.
-- `dimadb/AGENTS.md` – Internal DB console (single Node container, Angular CSR).
-- `dima-analytics/AGENTS.md` – Private analytics service, data scopes, retention, and first-install workflow.
-- `dima-rust/AGENTS.md` – historical Rust library and worker reference, and resource limits for any separately authorized Rust work.
-
-Root rules in this file always take precedence. Project-specific files add detail, never contradict.
-
-## Agent Commit Policy (Important)
-
-When an agent makes file changes that should be tracked in git history, it **must** create a commit. The commit message must clearly identify:
-
-- **Who performed the work** (model name or harness):
-  - `MiniMax M3`, `Grok 4.3`, `Grok Build 0.1`, `Claude 4`, `GPT-5.5`, etc.
-- **Which harness / CLI** was used (when applicable):
-  - `opencode`, `grok-build`, `antigravity`, `claude-code`, etc.
-
-### Commit Message Format
-
-```
-<type>: <short summary>
-
-<optional body explaining the change>
-
-Agent: <Model Name> via <Harness>
-```
-
-### Examples
-
-```
-feat(dimasite): add plan-tier gold accents to dashboard cards
-
-- Applied subtle gold border/glow for premium users
-- Stronger gold treatment for pro users
-- Uses data-plan-tier attribute hook for reusability
-
-Agent: Grok 4.3 via opencode
-```
-
-```
-chore(dimabot): register stream_memory.worker in cron supervisor
-
-- Worker now handles embedding generation outside message loop
-- Prevents 100-200ms+ latency on chat responses
-
-Agent: MiniMax M3 via antigravity
-```
-
-```
-fix(admin): tighten admin-auth.guard to check whitelist on every request
-
-Agent: Claude 4 via claude-code
-```
-
-### Rules
-
-- **Verification required before commit**: An agent **must not** create a commit unless the changes have been verified to compile and run without errors introduced by *their own work*.
-  - Follow the production workflow above: use isolated builds/runtime checks before deployment. For changes limited to repository guidance, review the diff, validate referenced paths/commands, and run `git diff --check`; application builds and runtime checks are unnecessary. Published documentation-site content still requires its preview/build/deploy checks.
-  - If the project has tests, at minimum ensure the changed code paths do not introduce new failures.
-- **Multi-agent concurrent work**: When two or more agents are editing the codebase simultaneously and one agent's incomplete changes cause build errors for another:
-  - The committing agent should first attempt to verify their changes in a separate worktree/copy. Never stash, reset, overwrite, or commit another contributor's unrelated changes. Do not deploy their incomplete work as part of your task.
-  - If verification is impossible due to the other agent's work, the commit message **must** explicitly note the known issue and attribute it to the other agent (e.g., "Build currently fails due to parallel work by Grok 4.3 on X feature – will be resolved once that PR lands").
-  - Never commit broken code and blame "the other agent" without clear documentation.
-- Always commit when the change is complete and verified (or the multi-agent exception is documented).
-- Never leave uncommitted work that belongs in the monorepo history.
-- If multiple agents collaborate on a single task, list all contributors in the message.
-- Use conventional commit types (`feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `perf`).
+- The player is the dimasite route `/mocks/dev/demo` (`dimasite/src/app/features/demo-video/`); the recorder drives it through `window.__dimaDemo`. New scenes that reuse existing building blocks need no site build or deploy; a new building block is a normal dimasite release checked with `ops/checks/demo-player.mjs`.
+- Renders run in a capped systemd scope, one at a time, and refuse to start during an Angular/site build. They read the live bundle on loopback and never touch the public site, the API or analytics.
+- Videos must show what the product really does: bot wording carries `refs` to its source, captions about plans/costs are checked against the code first, usernames are fictional.
+- TTS uses Fish Audio (`marketing/video/voices.json`); export `FISH_AUDIO_API_KEY` for the render only and never write it to disk. Paid models need `--allow-paid-tts`.
 
 ---
 
