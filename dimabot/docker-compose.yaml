@@ -99,12 +99,14 @@ services:
       - databases
     volumes:
       - lfm2-embeddings-data:/data
-    # CPU-only. The Q8_0 model is ~380MB. 4GB gives headroom for the
-    # Python runtime + sentence-transformers caches.
+    # CPU-only. The Q8_0 model is ~380MB, but a cold-cache catalog
+    # re-embed (e.g. after the cache moved to Valkey, 2026-11-23) peaked
+    # above 4 GiB and was OOM-killed. 7G covers that peak plus the Python
+    # runtime + sentence-transformers caches.
     deploy:
       resources:
         limits:
-          memory: 4G
+          memory: 7G
           cpus: '6'
         reservations:
           memory: 1G
