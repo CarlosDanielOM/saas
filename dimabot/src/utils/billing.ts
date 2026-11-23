@@ -681,6 +681,16 @@ export type ChatRetentionLookup = { customerId: string } | { externalCustomerId:
 
 const RETENTION_SUBSCRIPTION_PAGES = 10;
 
+const optionalDate = (value: unknown) => value == null || (typeof value === 'string' && toDate(value) !== null);
+/** A subscription the tier rule can judge: an ID, a status, a product and valid (or absent) dates. */
+function isRetentionSubscription(value: unknown): value is ChatRetentionSubscription {
+    const subscription = value as Record<string, unknown> | null;
+    return Boolean(subscription) && typeof subscription!.id === 'string' && subscription!.id.length > 0
+        && typeof subscription!.status === 'string' && subscription!.status.length > 0
+        && typeof subscription!.product_id === 'string' && subscription!.product_id.length > 0
+        && optionalDate(subscription!.ended_at) && optionalDate(subscription!.ends_at) && optionalDate(subscription!.current_period_end);
+}
+
 /**
  * Every subscription of one Polar customer, all pages. A failed request, a malformed page or more
  * pages than the bound throws: retention must never decide on a partial list.
@@ -695,8 +705,9 @@ async function listRetentionSubscriptions(lookup: ChatRetentionLookup): Promise<
         params.set('page', String(page));
         const response = await polarRequest<PolarListResponse<PolarSubscription> & { pagination?: { max_page?: number } }>(
             `/v1/subscriptions/?${params.toString()}`, { method: 'GET', signal: AbortSignal.timeout(15_000) });
-        const maxPage = Number(response?.pagination?.max_page);
-        if (!Array.isArray(response?.items) || !Number.isInteger(maxPage) || maxPage < 0) {
+        const maxPage = response?.pagination?.max_page;
+        if (!Array.isArray(response?.items) || typeof maxPage !== 'number' || !Number.isInteger(maxPage) || maxPage < 0
+            || !response.items.every(isRetentionSubscription)) {
             throw new Error('Polar subscription list response is malformed');
         }
         subscriptions.push(...response.items);
@@ -707,8 +718,8 @@ async function listRetentionSubscriptions(lookup: ChatRetentionLookup): Promise<
 
 /**
  * Chat-log retention tier of a channel owner: the highest tier among their Polar subscriptions that
- * have not ended. A user not yet linked to a Polar customer is looked up by external ID (checkout
- * creates subscriptions with the user's ID). A stored paid plan also counts while valid when Polar
+ * have not ended, looked up by external ID (checkout creates subscriptions with the user's ID) and by
+ * the linked customer, which can differ (as in account cancellation). A stored paid plan also counts while valid when Polar
  * never set it (`polar_plan_event_key` absent: a legacy or manual grant); a Polar-set plan never
  * counts on its own, so a downgrade on a live subscription applies at once. No user means free.
  * Polar errors are thrown, never treated as free, so the caller can skip the channel.
@@ -722,11 +733,17 @@ export async function getChatRetentionPlanTier(
     const until = toDate(user.plan_tier_until);
     const manual: PlanTier = !user.polar_plan_event_key && (!until || until > now)
         && (user.plan_tier === 'pro' || user.plan_tier === 'premium') ? user.plan_tier : 'free';
-    const externalID = user._id == null ? '' : String(user._id);
-    const lookup: ChatRetentionLookup | null = user.polar_sh_customer_id ? { customerId: user.polar_sh_customer_id }
-        : externalID ? { externalCustomerId: externalID } : null;
-    if (!lookup) return manual;
-    const polar = getChatRetentionPlanFromSubscriptions(await list(lookup), now);
+    const externalID = user._id == null ? '' : String(user._id).trim();
+    const customerID = String(user.polar_sh_customer_id || '').trim();
+    const lookups: ChatRetentionLookup[] = [
+        ...(externalID ? [{ externalCustomerId: externalID }] : []),
+        ...(customerID ? [{ customerId: customerID }] : []),
+    ];
+    if (!lookups.length) return manual;
+    // One request at a time; any failure throws before a tier is chosen.
+    const byID = new Map<string, ChatRetentionSubscription>();
+    for (const lookup of lookups) for (const subscription of await list(lookup)) byID.set(subscription.id, subscription);
+    const polar = getChatRetentionPlanFromSubscriptions([...byID.values()], now);
     return PLAN_RANK[polar] > PLAN_RANK[manual] ? polar : manual;
 }
 

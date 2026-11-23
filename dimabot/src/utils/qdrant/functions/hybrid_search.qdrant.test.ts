@@ -113,6 +113,12 @@ test('chat window: a full window is read in time order; a larger one is spread o
     const late = await retrieveChannelChatWindow({ channelID: 'c1', fromUnix: 1, toUnix: 3600, limit: 250 }, client as never);
     assert.equal(late.error, false);
     assert.equal(late.items.length, 250);
+
+    // A quiet end: the last messages are not in the last time slice, but the stream's last message still comes back.
+    stored = [104, 105, 106, 107].map((timestamp) => ({ id: timestamp, payload: { channel_id: 'c1', message: `q${timestamp}`, timestamp } }));
+    const quietTail = await retrieveChannelChatWindow({ channelID: 'c1', fromUnix: 100, toUnix: 159, limit: 3 }, client as never);
+    assert.equal(quietTail.items.at(-1)?.timestamp, 107);
+    assert.equal(quietTail.items.length, 3);
 });
 
 test('chat points use the EventSub message_id as ID and payload field', () => {

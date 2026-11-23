@@ -6,7 +6,8 @@ import { runWorker } from './worker_loop.js';
 //   health card stays current, and never earlier than midnight;
 // - none between channels while a run is in progress: each channel is its own bounded pass
 //   (yield only), and Polar is asked one channel at a time;
-// - 60 s after a failed channel listing (Qdrant unreachable), then the listing is retried.
+// - 60 s after a failed channel listing (Qdrant unreachable), then the listing is retried;
+// - 60 s after Polar answers 429 (its rate limit) before the next channel.
 // A run that did not finish (restart, crash) is started again when the worker starts, as long as
 // today's run has not completed (Valkey `worker:chat-log-retention:last-completed`) and fewer than
 // three runs were started today; a run is idempotent. If Valkey cannot be read, it waits for midnight.
@@ -50,14 +51,17 @@ if (!ENABLED) {
 
         // Catch up today's run when it has not completed (see the header).
         let catchUp = false;
-        const today = retention.utcDay(new Date());
+        const startedUp = new Date();
+        const today = retention.utcDay(startedUp);
         try {
             if (await cache.get(COMPLETED_KEY) !== today) catchUp = Number(await cache.get(attemptsKey(today)) || 0) < MAX_RUNS_PER_DAY;
         } catch (error) {
             log('warn', 'Run state unreadable; waiting for 00:00 UTC', { error: error instanceof Error ? error.name : 'unknown' });
         }
-        let nextRunAt = RUN_ON_START || catchUp ? Date.now() : retention.nextUtcMidnight(new Date()).getTime();
+        let nextRunAt = RUN_ON_START || catchUp ? startedUp.getTime() : retention.nextUtcMidnight(startedUp).getTime();
         let run: { startedAt: Date; queue: string[]; channels: number; deleted: number; skipped: number } | null = null;
+        let attemptRecordedFor = '';
+        let rateLimited = false;
         log('info', 'Chat log retention worker ready', { nextRunAt: new Date(nextRunAt).toISOString() });
 
         return {
@@ -65,15 +69,21 @@ if (!ENABLED) {
                 if (!run) {
                     if (Date.now() < nextRunAt) return { events: 0 };
                     const startedAt = new Date();
-                    const { channels, truncated } = await retention.listChatLogChannels(qdrant);
-                    if (truncated) log('warn', 'More channels than one facet page; the rest wait for the next run', { channels: channels.length });
-                    run = { startedAt, queue: channels, channels: channels.length, deleted: 0, skipped: 0 };
                     const day = retention.utcDay(startedAt);
-                    await cache.multi().incr(attemptsKey(day)).expire(attemptsKey(day), 2 * 86_400).exec().catch(() => undefined);
+                    // Counted before the listing, so a run that hangs there still uses up one of today's starts.
+                    if (attemptRecordedFor !== day) {
+                        attemptRecordedFor = day;
+                        await cache.multi().incr(attemptsKey(day)).expire(attemptsKey(day), 2 * 86_400).exec()
+                            .catch(() => log('warn', 'Could not record the run start; the restart limit is not enforced for it', { day }));
+                    }
+                    const { channels, truncated } = await retention.listChatLogChannels(qdrant);
+                    if (truncated) log('warn', 'More channels than the facet page bound; the rest are not processed', { channels: channels.length });
+                    run = { startedAt, queue: channels, channels: channels.length, deleted: 0, skipped: 0 };
                     log('info', 'Chat log retention run started', { channels: channels.length, startedAt: startedAt.toISOString() });
                 }
 
                 let events = 0, failed = false;
+                rateLimited = false;
                 const channelID = run.queue.shift();
                 if (channelID) {
                     events = 1;
@@ -85,6 +95,7 @@ if (!ENABLED) {
                             cutoffAt: new Date(outcome.result.cutoff * 1000).toISOString(), deleted: outcome.result.deleted });
                     } else {
                         failed = true;
+                        rateLimited = Boolean(outcome.rateLimited);
                         run.skipped += 1;
                         log('warn', 'Chat log retention skipped channel', { channelID, reason: outcome.skipped });
                     }
@@ -94,14 +105,19 @@ if (!ENABLED) {
                     log('info', 'Chat log retention run finished', { channels: run.channels, deleted: run.deleted, skipped: run.skipped,
                         durationMs: Date.now() - run.startedAt.getTime() });
                     nextRunAt = retention.nextUtcMidnight(run.startedAt).getTime();
-                    await cache.set(COMPLETED_KEY, retention.utcDay(run.startedAt), { EX: 8 * 86_400 })
-                        .catch(() => log('warn', 'Could not record the completed run', {}));
+                    // A run that skipped channels is not complete: a restart today runs it again (bounded per day).
+                    if (run.skipped === 0) {
+                        await cache.set(COMPLETED_KEY, retention.utcDay(run.startedAt), { EX: 8 * 86_400 })
+                            .catch(() => log('warn', 'Could not record the completed run', {}));
+                    }
                     run = null;
                 }
                 return { events, failed };
             },
             delayMs(outcome) {
                 if (!outcome) return RETRY_MS;
+                // Polar's rate limit: wait a minute before asking about the next channel.
+                if (run && rateLimited) return RETRY_MS;
                 if (run) return 0;
                 return Math.max(0, Math.min(IDLE_WAKE_MS, nextRunAt - Date.now()));
             },

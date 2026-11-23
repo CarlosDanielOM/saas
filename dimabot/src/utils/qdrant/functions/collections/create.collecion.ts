@@ -1,5 +1,5 @@
 import type { QdrantClient } from "@qdrant/qdrant-js";
-import type { IQdrantCollectionOptions } from "../../../../interfaces/qdrant/collections.interface.js";
+import type { IQdrantCollectionIndexOptions, IQdrantCollectionOptions } from "../../../../interfaces/qdrant/collections.interface.js";
 import type { IReturn } from "../../../../interfaces/tbd/return.interface.js";
 import { getQdrantConnection } from "../../../databases/qdrant.database.js";
 
@@ -20,16 +20,32 @@ export function buildQdrantCollectionConfig(collection: IQdrantCollectionOptions
     return config;
 }
 
-/** Index fields of the definition that the collection lacks or holds with another type. Exported for tests. */
+type ExistingIndex = { data_type?: string; params?: Record<string, unknown> } | undefined;
+
+/** Whether an existing index can serve the definition: same type and the parameters queries depend on. */
+function indexMatches(index: IQdrantCollectionIndexOptions, existing: NonNullable<ExistingIndex>): boolean {
+    const wanted = index.field_schema;
+    const params = existing.params ?? {};
+    if (existing.data_type !== wanted.type) return false;
+    if (wanted.type === 'keyword') return !wanted.is_tenant || params.is_tenant === true;
+    if (wanted.type !== 'text') return true;
+    const languages = (value: unknown) => [...((value as { languages?: string[] } | undefined)?.languages ?? [])].sort().join(',');
+    return (!wanted.tokenizer || params.tokenizer === wanted.tokenizer)
+        && (wanted.lowercase === undefined || (params.lowercase ?? true) === wanted.lowercase)
+        && (!wanted.stopwords || languages(params.stopwords) === languages(wanted.stopwords))
+        && (!wanted.scoring || (params.scoring as { type?: string } | undefined)?.type === wanted.scoring.type);
+}
+
+/** Index fields of the definition that the collection lacks or holds with other settings. Exported for tests. */
 export function missingPayloadIndexes(
     collection: IQdrantCollectionOptions,
-    payloadSchema: Record<string, { data_type?: string } | undefined> | null | undefined
+    payloadSchema: Record<string, ExistingIndex> | null | undefined
 ): { missing: string[]; mismatched: string[] } {
     const missing: string[] = [], mismatched: string[] = [];
     for (const index of collection.payload_indexes) {
         const existing = payloadSchema?.[index.field_name];
         if (!existing) missing.push(index.field_name);
-        else if (existing.data_type !== index.field_schema.type) mismatched.push(index.field_name);
+        else if (!indexMatches(index, existing)) mismatched.push(index.field_name);
     }
     return { missing, mismatched };
 }
@@ -62,10 +78,13 @@ export const createQdrantCollection = async (
         const exists = await qdrantClient.collectionExists(collection.collection_name);
         if (exists.exists) {
             const info = await qdrantClient.getCollection(collection.collection_name);
-            const { missing, mismatched } = missingPayloadIndexes(collection, info.payload_schema as Record<string, { data_type?: string }>);
-            if (mismatched.length || (missing.length && Number(info.points_count ?? 0) > 0)) {
+            // Qdrant always reports payload_schema; without it (a test stub) there is nothing to compare.
+            const schema = info?.payload_schema && typeof info.payload_schema === 'object' ? info.payload_schema as Record<string, ExistingIndex> : null;
+            const { missing, mismatched } = schema ? missingPayloadIndexes(collection, schema) : { missing: [], mismatched: [] };
+            // Only a collection known to be empty is completed; an unknown point count is treated as data.
+            if (mismatched.length || (missing.length && info.points_count !== 0)) {
                 const reason = `Collection ${collection.collection_name} exists without the expected payload indexes`
-                    + `${missing.length ? `; missing: ${missing.join(', ')}` : ''}${mismatched.length ? `; different type: ${mismatched.join(', ')}` : ''}`;
+                    + `${missing.length ? `; missing: ${missing.join(', ')}` : ''}${mismatched.length ? `; different settings: ${mismatched.join(', ')}` : ''}`;
                 return { error: true, message: reason, reason, status: 500, type: 'collection_incomplete', data: { missing, mismatched } };
             }
             if (missing.length) {

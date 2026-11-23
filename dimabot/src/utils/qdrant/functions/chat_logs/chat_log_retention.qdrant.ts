@@ -28,21 +28,21 @@ export function utcDay(date: Date): string {
 }
 
 /** Every channel that has chat logs, from the tenant index; `truncated` when the page bound was hit. */
-export async function listChatLogChannels(client: RetentionClient): Promise<{ channels: string[]; truncated: boolean }> {
-    const seen = new Set<string>();
+export async function listChatLogChannels(client: RetentionClient, pageSize = RETENTION_CHANNEL_PAGE): Promise<{ channels: string[]; truncated: boolean }> {
+    // `except` takes the raw values Qdrant returned; only non-empty ones become channels.
+    const raw = new Set<string>();
     for (let page = 0; page < RETENTION_CHANNEL_PAGES; page++) {
         const result = await client.facet(CHAT_LOGS_COLLECTION, {
-            key: 'channel_id', limit: RETENTION_CHANNEL_PAGE, exact: true,
-            ...(seen.size ? { filter: { must: [{ key: 'channel_id', match: { except: [...seen] } }] } } : {})
+            key: 'channel_id', limit: pageSize, exact: true,
+            ...(raw.size ? { filter: { must: [{ key: 'channel_id', match: { except: [...raw] } }] } } : {})
         });
         const hits = result.hits ?? [];
-        for (const hit of hits) {
-            const value = String(hit.value ?? '').trim();
-            if (value) seen.add(value);
-        }
-        if (hits.length < RETENTION_CHANNEL_PAGE) return { channels: [...seen].sort(), truncated: false };
+        const before = raw.size;
+        for (const hit of hits) raw.add(String(hit.value ?? ''));
+        const channels = [...raw].filter((value) => value.trim() === value && value.length > 0).sort();
+        if (hits.length < pageSize || raw.size === before) return { channels, truncated: false };
     }
-    return { channels: [...seen].sort(), truncated: true };
+    return { channels: [...raw].filter((value) => value.trim() === value && value.length > 0).sort(), truncated: true };
 }
 
 function expiredFilter(channelID: string, cutoff: number): Schemas['Filter'] {
@@ -80,6 +80,8 @@ export interface IRetentionChannelOutcome {
     result?: IChannelRetentionResult;
     /** Set when the channel was skipped: its tier could not be resolved or Qdrant failed. */
     skipped?: string;
+    /** Polar answered 429: the caller pauses before the next channel. */
+    rateLimited?: boolean;
 }
 
 /**
@@ -97,7 +99,7 @@ export async function processRetentionChannel(
         tier = await resolveTier(channelID, now);
         if (!(tier in CHAT_LOG_RETENTION_DAYS)) throw new Error(`Unknown retention tier ${String(tier)}`);
     } catch (error) {
-        return { channelID, skipped: `tier: ${describeError(error)}` };
+        return { channelID, skipped: `tier: ${describeError(error)}`, rateLimited: (error as { status?: unknown })?.status === 429 };
     }
     try {
         return { channelID, result: await applyChannelRetention(client, channelID, tier, now) };

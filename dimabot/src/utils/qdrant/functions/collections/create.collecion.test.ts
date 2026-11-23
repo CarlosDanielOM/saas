@@ -3,9 +3,10 @@ import test from 'node:test';
 import { TwitchChatLogsQdrantCollection } from '../../collections/twitch/message.qdrant.collection.js';
 import { buildQdrantCollectionConfig, createQdrantCollection, missingPayloadIndexes } from './create.collecion.js';
 
-const full = Object.fromEntries(TwitchChatLogsQdrantCollection.payload_indexes.map((index) => [index.field_name, { data_type: index.field_schema.type }]));
+const full: Record<string, { data_type: string; params: Record<string, unknown> }> = Object.fromEntries(TwitchChatLogsQdrantCollection.payload_indexes.map((index) =>
+    [index.field_name, { data_type: index.field_schema.type, params: { ...index.field_schema } }]));
 
-function fakeClient(state: { exists: boolean; points: number; schema: Record<string, { data_type: string }> }) {
+function fakeClient(state: { exists: boolean; points: number; schema: Record<string, { data_type: string; params?: Record<string, unknown> }> }) {
     const calls: Array<[string, unknown]> = [];
     return {
         calls,
@@ -48,4 +49,17 @@ test('an interrupted creation is completed while empty, and reported once it hol
     assert.match(String(reported.reason), /missing: timestamp, message/);
     assert.equal(live.calls.length, 0, 'a collection with data is never changed');
     assert.deepEqual(missingPayloadIndexes(TwitchChatLogsQdrantCollection, { ...full, timestamp: { data_type: 'keyword' } }), { missing: [], mismatched: ['timestamp'] });
+    // The 1.17 layout: word tokenizer (the tokenizer was dropped), no BM25, no tenant flag.
+    const old = { ...full, message: { data_type: 'text', params: { type: 'text', tokenizer: 'word' } }, channel_id: { data_type: 'keyword', params: { type: 'keyword' } } };
+    assert.deepEqual(missingPayloadIndexes(TwitchChatLogsQdrantCollection, old), { missing: [], mismatched: ['channel_id', 'message'] });
+    const oldClient = fakeClient({ exists: true, points: 0, schema: old });
+    assert.equal((await createQdrantCollection(TwitchChatLogsQdrantCollection, oldClient.client)).status, 500, 'different settings are never accepted');
+    assert.equal(oldClient.calls.length, 0);
+    const noStopwords = { ...full, message: { data_type: 'text', params: { ...full.message.params, stopwords: { languages: ['english'] } } } };
+    assert.deepEqual(missingPayloadIndexes(TwitchChatLogsQdrantCollection, noStopwords).mismatched, ['message']);
+    const unknownCount = fakeClient({ exists: true, points: null as unknown as number, schema: partial });
+    assert.equal((await createQdrantCollection(TwitchChatLogsQdrantCollection, unknownCount.client)).status, 500, 'unknown point count is not empty');
+    const stub = fakeClient({ exists: true, points: undefined as unknown as number, schema: undefined as never });
+    assert.equal((await createQdrantCollection(TwitchChatLogsQdrantCollection, stub.client)).status, 409, 'no metadata: left alone');
+    assert.equal(stub.calls.length, 0);
 });

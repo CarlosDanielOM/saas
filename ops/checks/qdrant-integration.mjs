@@ -223,6 +223,8 @@ await group('retention: per-tier cutoffs, count then delete, unresolved tiers sk
     await client.upsert(CHAT, { wait: true, points });
     const { channels } = await retention.listChatLogChannels(client);
     for (const channel of [A, B, ...Object.keys(tiers)]) assert(channels.includes(channel), channel);
+    // Paging with `except` over the real tenant index lists the same channels.
+    assert.deepEqual(await retention.listChatLogChannels(client, 2), { channels, truncated: false });
     const now = new Date(nowUnix * 1000);
     const resolve = async channel => { if (tiers[channel] === null) throw new Error('Polar unreachable'); return tiers[channel] || 'free'; };
     const outcomes = {};

@@ -153,6 +153,41 @@ test('Polar subscriptions are read from every page; a malformed or failed page t
 
     pages['2'] = { items: 'not a list' };
     await assert.rejects(getChatRetentionPlanTier(user(), now), /malformed/);
+    pages['1'] = { items: [{}], pagination: { max_page: null } };
+    await assert.rejects(getChatRetentionPlanTier(user(), now), /malformed/, 'missing pagination and an empty subscription never resolve to free');
+    pages['1'] = { items: [sub({ ends_at: 'not a date' })], pagination: { total_count: 1, max_page: 1 } };
+    await assert.rejects(getChatRetentionPlanTier(user(), now), /malformed/);
     globalThis.fetch = (async () => new Response('down', { status: 503 })) as unknown as typeof fetch;
     await assert.rejects(getChatRetentionPlanTier(user(), now));
+});
+
+test('the channel listing pages past the facet limit by excluding channels already listed', async () => {
+    const all = ['a', 'b', 'c', 'd', 'e'];
+    const filters: unknown[] = [];
+    const client = { facet: async (_: string, args: { limit: number; filter?: { must: Array<{ match: { except: string[] } }> } }) => {
+        filters.push(args.filter);
+        const except = new Set(args.filter?.must[0].match.except ?? []);
+        return { hits: all.filter((value) => !except.has(value)).slice(0, args.limit).map((value) => ({ value, count: 1 })) };
+    } };
+    assert.deepEqual(await listChatLogChannels(client as never, 2), { channels: all, truncated: false });
+    assert.equal(filters.length, 3);
+    assert.deepEqual((filters[2] as { must: Array<{ key: string; match: { except: string[] } }> }).must[0], { key: 'channel_id', match: { except: ['a', 'b', 'c', 'd'] } });
+});
+
+test('a linked user is looked up by external ID and by customer; subscriptions are merged', async () => {
+    const lookups: ChatRetentionLookup[] = [];
+    const linked = { ...user(), _id: 'mongo-user-2' };
+    const tier = await getChatRetentionPlanTier(linked, now, async (lookup) => {
+        lookups.push(lookup);
+        return 'externalCustomerId' in lookup ? [sub({ id: 'x', status: 'past_due' })] : [];
+    });
+    assert.equal(tier, 'pro', 'a subscription under the external ID counts even when the linked customer has none');
+    assert.deepEqual(lookups.slice(), [{ externalCustomerId: 'mongo-user-2' }, { customerId: 'customer-1' }]);
+});
+
+test('the channel listing stops when Qdrant returns nothing new, and never lists blank values', async () => {
+    let calls = 0;
+    const stubborn = { facet: async () => { calls++; return { hits: [{ value: 'a', count: 2 }, { value: ' ', count: 1 }] }; } };
+    assert.deepEqual(await listChatLogChannels(stubborn as never, 2), { channels: ['a'], truncated: false });
+    assert.equal(calls, 2);
 });

@@ -125,7 +125,7 @@ export function allocateSliceQuotas(counts: number[], limit: number): number[] {
  * The only caller summarizes a whole finished stream (`stream_summary_context.ts` samples the
  * beginning, middle and end of what it gets). So when the window holds more than `limit`
  * messages, they are spread over the window: equal time slices, each contributing its oldest
- * messages (the last slice its newest, so the stream's end is included; busier slices take the
+ * messages (the last slice with messages its newest, so the stream's end is included; busier slices take the
  * share quiet ones cannot use), rather than only the oldest or only the newest messages of the
  * stream. Exactly min(limit, stored) messages come back.
  */
@@ -162,9 +162,10 @@ export async function retrieveChannelChatWindow(params: IChatWindowParams, clien
                 exact: true
             })).count));
             const quotas = allocateSliceQuotas(counts, limit);
-            // The last slice takes its newest messages, so the end of the stream is always included.
+            // The last slice holding messages takes its newest ones, so the stream's last message is included.
+            const lastPopulated = quotas.reduce((last, quota, index) => quota > 0 ? index : last, -1);
             points = (await Promise.all(slices.map((range, index) =>
-                scrollOrdered(qdrant, channelID, range, quotas[index], index === slices.length - 1)))).flat();
+                scrollOrdered(qdrant, channelID, range, quotas[index], index === lastPopulated)))).flat();
         }
 
         const items = points

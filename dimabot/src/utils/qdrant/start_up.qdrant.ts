@@ -22,7 +22,9 @@ export const QdrantStartUp = async () => {
             }
         }
 
-        console.log('Qdrant Initialization completed, created collections:', results.length - skipped_collections, 'skipped collections:', skipped_collections);
+        const created = results.filter((result) => !result.error && result.status === 201).length;
+        console.log('Qdrant Initialization completed, created collections:', created, 'skipped collections:', skipped_collections,
+            'failed:', results.filter((result) => result.error && result.status !== 409).length);
         
         return {
             error: false,

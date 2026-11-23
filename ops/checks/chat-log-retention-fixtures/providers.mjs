@@ -30,9 +30,13 @@ globalThis.fetch = async (input, init = {}) => {
         let result;
         if (url.pathname === '/collections') result = { collections: [{ name: 'twitch_chat_logs' }] };
         else if (url.pathname.endsWith('/facet')) {
+            const except = new Set(body.filter?.must?.find(condition => condition.match?.except)?.match.except || []);
             const counts = new Map();
-            for (const point of state.points) counts.set(point.payload.channel_id, (counts.get(point.payload.channel_id) || 0) + 1);
-            result = { hits: [...counts].map(([value, count]) => ({ value, count })).slice(0, body.limit) };
+            for (const point of state.points) {
+                if (except.has(point.payload.channel_id)) continue;
+                counts.set(point.payload.channel_id, (counts.get(point.payload.channel_id) || 0) + 1);
+            }
+            result = { hits: [...counts].sort((a, b) => b[1] - a[1]).map(([value, count]) => ({ value, count })).slice(0, body.limit) };
         } else if (url.pathname.endsWith('/points/count')) result = { count: state.points.filter(point => matches(point, body.filter)).length };
         else if (url.pathname.endsWith('/points/delete')) {
             state.points = state.points.filter(point => !matches(point, body.filter));
@@ -42,11 +46,15 @@ globalThis.fetch = async (input, init = {}) => {
         return json({ status: 'ok', time: 0, result });
     }
     if (url.hostname === 'polar.test' && url.pathname === '/v1/subscriptions/') {
-        const customer = url.searchParams.get('customer_id');
+        // Keyed by `customer_id` or by `external_customer_id` (the Mongo user ID); one subscription per page.
+        const customer = url.searchParams.get('customer_id') ?? `external:${url.searchParams.get('external_customer_id')}`;
         if (customer === 'customer-down') return json({ detail: 'fixture outage' }, 503);
         let subscriptions = {};
         try { subscriptions = JSON.parse(fs.readFileSync('/tmp/saas-fixtures/polar-subscriptions.json', 'utf8')); } catch { /* none */ }
-        return json({ items: subscriptions[customer] || [], pagination: { total_count: 0, max_page: 1 } });
+        const list = subscriptions[customer] || [];
+        const page = Number(url.searchParams.get('page') || 1);
+        fs.appendFileSync('/tmp/saas-fixtures/polar-requests.jsonl', `${JSON.stringify({ customer, page })}\n`);
+        return json({ items: list.slice(page - 1, page), pagination: { total_count: list.length, max_page: Math.max(1, list.length) } });
     }
     if (url.hostname === 'us.i.posthog.com') return json({ status: 1 });
     throw new Error(`External request blocked in chat log retention check: ${url.origin}${url.pathname}`);
