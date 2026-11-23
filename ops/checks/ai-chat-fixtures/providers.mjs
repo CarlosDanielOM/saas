@@ -26,11 +26,16 @@ globalThis.fetch = async (input, init = {}) => {
         return json({ data: inputs.map((_, index) => ({ embedding: Array(1024).fill(0.01), index, object: 'embedding' })), model: 'fixture' });
     }
     if (url.hostname === 'qdrant.test') {
-        if (url.pathname === '/') return json({ version: '1.18.0' });
+        if (url.pathname === '/') return json({ version: '1.20.2' });
+        // Not recorded: the check counts provider calls. Combined search sends one batch: one empty result per search.
         const result = url.pathname.endsWith('/exists') ? { exists: true }
+            : url.pathname.endsWith('/query/batch') ? (body.searches || []).map(() => ({ points: [] }))
             : url.pathname.endsWith('/query') ? { points: [] }
+            : url.pathname.endsWith('/scroll') ? { points: [], next_page_offset: null }
             : url.pathname.endsWith('/count') ? { count: 1000 }
-            : url.pathname.endsWith('/search') ? [] : { collections: [] };
+            : url.pathname.endsWith('/facet') ? { hits: [] }
+            : url.pathname.endsWith('/points') || url.pathname.endsWith('/delete') ? { operation_id: 1, status: 'completed' }
+            : { collections: [] };
         return json({ status: 'ok', time: 0, result });
     }
     if (url.hostname === 'api.twitch.tv') {

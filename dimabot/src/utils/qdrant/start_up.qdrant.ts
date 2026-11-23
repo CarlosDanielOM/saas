@@ -13,13 +13,12 @@ export const QdrantStartUp = async () => {
             const result = await createQdrantCollection(collection);
             results.push(result);
 
-            if(result.error) {
-                result.reason !== null ? console.error(`Error creating Qdrant collection ${collection.collection_name}`, result.reason) : null;
-            } else if(result.status === 201) {
-                console.log(`Qdrant collection ${collection.collection_name} created successfully`);
-            } else if(result.status === 409) {
-                // console.log(`Qdrant collection ${collection.collection_name} already exists`);
+            if(result.status === 409) {
                 skipped_collections++;
+            } else if(result.error) {
+                console.error(`Error creating Qdrant collection ${collection.collection_name}`, result.reason ?? result.message);
+            } else if(result.status === 201) {
+                console.log(result.message);
             }
         }
 

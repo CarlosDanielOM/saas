@@ -86,7 +86,11 @@ async function send(payload, receipt = `shared-chat-${++sequence}`) {
         'Twitch-Eventsub-Message-Type': 'notification', 'Twitch-Eventsub-Message-Signature': signature }, body })).status, 204);
     return receipt;
 }
-function message(channelID, source, text, id) {
+// EventSub message IDs are UUIDs, and chat points use them as Qdrant point IDs: derive one from each fixture label.
+const messageUuid = label => crypto.createHash('md5').update(String(label)).digest('hex')
+    .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+function message(channelID, source, text, label) {
+    const id = messageUuid(label);
     return { subscription: { id: `message-${channelID}`, type: 'channel.chat.message', version: '1',
         condition: { broadcaster_user_id: channelID, user_id: '698614112' }, transport: { method: 'webhook' } },
         event: { broadcaster_user_id: channelID, broadcaster_user_login: `fixture${channelID}`, broadcaster_user_name: `Fixture ${channelID}`,

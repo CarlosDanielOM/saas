@@ -1,32 +1,24 @@
 import type { IQdrantCollectionOptions } from "../../../../interfaces/qdrant/collections.interface.js";
 
+/** Confirmed channel memories; point IDs are stored on the Mongo memory (`qdrantPointID`). */
 export const TwitchChannelMemoriesQdrantCollection: IQdrantCollectionOptions = {
     collection_name: 'twitch_channel_memories',
     vectors: {
         size: 1024,
         distance: 'Cosine',
-        on_disk: true,
+        datatype: 'turbo8',
+        memory: 'cached',
     },
-    quantization_config: {
-        scalar: {
-            type: 'int8',
-            quantile: 0.99,
-            always_ram: true,
-        }
+    hnsw_config: {
+        m: 0,
+        payload_m: 16,
     },
     payload_indexes: [
-        { field_name: 'memory_id', field_schema: 'keyword' },
-        { field_name: 'channel_id', field_schema: 'keyword' },
-        { field_name: 'memory_type', field_schema: 'keyword' },
-        { field_name: 'status', field_schema: 'keyword' },
-        { field_name: 'risk', field_schema: 'keyword' },
-        { field_name: 'confidence', field_schema: 'float' },
-        { field_name: 'subject_scope', field_schema: 'keyword' },
-        { field_name: 'subject_username', field_schema: 'keyword' },
-        { field_name: 'subject_user_id', field_schema: 'keyword' },
-        { field_name: 'content', field_schema: 'text', tokenizer: 'multilingual' },
-        { field_name: 'summary', field_schema: 'text', tokenizer: 'multilingual' },
-        { field_name: 'created_at', field_schema: 'integer' },
-        { field_name: 'updated_at', field_schema: 'integer' }
-    ]
+        { field_name: 'channel_id', field_schema: { type: 'keyword', is_tenant: true } },
+        { field_name: 'status', field_schema: { type: 'keyword' } },
+        { field_name: 'subject_scope', field_schema: { type: 'keyword' } },
+        // Stopwords keep words like "the" or "de" from counting as a keyword match in the passive recall rule.
+        { field_name: 'content', field_schema: { type: 'text', tokenizer: 'multilingual', lowercase: true, stopwords: { languages: ['english', 'spanish'] }, scoring: { type: 'bm25' } } },
+        { field_name: 'summary', field_schema: { type: 'text', tokenizer: 'multilingual', lowercase: true, stopwords: { languages: ['english', 'spanish'] }, scoring: { type: 'bm25' } } },
+    ],
 };

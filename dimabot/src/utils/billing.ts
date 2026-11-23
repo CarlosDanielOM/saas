@@ -637,6 +637,99 @@ async function listSubscriptions(customerId: string, active?: boolean): Promise<
     return response.items || [];
 }
 
+export type ChatRetentionSubscription = Pick<PolarSubscription, 'id' | 'status' | 'product_id' | 'ended_at' | 'ends_at' | 'current_period_end'>;
+
+/**
+ * Whether a Polar subscription still keeps its tier for chat-log retention. Unlike `plan_tier`
+ * (which drops to free two days into a past-due payment), a tier lasts until the subscription
+ * has actually ended: active, trialing, past due without `ended_at`, or canceled but still inside
+ * the paid period.
+ */
+export function subscriptionKeepsChatRetention(subscription: ChatRetentionSubscription, now: Date): boolean {
+    const endedAt = toDate(subscription.ended_at);
+    if (endedAt && endedAt <= now) return false;
+    const endsAt = toDate(subscription.ends_at);
+    switch (subscription.status) {
+        case 'active':
+        case 'trialing':
+            // A cancellation scheduled for the period end that has already passed.
+            return !endsAt || endsAt > now;
+        case 'past_due':
+            return !endedAt;
+        case 'canceled': {
+            const paidUntil = endsAt ?? toDate(subscription.current_period_end);
+            return Boolean(paidUntil && paidUntil > now);
+        }
+        default:
+            return false;
+    }
+}
+
+/** The highest tier among subscriptions that have not ended; the product decides the tier, so pro → premium applies at once. */
+export function getChatRetentionPlanFromSubscriptions(subscriptions: ChatRetentionSubscription[], now: Date): PlanTier {
+    let plan: PlanTier = 'free';
+    for (const subscription of subscriptions) {
+        if (!subscriptionKeepsChatRetention(subscription, now)) continue;
+        const tier: PlanTier = subscription.product_id === PRODUCT_IDS.PRO ? 'pro'
+            : subscription.product_id === PRODUCT_IDS.PREMIUM ? 'premium' : 'free';
+        if (PLAN_RANK[tier] > PLAN_RANK[plan]) plan = tier;
+    }
+    return plan;
+}
+
+export type ChatRetentionLookup = { customerId: string } | { externalCustomerId: string };
+
+const RETENTION_SUBSCRIPTION_PAGES = 10;
+
+/**
+ * Every subscription of one Polar customer, all pages. A failed request, a malformed page or more
+ * pages than the bound throws: retention must never decide on a partial list.
+ */
+async function listRetentionSubscriptions(lookup: ChatRetentionLookup): Promise<ChatRetentionSubscription[]> {
+    const subscriptions: ChatRetentionSubscription[] = [];
+    for (let page = 1; page <= RETENTION_SUBSCRIPTION_PAGES; page++) {
+        const params = new URLSearchParams();
+        if ('customerId' in lookup) params.set('customer_id', lookup.customerId);
+        else params.set('external_customer_id', lookup.externalCustomerId);
+        params.set('limit', '100');
+        params.set('page', String(page));
+        const response = await polarRequest<PolarListResponse<PolarSubscription> & { pagination?: { max_page?: number } }>(
+            `/v1/subscriptions/?${params.toString()}`, { method: 'GET', signal: AbortSignal.timeout(15_000) });
+        const maxPage = Number(response?.pagination?.max_page);
+        if (!Array.isArray(response?.items) || !Number.isInteger(maxPage) || maxPage < 0) {
+            throw new Error('Polar subscription list response is malformed');
+        }
+        subscriptions.push(...response.items);
+        if (page >= maxPage) return subscriptions;
+    }
+    throw new Error('Polar subscription list exceeded its page bound');
+}
+
+/**
+ * Chat-log retention tier of a channel owner: the highest tier among their Polar subscriptions that
+ * have not ended. A user not yet linked to a Polar customer is looked up by external ID (checkout
+ * creates subscriptions with the user's ID). A stored paid plan also counts while valid when Polar
+ * never set it (`polar_plan_event_key` absent: a legacy or manual grant); a Polar-set plan never
+ * counts on its own, so a downgrade on a live subscription applies at once. No user means free.
+ * Polar errors are thrown, never treated as free, so the caller can skip the channel.
+ */
+export async function getChatRetentionPlanTier(
+    user: (Pick<IUsers, 'plan_tier' | 'plan_tier_until' | 'polar_sh_customer_id' | 'polar_plan_event_key'> & { _id?: unknown }) | null,
+    now: Date = new Date(),
+    list: (lookup: ChatRetentionLookup) => Promise<ChatRetentionSubscription[]> = listRetentionSubscriptions
+): Promise<PlanTier> {
+    if (!user) return 'free';
+    const until = toDate(user.plan_tier_until);
+    const manual: PlanTier = !user.polar_plan_event_key && (!until || until > now)
+        && (user.plan_tier === 'pro' || user.plan_tier === 'premium') ? user.plan_tier : 'free';
+    const externalID = user._id == null ? '' : String(user._id);
+    const lookup: ChatRetentionLookup | null = user.polar_sh_customer_id ? { customerId: user.polar_sh_customer_id }
+        : externalID ? { externalCustomerId: externalID } : null;
+    if (!lookup) return manual;
+    const polar = getChatRetentionPlanFromSubscriptions(await list(lookup), now);
+    return PLAN_RANK[polar] > PLAN_RANK[manual] ? polar : manual;
+}
+
 async function getDiscountById(discountId: string): Promise<DiscountLike | null> {
     if (!discountId) return null;
 

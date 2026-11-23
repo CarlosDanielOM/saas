@@ -96,6 +96,7 @@ export const messageHandler = async (channelID: string, messageEventData: IChatM
         });
 
         storeChatMessageEmbeddingBatched({
+            message_id: messageEventData.message_id,
             channel_id: channelID,
             channel_name: STREAMER?.name,
             message: messageEventData.message.text,

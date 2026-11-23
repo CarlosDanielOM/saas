@@ -12,7 +12,7 @@ import { generateQdrantPointId, qdrantPointBelongsToMemory } from '../utils/qdra
 assert.equal(
     generateQdrantPointId('123', '456', 1700000000),
     2628943840,
-    'Qdrant point IDs must remain compatible with chat embedding IDs'
+    'Memory point IDs must stay compatible with the IDs already stored on Mongo memories'
 );
 assert.equal(
     generateQdrantPointId('123', '456', 1700000000),
@@ -125,11 +125,13 @@ const groupMemories = selectValidatedChannelMemories({
 });
 assert.deepEqual(groupMemories.map((memory) => memory.subjectUsername), ['Alice']);
 
-assert.equal(isPassiveMemoryRelevant('What do you remember about this channel?', 'A channel running joke', 0.55), false);
-assert.equal(isPassiveMemoryRelevant('What game does Alex stream?', 'Alex streams chess on Fridays', 0.58), true);
-assert.equal(isPassiveMemoryRelevant('Where did Alice work?', 'Works at the library Alice', 0.58), true);
-assert.equal(isPassiveMemoryRelevant('What game does Alex stream?', 'Alex streams chess on Fridays', 0.40), false);
-assert.equal(isPassiveMemoryRelevant('Unrelated question', 'Alex streams chess on Fridays', 0.80), true);
+// Passive recall: a strong meaning match (>= 0.72) is enough; from 0.45 it also needs a keyword (BM25) match.
+assert.equal(isPassiveMemoryRelevant(0.80, false), true);
+assert.equal(isPassiveMemoryRelevant(0.72, false), true);
+assert.equal(isPassiveMemoryRelevant(0.71, false), false);
+assert.equal(isPassiveMemoryRelevant(0.58, true), true);
+assert.equal(isPassiveMemoryRelevant(0.45, true), true);
+assert.equal(isPassiveMemoryRelevant(0.44, true), false);
 
 const recallRecords = [
     { memoryID: 'other-user', channelID: 'channel-a', status: 'confirmed', type: 'known_user_fact', risk: 'low', subjectScope: 'user', summary: 'Alice works at the library' },

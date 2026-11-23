@@ -1,0 +1,53 @@
+// Isolated providers for ops/checks/chat-log-retention.mjs. No production credentials or outbound requests.
+// Qdrant keeps chat points in a JSON file (QDRANT_FIXTURE_STATE) so the check and the worker it starts
+// see the same data; Polar subscriptions per customer come from /tmp/saas-fixtures/polar-subscriptions.json.
+import fs from 'node:fs';
+const realFetch = globalThis.fetch;
+const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+const statePath = () => process.env.QDRANT_FIXTURE_STATE || '/tmp/saas-fixtures/qdrant-state.json';
+const load = () => { try { return JSON.parse(fs.readFileSync(statePath(), 'utf8')); } catch { return { points: [], requests: [] }; } };
+const save = state => fs.writeFileSync(statePath(), JSON.stringify(state));
+
+function matches(point, filter) {
+    for (const condition of filter?.must || []) {
+        const value = point.payload?.[condition.key];
+        if (condition.match && value !== condition.match.value) return false;
+        const range = condition.range;
+        if (range && !((range.lt === undefined || value < range.lt) && (range.lte === undefined || value <= range.lte)
+            && (range.gt === undefined || value > range.gt) && (range.gte === undefined || value >= range.gte))) return false;
+    }
+    return true;
+}
+
+globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+    if (url.hostname === '127.0.0.1') return realFetch(input, init);
+    const body = JSON.parse(String(init.body || '{}'));
+    if (url.hostname === 'qdrant.test') {
+        if (url.pathname === '/') return json({ title: 'qdrant fixture', version: '1.20.2' });
+        const state = load();
+        state.requests.push({ path: url.pathname, body });
+        let result;
+        if (url.pathname === '/collections') result = { collections: [{ name: 'twitch_chat_logs' }] };
+        else if (url.pathname.endsWith('/facet')) {
+            const counts = new Map();
+            for (const point of state.points) counts.set(point.payload.channel_id, (counts.get(point.payload.channel_id) || 0) + 1);
+            result = { hits: [...counts].map(([value, count]) => ({ value, count })).slice(0, body.limit) };
+        } else if (url.pathname.endsWith('/points/count')) result = { count: state.points.filter(point => matches(point, body.filter)).length };
+        else if (url.pathname.endsWith('/points/delete')) {
+            state.points = state.points.filter(point => !matches(point, body.filter));
+            result = { operation_id: state.requests.length, status: 'completed' };
+        } else result = { collections: [] };
+        save(state);
+        return json({ status: 'ok', time: 0, result });
+    }
+    if (url.hostname === 'polar.test' && url.pathname === '/v1/subscriptions/') {
+        const customer = url.searchParams.get('customer_id');
+        if (customer === 'customer-down') return json({ detail: 'fixture outage' }, 503);
+        let subscriptions = {};
+        try { subscriptions = JSON.parse(fs.readFileSync('/tmp/saas-fixtures/polar-subscriptions.json', 'utf8')); } catch { /* none */ }
+        return json({ items: subscriptions[customer] || [], pagination: { total_count: 0, max_page: 1 } });
+    }
+    if (url.hostname === 'us.i.posthog.com') return json({ status: 1 });
+    throw new Error(`External request blocked in chat log retention check: ${url.origin}${url.pathname}`);
+};

@@ -68,6 +68,21 @@ docker run --rm --pull=never --network host --entrypoint valkey-cli valkey/valke
 
 Application debug logs in Valkey use `logger:<platform>:<channelId>:<level>:<logId>` with a seven-day TTL.
 
+## Vector database (Qdrant)
+
+Production Qdrant 1.20.2 runs on its own server at `10.10.0.22:6333` (HTTP on the private network, API key required). api, bot and cron read `QDRANT_HOST`, `QDRANT_PORT` and `QDRANT_API_KEY` from `dimabot/.env`; analytics scrapes `/metrics` with `QDRANT_URL` and `QDRANT_API_KEY` from `dima-analytics/.env`. Change them with the configuration workflow above (one run per target). The previous Qdrant 1.17 container `qdrant` on `databases` still holds the pre-move data and is left running untouched. Rolling a switch run back points that service at it again, but the 1.20 code (BM25 text queries, per-channel IDF) fails on 1.17: roll the service's code release back first, then its configuration run.
+
+There are two collections, defined in `dimabot/src/utils/qdrant/collections/twitch/`: `twitch_chat_logs` (point ID = Twitch EventSub `message_id`) and `twitch_channel_memories` (point ID stored on each Mongo memory). Both use `turbo8` vectors with `memory: cached`, `hnsw_config` `m: 0` and `payload_m: 16` (one graph per channel), a `channel_id` tenant index and BM25-scored text indexes. The API creates a missing collection at startup with this layout but never changes an existing one, so create both on a new server before any app connects to it:
+
+```bash
+cd dimabot   # in a checkout with node_modules
+npx tsx src/scripts/create_qdrant_collections.script.ts --url http://<host>:6333 --key-file <mode-0600 key file>
+```
+
+It reads the key inside the process and prints each collection's configuration and payload indexes. A 1.17 snapshot cannot be restored into 1.20: chat logs started empty on 2026-11-23 and memories were rebuilt from Mongo with `docker exec dima-cron node dist/scripts/resync_ai_memories.script.js --execute` (watch `lfm2.5-embeddings` memory while it runs). The `chat-log-retention` cron worker deletes chat logs older than 15, 45 or 120 days (free, premium, pro) every day at 00:00 UTC (and finishes an interrupted run when it restarts) and logs one JSON line per channel (`docker logs dima-cron | grep chat_log_retention`).
+
+For read-only diagnostics, write the key into a mode-`0600` header file (`api-key: <key>`) and use `curl -sS -H @<file> http://10.10.0.22:6333/collections/twitch_chat_logs`; never put the key on a command line. `saas-ops verify` has no Qdrant dependency: check Qdrant behavior with `ops/checks/qdrant-integration.mjs` against a throwaway `qdrant/qdrant:v1.20.2` container (usage in its header) and the cron worker with `ops/checks/chat-log-retention.mjs`.
+
 ## Edge proxy (NPM) notes
 
 - NPM's default `/etc/nginx/nginx.conf` uses `real_ip_header X-Real-IP`; Cloudflare sends no such header, so logs and forwarded `X-Real-IP` previously contained its edge address.

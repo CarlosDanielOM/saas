@@ -1,21 +1,11 @@
 import { generateEmbeddings } from '../utils/ai/lfm2_embeddings/index.js';
-import { detectLanguage } from '../utils/ai/openrouter/embeddings.ai.js';
 import { EMBEDDING_MODELS } from '../utils/ai/constants.js';
 import { getQdrantConnection } from '../utils/databases/qdrant.database.js';
-import { error, debug } from '../utils/logger.js';
-import { generateQdrantPointId } from '../utils/qdrant/qdrant_point_id.js';
+import { error } from '../utils/logger.js';
+import { buildChatLogPoint, CHAT_LOGS_COLLECTION, isChatMessagePointId, type IChatMessageData } from '../utils/qdrant/functions/chat_logs/chat_log_point.qdrant.js';
 
-export interface IQueuedMessage {
-    text: string;
-    channel_id: string;
-    channel_name?: string;
-    username: string;
-    user_id: string;
-    timestamp: number;
-    language?: string;
-}
-
-const COLLECTION_NAME = 'twitch_chat_logs';
+/** A chat message waiting for its embedding; `message_id` is the EventSub UUID and becomes the point ID. */
+export type IQueuedMessage = IChatMessageData;
 
 class EmbeddingBatcher {
     private queue: IQueuedMessage[] = [];
@@ -25,7 +15,9 @@ class EmbeddingBatcher {
     private readonly MAX_RETRIES = 3;
     private isProcessing = false;
 
-    addMessage(message: IQueuedMessage): void {
+    /** Queues a message; returns false (and drops it) when its message_id is not a UUID, which would fail the whole batch. */
+    addMessage(message: IQueuedMessage): boolean {
+        if (!isChatMessagePointId(message.message_id)) return false;
         this.queue.push(message);
 
         if (this.queue.length >= this.BATCH_SIZE_LIMIT) {
@@ -37,6 +29,7 @@ class EmbeddingBatcher {
                 this.processBatch();
             }, this.BATCH_INTERVAL);
         }
+        return true;
     }
 
     private async processBatch(): Promise<void> {
@@ -75,7 +68,7 @@ class EmbeddingBatcher {
             const startTime = Date.now();
 
             const result = await generateEmbeddings(
-                messages.map(m => m.text),
+                messages.map(m => m.message),
                 EMBEDDING_MODELS.default,
                 'document'  // these are chat messages being indexed for retrieval
             );
@@ -110,24 +103,12 @@ class EmbeddingBatcher {
         try {
             const qdrantClient = await getQdrantConnection('EmbeddingBatcher');
 
-            const points = messages.map((msg, index) => {
-                const pointId = generateQdrantPointId(msg.channel_id, msg.user_id, msg.timestamp);
-                return {
-                    id: pointId,
-                    vector: embeddings[index],
-                    payload: {
-                        channel_id: msg.channel_id,
-                        channel_name: msg.channel_name,
-                        username: msg.username,
-                        user_id: msg.user_id,
-                        message: msg.text,
-                        timestamp: msg.timestamp,
-                        language: msg.language || detectLanguage(msg.text)
-                    }
-                };
-            });
+            if (embeddings.length !== messages.length) {
+                throw new Error(`Embedding count ${embeddings.length} does not match ${messages.length} messages`);
+            }
+            const points = messages.map((msg, index) => buildChatLogPoint(msg, embeddings[index]));
 
-            await qdrantClient.upsert(COLLECTION_NAME, {
+            await qdrantClient.upsert(CHAT_LOGS_COLLECTION, {
                 wait: false,
                 points
             });

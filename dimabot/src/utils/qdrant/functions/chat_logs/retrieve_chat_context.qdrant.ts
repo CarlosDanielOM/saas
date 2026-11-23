@@ -3,6 +3,7 @@ import { generateEmbedding } from "../../../ai/lfm2_embeddings/index.js";
 import { getQdrantConnection } from "../../../databases/qdrant.database.js";
 import { debug, error } from "../../../logger.js";
 import { recordSemanticMemoryMetric } from "../../../observability/bot_runtime_metrics.js";
+import { hybridSearch, type IHybridCandidate } from "../hybrid_search.qdrant.js";
 
 const COLLECTION_NAME = "twitch_chat_logs";
 const DEFAULT_PRIMARY_MIN_SCORE = 0.75;
@@ -17,7 +18,12 @@ export interface ISemanticChatContextParams {
 }
 
 export interface ISemanticChatItem {
+  /** Cosine score of the meaning search; thresholds and metrics use it. */
   score: number;
+  /** Reciprocal Rank Fusion of meaning and keyword ranks; ordering only. */
+  fused_score?: number;
+  /** The message also matched the query's words (BM25). */
+  keyword_match?: boolean;
   channel_id: string;
   username: string;
   user_id: string;
@@ -47,29 +53,8 @@ export function getSemanticMemoryLimitForTier(planTier: string): number {
   return 3;
 }
 
-function normalizeQdrantPoints(raw: unknown): unknown[] {
-  if (!raw) return [];
-  if (Array.isArray(raw)) return raw;
-
-  const asRecord = raw as {
-    points?: unknown[];
-    result?: unknown[];
-    hits?: unknown[];
-  };
-  if (Array.isArray(asRecord.points)) return asRecord.points;
-  if (Array.isArray(asRecord.result)) return asRecord.result;
-  if (Array.isArray(asRecord.hits)) return asRecord.hits;
-
-  return [];
-}
-
-function parseSemanticMemory(point: unknown): ISemanticChatItem | null {
-  const typedPoint = point as {
-    payload?: Record<string, unknown>;
-    score?: unknown;
-    distance?: unknown;
-  };
-  const payload = typedPoint?.payload || {};
+function parseSemanticMemory(candidate: IHybridCandidate): ISemanticChatItem | null {
+  const payload = candidate.payload || {};
   const message = String(payload.message || "").trim();
   const channelId = String(payload.channel_id || "").trim();
 
@@ -77,11 +62,10 @@ function parseSemanticMemory(point: unknown): ISemanticChatItem | null {
     return null;
   }
 
-  const rawScore = typedPoint?.score ?? typedPoint?.distance;
-  const score = typeof rawScore === "number" ? rawScore : Number(rawScore || 0);
-
   return {
-    score,
+    score: candidate.cosine,
+    fused_score: candidate.fusedScore,
+    keyword_match: candidate.keywordRank !== undefined,
     channel_id: channelId,
     username: String(payload.username || "unknown"),
     user_id: String(payload.user_id || "unknown"),
@@ -91,86 +75,24 @@ function parseSemanticMemory(point: unknown): ISemanticChatItem | null {
   };
 }
 
-async function querySemanticPoints(
-  qdrantClient: unknown,
+/**
+ * One pass: candidates whose cosine reaches the threshold, in fused (RRF) order, one per message
+ * text, at most `limit`. Ties keep the newer message.
+ */
+export function selectChatPass(
   channelID: string,
-  embedding: number[],
-  limit: number,
-  minScore: number,
-): Promise<unknown[]> {
-  const filter = {
-    must: [
-      {
-        key: "channel_id",
-        match: { value: channelID },
-      },
-    ],
-  };
-
-  const clientAny = qdrantClient as {
-    query?: (
-      collection: string,
-      params: Record<string, unknown>,
-    ) => Promise<unknown>;
-    search?: (
-      collection: string,
-      params: Record<string, unknown>,
-    ) => Promise<unknown>;
-    queryPoints?: (
-      collection: string,
-      params: Record<string, unknown>,
-    ) => Promise<unknown>;
-  };
-
-  if (typeof clientAny.query === "function") {
-    const rawResults = await clientAny.query(COLLECTION_NAME, {
-      query: embedding,
-      limit: limit * 3,
-      with_payload: true,
-      filter,
-      score_threshold: minScore,
-    });
-    return normalizeQdrantPoints(rawResults);
-  }
-
-  if (typeof clientAny.search === "function") {
-    const rawResults = await clientAny.search(COLLECTION_NAME, {
-      vector: embedding,
-      limit: limit * 3,
-      with_payload: true,
-      filter,
-      score_threshold: minScore,
-    });
-    return normalizeQdrantPoints(rawResults);
-  }
-
-  if (typeof clientAny.queryPoints === "function") {
-    const rawResults = await clientAny.queryPoints(COLLECTION_NAME, {
-      query: embedding,
-      limit: limit * 3,
-      with_payload: true,
-      filter,
-      score_threshold: minScore,
-    });
-    return normalizeQdrantPoints(rawResults);
-  }
-
-  throw new Error("Qdrant client does not support query/search");
-}
-
-function dedupeAndSort(
-  channelID: string,
-  points: unknown[],
+  candidates: IHybridCandidate[],
   threshold: number,
   limit: number,
-): ISemanticChatItem[] {
-  const parsed = points
+): { raw: number; items: ISemanticChatItem[] } {
+  const parsed = candidates
+    .filter((candidate) => candidate.cosine >= threshold)
     .map(parseSemanticMemory)
-    .filter((item): item is ISemanticChatItem => {
-      if (!item) return false;
-      if (item.channel_id !== channelID) return false;
-      return item.score >= threshold;
-    });
+    .filter((item): item is ISemanticChatItem => item !== null && item.channel_id === channelID)
+    .sort((a, b) =>
+      (b.fused_score ?? 0) - (a.fused_score ?? 0) ||
+      b.score - a.score ||
+      b.timestamp - a.timestamp);
 
   const uniqueByMessage = new Map<string, ISemanticChatItem>();
   for (const item of parsed) {
@@ -180,14 +102,7 @@ function dedupeAndSort(
     }
   }
 
-  return Array.from(uniqueByMessage.values())
-    .sort((a, b) => {
-      if (b.score === a.score) {
-        return b.timestamp - a.timestamp;
-      }
-      return b.score - a.score;
-    })
-    .slice(0, limit);
+  return { raw: parsed.length, items: Array.from(uniqueByMessage.values()).slice(0, limit) };
 }
 
 export async function retrieveSemanticChatContext(
@@ -247,54 +162,46 @@ export async function retrieveSemanticChatContext(
     const fallbackMinScore =
       params.fallbackMinScore ?? DEFAULT_FALLBACK_MIN_SCORE;
     const passResults: ISemanticPassResult[] = [];
+    const channelFilter = {
+      must: [{ key: "channel_id", match: { value: params.channelID } }],
+    };
 
-    const firstPassPoints = await querySemanticPoints(
-      qdrantClient,
-      params.channelID,
-      embeddingResult.embedding,
-      params.limit,
-      primaryMinScore,
-    );
-    const firstPassItems = dedupeAndSort(
-      params.channelID,
-      firstPassPoints,
-      primaryMinScore,
-      params.limit,
-    );
+    // One request serves both passes: the meaning results above the fallback threshold include,
+    // in the same order, every result above the primary one.
+    const hybrid = await hybridSearch(qdrantClient, {
+      collection: COLLECTION_NAME,
+      embedding: embeddingResult.embedding,
+      text: queryText,
+      textFields: ["message"],
+      filter: channelFilter,
+      idfCorpus: channelFilter,
+      limit: params.limit * 3,
+      minScore: Math.min(primaryMinScore, fallbackMinScore),
+    });
+
+    const firstPass = selectChatPass(params.channelID, hybrid.candidates, primaryMinScore, params.limit);
     passResults.push({
       pass: "high",
       threshold: primaryMinScore,
-      rawMatches: firstPassPoints.length,
-      keptMatches: firstPassItems.length,
+      rawMatches: firstPass.raw,
+      keptMatches: firstPass.items.length,
     });
 
-    let items = firstPassItems;
+    let items = firstPass.items;
     let selectedPass: "high" | "fallback" | "none" =
-      firstPassItems.length > 0 ? "high" : "none";
+      firstPass.items.length > 0 ? "high" : "none";
 
     if (items.length === 0) {
-      const secondPassPoints = await querySemanticPoints(
-        qdrantClient,
-        params.channelID,
-        embeddingResult.embedding,
-        params.limit,
-        fallbackMinScore,
-      );
-      const secondPassItems = dedupeAndSort(
-        params.channelID,
-        secondPassPoints,
-        fallbackMinScore,
-        params.limit,
-      );
+      const secondPass = selectChatPass(params.channelID, hybrid.candidates, fallbackMinScore, params.limit);
       passResults.push({
         pass: "fallback",
         threshold: fallbackMinScore,
-        rawMatches: secondPassPoints.length,
-        keptMatches: secondPassItems.length,
+        rawMatches: secondPass.raw,
+        keptMatches: secondPass.items.length,
       });
 
-      if (secondPassItems.length > 0) {
-        items = secondPassItems;
+      if (secondPass.items.length > 0) {
+        items = secondPass.items;
         selectedPass = "fallback";
       }
     }
@@ -320,6 +227,7 @@ export async function retrieveSemanticChatContext(
         channel_id: params.channelID,
         requestedLimit: params.limit,
         retrieved: items.length,
+        keywordMatches: items.filter((item) => item.keyword_match).length,
         selectedPass,
         passResults,
       },

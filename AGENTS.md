@@ -334,7 +334,7 @@ Root rules in this file always take precedence. Project-specific files add detai
 
 ## Cron Workers Architecture (Important)
 
-`dimabot/src/workers/cron.index.ts` is the single Node supervisor in `dima-cron`. Its `WORKERS` registry contains 27 TypeScript worker definitions; enabled workers run as child processes outside the Twitch message loop. A failed child is restarted independently.
+`dimabot/src/workers/cron.index.ts` is the single Node supervisor in `dima-cron`. Its `WORKERS` registry contains 28 TypeScript worker definitions; enabled workers run as child processes outside the Twitch message loop. A failed child is restarted independently.
 
 Redeploying `cron` replaces the container and restarts its entire process tree once. A release does not replace unrelated Compose services; worker PIDs do not survive a cron replacement.
 

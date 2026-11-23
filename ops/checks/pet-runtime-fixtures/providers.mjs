@@ -18,12 +18,20 @@ globalThis.fetch = async (input, options) => {
   if (url.hostname === 'lfm2.5-embeddings' || url.hostname === 'pet-embeddings.test') {
     return Response.json({ data: [{ index: 0, object: 'embedding', embedding: [1, 0, 0] }], model: 'lfm2.5-embedding-350m' });
   }
-  if (url.hostname === 'qdrant.test' && /\/points\/(query|search)$/.test(url.pathname)) {
+  if (url.hostname === 'qdrant.test' && /\/points\/(query|search|query\/batch)$/.test(url.pathname)) {
     const cache = await redis();
     const body = JSON.parse(String(options?.body ?? (input instanceof Request ? await input.clone().text() : '{}')));
-    await cache.rPush('pet:test:context-queries', JSON.stringify({ path: url.pathname, body }));
     const key = url.pathname.includes('twitch_channel_memories') ? 'pet:test:memory-points' : 'pet:test:chat-points';
     const points = JSON.parse(await cache.get(key) || '[]');
+    if (url.pathname.endsWith('/query/batch')) {
+      // Combined search: every subquery (meaning, BM25, re-scored BM25 prefetches) is recorded for the channel-scope assertion.
+      for (const search of body.searches || []) {
+        await cache.rPush('pet:test:context-queries', JSON.stringify({ path: url.pathname, body: search }));
+        for (const prefetch of search.prefetch || []) await cache.rPush('pet:test:context-queries', JSON.stringify({ path: url.pathname, body: prefetch }));
+      }
+      return Response.json({ status: 'ok', time: 0, result: (body.searches || []).map(() => ({ points })) });
+    }
+    await cache.rPush('pet:test:context-queries', JSON.stringify({ path: url.pathname, body }));
     return Response.json({ status: 'ok', time: 0, result: url.pathname.endsWith('/query') ? { points } : points });
   }
   if (url.hostname === 'api.polar.sh' && url.pathname.replace(/\/$/, '') === '/v1/events/ingest') {

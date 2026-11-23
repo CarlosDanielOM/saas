@@ -1,9 +1,11 @@
+import type { QdrantClient, Schemas } from '@qdrant/qdrant-js';
 import { getQdrantConnection } from '../../../databases/qdrant.database.js';
 import { error } from '../../../logger.js';
+import { CHAT_LOGS_COLLECTION } from './chat_log_point.qdrant.js';
 
-const COLLECTION_NAME = 'twitch_chat_logs';
 const MAX_FETCH_LIMIT = 1440;
-const MAX_SCROLL_ITERATIONS = 12;
+/** At most this many time slices (and scroll requests) when the window holds more than `limit` messages. */
+const MAX_SLICES = 12;
 
 export interface IChatWindowParams {
     channelID: string;
@@ -25,12 +27,11 @@ export interface IChatWindowResult {
     error: boolean;
     message?: string;
     items: IChatWindowItem[];
+    /** Messages stored in the window, which can exceed `items.length`. */
+    total?: number;
 }
 
-interface IScrollResult {
-    points: unknown[];
-    nextOffset: unknown;
-}
+type WindowClient = Pick<QdrantClient, 'count' | 'scroll'>;
 
 function normalizeTimestamp(value: unknown): number {
     const parsed = Number(value);
@@ -60,29 +61,75 @@ function parsePoint(point: unknown): IChatWindowItem | null {
     };
 }
 
-function normalizeScrollResult(raw: unknown): IScrollResult {
-    if (!raw) {
-        return { points: [], nextOffset: null };
-    }
-
-    const direct = raw as { points?: unknown[]; next_page_offset?: unknown };
-    if (Array.isArray(direct.points)) {
-        return { points: direct.points, nextOffset: direct.next_page_offset ?? null };
-    }
-
-    const nested = raw as { result?: { points?: unknown[]; next_page_offset?: unknown } | unknown[] };
-    if (nested.result && !Array.isArray(nested.result) && Array.isArray(nested.result.points)) {
-        return { points: nested.result.points, nextOffset: nested.result.next_page_offset ?? null };
-    }
-
-    if (Array.isArray(nested.result)) {
-        return { points: nested.result, nextOffset: null };
-    }
-
-    return { points: [], nextOffset: null };
+function windowFilter(channelID: string, range: Schemas['Range']): Schemas['Filter'] {
+    return {
+        must: [
+            { key: 'channel_id', match: { value: channelID } },
+            { key: 'timestamp', range }
+        ]
+    };
 }
 
-export async function retrieveChannelChatWindow(params: IChatWindowParams): Promise<IChatWindowResult> {
+/** Messages in a range by timestamp (oldest first unless `newest`); `order_by` returns at most `limit`, with no further pages. */
+async function scrollOrdered(client: WindowClient, channelID: string, range: Schemas['Range'], limit: number, newest = false): Promise<unknown[]> {
+    if (limit <= 0) return [];
+    const result = await client.scroll(CHAT_LOGS_COLLECTION, {
+        filter: windowFilter(channelID, range),
+        order_by: { key: 'timestamp', direction: newest ? 'desc' : 'asc' },
+        limit,
+        with_payload: true,
+        with_vector: false
+    });
+    return result.points ?? [];
+}
+
+export interface IWindowSlice { gte: number; lt?: number; lte?: number }
+
+/** Splits [from, to] (whole seconds, inclusive) into up to MAX_SLICES equal time slices. Exported for tests. */
+export function planWindowSlices(fromUnix: number, toUnix: number, limit: number): IWindowSlice[] {
+    const span = toUnix - fromUnix + 1;
+    const count = Math.max(1, Math.min(MAX_SLICES, limit, span));
+    const slices: IWindowSlice[] = [];
+    for (let index = 0; index < count; index++) {
+        const gte = fromUnix + Math.floor((span * index) / count);
+        const end = fromUnix + Math.floor((span * (index + 1)) / count);
+        slices.push(index === count - 1 ? { gte, lte: toUnix } : { gte, lt: end });
+    }
+    return slices;
+}
+
+/**
+ * Shares `limit` across slices holding `counts` messages: equal shares, and what a quiet slice
+ * cannot use goes to the busier ones, so the total is min(limit, all messages). Exported for tests.
+ */
+export function allocateSliceQuotas(counts: number[], limit: number): number[] {
+    const quotas = counts.map(() => 0);
+    let remaining = Math.max(0, limit);
+    let open = counts.map((_, index) => index).filter((index) => counts[index] > 0);
+    while (remaining > 0 && open.length > 0) {
+        const share = Math.max(1, Math.floor(remaining / open.length));
+        for (const index of open) {
+            const give = Math.min(share, counts[index] - quotas[index], remaining);
+            quotas[index] += give;
+            remaining -= give;
+            if (remaining === 0) break;
+        }
+        open = open.filter((index) => quotas[index] < counts[index]);
+    }
+    return quotas;
+}
+
+/**
+ * Chat messages of one channel between two Unix-second timestamps, oldest first.
+ *
+ * The only caller summarizes a whole finished stream (`stream_summary_context.ts` samples the
+ * beginning, middle and end of what it gets). So when the window holds more than `limit`
+ * messages, they are spread over the window: equal time slices, each contributing its oldest
+ * messages (the last slice its newest, so the stream's end is included; busier slices take the
+ * share quiet ones cannot use), rather than only the oldest or only the newest messages of the
+ * stream. Exactly min(limit, stored) messages come back.
+ */
+export async function retrieveChannelChatWindow(params: IChatWindowParams, client?: WindowClient): Promise<IChatWindowResult> {
     try {
         const channelID = String(params.channelID || '').trim();
         const fromUnix = normalizeTimestamp(params.fromUnix);
@@ -97,59 +144,27 @@ export async function retrieveChannelChatWindow(params: IChatWindowParams): Prom
             };
         }
 
-        const qdrant = await getQdrantConnection('retrieveChannelChatWindow');
-        const filter = {
-            must: [
-                { key: 'channel_id', match: { value: channelID } },
-                {
-                    key: 'timestamp',
-                    range: {
-                        gte: fromUnix,
-                        lte: toUnix
-                    }
-                }
-            ]
-        };
+        const qdrant = client ?? await getQdrantConnection('retrieveChannelChatWindow');
+        const { count: total } = await qdrant.count(CHAT_LOGS_COLLECTION, {
+            filter: windowFilter(channelID, { gte: fromUnix, lte: toUnix }),
+            exact: true
+        });
 
-        const points: unknown[] = [];
-        let offset: unknown = null;
-        let iterations = 0;
-
-        while (points.length < limit && iterations < MAX_SCROLL_ITERATIONS) {
-            iterations += 1;
-            const chunkSize = Math.min(120, limit - points.length);
-            const scrollParams: Record<string, unknown> = {
-                filter,
-                with_payload: true,
-                with_vector: false,
-                limit: chunkSize
-            };
-
-            if (offset !== null && offset !== undefined) {
-                scrollParams.offset = offset;
-            }
-
-            let raw: unknown;
-            const clientAny = qdrant as unknown as {
-                scroll?: (collection: string, params: Record<string, unknown>) => Promise<unknown>;
-                scrollPoints?: (collection: string, params: Record<string, unknown>) => Promise<unknown>;
-            };
-
-            if (typeof clientAny.scroll === 'function') {
-                raw = await clientAny.scroll(COLLECTION_NAME, scrollParams);
-            } else if (typeof clientAny.scrollPoints === 'function') {
-                raw = await clientAny.scrollPoints(COLLECTION_NAME, scrollParams);
-            } else {
-                break;
-            }
-
-            const normalized = normalizeScrollResult(raw);
-            points.push(...normalized.points);
-
-            if (!normalized.nextOffset) {
-                break;
-            }
-            offset = normalized.nextOffset;
+        let points: unknown[];
+        if (total === 0) {
+            points = [];
+        } else if (total <= limit) {
+            points = await scrollOrdered(qdrant, channelID, { gte: fromUnix, lte: toUnix }, limit);
+        } else {
+            const slices = planWindowSlices(fromUnix, toUnix, limit);
+            const counts = await Promise.all(slices.map(async (range) => (await qdrant.count(CHAT_LOGS_COLLECTION, {
+                filter: windowFilter(channelID, range),
+                exact: true
+            })).count));
+            const quotas = allocateSliceQuotas(counts, limit);
+            // The last slice takes its newest messages, so the end of the stream is always included.
+            points = (await Promise.all(slices.map((range, index) =>
+                scrollOrdered(qdrant, channelID, range, quotas[index], index === slices.length - 1)))).flat();
         }
 
         const items = points
@@ -161,7 +176,8 @@ export async function retrieveChannelChatWindow(params: IChatWindowParams): Prom
 
         return {
             error: false,
-            items
+            items,
+            total
         };
     } catch (err) {
         await error({

@@ -83,13 +83,13 @@ test('helper imports never read dotenv files or launch processes', () => {
     assert.deepEqual(importCalls, [0, 0]);
 });
 
-test('registry holds all 26 workers, with the seven former Rust workers back in their original places', async () => {
+test('registry holds all 28 workers, with the seven former Rust workers back in their original places', async () => {
     assert.deepEqual(WORKERS.map(worker => worker.name), [
         'dashboard-activity', 'raid-analytics', 'stream-activity', 'goals', 'duel', 'widgets', 'credit-gifts',
         'semantic-moderation', 'roulette-actions', 'roulette-completion', 'follow-defense-baseline', 'raid-sessions',
         'follow-defense-actions', 'follow-defense', 'follow-ledger', 'stream-analytics', 'domain-events',
-        'eventsub-reconciliation', 'free-credit-reset', 'ai-usage-receipts', 'ai-usage-backfill', 'stream-memory',
-        'temporary-roles', 'timer', 'activation-reminder', 'vod-clip-recommender',
+        'eventsub-reconciliation', 'free-credit-reset', 'ai-usage-receipts', 'ai-usage-backfill', 'tts-usage', 'stream-memory',
+        'temporary-roles', 'timer', 'activation-reminder', 'vod-clip-recommender', 'chat-log-retention',
     ]);
     // Every registered entry exists on disk and compiles to the registered dist path.
     for (const worker of WORKERS) {
@@ -101,7 +101,7 @@ test('registry holds all 26 workers, with the seven former Rust workers back in 
     const f = fixture({}, WORKERS, { EVENTSUB_RECONCILIATION_ENABLED: 'false' });
     const supervisor = new WorkerSupervisor(f.config, f.definitions, f.dependencies);
     supervisor.start(); supervisor.start();
-    assert.equal(f.launches.length, 25);
+    assert.equal(f.launches.length, 27);
     assert(!f.launches.some(launch => launch.options.env?.CRON_WORKER_NAME === 'eventsub-reconciliation'));
     // Nothing but Node entry files is ever launched: no binaries, no second supervisor.
     assert(f.launches.every(launch => launch.command === process.execPath && /\/workers\/[a-z_-]+\.worker\.js$/.test(launch.args[0])));
@@ -113,6 +113,7 @@ test('TS enabled rules disable only the exact false value', async () => {
     const gated = WORKERS.filter(worker => worker.enabledEnv);
     assert.deepEqual(gated.map(worker => worker.enabledEnv), [
         'EVENTSUB_RECONCILIATION_ENABLED', 'FREE_CREDIT_RESET_ENABLED', 'AI_USAGE_RECEIPTS_ENABLED', 'AI_USAGE_BACKFILL_ENABLED',
+        'CHAT_LOG_RETENTION_ENABLED',
     ]);
     for (const value of [undefined, 'true', 'False', '0', '', 'false ', 'false']) {
         const f = fixture({ once: true }, gated, Object.fromEntries(gated.map(worker => [worker.enabledEnv!, value])));

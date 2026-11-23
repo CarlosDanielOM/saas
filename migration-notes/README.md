@@ -5,6 +5,7 @@ This directory records historical Rust migrations and related library work. The 
 | Migration | Status | Canonical record | Technical reference |
 | --- | --- | --- | --- |
 | TypeScript workers returned | Current source | [typescript-workers-return.md](typescript-workers-return.md) | [Cron workflow](../ops/README.md#cron-workers) |
+| Qdrant 1.17 → 1.20 server move | Current source | [qdrant-1.20-move.md](qdrant-1.20-move.md) | [Vector database](../ops/README.md#vector-database-qdrant) |
 | Stream activity | Historical | [stream-activity.md](stream-activity.md) | [Projector](../dima-rust/STREAM_ACTIVITY.md) |
 | Raid analytics | Historical | [raid-change-driven.md](raid-change-driven.md) | [Original migration](raid-analytics.md) |
 | Follow-defense baseline | Historical | [follow-defense-baseline.md](follow-defense-baseline.md) | |

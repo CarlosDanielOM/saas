@@ -1,5 +1,7 @@
 # Qdrant utility folder port
 
+**Historical (2026-11-23):** the TypeScript sources described here changed with the move to Qdrant 1.20 (UUID chat point IDs, combined keyword + meaning search, the stream summary now uses `retrieveChannelChatWindow`, the deprecated direct writer is gone); see [qdrant-1.20-move.md](qdrant-1.20-move.md). The rest of this note describes the 2026-10-23 state.
+
 **Status as of 2026-10-23: final source-backed library validation passed.** This is a library-first port of `dimabot/src/utils/qdrant/`. TypeScript remains the active runtime; no TypeScript caller has been adopted by Rust and no rollout is in scope. The Qdrant Cargo feature and native client remain opt-in foundations; verification does not imply runtime adoption.
 
 ## Scope and source-to-Rust coverage

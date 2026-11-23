@@ -2,12 +2,18 @@ import { generateEmbedding } from '../../../ai/lfm2_embeddings/index.js';
 import { getQdrantConnection } from '../../../databases/qdrant.database.js';
 import { debug, error } from '../../../logger.js';
 import { isPassiveMemoryRelevant, PASSIVE_CANDIDATE_SCORE } from '../../../ai/memory/memory_relevance.js';
+import { hybridSearch, type IHybridCandidate, type QdrantFilter } from '../hybrid_search.qdrant.js';
 
 const COLLECTION_NAME = 'twitch_channel_memories';
 const EXPLICIT_MIN_SCORE = 0.55;
 
 export interface IRetrievedMemoryItem {
+    /** Cosine score of the meaning search; thresholds and callers use it. */
     score: number;
+    /** Reciprocal Rank Fusion of meaning and keyword ranks; ordering only. */
+    fused_score: number;
+    /** The memory's summary or content matched the question's words (BM25). */
+    keyword_match: boolean;
     qdrant_point_id: string;
     memory_id: string;
     channel_id: string;
@@ -38,57 +44,36 @@ export interface IRetrieveChannelMemoryContextResult {
     items: IRetrievedMemoryItem[];
 }
 
-interface IQdrantPoint {
-    id?: string | number;
-    score?: number;
-    distance?: number;
-    payload?: {
-        content?: string;
-        channel_id?: string;
-        memory_id?: string;
-        memory_type?: string;
-        status?: string;
-        risk?: string;
-        confidence?: number;
-        subject_scope?: string;
-        subject_username?: string;
-        subject_user_id?: string;
-        summary?: string;
-        updated_at?: number;
-    };
+interface IMemoryPayload {
+    content?: string;
+    channel_id?: string;
+    memory_id?: string;
+    memory_type?: string;
+    status?: string;
+    risk?: string;
+    confidence?: number;
+    subject_scope?: string;
+    subject_username?: string;
+    subject_user_id?: string;
+    summary?: string;
+    updated_at?: number;
 }
 
-interface IQdrantQueryResponse {
-    points?: IQdrantPoint[];
-    result?: IQdrantPoint[];
-    hits?: IQdrantPoint[];
-}
-
-function normalizeQdrantPoints(raw: IQdrantQueryResponse | IQdrantPoint[] | null | undefined): IQdrantPoint[] {
-    if (!raw) return [];
-    if (Array.isArray(raw)) return raw;
-    if (Array.isArray(raw.points)) return raw.points;
-    if (Array.isArray(raw.result)) return raw.result;
-    if (Array.isArray(raw.hits)) return raw.hits;
-    return [];
-}
-
-function parsePoint(point: IQdrantPoint): IRetrievedMemoryItem | null {
-    const payload = point?.payload || {};
+function parseCandidate(candidate: IHybridCandidate): IRetrievedMemoryItem | null {
+    const payload = (candidate.payload || {}) as IMemoryPayload;
     const content = String(payload.content || '').trim();
     const channelId = String(payload.channel_id || '').trim();
-    const memoryId = String(payload.memory_id || point?.id || '').trim();
+    const memoryId = String(payload.memory_id || candidate.id || '').trim();
 
     if (!content || !channelId || !memoryId) {
         return null;
     }
 
-    const rawScore = point?.score ?? point?.distance;
-    const score = typeof rawScore === 'number' ? rawScore : 0;
-
     return {
-        score,
-        qdrant_point_id: String(point?.id ?? ''),
+        score: candidate.cosine,
+        fused_score: candidate.fusedScore,
+        keyword_match: candidate.keywordRank !== undefined,
+        qdrant_point_id: String(candidate.id ?? ''),
         memory_id: memoryId,
         channel_id: channelId,
         memory_type: String(payload.memory_type || 'channel_lore'),
@@ -104,64 +89,21 @@ function parsePoint(point: IQdrantPoint): IRetrievedMemoryItem | null {
     };
 }
 
-async function queryPoints(
-    qdrantClient: { query?: Function; search?: Function; queryPoints?: Function },
-    channelID: string,
-    embedding: number[],
-    limit: number,
-    minScore: number,
-    subjectScope: 'channel' | 'any'
-): Promise<IQdrantPoint[]> {
-    const filter = {
-        must: [
-            {
-                key: 'channel_id',
-                match: { value: channelID }
-            },
-            {
-                key: 'status',
-                match: { value: 'confirmed' }
-            }
-        ]
-    };
-    if (subjectScope === 'channel') {
-        filter.must.push({ key: 'subject_scope', match: { value: 'channel' } });
-    }
-
-    if (typeof qdrantClient.query === 'function') {
-        const rawResults = await qdrantClient.query(COLLECTION_NAME, {
-            query: embedding,
-            limit: limit * 8,
-            with_payload: true,
-            filter,
-            score_threshold: minScore
-        });
-        return normalizeQdrantPoints(rawResults as IQdrantQueryResponse);
-    }
-
-    if (typeof qdrantClient.search === 'function') {
-        const rawResults = await qdrantClient.search(COLLECTION_NAME, {
-            vector: embedding,
-            limit: limit * 8,
-            with_payload: true,
-            filter,
-            score_threshold: minScore
-        });
-        return normalizeQdrantPoints(rawResults as IQdrantQueryResponse);
-    }
-
-    if (typeof qdrantClient.queryPoints === 'function') {
-        const rawResults = await qdrantClient.queryPoints(COLLECTION_NAME, {
-            query: embedding,
-            limit: limit * 8,
-            with_payload: true,
-            filter,
-            score_threshold: minScore
-        });
-        return normalizeQdrantPoints(rawResults as IQdrantQueryResponse);
-    }
-
-    throw new Error('Qdrant client does not support query/search');
+/**
+ * Filters, gates and orders merged candidates. Explicit recall and a caller-supplied minimum use
+ * the cosine cut only; passive recall also applies `isPassiveMemoryRelevant`. Exported for tests.
+ */
+export function selectMemoryItems(
+    candidates: IHybridCandidate[],
+    params: { channelID: string; limit: number; minScore: number; passiveGate: boolean }
+): IRetrievedMemoryItem[] {
+    return candidates
+        .map(parseCandidate)
+        .filter((item): item is IRetrievedMemoryItem => item !== null)
+        .filter((item) => item.channel_id === params.channelID && item.status === 'confirmed' && item.score >= params.minScore)
+        .filter((item) => !params.passiveGate || isPassiveMemoryRelevant(item.score, item.keyword_match))
+        .sort((a, b) => b.fused_score - a.fused_score || b.score - a.score || b.updated_at - a.updated_at)
+        .slice(0, params.limit);
 }
 
 export async function retrieveChannelMemoryContext(
@@ -188,27 +130,40 @@ export async function retrieveChannelMemoryContext(
         const mode = params.mode || 'passive';
         const minScore = params.minScore ?? (mode === 'explicit' ? EXPLICIT_MIN_SCORE : PASSIVE_CANDIDATE_SCORE);
         const qdrantClient = await getQdrantConnection('retrieveChannelMemoryContext');
-        const rawPoints = await queryPoints(qdrantClient, params.channelID, embeddingResult.embedding, params.limit, minScore, params.subjectScope || 'channel');
+        const channelCondition = { key: 'channel_id', match: { value: params.channelID } };
+        const filter: QdrantFilter = {
+            must: [
+                channelCondition,
+                { key: 'status', match: { value: 'confirmed' } },
+                ...((params.subjectScope || 'channel') === 'channel'
+                    ? [{ key: 'subject_scope', match: { value: 'channel' } }]
+                    : [])
+            ]
+        };
+        const hybrid = await hybridSearch(qdrantClient, {
+            collection: COLLECTION_NAME,
+            embedding: embeddingResult.embedding,
+            text: params.query,
+            textFields: ['summary', 'content'],
+            filter,
+            idfCorpus: { must: [channelCondition] },
+            limit: params.limit * 8,
+            minScore
+        });
 
-        const items = rawPoints
-            .map(parsePoint)
-            .filter((item): item is IRetrievedMemoryItem => item !== null)
-            .filter((item) => item.channel_id === params.channelID && item.status === 'confirmed' && item.score >= minScore)
-            .filter((item) => mode === 'explicit' || params.minScore !== undefined ||
-                isPassiveMemoryRelevant(params.query, `${item.summary} ${item.subject_username || ''}`, item.score))
-            .sort((a, b) => {
-                if (b.score === a.score) {
-                    return b.updated_at - a.updated_at;
-                }
-                return b.score - a.score;
-            })
-            .slice(0, params.limit);
+        const items = selectMemoryItems(hybrid.candidates, {
+            channelID: params.channelID,
+            limit: params.limit,
+            minScore,
+            passiveGate: mode !== 'explicit' && params.minScore === undefined
+        });
 
         debug({
             message: 'Channel memory context retrieved',
             channelID: params.channelID,
             requestedLimit: params.limit,
             retrieved: items.length,
+            keywordMatches: items.filter((item) => item.keyword_match).length,
             minScore,
             mode
         }, { destination: 'cache' });
