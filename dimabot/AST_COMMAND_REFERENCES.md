@@ -15,4 +15,4 @@ Referenced and direct custom-command executions share a cache-backed cooldown. D
 
 The parser returns text plus pending `commandReferences`. Consumers must use `deliverAstMessage` (or explicitly drain the references after their own delivery) rather than discarding the queue. The raw chat sender also supports parser contexts and performs the same ordering. If an outer send fails, its references do not execute. Suppressing event chat suppresses returned messages but still runs authored actions.
 
-Relevant files: `src/utils/ast_parser/evaluator.ts`, `src/utils/ast_command_delivery.ts`, `src/handlers/commands.handler.ts`. Isolated functional checks: `ops/checks/ast-command-references.mjs` from the repository root, with `ops/checks/ast-timer-fixtures` and disposable Mongo/Dragonfly dependencies.
+Relevant files: `src/utils/ast_parser/evaluator.ts`, `src/utils/ast_command_delivery.ts`, `src/handlers/commands.handler.ts`. Isolated functional checks: `ops/checks/ast-command-references.mjs` from the repository root, with `ops/checks/ast-timer-fixtures` and disposable Mongo/Valkey dependencies.

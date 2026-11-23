@@ -1,6 +1,6 @@
 # Dima Analytics
 
-`dima-analytics` is the private service that stores and serves application observability and infrastructure resource data. The API server forwards the analytics UI's requests to it on the internal `databases` network. The service authenticates Twitch sessions against the shared Dragonfly session cache (and Twitch validation when needed), applies channel/service grants, and stores data in its dedicated PostgreSQL database.
+`dima-analytics` is the private service that stores and serves application observability and infrastructure resource data. The API server forwards the analytics UI's requests to it on the internal `databases` network. The service authenticates Twitch sessions against the shared Valkey session cache (and Twitch validation when needed), applies channel/service grants, and stores data in its dedicated PostgreSQL database.
 
 For streamer-facing analytics coverage and planned work, see the [tracking checklist](TRACKING_CHECKLIST.md). This service's metrics describe application and infrastructure health; they are separate from per-channel stream analytics.
 
@@ -14,7 +14,7 @@ The first-install script writes `dima-analytics/.env` with mode `0600`. It gener
 | --- | --- |
 | `DATABASE_URL` | Required PostgreSQL URL for the dedicated `observability` database. |
 | `OWNER_TWITCH_ID` | Required Twitch user ID with implicit owner access. |
-| `REDIS_URL` | Dragonfly URL used for sessions, identity cache, and telemetry buffer. Defaults to `redis://dragonfly:6379`. |
+| `REDIS_URL` | Valkey URL used for sessions, identity cache, and telemetry buffer. Set `redis://10.10.0.23:6379` explicitly for the direct production connection; `redis://dragonfly:6379` is only a fallback. Credentials in URLs must be percent-encoded. |
 | `MONGO_METRICS_URI` | Optional read-only MongoDB monitoring connection used by the resource collector. |
 | `QDRANT_URL` | Optional Qdrant metrics endpoint. |
 | `QDRANT_API_KEY` | Optional key for the Qdrant metrics endpoint. |
@@ -28,7 +28,7 @@ The API, bot, and cron processes aggregate bounded metric labels in memory and f
 
 Metrics are aggregated without sampling. Traces are sampled at 1%; spans lasting at least one second and error spans are also retained when not sampled and marked partial. Only warning, error, and fatal log records are sent, and their fields come from a fixed metadata allowlist. Telemetry excludes chat text, command arguments, HTTP bodies and query strings, database statements, headers, and credentials.
 
-The resource collector runs every 30 seconds. It records selected PostgreSQL, Dragonfly, Qdrant, and MongoDB resource statistics when configured, plus analytics process memory and bounded queue depth/age observations. Queue discovery uses incremental, limited Redis scans rather than `KEYS` or an unbounded scan. Collector failures are reported as `collector_up=0` for the affected dependency and through `collectorError` in resource responses; they do not stop the API. `/health` reports PostgreSQL readiness, Redis buffer readiness, and the last ingestion time.
+The resource collector runs every 30 seconds. It records selected PostgreSQL, Valkey (service id `dragonfly`), Qdrant, and MongoDB resource statistics when configured, plus analytics process memory and bounded queue depth/age observations. Queue discovery uses incremental, limited Redis scans rather than `KEYS` or an unbounded scan. Collector failures are reported as `collector_up=0` for the affected dependency and through `collectorError` in resource responses; they do not stop the API. `/health` reports PostgreSQL readiness, Redis buffer readiness, and the last ingestion time.
 
 ## Host and container stats
 
@@ -57,6 +57,6 @@ python3 ops/bootstrap_analytics.py verify /root/saas/dima-analytics /path/to/ana
 python3 ops/bootstrap_analytics.py install /path/to/analytics-receipt.json
 ```
 
-`verify` builds and exercises the candidate with disposable PostgreSQL and Dragonfly dependencies, then removes its containers and network. `install` accepts only that verified image and starts only the analytics service. It refuses a pre-existing analytics container or pre-existing analytics role/database on initial provisioning, saves credentials in `.env`, and verifies that `/root/databases/docker-compose.yaml` is unchanged. Inspect any interrupted provisioning before retrying; credentials and partially created accounts are not rotated automatically.
+`verify` builds and exercises the candidate with disposable PostgreSQL and Valkey dependencies, then removes its containers and network. `install` accepts only that verified image and starts only the analytics service. It refuses a pre-existing analytics container or pre-existing analytics role/database on initial provisioning, saves credentials in `.env`, and verifies that `/root/databases/docker-compose.yaml` is unchanged. Inspect any interrupted provisioning before retrying; credentials and partially created accounts are not rotated automatically.
 
-After the first install, use `scripts/saas-ops` target `analytics` for code releases. See [`../ops/README.md`](../ops/README.md) for the full delivery and verification sequence. Database/schema or Compose changes require their separately reviewed workflow.
+After the first install, use `scripts/saas-ops` target `analytics` for code releases. See [`../ops/README.md`](../ops/README.md) for the full delivery and verification sequence. Database/schema changes require their separately reviewed workflow; Compose and `.env` changes use the [configuration-change workflow](../ops/README.md#configuration-changes).

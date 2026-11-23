@@ -10,7 +10,7 @@
 - AI personality, memory, moderation, and other model-backed features using the providers configured for each feature
 - Text-to-speech and media services
 - Scheduled TypeScript workers supervised within the existing cron service
-- Dragonfly-compatible caching, MongoDB persistence, and S3-compatible media storage
+- Valkey caching, MongoDB persistence, and S3-compatible media storage
 
 The backend uses Node.js 24 in its Docker image. Twitch chat messages and other subscribed events enter through EventSub. Model and provider choices depend on the feature and its runtime configuration; the public docs assistant, for example, uses MiniMax.
 

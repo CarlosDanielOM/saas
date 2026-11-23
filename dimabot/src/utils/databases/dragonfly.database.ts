@@ -1,6 +1,7 @@
 import { startTelemetry, beginSpan, observe } from '../observability/telemetry.js';
 import { createClient } from "redis";
 import type { RedisClientType } from "redis";
+import { cacheConnectionOptions } from "./redis_connection.js";
 
 type DragonflyClient = RedisClientType;
 
@@ -25,27 +26,31 @@ function logDragonflyError(caller: string, error: unknown): void {
     errorLogTracker.set(key, { lastLoggedAt: now, suppressed: 0 });
 
     if (suppressedCount > 0) {
-        console.error(`Error connecting to DragonFlyDB from ${caller} (suppressed ${suppressedCount} similar errors in last ${ERROR_LOG_WINDOW_MS / 1000}s)`, errorObj);
+        console.error(`Error connecting to the cache server (Valkey) from ${caller} (suppressed ${suppressedCount} similar errors in last ${ERROR_LOG_WINDOW_MS / 1000}s)`, errorObj);
         return;
     }
 
-    console.error(`Error connecting to DragonFlyDB from ${caller}`, errorObj);
+    console.error(`Error connecting to the cache server (Valkey) from ${caller}`, errorObj);
 }
 
 export const getDragonflyClient = async (caller: string = 'unknown'): Promise<DragonflyClient> => {
     if (connectionPromise) return connectionPromise;
 
     const initConnection = async () => {
-        const client = createClient({
-            url: `redis://${process.env.DRAGONFLY_HOST}:${process.env.DRAGONFLY_PORT}`,
-        })
+        let client: ReturnType<typeof createClient>;
+        try {
+            client = createClient(cacheConnectionOptions());
+        } catch (error) {
+            logDragonflyError(caller, error); // settings error, e.g. DRAGONFLY_HOST missing
+            throw error;
+        }
 
         client.on('error', (error) => {
             logDragonflyError(caller, error);
         });
 
         client.on('connect', () => {
-            console.log(`Connected to DragonFlyDB from ${caller}`);
+            console.log(`Connected to the cache server (Valkey) from ${caller}`);
         });
 
         try {
@@ -81,7 +86,10 @@ export const getDragonflyClient = async (caller: string = 'unknown'): Promise<Dr
         
     }
 
-    connectionPromise = initConnection();
-
-    return connectionPromise;
+    const pending = initConnection();
+    connectionPromise = pending;
+    // A failure can settle before this assignment (settings errors throw before the first await): forget any
+    // failed attempt so the next call tries again instead of returning the cached rejection forever.
+    pending.catch(() => { if (connectionPromise === pending) connectionPromise = null; });
+    return pending;
 }

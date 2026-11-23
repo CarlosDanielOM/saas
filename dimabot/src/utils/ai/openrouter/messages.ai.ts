@@ -8,7 +8,7 @@ import { usageActorFromChatTags } from '../../ai_usage_event.js';
 import { constructChatSystemMessages } from '../prompts.ai.js';
 import { MODELS, TOKEN_LIMITS, selectChatModel } from '../constants.js';
 import { createFetchWithRetry } from '../fetch.utils.js';
-import { extractOpenRouterError, type ExtractedError } from './ai.js';
+import { extractOpenRouterError, LAST_RESPONSE_DEBUG_TTL_SECONDS, type ExtractedError } from './ai.js';
 import { error, debug } from '../../logger.js';
 import { randomUUID } from 'node:crypto';
 
@@ -364,12 +364,13 @@ export async function AiResponse(
 
         // Store last response for debugging
         if (channelID) {
+            // Debug copy only; it expires (see LAST_RESPONSE_DEBUG_TTL_SECONDS).
             await cacheClient.set(`${channelID}:chatbot:response:last`, JSON.stringify({
                 messageData,
                 usageData,
                 model: selectedModel,
                 timestamp: new Date().toISOString()
-            }));
+            }), { EX: LAST_RESPONSE_DEBUG_TTL_SECONDS });
         }
 
         // Track usage statistics

@@ -13,7 +13,60 @@ scripts/saas-ops plan piper
 
 No arguments prints help. `list` and `plan` do not change containers or files. Only the targets printed by `list` are accepted: `analytics`, `api`, `bot`, `cron`, `piper`, `embeddings`, `dimafx-server`, `dimadb`, `hoststats`, `site`, `admin`, `docs`. There is no `all`, wildcard, free-form container name, automatic Git pull, stack shutdown, or prune command.
 
-The script checks the container's Compose project, service, checkout, and configuration against the selected target. It talks only to the local Unix Docker socket, ignoring Docker/Compose environment overrides. It refuses configuration/environment drift rather than guessing which live configuration to replace. This workflow delivers code/assets; Compose, nginx, networking, credentials, and database migrations need a separately reviewed procedure.
+The script checks the container's Compose project, service, checkout, and configuration against the selected target. It talks only to the local Unix Docker socket, ignoring Docker/Compose environment overrides. It refuses configuration/environment drift rather than guessing which live configuration to replace. Code and asset releases use the workflow below. Container Compose and environment changes use the configuration-change workflow; nginx, networking, and database migrations need separately reviewed procedures.
+
+## Configuration changes
+
+For container targets (`analytics`, `api`, `bot`, `cron`, `piper`, `embeddings`, `dimafx-server`, `dimadb`, `hoststats`), begin before editing Compose or `.env` files:
+
+```bash
+scripts/saas-ops config-begin TARGET
+# Edit the configuration, then use the printed run ID:
+scripts/saas-ops config-plan TARGET-<run-id>
+scripts/saas-ops config-apply TARGET-<run-id> --check <read-only-script>
+scripts/saas-ops status TARGET-<run-id>
+```
+
+`config-begin` records the running configuration without changing it. The restore point must reproduce the running container: its environment values, networks and bind mounts are compared privately, and only the names of mismatching parts are printed. If files were already edited, it needs a verified saved configuration from an earlier build, deploy, or config run; otherwise revert the edit, begin, and edit again. `config-plan` changes nothing. It shows environment names and whether each was added, removed, or changed, never their values. It shows network names and old and new values of scalar fields that do not hold credentials (memory, CPU, restart, user, capabilities), marks every other field, including volumes, as changed without values, and lists `image`, `build`, and `pull_policy` changes as not applied. It refuses a change that Compose's configuration hash does not cover (later builds could not record it), a changed `container_name`, and a change of only `image`, `build` or `pull_policy` (that is a code release). It also lists changed services in the same Compose project; each needs its own run. Re-plan after further edits.
+
+`config-apply` runs only from `/root/saas`. It refuses a changed baseline container or files changed since the plan, and validates both release files before touching anything. It saves the running image for rollback and recreates only the target with that exact image, without a build, dependencies, or pull, and labels the new configuration hash and the run ID. Like `deploy`, it passes `--remove-orphans=false`, so the project's other services stay even if `COMPOSE_REMOVE_ORPHANS` is set in its `.env`. It checks readiness and optionally pipes a read-only check into the container. On failure it restores the previous configuration with the same image; status is `config-restored`, or `rollback-failed` if restoration fails. The files still contain the new values: revert or fix them and begin a new run. `rollback RUN` restores the previous configuration while the target's container is still this run's: after an apply (also when that container has stopped or is crash-looping), after an interrupted apply, or after a failed restore. It refuses when the container is missing or belongs to a newer release. Revert the files too, or later builds refuse the drift. A code deploy built before the configuration change must be rebuilt afterward. Saved configurations and receipts are private and may contain credentials; never publish or paste them.
+
+## Cache server (Valkey)
+
+Production Valkey 9.2.0 runs at `10.10.0.23:6379` on private network `10.10.0.0/24`. DimaServer is `10.10.0.10` on `enp7s0`; the Valkey firewall permits port 6379 only from `10.10.0.10` and `10.10.0.11`. The `databases` and `web-proxy` Docker bridges are not internal; containers reach Valkey through host NAT as `10.10.0.10`.
+
+The `default` user currently has no password and is denied `flushall`, `flushdb`, `shutdown`, `monitor`, `debug`, `replicaof`, `slaveof`, `failover`, `acl`, and `module`. A separate admin user is not for apps. Valkey has 5 GB maxmemory and `volatile-lru`: only keys with a TTL can be evicted, so new cache keys need a TTL. Dragonfly used `--cache_mode=true` and could evict any key. Persistence is AOF every second plus RDB snapshots. There are 16 numbered databases; apps use database 0. Before cutover Dragonfly 1.40.2 had 114,533 db0 keys (110,064 with TTL), used 57 MiB and had evicted none on 2026-11-23.
+
+The interim cutover stops all five clients, snapshots and loads their data, and places `valkey-forward` from `/root/databases/valkey-forward` on `databases` with the Docker alias `dragonfly`. It forwards to Valkey, so apps keep `DRAGONFLY_HOST=dragonfly` for now. The operator HAProxy `database-private-access` at `/root/databases/private-access` uses `dragonfly:6379` and re-resolves Docker DNS every 10 seconds, so it follows the forwarder.
+
+For direct connections, begin all five runs before editing shared files. Plan and apply each one at a time:
+
+```bash
+cd /root/saas
+scripts/saas-ops config-begin cron
+# Repeat for api, bot, analytics and dimadb; note each run ID.
+# Set DRAGONFLY_HOST=10.10.0.23 and DRAGONFLY_PORT=6379 in dimabot/.env.
+# Set REDIS_URL=redis://10.10.0.23:6379 in dima-analytics/.env.
+# Create or update dimadb/.env (keep any existing variables) with DIMADB_REDIS_DRAGONFLY=redis://10.10.0.23:6379; chmod 600 dimadb/.env.
+# Recommended in the same edit: blank DRAGONFLY_PASSWORD in dimabot/.env if it is set (Valkey has no password yet).
+scripts/saas-ops config-plan cron-<run-id>
+scripts/saas-ops config-apply cron-<run-id> --check ops/checks/cache-valkey.mjs
+# Plan and apply api, bot, analytics and dimadb with their own run IDs and the same check.
+```
+
+The plan should show `DRAGONFLY_HOST` changed for cron, api and bot, and `REDIS_URL` or `DIMADB_REDIS_DRAGONFLY` for the other targets. The read-only check uses each service's settings, sends PING, INFO server and CLIENT INFO, prints only the host, port, ACL user and server version, and requires Valkey and the expected user (`DRAGONFLY_USERNAME`, the URL's user, or `default`). Confirm that it prints `10.10.0.23`. It fails on a dimabot image that predates credential support while `DRAGONFLY_USERNAME` is set (with only a password set it notes that such an image ignores it, as the app does), and scrubs credentials from error messages. It also works with `verify ... --dependency redis`. On failure apply restores the service automatically; `rollback RUN` restores an already applied run. After all five connect directly, separately review repointing `database-private-access` to `10.10.0.23:6379`, confirm no connections still use `valkey-forward`, and retire the forwarder and Dragonfly container in a separately reviewed step. Keep the forwarder until the switch runs no longer need `rollback`: rolling one back restores `DRAGONFLY_HOST=dragonfly`, which only works through the forwarder. After it is gone, undo a switch with a new configuration change instead.
+
+Dimabot's shared `cacheConnectionOptions()` in `src/utils/databases/redis_connection.ts` supplies the main client, duplicates, telemetry and wakeups. It requires a host, defaults the port to 6379, keeps credentials out of URLs, and sends no AUTH when username and password are empty. A password without a username sends `AUTH default <password>`. While `default` has no password a leftover password is harmless, but becomes wrong when one is set. Set username and password together. Analytics and dimadb accept percent-encoded URL credentials (`redis://user:pass@host:6379`); `redis://:pass@host` also uses `default`. The analytics first-install bootstrap builds `REDIS_URL` from the API's `DRAGONFLY_*` settings including credentials.
+
+To add a password later, first deploy the credential-aware api, bot, cron, analytics and dimadb images (this branch), then create an app ACL user while `default` still has no password. Begin all five configuration runs, set `DRAGONFLY_USERNAME` and `DRAGONFLY_PASSWORD` together in dimabot's `.env`, and set percent-encoded `redis://user:pass@10.10.0.23:6379` URLs in the analytics and dimadb `.env` files. Plan and apply each with the Valkey check; only then give `default` a password or disable it. Rolling back one of these runs afterwards restores access through `default`, so re-enable it first or make a new configuration change instead.
+
+For read-only diagnostics, `docker exec dragonfly redis-cli` no longer reaches live data and the host has no redis-cli. Use the locally pinned image and commands such as `GET`, `HGETALL`, `SCAN`, `TTL`, or `INFO`; never write:
+
+```bash
+docker run --rm --pull=never --network host --entrypoint valkey-cli valkey/valkey:9.2.0@sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056 -h 10.10.0.23 INFO
+```
+
+Application debug logs in Valkey use `logger:<platform>:<channelId>:<level>:<logId>` with a seven-day TTL.
 
 ## Edge proxy (NPM) notes
 
@@ -28,7 +81,7 @@ The script checks the container's Compose project, service, checkout, and config
 
 `dima-analytics` has a separate first-install procedure because it needs a dedicated PostgreSQL database/role and a read-only MongoDB monitoring account. Do not use `saas-ops deploy analytics` until the service has been installed once.
 
-First, verify the project against disposable PostgreSQL and Dragonfly containers. The bootstrap builds the source and runs integration checks using only those disposable dependencies; verification does not read from or write to production services or data. It removes its temporary containers/network and records a private receipt:
+First, verify the project against disposable PostgreSQL and Valkey containers. The bootstrap builds the source and runs integration checks using only those disposable dependencies; verification does not read from or write to production services or data. It removes its temporary containers/network and records a private receipt:
 
 ```bash
 python3 ops/bootstrap_analytics.py verify /root/saas/dima-analytics /path/to/analytics-receipt.json
@@ -53,7 +106,7 @@ scripts/saas-ops deploy analytics-<run-id>
 scripts/saas-ops cleanup analytics-<run-id>
 ```
 
-The helper deploys the exact verified image and manages only the `analytics` service. Database/schema and Compose configuration changes remain separately reviewed operations.
+The helper deploys the exact verified image and manages only the `analytics` service. Database/schema changes remain separately reviewed operations; use the configuration-change workflow for Compose and environment changes.
 
 ## Host stats sidecar
 
@@ -85,7 +138,7 @@ scripts/saas-ops deploy cron-<run-id>
 scripts/saas-ops cleanup cron-<run-id>
 ```
 
-The check runs the real supervisor and seven returned workers against disposable MongoDB and Dragonfly. Add checks for the actual change. Fully verify each new or changed worker; retest existing workers when their code, relevant dependencies, or shared runtime behavior can affect them. A shared image alone does not establish impact. After deployment check startup and health for all workers, and perform scoped production checks. Historical release evidence is in [migration notes](../migration-notes/README.md).
+The check runs the real supervisor and seven returned workers against disposable MongoDB and Valkey. Add checks for the actual change. Fully verify each new or changed worker; retest existing workers when their code, relevant dependencies, or shared runtime behavior can affect them. A shared image alone does not establish impact. After deployment check startup and health for all workers, and perform scoped production checks. Historical release evidence is in [migration notes](../migration-notes/README.md).
 
 ```bash
 scripts/saas-ops build piper
@@ -115,7 +168,7 @@ scripts/saas-ops verify api-<run-id> \
   --check /path/to/api-behavior.mjs
 ```
 
-`--test-env` accepts a JSON object of uppercase environment names and string values. Use dummy credentials and URLs such as `mongodb://mongo:27017/saas_ops_test` and `redis://redis:6379`, with the variable names required by the service's source. No production `.env` is loaded. The three allowlisted dependency images—PostgreSQL, MongoDB, and Dragonfly—must already be present locally; each runs in disposable storage on a new internal network with `postgres`, `mongo`, or `redis` aliases. They are not attached to production networks. API/bot/worker tests may also need provider mocks or test-mode initialization; prepare those as part of the feature task. The tool fails verification instead of falling back to production dependencies. It does not supply a complete fixture environment for every backend feature.
+`--test-env` accepts a JSON object of uppercase environment names and string values. Use dummy credentials and URLs such as `mongodb://mongo:27017/saas_ops_test` and `redis://redis:6379`, with the variable names required by the service's source. No production `.env` is loaded. The three allowlisted dependency images—PostgreSQL, MongoDB, and Valkey—must already be present locally; each runs in disposable storage on a new internal network with `postgres`, `mongo`, or `redis` aliases. They are not attached to production networks. The Redis dependency is pinned to `valkey/valkey:9.2.0@sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056`, with `--maxmemory 768mb --maxmemory-policy volatile-lru` and no persistence; the analytics bootstrap uses 384mb. The tool never pulls it. If absent, pull it once on the host with `docker pull valkey/valkey:9.2.0@sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056` (already pulled on 2026-11-23). API/bot/worker tests may also need provider mocks or test-mode initialization; prepare those as part of the feature task. The tool fails verification instead of falling back to production dependencies. It does not supply a complete fixture environment for every backend feature.
 
 `deploy` requires a passed verification receipt, cleaned-up tests, an unchanged candidate, unchanged production configuration, and the same baseline production container. It preserves the previous image, then uses a single-service Compose configuration with the **exact tested image ID**, `--no-build`, `--no-deps`, and `--pull never`. It never rebuilds the candidate during deployment. Startup/readiness failure triggers a targeted rollback. Perform any additional feature-specific, non-destructive production checks required by the task; an HTTP readiness check cannot establish all external integrations.
 
@@ -153,7 +206,7 @@ After every successful deploy the helper trims older runs of that same target: t
 
 The same window applies to the served folder of `site`, `admin` and `docs`. Publishing never deletes old content-hashed build files (`chunk-ABCD1234.js`), so open browser tabs keep working; after each deploy the helper removes the top-level hashed files that none of the newest 10 releases use and that were not written since the oldest of them. Other files and subfolders are never removed, and nothing is removed until 10 releases with stored file lists exist. A tab still open on an older release reloads to recover. `scripts/saas-ops prune TARGET` applies the window immediately; it requires the live folder to match the current release and keeps that release's rollback working.
 
-Operations take an exclusive per-checkout lock. SIGINT/SIGTERM invoke normal cleanup/rollback paths. A host crash or SIGKILL can interrupt those paths: use `status RUN` and `cleanup RUN` for leftover tests. A receipt stuck in `deploying`, `rolling-back`, or `rollback-failed` needs inspection of that exact target and saved artifacts; do not bypass its state checks by editing the receipt or running a stack-wide command.
+Operations take an exclusive per-checkout lock. SIGINT/SIGTERM invoke normal cleanup/rollback paths. A host crash or SIGKILL can interrupt those paths: use `status RUN` and `cleanup RUN` for leftover tests. A receipt stuck in `deploying`, `rolling-back`, or `rollback-failed` needs inspection of that exact target and saved artifacts (for a configuration run stuck in `config-applying`, `config-failed` or `rollback-failed`, `rollback RUN` retries the restore once the container is confirmed to be that run's); do not bypass its state checks by editing the receipt or running a stack-wide command.
 
 These scripts prevent common targeting and lifecycle mistakes. They are not a security boundary against an agent with root access or a substitute for meaningful tests.
 
@@ -163,9 +216,10 @@ These scripts prevent common targeting and lifecycle mistakes. They are not a se
 python3 -m py_compile ops/saas_ops.py
 python3 -m unittest discover -s ops/tests -v
 python3 ops/tests/docker_smoke.py
+python3 ops/tests/docker_config_smoke.py
 ```
 
-The unit suite simulates deployment and failures without touching production. The opt-in Docker test builds a small fixture on the locally available dimadb image, checks passing/failing runtime verification and cleanup, and confirms existing container identities are unchanged. It never deploys a production service.
+The unit suite simulates deployment and failures without touching production. The opt-in Docker test builds a small fixture on the locally available dimadb image, checks passing/failing runtime verification and cleanup, and confirms existing container identities are unchanged. It never deploys a production service. The opt-in configuration smoke test uses a disposable Compose project and pinned Valkey image to exercise begin, plan, apply and checks, readiness failure restoration, saved restore points, stale rollback refusal, and manual rollback; production containers are untouched.
 
 ### Isolating unrelated working changes
 

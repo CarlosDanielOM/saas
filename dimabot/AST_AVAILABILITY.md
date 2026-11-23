@@ -29,4 +29,4 @@ Add an `AvailabilityAdapter` to `src/utils/availability/service.ts`, with a mode
 
 Internal metadata is excluded from ordinary reads and cannot be changed by normal update payloads. Service writes use the explicit internal query marker. New update pathways must preserve the schema middleware; raw collection writes bypass it.
 
-Functional verification: `ops/checks/ast-availability.mjs`, using disposable Mongo/Dragonfly and `ops/checks/ast-timer-fixtures`. It checks actual AST calls, cache invalidation, mocked Twitch reward updates, overlaps, manual overrides, stable identity, provider retries, expired leases, fresh-process recovery and automatic recovery in the normal cron entrypoint.
+Functional verification: `ops/checks/ast-availability.mjs`, using disposable Mongo/Valkey and `ops/checks/ast-timer-fixtures`. It checks actual AST calls, cache invalidation, mocked Twitch reward updates, overlaps, manual overrides, stable identity, provider retries, expired leases, fresh-process recovery and automatic recovery in the normal cron entrypoint.

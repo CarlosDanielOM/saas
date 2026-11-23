@@ -43,7 +43,7 @@ The assistant uses website access rules (`site` mode); MCP uses `mcp` mode. See 
   `site_agent_refusals` (what was asked, steers, the last 8 context items clipped, the partial answer, OpenRouter's
   metadata; 90-day TTL; removed with the account) so the owner can see why. Browse it in dimadb. A refusal on Standard
   has no fallback (`model_refused`).
-- Sessions live in Dragonfly, 72 h after the last activity, max 10 per person per channel. Private between the person and DomDimaBot's operators: nobody else on the channel (not even the owner for an admin's chat) can read them; the operator can, in the admin site (owner only), to help and to debug.
+- Sessions live in Valkey, 72 h after the last activity, max 10 per person per channel. Private between the person and DomDimaBot's operators: nobody else on the channel (not even the owner for an admin's chat) can read them; the operator can, in the admin site (owner only), to help and to debug.
 - Every change needs approval. The owner sees all assistant changes on the channel (who, what they asked,
   before → after) and can undo any; an admin sees and undoes their own. Change log kept 90 days (Mongo).
 - Never: ban/timeout/raid/mod/vip, editors, billing, account deletion (only navigate there), bot on/off.
@@ -101,7 +101,7 @@ The assistant uses website access rules (`site` mode); MCP uses `mcp` mode. See 
 ```
 src/site_agent/
   types.ts config.ts navigation.ts      contracts (owner: integrator)
-  store.ts                               Dragonfly sessions, items, context, turns, events, leases
+  store.ts                               Valkey sessions, items, context, turns, events, leases
   runner.ts                              the agent loop: steps, tools, steer/stop/retry, approvals, forms
   context.ts                             prompt assembly, token estimate, compaction
   prompt.ts                              system instructions
@@ -119,7 +119,7 @@ src/site_agent/
 src/server/routes/site-agent.route.ts    HTTP + SSE
 ```
 
-## Storage (Dragonfly, keys in `config.ts` `SITE_AGENT_KEYS`)
+## Storage (Valkey, keys in `config.ts` `SITE_AGENT_KEYS`)
 
 - `site_agent:s:<sid>` session meta JSON; `:items` display transcript (list of `DisplayItem` JSON, tool results
   clipped); `:ctx` model context (`ContextItem[]` JSON, after compaction); `:queue` queued user inputs.

@@ -1,6 +1,6 @@
 # Clip Recommendation Recovery
 
-The VOD clip worker uses its dedicated Dragonfly queue, not a new domain-event consumer. Analysis, billing, notification, and failed-preview cleanup have separate persisted recovery state on `ClipRecommendation` records.
+The VOD clip worker uses its dedicated Valkey queue, not a new domain-event consumer. Analysis, billing, notification, and failed-preview cleanup have separate persisted recovery state on `ClipRecommendation` records.
 
 ## Recovery Rules
 
@@ -54,4 +54,4 @@ node --experimental-test-module-mocks --import tsx --test 'src/utils/ai/clip_rec
 npx tsx src/workers/vod_clip_recommender.worker.ts --dry-run
 ```
 
-Queue-script tests execute the actual Redis Lua 5.1 scripts through the pinned `lua-redis-wasm@1.5.0` dev dependency (Node.js 22 or newer; install with `npm ci --include=dev`). No system Lua interpreter is required. Redis commands are mocked, so this is not a live Dragonfly integration test. Production verification of queue recovery, billing deduplication, email delivery, and S3 deletion remains separate.
+Queue-script tests execute the actual Redis Lua 5.1 scripts through the pinned `lua-redis-wasm@1.5.0` dev dependency (Node.js 22 or newer; install with `npm ci --include=dev`). No system Lua interpreter is required. Redis commands are mocked, so this is not a live Valkey integration test. Production verification of queue recovery, billing deduplication, email delivery, and S3 deletion remains separate.

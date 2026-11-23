@@ -76,11 +76,50 @@ TARGETS = {
 # Targets that compile the overlay files dimabot shares with dimasite (generated copies, see the script).
 SHARED_FILE_TARGETS = {"api", "bot", "cron", "site"}
 SHARED_FILE_CHECK = "scripts/sync-overlay-widget-contract.mjs"
+# Production's cache server is Valkey 9.2.0 (since 2026-11; Dragonfly before). The test copy is pinned by the
+# multi-platform index digest and never pulled by this tool; pull it once on the host:
+#   docker pull valkey/valkey:9.2.0@sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056
+VALKEY_IMAGE = "valkey/valkey:9.2.0@sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056"
 DEPENDENCIES = {
     "postgres": ("pgvector/pgvector:0.8.1-pg17", ("sh", "-c", "export POSTGRES_HOST_AUTH_METHOD=trust POSTGRES_DB=observability_test; exec docker-entrypoint.sh postgres")),
     "mongo": ("mongo:8.2.6", ("mongod", "--bind_ip_all")),
-    "redis": ("ghcr.io/dragonflydb/dragonfly:latest", ("--logtostderr", "--proactor_threads=1")),
+    # Same eviction policy as production (only keys with a TTL can be evicted), no persistence, below the 1 GB cap.
+    "redis": (VALKEY_IMAGE, ("valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "768mb", "--maxmemory-policy", "volatile-lru")),
 }
+# Fields of a resolved Compose service whose values never hold credentials; config-plan shows their old and new
+# values. Every other field, and every environment value, is reported by name only.
+SHOWN_CONFIG_FIELDS = {"cap_add", "cap_drop", "cpus", "init", "mem_limit", "mem_reservation",
+                       "memswap_limit", "network_mode", "pids_limit", "read_only", "restart", "security_opt", "shm_size",
+                       "stop_grace_period", "ulimits", "user", "working_dir"}
+# Fields a configuration change never applies: the running image stays, nothing is built or pulled.
+IGNORED_CONFIG_FIELDS = {"build", "image", "pull_policy"}
+CHECK_INTERPRETERS = {".py": ("python3", "-"), ".mjs": ("node", "--input-type=module", "-"), ".sh": ("sh", "-s")}
+
+
+def config_changes(before, after):
+    """Redacted differences between two resolved Compose service definitions."""
+    changes = []
+    old_env, new_env = before.get("environment") or {}, after.get("environment") or {}
+    for key in sorted(set(old_env) | set(new_env)):
+        if key not in old_env:
+            changes.append(f"environment.{key}: added")
+        elif key not in new_env:
+            changes.append(f"environment.{key}: removed")
+        elif old_env[key] != new_env[key]:
+            changes.append(f"environment.{key}: changed")
+    for field in sorted((set(before) | set(after)) - {"environment"}):
+        old, new = before.get(field), after.get(field)
+        if old == new:
+            continue
+        if field in IGNORED_CONFIG_FIELDS:
+            changes.append(f"{field}: changed (not applied: the running image is kept)")
+        elif field == "networks":
+            changes.append(f"networks: {sorted(old or {})} -> {sorted(new or {})}")
+        elif field in SHOWN_CONFIG_FIELDS:
+            changes.append(f"{field}: {json.dumps(old, sort_keys=True)} -> {json.dumps(new, sort_keys=True)}")
+        else:
+            changes.append(f"{field}: changed (value not shown)")
+    return changes
 
 
 def require(condition, message):
@@ -97,14 +136,15 @@ def clean_env():
     return {k: v for k, v in os.environ.items() if k in {"PATH", "HOME", "LANG", "TERM"}}
 
 
-def run(argv, *, cwd=None, capture=False, timeout=1800, env=None, combine_stderr=False):
+def run(argv, *, cwd=None, capture=False, timeout=1800, env=None, combine_stderr=False, stdin_text=None):
     process = None
     try:
         process = subprocess.Popen([str(a) for a in argv], cwd=cwd, env=env or clean_env(),
                                    text=True, stdout=subprocess.PIPE if capture else None,
                                    stderr=subprocess.STDOUT if combine_stderr else (subprocess.PIPE if capture else None),
+                                   stdin=subprocess.PIPE if stdin_text is not None else None,
                                    start_new_session=True)
-        stdout, _ = process.communicate(timeout=timeout)
+        stdout, _ = process.communicate(input=stdin_text, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise OpsError(f"{argv[0]} failed: {exc}") from exc
     finally:
@@ -190,16 +230,24 @@ class Ops:
         return self.docker("compose", "--project-directory", project, "--project-name", target.project,
                            "--file", config or project / target.compose, *args, **kwargs)
 
-    def live(self, target):
-        obj = self.inspect("container", target.container)
+    def owned_target(self, obj, target):
         labels = obj["Config"].get("Labels") or {}
         require(obj["Name"] == "/" + target.container, "Production container name mismatch")
         require(labels.get("com.docker.compose.project") == target.project and
                 labels.get("com.docker.compose.service") == target.service and
                 labels.get("com.docker.compose.project.working_dir") == str(self.root / target.project),
                 "Container Compose ownership does not match this checkout/target")
+        return obj
+
+    def live(self, target):
+        obj = self.owned_target(self.inspect("container", target.container), target)
         require(obj["State"]["Running"], "Production target is not running; use a separate recovery procedure")
         return obj
+
+    def target_container(self, target):
+        """The target's container in any state, or None when it is missing; same ownership checks as live()."""
+        obj = self.inspect("container", target.container, missing=True)
+        return self.owned_target(obj, target) if obj else None
 
     def config(self, target):
         raw = self.compose(target, "config", "--format", "json", capture=True)
@@ -208,13 +256,17 @@ class Ops:
         require(len(value) == 2 and value[0] == target.service, "Cannot determine Compose config hash")
         return config, value[1], digest(raw.encode())
 
+    @staticmethod
+    def live_config_hash(live):
+        labels = live["Config"].get("Labels") or {}
+        return labels.get(OWNER + ".config-hash", labels.get("com.docker.compose.config-hash"))
+
     def baseline(self, target):
         live = self.live(target)
         config, config_hash, full_hash = self.config(target)
-        labels = live["Config"].get("Labels") or {}
-        deployed_hash = labels.get(OWNER + ".config-hash", labels.get("com.docker.compose.config-hash"))
-        require(deployed_hash == config_hash,
-                "Compose/environment configuration differs from production. This tool delivers code/assets only; review configuration changes separately.")
+        require(self.live_config_hash(live) == config_hash,
+                "Compose/environment configuration differs from production. Code/asset releases never change it; "
+                "apply a reviewed configuration change with config-begin, config-plan and config-apply (ops/README.md).")
         return live, config, config_hash, full_hash
 
     def path(self, run_id):
@@ -252,7 +304,7 @@ class Ops:
             backup = path / "previous-bundle"
             # Releases made before deploys were timestamped are dated by their rollback copy, made at deploy
             # time; trimming records that date first, because the copy goes and the receipt is rewritten.
-            when = (receipt.get("deployed_at") or receipt.get("released_at")
+            when = (receipt.get("deployed_at") or receipt.get("released_at") or receipt.get("applied_at")
                     or (backup if backup.is_dir() else path / "receipt.json").stat().st_mtime)
             runs.append((when, path, receipt))
         return runs
@@ -596,32 +648,43 @@ class Ops:
             (path / "test.log").write_text(logs)
             print(f"Test logs saved privately in {path / 'test.log'}")
 
-    def unchanged(self, receipt, target):
+    def production_root(self):
         require(self.root == Path("/root/saas"), "Production deploy/rollback is restricted to /root/saas")
+
+    def unchanged(self, receipt, target):
+        self.production_root()
         live = self.live(target)
         _, _, config_digest = self.config(target)
         require(config_digest == receipt["config_digest"], "Compose/environment changed since build; rebuild and reverify")
         return live
 
-    def release_config(self, path, receipt, target, image, label):
+    def release_config(self, path, receipt, target, image, label, previous=False):
+        """Single-service Compose file for the exact image. `previous` selects a config run's restore point."""
         require(bool(IMAGE_RE.fullmatch(image)), "Invalid image ID")
-        config = json.loads((path / "compose.json").read_text())
-        require(digest(json.dumps(config).encode()) == receipt["saved_config_digest"], "Saved configuration changed")
+        name, prefix = ("previous-compose.json", "previous_") if previous else ("compose.json", "")
+        config = json.loads((path / name).read_text())
+        require(digest(json.dumps(config).encode()) == receipt[prefix + "saved_config_digest"], "Saved configuration changed")
         service = config["services"][target.service]
         require(not service.get("depends_on") and not service.get("links"), "This service requires a reviewed dependency deployment adapter")
+        require(service.get("container_name") == target.container, f"The service must keep container_name {target.container}")
         config["services"] = {target.service: service}
         service.pop("build", None)
         service["image"] = image
         service["pull_policy"] = "never"
-        service.setdefault("labels", {}).update({OWNER + ".config-hash": receipt["config_hash"], OWNER + ".release": label})
+        labels = {OWNER + ".config-hash": receipt[prefix + "config_hash"], OWNER + ".release": label}
+        if receipt.get("kind") == "config":
+            labels[OWNER + ".config-run"] = receipt["run"]  # lets an interrupted apply recognize its own container
+        service.setdefault("labels", {}).update(labels)
         file = path / (label + ".json")
         atomic_json(file, config)
         return file
 
-    def replace_container(self, path, receipt, target, image, label):
-        config = self.release_config(path, receipt, target, image, label)
+    def replace_container(self, path, receipt, target, image, label, previous=False):
+        config = self.release_config(path, receipt, target, image, label, previous)
+        # The release file holds one service; never let Compose (or COMPOSE_REMOVE_ORPHANS in the project .env)
+        # treat the project's other services as orphans.
         self.compose(target, "up", "--detach", "--no-build", "--no-deps", "--pull", "never", "--force-recreate",
-                     target.service, config=config)
+                     "--remove-orphans=false", target.service, config=config)
         live = self.live(target)
         self.readiness(live["Id"], target, image=image)
         return live["Id"]
@@ -765,6 +828,8 @@ class Ops:
 
     def rollback(self, run_id):
         path, receipt, target = self.load(run_id)
+        if receipt.get("kind") == "config":
+            return self.config_rollback(path, receipt, target)
         self.intact(receipt)
         require(receipt["status"] == "deployed", "Only the currently deployed run can be rolled back")
         live = self.unchanged(receipt, target)
@@ -783,6 +848,214 @@ class Ops:
         finally:
             self.save(path, receipt)
         print(f"Rolled back {run_id}")
+
+    # Configuration changes: recreate a container target with its running image and the current Compose/.env
+    # configuration. config-begin records the restore point, config-plan shows a redacted preview, config-apply
+    # replaces the container, checks readiness (and an optional read-only check) and restores the previous
+    # configuration on failure. The image never changes; code releases stay with build/verify/deploy.
+
+    @staticmethod
+    def mismatches(config, service_name, live):
+        """What of a resolved configuration the container does not have: environment, networks, bind mounts.
+
+        Names only; values never leave this function."""
+        service = config["services"][service_name]
+        env = set(live["Config"].get("Env") or [])
+        wrong = []
+        if any(value is not None and f"{key}={value}" not in env for key, value in (service.get("environment") or {}).items()):
+            wrong.append("environment")
+        if not service.get("network_mode"):
+            defined = config.get("networks") or {}
+            wanted = {(defined.get(name) or {}).get("name", name) for name in (service.get("networks") or {})}
+            if wanted != set((live.get("NetworkSettings") or {}).get("Networks") or {}):
+                wrong.append("networks")
+        binds = {(m.get("Source"), m.get("Destination")) for m in live.get("Mounts") or [] if m.get("Type") == "bind"}
+        wanted_binds = {(v.get("source"), v.get("target")) for v in service.get("volumes") or [] if v.get("type") == "bind"}
+        if wanted_binds != binds:
+            wrong.append("bind mounts")
+        return wrong
+
+    def saved_restore_point(self, name, target, live, config_hash):
+        """Newest saved resolved configuration of this target that reproduces the running container.
+
+        Prefers the run that created the running container. Every build, deploy and config run keeps one."""
+        found = []
+        for when, path, receipt in self.runs(name):
+            # A config run's previous configuration is what its automatic restore or rollback recreated.
+            for file, prefix, containers in (("compose.json", "", ("deployed_container", "applied_container")),
+                                              ("previous-compose.json", "previous_", ("restored_container",))):
+                file = path / file
+                if receipt.get(prefix + "config_hash") != config_hash or file.is_symlink() or not file.is_file():
+                    continue
+                try:
+                    config = json.loads(file.read_text())
+                except (OSError, ValueError):
+                    continue
+                if (digest(json.dumps(config).encode()) != receipt.get(prefix + "saved_config_digest")
+                        or target.service not in config.get("services", {}) or self.mismatches(config, target.service, live)):
+                    continue
+                created = live["Id"] in {receipt.get(key) for key in containers}
+                found.append((created, when, path.name, config))
+        if not found:
+            return None
+        _, _, run_id, config = max(found, key=lambda item: (item[0], item[1]))
+        return run_id, config
+
+    def config_begin(self, name):
+        target = TARGETS[name]
+        require(not target.output, "Configuration changes apply to container targets; site, admin and docs publish files")
+        live = self.live(target)
+        live_hash = self.live_config_hash(live)
+        require(bool(live_hash), "The running container has no configuration hash label")
+        config, config_hash, _ = self.config(target)
+        if config_hash == live_hash:
+            source, previous = "current files", config
+            # Equal service hashes do not cover everything (e.g. a top-level network definition); check the container.
+            wrong = self.mismatches(config, target.service, live)
+            require(not wrong, f"The current files do not reproduce the running container ({', '.join(wrong)}). "
+                    "Revert the edit, or recreate it through a reviewed procedure first.")
+        else:
+            found = self.saved_restore_point(name, target, live, live_hash)
+            require(found is not None, "The configuration files were already edited and no saved copy reproduces the running "
+                    "container. Revert the edit, run config-begin, then edit again.")
+            source, previous = found
+        service = previous["services"][target.service]
+        require(not service.get("depends_on") and not service.get("links"), "This service requires a reviewed dependency deployment adapter")
+        run_id = name + "-" + uuid.uuid4().hex[:12]
+        path = self.state / run_id
+        path.mkdir(mode=0o700)
+        atomic_json(path / "previous-compose.json", previous)  # private: resolved config contains credentials
+        self.save(path, {"run": run_id, "repo": str(self.root), "target": name, "kind": "config", "status": "config-open",
+                         "baseline_container": live["Id"], "baseline_image": live["Image"], "restore_point": source,
+                         "previous_config_hash": live_hash, "previous_saved_config_digest": digest(json.dumps(previous).encode()),
+                         "resources": []})
+        print(f"Configuration change {run_id} for {name}: restore point recorded from {source}.")
+        print(f"Edit {target.project}/{target.compose} or {target.project}/.env if not done yet, then: scripts/saas-ops config-plan {run_id}")
+
+    def config_run(self, run_id, statuses):
+        path, receipt, target = self.load(run_id)
+        require(receipt.get("kind") == "config", "Not a configuration change run")
+        require(receipt["status"] in statuses, f"Configuration change is {receipt['status']}; expected {' or '.join(sorted(statuses))}")
+        return path, receipt, target
+
+    def config_live(self, receipt, target):
+        live = self.live(target)
+        require(live["Id"] == receipt["baseline_container"] and live["Image"] == receipt["baseline_image"],
+                "Production changed since config-begin; start a new configuration change")
+        return live
+
+    def config_plan(self, run_id):
+        path, receipt, target = self.config_run(run_id, {"config-open", "config-planned"})
+        self.config_live(receipt, target)
+        config, config_hash, full_hash = self.config(target)
+        service = config["services"][target.service]
+        require(not service.get("depends_on") and not service.get("links"), "This service requires a reviewed dependency deployment adapter")
+        require(service.get("container_name") == target.container, f"The service must keep container_name {target.container}")
+        previous = json.loads((path / "previous-compose.json").read_text())
+        require(digest(json.dumps(previous).encode()) == receipt["previous_saved_config_digest"], "Saved configuration changed")
+        if config_hash == receipt["previous_config_hash"]:
+            # The hash label is what later builds compare; a change it does not cover could never be recorded.
+            require(previous["services"][target.service] == service,
+                    "The service changed but Compose reports the same configuration hash; this Compose version cannot track it")
+            raise OpsError("The configuration files match the running container; nothing to apply")
+        before, after = previous.get("services", {}), config.get("services", {})
+        changes = config_changes(before[target.service], service)
+        others = sorted(name for name in set(before) | set(after) if name != target.service and before.get(name) != after.get(name))
+        top = sorted(key for key in set(previous) | set(config) if key not in {"services", "name"} and previous.get(key) != config.get(key))
+        require(top or any("(not applied" not in line for line in changes),
+                "Only image, build or pull_policy changed; release code with build, verify and deploy")
+        atomic_json(path / "compose.json", config)
+        receipt.update(status="config-planned", config_hash=config_hash, config_digest=full_hash,
+                       saved_config_digest=digest(json.dumps(config).encode()), changes=changes,
+                       other_services_changed=others, top_level_changed=top)
+        self.save(path, receipt)
+        print(f"Configuration change {run_id}: {target.project}/{target.compose} service {target.service} (container {target.container})")
+        print(f"Image kept: {receipt['baseline_image']}; restore point: {receipt['restore_point']}")
+        print("Changes (environment values and unlisted fields are never shown):")
+        for line in changes:
+            print("  " + line)
+        if top:
+            print("Top-level Compose sections that changed (kept in the release file): " + ", ".join(top))
+        if others:
+            print(f"Other {target.project} services whose configuration also changed: {', '.join(others)} (each needs its own config change)")
+        print(f"Next: scripts/saas-ops config-apply {run_id} [--check <read-only check>]")
+
+    def run_check(self, container, check, name):
+        """Pipe a check into a running container (production filesystems may be read-only)."""
+        self.docker("exec", "--interactive", "--env", "SAAS_TARGET=" + name, container, *CHECK_INTERPRETERS[check.suffix],
+                    stdin_text=check.read_text(), timeout=300)
+
+    def config_apply(self, run_id, check=None):
+        path, receipt, target = self.config_run(run_id, {"config-planned"})
+        self.production_root()
+        check = self.check_file(check) if check else None
+        live = self.config_live(receipt, target)
+        _, config_hash, full_hash = self.config(target)
+        require(config_hash == receipt["config_hash"] and full_hash == receipt["config_digest"],
+                "Configuration files changed since config-plan; run config-plan again and review it")
+        image = receipt["baseline_image"]
+        # Both release files must be valid before anything is replaced, so a restore can always start.
+        self.release_config(path, receipt, target, image, "config")
+        self.release_config(path, receipt, target, image, "config-restore", previous=True)
+        rollback_tag = "saas-ops/rollback:" + run_id
+        self.docker("tag", live["Image"], rollback_tag)
+        receipt.update(rollback_tag=rollback_tag, status="config-applying")
+        if check:
+            saved_check = path / ("config-check" + check.suffix)
+            shutil.copyfile(check, saved_check)
+            receipt["check_digest"] = digest(saved_check.read_bytes())
+        self.save(path, receipt)
+        try:
+            receipt["applied_container"] = self.replace_container(path, receipt, target, image, "config")
+            self.save(path, receipt)
+            if check:
+                self.run_check(receipt["applied_container"], saved_check, receipt["target"])
+                self.readiness(receipt["applied_container"], target, timeout=15, image=image)
+            receipt["status"] = "config-applied"
+            receipt["applied_at"] = int(time.time())
+        except BaseException:
+            receipt["status"] = "config-failed"
+            with contextlib.suppress(Exception):
+                self.save(path, receipt)  # a failed receipt write must not stop the restore
+            try:
+                receipt["restored_container"] = self.replace_container(path, receipt, target, image, "config-restore", previous=True)
+                receipt["status"] = "config-restored"
+            except BaseException:
+                receipt["status"] = "rollback-failed"
+                print(f"Automatic restore failed. Preserve {path} and inspect this target.", file=sys.stderr)
+                raise
+            print("The previous configuration was restored. The configuration files still hold the new values: "
+                  "revert them, or fix them and start a new configuration change.", file=sys.stderr)
+            print(f"If the restore failed or was interrupted, retry it with: scripts/saas-ops rollback {run_id}", file=sys.stderr)
+            raise
+        finally:
+            self.save(path, receipt)
+        print(f"Applied configuration change {run_id} with the same image. Rollback: scripts/saas-ops rollback {run_id}")
+
+    def config_rollback(self, path, receipt, target):
+        """Restore the previous configuration after an apply, or recover an interrupted or failed one.
+
+        Works when the target is stopped or crash-looping, as long as the container is still this run's."""
+        require(receipt["status"] in {"config-applied", "config-applying", "config-failed", "rollback-failed"},
+                "Only an applied, interrupted or failed configuration change can be rolled back")
+        self.production_root()
+        container = self.target_container(target)
+        require(container is not None, "The target container is missing; inspect the target before recovering it")
+        labels = container["Config"].get("Labels") or {}
+        ours = (container["Id"] in {receipt.get("applied_container"), receipt["baseline_container"]}
+                or labels.get(OWNER + ".config-run") == receipt["run"])
+        require(ours and container["Image"] == receipt["baseline_image"], "A newer/external container deployment exists")
+        receipt["status"] = "rolling-back"
+        self.save(path, receipt)
+        try:
+            receipt["restored_container"] = self.replace_container(path, receipt, target, receipt["baseline_image"], "config-rollback", previous=True)
+            receipt["status"] = "config-rolled-back"
+        except BaseException:
+            receipt["status"] = "rollback-failed"
+            raise
+        finally:
+            self.save(path, receipt)
+        print(f"Rolled back {receipt['run']}. Revert the configuration files too; until then builds of this target refuse the drift.")
 
     def cleanup(self, run_id):
         path, receipt, target = self.load(run_id)
@@ -856,6 +1129,12 @@ def main(argv=None):
     sub.add_argument("--dependency", action="append", choices=DEPENDENCIES, default=[])
     for command in ("status", "deploy", "rollback", "cleanup"):
         commands.add_parser(command).add_argument("run")
+    sub = commands.add_parser("config-begin", help="start a Compose/.env change: record the running configuration as its restore point")
+    sub.add_argument("target", choices=[n for n, t in TARGETS.items() if not t.output])
+    commands.add_parser("config-plan", help="preview a configuration change; environment values are never shown").add_argument("run")
+    sub = commands.add_parser("config-apply", help="recreate the container with its running image and the planned configuration")
+    sub.add_argument("run")
+    sub.add_argument("--check", help="read-only check run inside the new container; failure restores the previous configuration")
     args = parser.parse_args(argv)
     if not args.command:
         parser.print_help()
@@ -889,6 +1168,12 @@ def main(argv=None):
             ops.verify(args.run, args.check, args.fixtures, args.seed_models, args.test_env, args.dependency)
         elif args.command == "prune":
             ops.prune(args.target)
+        elif args.command == "config-begin":
+            ops.config_begin(args.target)
+        elif args.command == "config-plan":
+            ops.config_plan(args.run)
+        elif args.command == "config-apply":
+            ops.config_apply(args.run, args.check)
         else:
             getattr(ops, args.command)(args.run)
     return 0

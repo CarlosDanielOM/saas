@@ -24,8 +24,8 @@ This checkout is on the live production server: 16 CPU cores, about 31 GB RAM, a
 Agents may freely use **read-only** inspection commands against live services when investigating issues — no deployment workflow or extra authorization is required. This includes:
 
 - `docker ps`, `docker logs <container>` (e.g. `dima-bot`, `dima-server`, `dima-cron`), `docker inspect`, `docker exec <container> printenv`
-- Read-only queries inside data containers, e.g. `docker exec dragonfly redis-cli get/hgetall/scan` and `docker exec mongodb mongosh <uri> --eval '<read-only query>'` (reuse the service's own connection URI from its container env; never write, update, or delete)
-- Application debug logs stored in Dragonfly under `logger:<platform>:<channelId>:<level>:<logId>` (7-day TTL), which capture `cache`-destination entries that never reach container stdout
+- Read-only queries against Valkey and MongoDB; see [cache diagnostics](ops/README.md#cache-server-valkey). For MongoDB, use `docker exec mongodb mongosh <uri> --eval '<read-only query>'` with the service connection URI; never write, update, or delete.
+- Application debug logs stored in Valkey under `logger:<platform>:<channelId>:<level>:<logId>` (7-day TTL), which capture `cache`-destination entries that never reach container stdout
 
 Never mutate live data, restart containers, or alter configuration under the guise of diagnostics.
 

@@ -44,6 +44,8 @@ import { getAIStreamContext } from "../stream_context.ai.js";
 import { getChannelEmoteNames } from "../emote_context.ai.js";
 
 const OPENROUTER_TIMEOUT = 30000;
+/** `${channelID}:chatbot:response:last` is a debugging copy that nothing reads back. */
+export const LAST_RESPONSE_DEBUG_TTL_SECONDS = 7 * 24 * 60 * 60;
 const fetchWithRetry = createFetchWithRetry({
   timeout: OPENROUTER_TIMEOUT,
   retries: 3,
@@ -1167,7 +1169,8 @@ export async function chat(
     if (!hasToolCalls) {
       const content = assistantMessage?.content || "";
 
-      // Store last response for debugging
+      // Store last response for debugging. Nothing reads it back, so it expires: the cache server only
+      // evicts keys that have a TTL (Valkey volatile-lru).
       if (channelID) {
         await cacheClient.set(
           `${channelID}:chatbot:response:last`,
@@ -1177,6 +1180,7 @@ export async function chat(
             model: selectedModel,
             timestamp: new Date().toISOString(),
           }),
+          { EX: LAST_RESPONSE_DEBUG_TTL_SECONDS },
         );
       }
 

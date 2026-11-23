@@ -1,5 +1,7 @@
 # DomDimaBot VPS Infrastructure Audit
 
+**2026-11-23:** The production cache moved to Valkey; Dragonfly figures in this dated audit are historical.
+
 ## Executive summary and infrastructure health assessment
 
 **Assessment: currently responsive, with substantial average CPU headroom, but meaningful storage, memory-isolation, and recovery risks. Downsizing is not established as safe.** This is an observation-only audit of the production VPS, conducted on **20 October 2026 UTC**, with production observations from **20:00 through 20:20**, with a final lifecycle check at **20:27:23** and the historical windows specified below. No application, database records, indexes, configuration, resource limits, or container lifecycle settings were changed. No benchmark or load test was run. The only deliverable is this report.

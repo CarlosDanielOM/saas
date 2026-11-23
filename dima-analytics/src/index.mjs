@@ -1,5 +1,6 @@
 import express from 'express';
 import { createClient } from 'redis';
+import { redisOptions } from './redis-options.mjs';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { makePool, migrate, retain, ingest, overview, scopeSql, rangeQuery } from './store.mjs';
@@ -125,7 +126,7 @@ export function createApp({pool,redis,config,health,validateToken,channelNames=c
 export async function start(config=configFromEnv()) {
   if(!config.databaseUrl||!/^\d+$/.test(config.ownerId||''))throw new Error('DATABASE_URL and OWNER_TWITCH_ID are required');
   const pool=makePool(config.databaseUrl);
-  const redis=createClient({url:config.redisUrl,disableOfflineQueue:true,socket:{connectTimeout:3000}});
+  const redis=createClient({...redisOptions(config.redisUrl),disableOfflineQueue:true,socket:{connectTimeout:3000}});
   redis.on('error',()=>{});
   await redis.connect();await migrate(pool);
   const health={ingestedAt:null,invalidBatches:0,ingestionErrors:0,collectorError:false};

@@ -1,4 +1,5 @@
 import { createClient } from 'redis';
+import { clientUrl } from './redis-url.mjs';
 
 const DANGEROUS = new Set([
   'FLUSHALL', 'FLUSHDB', 'EVAL', 'EVALSHA', 'CONFIG', 'DEBUG', 'SHUTDOWN',
@@ -18,7 +19,7 @@ export function createRedisHub(registry) {
     if (cached) {
       return cached;
     }
-    const client = createClient({ url: registry.resolveUrl(connection) });
+    const client = createClient({ url: clientUrl(registry.resolveUrl(connection)) });
     client.on('error', (error) => {
       console.error(`redis ${id}`, error.message);
     });

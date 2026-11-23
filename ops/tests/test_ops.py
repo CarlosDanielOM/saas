@@ -31,6 +31,8 @@ class FakeOps(mod.Ops):
         self.fail_candidate = False
         self.fail_rollback = False
         self.config_changed = False
+        self.fail_labels = set()
+        self.production = False  # config tests opt in to stand in for /root/saas
 
     def inspect(self, kind, name, missing=False):
         obj = self.objects.get((kind, name))
@@ -49,17 +51,24 @@ class FakeOps(mod.Ops):
     def live(self, target):
         return copy.deepcopy(self.current)
 
+    def target_container(self, target):
+        return copy.deepcopy(self.current) if self.current else None
+
     def unchanged(self, receipt, target):
         if self.config_changed:
             raise mod.OpsError("Configuration changed")
         return self.live(target)
 
-    def replace_container(self, path, receipt, target, image, label):
-        self.calls.append(("replace", target.service, image, label))
+    def replace_container(self, path, receipt, target, image, label, previous=False):
+        self.calls.append(("replace", target.service, image, label) + (("previous",) if previous else ()))
         self.current = {"Id": label + "-container", "Image": image}
-        if (image == NEW and self.fail_candidate) or (image == OLD and self.fail_rollback):
+        if (image == NEW and self.fail_candidate) or (image == OLD and self.fail_rollback) or label in self.fail_labels:
             raise mod.OpsError("Readiness failed")
         return self.current["Id"]
+
+    def production_root(self):
+        if not self.production:
+            super().production_root()
 
 
 class OpsTests(unittest.TestCase):
@@ -234,7 +243,7 @@ class OpsTests(unittest.TestCase):
         self.assertEqual(self.ops.calls, [])
 
     def test_release_config_only_contains_selected_service_and_exact_image(self):
-        config = {"services": {"dimadb": {"build": {"context": "x"}, "image": "dimadb:latest"},
+        config = {"services": {"dimadb": {"build": {"context": "x"}, "image": "dimadb:latest", "container_name": "dimadb"},
                                "unrelated": {"image": "postgres"}}, "networks": {"databases": {"external": True}}}
         mod.atomic_json(self.path / "compose.json", config)
         self.receipt.update(saved_config_digest=mod.digest(json.dumps(config).encode()), config_hash="canonical")
@@ -256,7 +265,7 @@ class OpsTests(unittest.TestCase):
         with patch.object(self.ops, "release_config", return_value=self.path / "deploy.json"), \
              patch.object(self.ops, "compose") as compose, patch.object(self.ops, "readiness"):
             mod.Ops.replace_container(self.ops, self.path, self.receipt, target, NEW, "deploy")
-            self.assertEqual(compose.call_args.args[1:], ("up", "--detach", "--no-build", "--no-deps", "--pull", "never", "--force-recreate", "dimadb"))
+            self.assertEqual(compose.call_args.args[1:], ("up", "--detach", "--no-build", "--no-deps", "--pull", "never", "--force-recreate", "--remove-orphans=false", "dimadb"))
 
     def test_bundle_publish_preserves_mount_inode_and_old_assets(self):
         source, destination = self.root / "candidate", self.root / "live"
@@ -713,6 +722,400 @@ class OpsTests(unittest.TestCase):
         with self.assertRaises(mod.OpsError):
             self.ops.verify(RUN, Path(__file__).resolve().parents[1] / "checks/web.py")
         self.assertEqual(self.saved()["status"], "verify-failed")
+
+
+def service_config(**environment):
+    return {"image": "dimabot/api-server:latest", "build": {"context": "."}, "container_name": "dima-server", "environment": environment,
+            "mem_limit": "2g", "command": ["node", "dist/server/index.js"], "networks": {"databases": None}}
+
+
+class ConfigChangeTests(unittest.TestCase):
+    """Compose/.env changes: the running image is kept, the new configuration hash is recorded, failures restore."""
+
+    BEFORE = {"name": "dimabot", "services": {"api-server": service_config(DRAGONFLY_HOST="dragonfly", DRAGONFLY_PASSWORD="old-secret-value"),
+                                              "chat-bot": service_config(DRAGONFLY_HOST="dragonfly")},
+              "networks": {"databases": {"external": True}}}
+    AFTER = {"name": "dimabot", "services": {"api-server": dict(service_config(DRAGONFLY_HOST="10.10.0.23", DRAGONFLY_PASSWORD="new-secret-value",
+                                                                               DRAGONFLY_USERNAME="dimabot"),
+                                                                command=["node", "--token=hidden-arg", "dist/server/index.js"], mem_limit="3g"),
+                                             "chat-bot": service_config(DRAGONFLY_HOST="10.10.0.23")},
+             "networks": {"databases": {"external": True}}}
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        root = Path(self.temp.name) / "repo"
+        root.mkdir()
+        self.ops = FakeOps(root, Path(self.temp.name) / "state")
+        self.ops.initialize()
+        self.ops.production = True
+        self.ops.current = self.container("prod-container", "h-before")
+        self.files = (self.BEFORE, "h-before", "d-before")
+        patcher = patch.object(self.ops, "config", side_effect=lambda target: copy.deepcopy(self.files))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    @staticmethod
+    def container(container_id, config_hash, config=None, run=None):
+        """A container created from `config` (default BEFORE): its environment, networks and labels."""
+        service = (config or ConfigChangeTests.BEFORE)["services"]["api-server"]
+        labels = {mod.OWNER + ".config-hash": config_hash, **({mod.OWNER + ".config-run": run} if run else {})}
+        return {"Id": container_id, "Image": OLD, "Config": {"Labels": labels, "Env": ["PATH=/usr/bin"] + [f"{k}={v}" for k, v in service["environment"].items()]},
+                "NetworkSettings": {"Networks": {"databases": {}}}, "Mounts": []}
+
+    def quiet(self, function, *args, **kwargs):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            function(*args, **kwargs)
+        return output.getvalue()
+
+    def begin(self):
+        self.quiet(self.ops.config_begin, "api")
+        return next(path.name for path in self.ops.state.iterdir() if path.is_dir() and path.name.startswith("api-"))
+
+    def planned(self):
+        run_id = self.begin()
+        self.files = (self.AFTER, "h-after", "d-after")
+        self.quiet(self.ops.config_plan, run_id)
+        return run_id
+
+    def receipt(self, run_id):
+        return self.ops.load(run_id)[1]
+
+    def test_only_container_targets_take_configuration_changes(self):
+        for target in ("site", "admin", "docs", "all", "dima-server"):
+            with self.subTest(target=target), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                mod.main(["config-begin", target])
+        with self.assertRaises(mod.OpsError):
+            self.ops.config_begin("site")
+
+    def test_begin_records_the_running_configuration_before_an_edit(self):
+        run_id = self.begin()
+        receipt = self.receipt(run_id)
+        self.assertEqual((receipt["kind"], receipt["status"], receipt["restore_point"]), ("config", "config-open", "current files"))
+        self.assertEqual((receipt["baseline_container"], receipt["baseline_image"], receipt["previous_config_hash"]), ("prod-container", OLD, "h-before"))
+        saved = self.ops.state / run_id / "previous-compose.json"
+        self.assertEqual(json.loads(saved.read_text()), self.BEFORE)
+        self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.ops.calls, [], "begin changes nothing")
+
+    def test_begin_after_an_edit_uses_the_saved_copy_that_created_the_running_container(self):
+        for name, container, config in (("api-00000000000a", "other-container", {"services": {"api-server": {"stale": True}}}),
+                                         ("api-00000000000b", "prod-container", self.BEFORE)):
+            path = self.ops.state / name
+            path.mkdir()
+            mod.atomic_json(path / "compose.json", config)
+            self.ops.save(path, {"run": name, "repo": str(self.ops.root), "target": "api", "status": "deployed", "resources": [],
+                                 "config_hash": "h-before", "saved_config_digest": mod.digest(json.dumps(config).encode()),
+                                 "deployed_container": container, "deployed_at": 1 if container == "prod-container" else 2})
+        self.files = (self.AFTER, "h-after", "d-after")
+        run_id = next(iter(set(self.begin_names()) - {"api-00000000000a", "api-00000000000b"}))
+        receipt = self.receipt(run_id)
+        self.assertEqual(receipt["restore_point"], "api-00000000000b")
+        self.assertEqual(json.loads((self.ops.state / run_id / "previous-compose.json").read_text()), self.BEFORE)
+
+    def begin_names(self):
+        self.quiet(self.ops.config_begin, "api")
+        return [path.name for path in self.ops.state.iterdir() if path.is_dir()]
+
+    def test_begin_after_an_edit_without_a_saved_copy_is_refused(self):
+        self.files = (self.AFTER, "h-after", "d-after")
+        with self.assertRaisesRegex(mod.OpsError, "Revert the edit"):
+            self.ops.config_begin("api")
+        self.assertEqual([path for path in self.ops.state.iterdir() if path.is_dir()], [])
+
+    def test_plan_lists_changes_by_name_and_never_prints_values(self):
+        run_id = self.begin()
+        self.files = (self.AFTER, "h-after", "d-after")
+        output = self.quiet(self.ops.config_plan, run_id)
+        receipt_text = (self.ops.state / run_id / "receipt.json").read_text()
+        for line in ("environment.DRAGONFLY_HOST: changed", "environment.DRAGONFLY_PASSWORD: changed",
+                     "environment.DRAGONFLY_USERNAME: added", 'mem_limit: "2g" -> "3g"', "command: changed (value not shown)",
+                     "chat-bot", OLD):
+            self.assertIn(line, output)
+        for secret in ("old-secret-value", "new-secret-value", "10.10.0.23", "hidden-arg"):
+            self.assertNotIn(secret, output)
+            self.assertNotIn(secret, receipt_text)
+        receipt = self.receipt(run_id)
+        self.assertEqual((receipt["status"], receipt["config_hash"], receipt["config_digest"]), ("config-planned", "h-after", "d-after"))
+        self.assertEqual(receipt["other_services_changed"], ["chat-bot"])
+        self.assertEqual(self.ops.calls, [], "plan changes nothing")
+
+    def test_plan_with_no_change_is_refused(self):
+        run_id = self.begin()
+        with self.assertRaisesRegex(mod.OpsError, "nothing to apply"):
+            self.ops.config_plan(run_id)
+
+    def test_plan_refuses_when_production_changed_since_begin(self):
+        run_id = self.begin()
+        self.ops.current = self.container("someone-elses-release", "h-before")
+        self.files = (self.AFTER, "h-after", "d-after")
+        with self.assertRaisesRegex(mod.OpsError, "Production changed"):
+            self.ops.config_plan(run_id)
+
+    def test_apply_keeps_the_running_image_and_records_the_new_configuration_hash(self):
+        run_id = self.planned()
+        self.quiet(self.ops.config_apply, run_id)
+        self.assertEqual(self.ops.calls, [("tag", OLD, "saas-ops/rollback:" + run_id), ("replace", "api-server", OLD, "config")])
+        receipt = self.receipt(run_id)
+        self.assertEqual((receipt["status"], receipt["applied_container"]), ("config-applied", "config-container"))
+        path = self.ops.state / run_id
+        applied = json.loads(mod.Ops.release_config(self.ops, path, receipt, mod.TARGETS["api"], OLD, "config").read_text())
+        service = applied["services"]["api-server"]
+        self.assertEqual(list(applied["services"]), ["api-server"])
+        self.assertEqual((service["image"], service["pull_policy"]), (OLD, "never"))
+        self.assertNotIn("build", service)
+        self.assertEqual(service["labels"][mod.OWNER + ".config-hash"], "h-after")
+        self.assertEqual(service["environment"]["DRAGONFLY_HOST"], "10.10.0.23")
+        restore = json.loads(mod.Ops.release_config(self.ops, path, receipt, mod.TARGETS["api"], OLD, "config-restore", previous=True).read_text())
+        self.assertEqual(restore["services"]["api-server"]["labels"][mod.OWNER + ".config-hash"], "h-before")
+        self.assertEqual(restore["services"]["api-server"]["environment"]["DRAGONFLY_HOST"], "dragonfly")
+        # The applied container carries the hash of the current files, so baseline() accepts the next code release.
+        self.ops.current = self.container("config-container", "h-after", self.AFTER)
+        self.assertEqual(self.ops.baseline(mod.TARGETS["api"])[2], "h-after")
+
+    def test_tampered_saved_configuration_is_refused(self):
+        run_id = self.planned()
+        path = self.ops.state / run_id
+        mod.atomic_json(path / "previous-compose.json", self.AFTER)
+        with self.assertRaisesRegex(mod.OpsError, "Saved configuration changed"):
+            mod.Ops.release_config(self.ops, path, self.receipt(run_id), mod.TARGETS["api"], OLD, "config-restore", previous=True)
+
+    def test_apply_refuses_files_changed_since_plan(self):
+        run_id = self.planned()
+        self.files = (self.AFTER, "h-after", "d-edited-again")
+        with self.assertRaisesRegex(mod.OpsError, "run config-plan again"):
+            self.ops.config_apply(run_id)
+        self.assertEqual(self.ops.calls, [])
+        self.assertEqual(self.receipt(run_id)["status"], "config-planned")
+
+    def test_apply_refuses_production_changed_since_begin(self):
+        run_id = self.planned()
+        self.ops.current = self.container("newer-release", "h-before")
+        with self.assertRaisesRegex(mod.OpsError, "Production changed"):
+            self.ops.config_apply(run_id)
+        self.assertEqual(self.ops.calls, [])
+
+    def test_apply_is_restricted_to_the_production_checkout(self):
+        run_id = self.planned()
+        self.ops.production = False
+        with self.assertRaisesRegex(mod.OpsError, "restricted to /root/saas"):
+            self.ops.config_apply(run_id)
+        self.assertEqual(self.ops.calls, [])
+
+    def test_apply_requires_a_plan(self):
+        run_id = self.begin()
+        with self.assertRaisesRegex(mod.OpsError, "expected config-planned"):
+            self.ops.config_apply(run_id)
+        with self.assertRaisesRegex(mod.OpsError, "Not a configuration change"):
+            receipt = self.receipt(run_id)
+            receipt.pop("kind")
+            self.ops.save(self.ops.state / run_id, receipt)
+            self.ops.config_plan(run_id)
+
+    def test_readiness_failure_restores_the_previous_configuration_with_the_same_image(self):
+        run_id = self.planned()
+        self.ops.fail_labels = {"config"}
+        with self.assertRaises(mod.OpsError):
+            self.quiet(self.ops.config_apply, run_id)
+        self.assertEqual(self.ops.calls[1:], [("replace", "api-server", OLD, "config"), ("replace", "api-server", OLD, "config-restore", "previous")])
+        self.assertEqual(self.receipt(run_id)["status"], "config-restored")
+
+    def test_failed_restore_is_not_reported_as_success(self):
+        run_id = self.planned()
+        self.ops.fail_labels = {"config", "config-restore"}
+        with self.assertRaises(mod.OpsError):
+            self.quiet(self.ops.config_apply, run_id)
+        self.assertEqual(self.receipt(run_id)["status"], "rollback-failed")
+
+    def test_check_failure_restores_the_previous_configuration(self):
+        run_id = self.planned()
+        check = self.ops.root / "cache-check.mjs"
+        check.write_text("process.exit(1)")
+        with patch.object(self.ops, "run_check", side_effect=mod.OpsError("node failed (exit 1)")) as checked, \
+             patch.object(self.ops, "readiness"), self.assertRaises(mod.OpsError):
+            self.quiet(self.ops.config_apply, run_id, check)
+        self.assertEqual(checked.call_args.args[0], "config-container")
+        self.assertEqual(self.ops.calls[-1], ("replace", "api-server", OLD, "config-restore", "previous"))
+        self.assertEqual(self.receipt(run_id)["status"], "config-restored")
+
+    def test_checks_are_piped_into_the_container_not_copied(self):
+        check = self.ops.root / "cache-check.mjs"
+        check.write_text("console.log('ok')")
+        with patch.object(self.ops, "docker") as docker:
+            mod.Ops.run_check(self.ops, "container-id", check, "api")
+        self.assertEqual(docker.call_args.args, ("exec", "--interactive", "--env", "SAAS_TARGET=api", "container-id", "node", "--input-type=module", "-"))
+        self.assertEqual(docker.call_args.kwargs["stdin_text"], "console.log('ok')")
+
+    def test_rollback_restores_only_the_current_configuration_change(self):
+        run_id = self.planned()
+        self.quiet(self.ops.config_apply, run_id)
+        self.ops.current = self.container("newer-release", "h-after", self.AFTER)
+        with self.assertRaisesRegex(mod.OpsError, "newer/external"):
+            self.ops.rollback(run_id)
+        self.ops.current = self.container("config-container", "h-after", self.AFTER)
+        self.quiet(self.ops.rollback, run_id)
+        self.assertEqual(self.ops.calls[-1], ("replace", "api-server", OLD, "config-rollback", "previous"))
+        self.assertEqual(self.receipt(run_id)["status"], "config-rolled-back")
+        with self.assertRaises(mod.OpsError):
+            self.ops.rollback(run_id)
+
+    def test_configuration_runs_cannot_be_verified_or_deployed(self):
+        run_id = self.planned()
+        check = self.ops.root / "check.mjs"
+        check.write_text("")
+        with self.assertRaises(mod.OpsError):
+            self.ops.verify(run_id, check)
+        with self.assertRaises(mod.OpsError):
+            self.ops.deploy(run_id)
+
+    def test_begin_refuses_files_that_do_not_reproduce_the_running_container(self):
+        # Same service hash, but the container runs other values (e.g. a top-level change the hash does not cover).
+        self.ops.current = self.container("prod-container", "h-before", self.AFTER)
+        with self.assertRaisesRegex(mod.OpsError, r"do not reproduce the running container \(environment\)"):
+            self.quiet(self.ops.config_begin, "api")
+        self.ops.current["NetworkSettings"]["Networks"] = {"other": {}}
+        with self.assertRaisesRegex(mod.OpsError, r"environment, networks"):
+            self.quiet(self.ops.config_begin, "api")
+        self.assertEqual([path for path in self.ops.state.iterdir() if path.is_dir()], [])
+
+    def test_plan_refuses_a_change_the_compose_hash_does_not_track(self):
+        run_id = self.begin()
+        self.files = (self.AFTER, "h-before", "d-after")
+        with self.assertRaisesRegex(mod.OpsError, "cannot track"):
+            self.ops.config_plan(run_id)
+
+    def test_plan_never_shows_volume_sources(self):
+        run_id = self.begin()
+        after = copy.deepcopy(self.BEFORE)
+        after["services"]["api-server"]["volumes"] = [{"type": "bind", "source": "/srv/token-abc123", "target": "/data"}]
+        self.files = (after, "h-after", "d-after")
+        output = self.quiet(self.ops.config_plan, run_id)
+        self.assertIn("volumes: changed (value not shown)", output)
+        self.assertNotIn("token-abc123", output + (self.ops.state / run_id / "receipt.json").read_text())
+
+    def test_apply_validates_both_release_files_before_replacing_anything(self):
+        run_id = self.planned()
+        mod.atomic_json(self.ops.state / run_id / "previous-compose.json", self.AFTER)
+        with self.assertRaisesRegex(mod.OpsError, "Saved configuration changed"):
+            self.ops.config_apply(run_id)
+        self.assertEqual(self.ops.calls, [], "nothing was tagged or replaced")
+
+    def test_config_containers_carry_their_run_label(self):
+        run_id = self.planned()
+        receipt = self.receipt(run_id)
+        for previous in (False, True):
+            file = mod.Ops.release_config(self.ops, self.ops.state / run_id, receipt, mod.TARGETS["api"], OLD, "label-test", previous)
+            self.assertEqual(json.loads(file.read_text())["services"]["api-server"]["labels"][mod.OWNER + ".config-run"], run_id)
+
+    def test_a_failed_receipt_write_does_not_stop_the_restore(self):
+        run_id = self.planned()
+        self.ops.fail_labels = {"config"}
+        original = self.ops.save
+        def save(path, receipt):
+            if receipt.get("status") == "config-failed":
+                raise OSError("disk full")
+            original(path, receipt)
+        with patch.object(self.ops, "save", side_effect=save), self.assertRaises(mod.OpsError):
+            self.quiet(self.ops.config_apply, run_id)
+        self.assertEqual(self.ops.calls[-1], ("replace", "api-server", OLD, "config-restore", "previous"))
+        self.assertEqual(self.receipt(run_id)["status"], "config-restored")
+
+    def test_rollback_recovers_a_stopped_or_interrupted_apply_of_this_run_only(self):
+        run_id = self.planned()
+        receipt = self.receipt(run_id)
+        receipt["status"] = "config-applying"  # e.g. the helper was killed while Compose recreated the container
+        self.ops.save(self.ops.state / run_id, receipt)
+        self.ops.current = self.container("unknown-id", "h-after", self.AFTER, run="api-0123456789ab")
+        with self.assertRaisesRegex(mod.OpsError, "newer/external"):
+            self.ops.rollback(run_id)
+        self.ops.current = None
+        with self.assertRaisesRegex(mod.OpsError, "missing"):
+            self.ops.rollback(run_id)
+        self.ops.current = self.container("unknown-id", "h-after", self.AFTER, run=run_id)
+        self.ops.current["State"] = {"Running": False}
+        self.quiet(self.ops.rollback, run_id)
+        self.assertEqual(self.ops.calls[-1], ("replace", "api-server", OLD, "config-rollback", "previous"))
+        self.assertEqual(self.receipt(run_id)["status"], "config-rolled-back")
+
+    def test_plan_refuses_a_renamed_container_and_image_only_changes(self):
+        run_id = self.begin()
+        renamed = copy.deepcopy(self.AFTER)
+        renamed["services"]["api-server"]["container_name"] = "dima-server-2"
+        self.files = (renamed, "h-after", "d-after")
+        with self.assertRaisesRegex(mod.OpsError, "container_name dima-server"):
+            self.ops.config_plan(run_id)
+        image_only = copy.deepcopy(self.BEFORE)
+        image_only["services"]["api-server"]["image"] = "dimabot/api-server:next"
+        self.files = (image_only, "h-image", "d-image")
+        with self.assertRaisesRegex(mod.OpsError, "build, verify and deploy"):
+            self.ops.config_plan(run_id)
+
+    def test_after_an_automatic_restore_the_next_change_can_begin_without_reverting(self):
+        # No earlier build/deploy history: the restore point of run 1 came from the files themselves.
+        first = self.planned()
+        self.ops.fail_labels = {"config"}
+        with self.assertRaises(mod.OpsError):
+            self.quiet(self.ops.config_apply, first)
+        self.assertEqual(self.receipt(first)["restored_container"], "config-restore-container")
+        # The restored container runs BEFORE again while the files still hold AFTER (or a fix of it).
+        self.ops.fail_labels = set()
+        self.ops.current = self.container("config-restore-container", "h-before", run=first)
+        self.quiet(self.ops.config_begin, "api")
+        second = sorted((p for p in self.ops.state.iterdir() if p.is_dir() and p.name != first), key=lambda p: p.stat().st_mtime)[-1].name
+        self.assertEqual(self.receipt(second)["restore_point"], first)
+        self.assertEqual(json.loads((self.ops.state / second / "previous-compose.json").read_text()), self.BEFORE)
+
+    def test_interrupting_an_apply_restores_the_previous_configuration(self):
+        run_id = self.planned()
+        original = self.ops.replace_container
+        def interrupted(path, receipt, target, image, label, previous=False):
+            if label == "config":
+                raise KeyboardInterrupt  # SIGINT/SIGTERM (the CLI maps SIGTERM to KeyboardInterrupt)
+            return original(path, receipt, target, image, label, previous)
+        with patch.object(self.ops, "replace_container", side_effect=interrupted), self.assertRaises(KeyboardInterrupt):
+            self.quiet(self.ops.config_apply, run_id)
+        self.assertEqual(self.ops.calls[-1], ("replace", "api-server", OLD, "config-restore", "previous"))
+        self.assertEqual(self.receipt(run_id)["status"], "config-restored")
+
+    def test_analytics_bootstrap_builds_the_cache_url_from_the_api_settings(self):
+        import bootstrap_analytics as bootstrap
+        cases = [({"DRAGONFLY_HOST": "10.10.0.23", "DRAGONFLY_PORT": "6379"}, "redis://10.10.0.23:6379"),
+                 ({"DRAGONFLY_HOST": " dragonfly ", "DRAGONFLY_PORT": " 6379 ", "DRAGONFLY_USERNAME": "", "DRAGONFLY_PASSWORD": "p@ss:/x"},
+                  "redis://default:p%40ss%3A%2Fx@dragonfly:6379"),
+                 ({"DRAGONFLY_HOST": "h", "DRAGONFLY_USERNAME": "app", "DRAGONFLY_PASSWORD": "s"}, "redis://app:s@h:6379"),
+                 ({"DRAGONFLY_HOST": "fd00::23"}, "redis://[fd00::23]:6379"),
+                 ({"DRAGONFLY_HOST": "[fd00::23]"}, "redis://[fd00::23]:6379"),
+                 ({}, "redis://dragonfly:6379")]
+        for env, expected in cases:
+            with self.subTest(env=env):
+                self.assertEqual(bootstrap.cache_url(env), expected)
+
+    def test_cli_dispatches_configuration_commands(self):
+        with patch.object(mod, "Ops") as engine:
+            mod.main(["config-begin", "cron"])
+            mod.main(["config-plan", "cron-0123456789ab"])
+            mod.main(["config-apply", "cron-0123456789ab", "--check", "ops/checks/cache-valkey.mjs"])
+        ops = engine.return_value
+        ops.config_begin.assert_called_once_with("cron")
+        ops.config_plan.assert_called_once_with("cron-0123456789ab")
+        ops.config_apply.assert_called_once_with("cron-0123456789ab", "ops/checks/cache-valkey.mjs")
+
+    def test_redacted_changes_mark_fields_that_are_never_applied(self):
+        before = service_config(A="1")
+        after = dict(service_config(A="1"), image="other:tag", healthcheck={"test": ["x"]}, networks={"databases": None, "web-proxy": {"aliases": ["x"]}})
+        self.assertEqual(mod.config_changes(before, after), ["healthcheck: changed (value not shown)",
+                                                            "image: changed (not applied: the running image is kept)",
+                                                            "networks: ['databases'] -> ['databases', 'web-proxy']"])
+        self.assertEqual(mod.config_changes(before, before), [])
+
+    def test_redis_test_dependency_is_valkey_pinned_by_digest_with_production_eviction(self):
+        image, command = mod.DEPENDENCIES["redis"]
+        self.assertRegex(image, r"\Avalkey/valkey:9\.2\.0@sha256:[0-9a-f]{64}\Z")
+        self.assertEqual(command[0], "valkey-server")
+        self.assertEqual(command[command.index("--maxmemory-policy") + 1], "volatile-lru")
 
 
 if __name__ == "__main__":

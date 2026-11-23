@@ -74,8 +74,8 @@ Derivation (same role meaning and level math as today, with the cache namespace 
 | `founder` badge | 6 | `founder`, `sub` (implication) |
 | `vip` badge | 5 | `vip` |
 | moderator badges (`MODERATOR_BADGE_IDS`) | 7 | `mod` |
-| Dragonfly `twitch:${channelID}:editors` | 8 | `editor` |
-| Dragonfly `twitch:${channelID}:admins` | 9 | `admin` |
+| Valkey `twitch:${channelID}:editors` | 8 | `editor` |
+| Valkey `twitch:${channelID}:admins` | 9 | `admin` |
 | `chatter_user_id === channelID` | 10 | `broadcaster` |
 
 - `everyone` is always in the set.
@@ -178,7 +178,7 @@ Every command execution path carries an explicit authorization identity and orig
 
 | File | Purpose |
 |------|---------|
-| `dimabot/src/utils/permissions/roles.ts` | `ROLE_TAGS`, `RoleTag`, `UserIdentity`, `resolveUserIdentity`, `isRoleTag`. Reuses `MODERATOR_BADGE_IDS` and Dragonfly editor/admin sets. |
+| `dimabot/src/utils/permissions/roles.ts` | `ROLE_TAGS`, `RoleTag`, `UserIdentity`, `resolveUserIdentity`, `isRoleTag`. Reuses `MODERATOR_BADGE_IDS` and Valkey editor/admin sets. |
 | `dimabot/src/utils/permissions/expression.ts` | `PermissionExpression` type, `validateExpression`, `inspectExpression`, `evaluateExpression`, depth/node bounds. |
 | `dimabot/src/utils/permissions/index.ts` | `commandAllowed`, `ruleExempt`, `isExpressionAllowed`; re-exports. |
 | `dimabot/src/utils/permissions/roles.test.ts` | Identity derivation tests. |

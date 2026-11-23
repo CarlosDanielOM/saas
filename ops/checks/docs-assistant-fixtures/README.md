@@ -23,4 +23,4 @@ whole AST engine suite, the command tester, and the catalog warm-up/cache tests.
 
 The check does not judge answer quality. That needs real MiniMax calls (about $0.008
 per question): run the candidate image with only `docsAssistantRoute` mounted, a
-disposable Dragonfly, and the key passed through a temporary env file, then delete it.
+disposable Valkey, and the key passed through a temporary env file, then delete it.

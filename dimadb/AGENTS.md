@@ -39,4 +39,4 @@ Auth, `/data` persistence, connections, Redis browse/console/edit, and MongoDB c
 
 - First visit with no users → `/setup`
 - Session cookie + `X-Dimadb: 1`
-- Seed Redis with `DIMADB_REDIS_*` and Mongo with `DIMADB_MONGO_*`, or add URLs in the UI
+- Seed Redis with `DIMADB_REDIS_*` and Mongo with `DIMADB_MONGO_*`, or add URLs in the UI. For direct Valkey access use a mode-0600 project `.env` with `DIMADB_REDIS_DRAGONFLY=redis://10.10.0.23:6379` and the [configuration-change workflow](../ops/README.md#configuration-changes). Percent-encode URL credentials.

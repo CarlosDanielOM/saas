@@ -135,6 +135,8 @@ test('journal acceptance and duplicate receipts require only Mongo, never a cach
     assert.equal(publish.mock.callCount(), 2, 'duplicates can also prompt recovery');
 });
 
+// Fake clients never connect, but the shared cache settings builder needs a host to build options.
+process.env.DRAGONFLY_HOST ||= 'cache.test';
 for (const stuck of ['connect', 'publish'] as const) {
     test(`Mongo acceptance returns while cache ${stuck} never resolves`, { timeout: 2000 }, async (context) => {
         context.mock.timers.enable({ apis: ['setTimeout'] });

@@ -39,10 +39,10 @@ page: notice → refetch (debounced); also on (re)connect, on becoming visible, 
   conservatively (every watcher of that resource) rather than being dropped. Deletes use pre-images where the
   collection needs them (`changeStreamPreAndPostImages`), or an `_id` → channel mapping. One endpoint can depend on
   several collections (TTS settings also read Fish voice favorites and the user record), so the mapping lists read
-  dependencies per resource rather than listing one model per resource. Dragonfly-only data (for example, moderation's
+  dependencies per resource rather than listing one model per resource. Valkey-only data (for example, moderation's
   read-through cache) is not page data; caches are never a change source.
 - **Each API server** opens its own change stream and forwards to its own sockets: no shared server state, no Socket.IO
-  adapter for this path. It persists its resume token after processing (Dragonfly), tolerates duplicate replays, and if
+  adapter for this path. It persists its resume token after processing (Valkey), tolerates duplicate replays, and if
   the token is too old because the oplog rolled over, it tells its watchers to refetch everything.
 - **No server-side version counters.** Clients do not compare versions; they refetch on a notice, on (re)connect, when
   the page becomes visible again, and every few minutes while visible. A lost notice therefore costs at most one
@@ -112,7 +112,7 @@ Reviewed and released on its own, at a quiet time, with the owner's go-ahead.
 The engine path is stateless. The rest of the real-time code is not: the Overlay Studio delivery queues and leases
 (`src/overlays/live/`), TTS queue owners and the legacy socket namespaces keep per-server memory. Before adding a second API
 server, the following are needed: Socket.IO Redis adapter for the remaining namespaces, websocket-only transport or sticky sessions in Nginx Proxy
-Manager, per-channel Dragonfly locks for background loops, and the live queues in shared storage. A separate project.
+Manager, per-channel Valkey locks for background loops, and the live queues in shared storage. A separate project.
 
 ## Phases
 

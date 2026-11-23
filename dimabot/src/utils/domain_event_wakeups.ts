@@ -1,4 +1,5 @@
 import { createClient, type RedisClientOptions } from 'redis';
+import { cacheConnectionOptions } from './databases/redis_connection.js';
 
 const CHANNEL = 'domain-events:wakeup:v1';
 
@@ -69,7 +70,7 @@ export class DomainEventWakeups {
         if (!this.client) {
             try {
                 const client = (this.options.createClient ?? createClient)({
-                    url: `redis://${process.env.DRAGONFLY_HOST}:${process.env.DRAGONFLY_PORT}`,
+                    ...cacheConnectionOptions(),
                     socket: { connectTimeout: this.timeoutMs, reconnectStrategy: false },
                     disableOfflineQueue: true,
                     commandsQueueMaxLength: 4

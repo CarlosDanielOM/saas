@@ -3,6 +3,7 @@ import { randomBytes, randomUUID, createHmac, timingSafeEqual } from 'node:crypt
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { basename } from 'node:path';
 import { createClient } from 'redis';
+import { cacheConfigured, cacheConnectionOptions } from '../databases/redis_connection.js';
 import type { Request, Response, NextFunction } from 'express';
 
 // Only bounded metadata leaves the process. Never export message text, arguments,
@@ -29,7 +30,7 @@ const spanId = (): string => randomBytes(8).toString('hex');
 let active = false;
 
 export function startTelemetry(): void {
-    if (timer || process.env.OBSERVABILITY_DISABLED === 'true' || !process.env.DRAGONFLY_HOST) return;
+    if (timer || process.env.OBSERVABILITY_DISABLED === 'true' || !cacheConfigured()) return;
     active = true;
     const loop = monitorEventLoopDelay({ resolution: 20 });
     loop.enable();
@@ -178,7 +179,7 @@ function disconnectTelemetryClient(): void {
 async function telemetryClient() {
     if (client?.isReady) return client;
     disconnectTelemetryClient();
-    const fresh = createClient({ url: `redis://${process.env.DRAGONFLY_HOST}:${process.env.DRAGONFLY_PORT || 6379}`, disableOfflineQueue: true, socket: { connectTimeout: 1000, reconnectStrategy: false } });
+    const fresh = createClient({ ...cacheConnectionOptions(), disableOfflineQueue: true, socket: { connectTimeout: 1000, reconnectStrategy: false } });
     fresh.on('error', () => {});
     client = fresh;
     await fresh.connect();

@@ -4,6 +4,8 @@ import test from 'node:test';
 import type { RedisClientOptions } from 'redis';
 import { PetWakeupPublisher, PET_WAKE, subscribePetWakeups } from './wakeups.js';
 const turn = () => new Promise<void>(resolve => setImmediate(resolve));
+// Fake clients never connect, but the shared cache settings builder needs a host to build options.
+process.env.DRAGONFLY_HOST ||= 'cache.test';
 class Client extends EventEmitter {
     destroys = 0;
     publications: Array<[string, string]> = [];

@@ -34,6 +34,10 @@ function harness(context: TestContext, onWake?: () => void, configure = (_client
     context.mock.timers.enable({ apis: ['setTimeout'] });
     const previous = process.env.DOMAIN_EVENTS_WAKEUPS_ENABLED;
     delete process.env.DOMAIN_EVENTS_WAKEUPS_ENABLED;
+    const cache = { host: process.env.DRAGONFLY_HOST, port: process.env.DRAGONFLY_PORT, password: process.env.DRAGONFLY_PASSWORD, username: process.env.DRAGONFLY_USERNAME };
+    // Shared cache settings come from the same builder as every other client (redis_connection.ts).
+    Object.assign(process.env, { DRAGONFLY_HOST: 'cache.test', DRAGONFLY_PORT: '6380', DRAGONFLY_PASSWORD: 'p@ss' });
+    delete process.env.DRAGONFLY_USERNAME;
     const clients: FakeClient[] = [];
     const policies: RedisClientOptions[] = [];
     const wakeups = new DomainEventWakeups({
@@ -50,6 +54,10 @@ function harness(context: TestContext, onWake?: () => void, configure = (_client
         wakeups.stop();
         if (previous === undefined) delete process.env.DOMAIN_EVENTS_WAKEUPS_ENABLED;
         else process.env.DOMAIN_EVENTS_WAKEUPS_ENABLED = previous;
+        for (const [name, value] of [['DRAGONFLY_HOST', cache.host], ['DRAGONFLY_PORT', cache.port], ['DRAGONFLY_PASSWORD', cache.password], ['DRAGONFLY_USERNAME', cache.username]] as const) {
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+        }
     });
     return { wakeups, clients, policies };
 }
@@ -69,6 +77,9 @@ test('cold publication is deferred, coalesced, and delivered after bounded conne
     assert.deepEqual(h.policies[0].socket, { connectTimeout: 50, reconnectStrategy: false });
     assert.equal(h.policies[0].disableOfflineQueue, true);
     assert.equal(h.policies[0].commandsQueueMaxLength, 4);
+    assert.equal(h.policies[0].url, 'redis://cache.test:6380');
+    assert.equal(h.policies[0].username, 'default');
+    assert.equal(h.policies[0].password, 'p@ss');
     assert.equal(h.clients[0].publications.length, 0);
     connect.resolve();
     await turn();

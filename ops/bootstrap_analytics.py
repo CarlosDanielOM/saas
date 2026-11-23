@@ -8,6 +8,7 @@ Existing analytics releases use saas-ops target analytics after bootstrap.
 import argparse, hashlib, json, os, secrets, shutil, subprocess, tempfile, time, uuid
 from pathlib import Path
 from urllib.parse import urlparse, quote
+from saas_ops import VALKEY_IMAGE
 
 LABEL='io.domdimabot.analytics-bootstrap'
 
@@ -26,6 +27,13 @@ def image_digest(source):
         if path.is_file() and not any(p in ['node_modules','.git'] or p.startswith('.env') for p in path.relative_to(source).parts):
             value.update(str(path.relative_to(source)).encode());value.update(path.read_bytes())
     return value.hexdigest()
+def cache_url(env):
+    # The API's own cache settings. A password alone authenticates the `default` user: the bare `AUTH <password>`
+    # is refused by Valkey while that user has no password, `AUTH default <password>` is not.
+    host=(env.get('DRAGONFLY_HOST') or '').strip() or 'dragonfly';port=(env.get('DRAGONFLY_PORT') or '').strip() or '6379'
+    user=env.get('DRAGONFLY_USERNAME','').strip();password=env.get('DRAGONFLY_PASSWORD','')
+    auth=quote(user or 'default',safe='')+':'+quote(password,safe='')+'@' if password else (quote(user,safe='')+'@' if user else '')
+    return f"redis://{auth}{'['+host+']' if ':' in host and not host.startswith('[') else host}:{port}"
 def save(path,data):
     path=Path(path);path.write_text(json.dumps(data,indent=2)+'\n');path.chmod(0o600)
 def wait_ready(name):
@@ -51,7 +59,7 @@ def verify(source,receipt):
         net=prefix+'-net';docker('network','create','--internal','--label',LABEL+'='+rid,net);resources.append(('network',net))
         for name,image,alias,env,command in [
             ('pg','pgvector/pgvector:0.8.1-pg17','postgres',{'POSTGRES_HOST_AUTH_METHOD':'trust','POSTGRES_DB':'observability_test'},[]),
-            ('redis','ghcr.io/dragonflydb/dragonfly:latest','redis',{},['--logtostderr','--proactor_threads=1'])]:
+            ('redis',VALKEY_IMAGE,'redis',{},['valkey-server','--save','','--appendonly','no','--maxmemory','384mb','--maxmemory-policy','volatile-lru'])]:
             name=prefix+'-'+name;image=inspect('image',image)['Id']
             args=['run','-d','--pull=never','--name',name,'--label',LABEL+'='+rid,'--network',net,'--network-alias',alias,'--memory','512m','--cpus','1','--pids-limit','128','--security-opt','no-new-privileges']
             for key,value in env.items():args+=['--env',key+'='+value]
@@ -102,7 +110,7 @@ def install(receipt):
         script="""const {MongoClient}=require('mongodb');(async()=>{const c=await MongoClient.connect(process.env.MONGO_URI);const u=await c.db().collection('users').findOne({accounts:{$elemMatch:{type:'twitch',name:'cdom201'}}},{projection:{accounts:1}});const a=u?.accounts.find(a=>a.type==='twitch'&&a.name==='cdom201');if(!a)throw Error('Owner missing');console.log(a.id);await c.close();})().catch(()=>process.exit(1));"""
         owner=docker('exec','dima-server','node','-e',script);assert owner.isdigit()
         mongo_url=f'mongodb://observability_monitor:{mongo_password}@{parsed.hostname}:{parsed.port or 27017}/{database}?authSource=admin'
-        config={'DATABASE_URL':f'postgres://observability_app:{password}@postgres:5432/observability','REDIS_URL':f"redis://{api_env.get('DRAGONFLY_HOST','dragonfly')}:{api_env.get('DRAGONFLY_PORT','6379')}",'OWNER_TWITCH_ID':owner,'MONGO_METRICS_URI':mongo_url,'QDRANT_URL':f"http://{api_env['QDRANT_HOST']}:{api_env['QDRANT_PORT']}",'QDRANT_API_KEY':api_env['QDRANT_API_KEY']}
+        config={'DATABASE_URL':f'postgres://observability_app:{password}@postgres:5432/observability','REDIS_URL':cache_url(api_env),'OWNER_TWITCH_ID':owner,'MONGO_METRICS_URI':mongo_url,'QDRANT_URL':f"http://{api_env['QDRANT_HOST']}:{api_env['QDRANT_PORT']}",'QDRANT_API_KEY':api_env['QDRANT_API_KEY']}
         # Write credentials before provisioning so a failed first install is recoverable.
         envpath.write_text(''.join(k+'='+v+'\n' for k,v in config.items()));envpath.chmod(0o600)
         record['provisioning_started']=True;save(receipt,record)

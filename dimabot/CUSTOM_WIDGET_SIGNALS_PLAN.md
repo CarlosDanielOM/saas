@@ -38,7 +38,7 @@ Values use the bot's normal command syntax: `&p1`, `&p2`… for arguments, `&t` 
 
 ## 3. Delivery
 
-Reuse the chat feed path: the bot publishes `{ channel, type: 'signal', data }` on the Dragonfly `widget-feed` channel;
+Reuse the chat feed path: the bot publishes `{ channel, type: 'signal', data }` on the Valkey `widget-feed` channel;
 the API forwards it as `overlay-feed` to sources whose published widgets use `signals` (and, for `.to`, only to sources
 showing a layer with that name). Commands run in the bot for chat and in the API for some tests; both can publish.
 
@@ -129,7 +129,7 @@ deployed.
 ## 7. Checks
 
 - AST unit tests: parsing, name/value rules, per-run and per-channel limits, context errors when there is no Twitch authority.
-- API check: command execution with an effect context → Dragonfly → `overlay-feed` signal on the right sources only
+- API check: command execution with an effect context → Valkey → `overlay-feed` signal on the right sources only
   (`uses`, `.to` targeting, other channels never), limits.
 - Browser check: Studio "Commands" block (copy, Make a command pre-fill), Test drawer signal to preview/OBS, Dima and SE
   widgets receiving `signal` / `dima:signal`.

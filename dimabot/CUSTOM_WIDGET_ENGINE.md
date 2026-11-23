@@ -234,9 +234,9 @@ Socket (existing `/overlay-studio/:publicId` namespace):
   the layer's manifest (`storage` / `counters`) and rate-limited per source.
 
 Chat feed (bot → API): the bot handles `channel.chat.message` (and, once activated, `channel.chat.message_delete`,
-`channel.chat.clear_user_messages`, `channel.chat.clear`). When the Dragonfly key `widget-feed:demand:<channel>` exists
+`channel.chat.clear_user_messages`, `channel.chat.clear`). When the Valkey key `widget-feed:demand:<channel>` exists
 (set by the API every 20 s, TTL 60 s, while a source using `chat` is connected), it normalizes the event (section 4) and
-publishes `{ channel, type, data }` to the Dragonfly channel `widget-feed`. The API subscribes once and forwards.
+publishes `{ channel, type, data }` to the Valkey channel `widget-feed`. The API subscribes once and forwards.
 Delete/clear subscriptions are created per channel when an overlay with a chat widget is published (like poll/prediction
 activation), never for every channel.
 
@@ -302,7 +302,7 @@ and `dima:dimafx`.
   with `textContent`.
 - Studio's Bot events row includes Pet reply, Duel, Roulette, and DimaFX purchase. Paired events send the second phase
   about three seconds later; editor preview has the same tests. All Studio events carry `test: true`.
-- Delivery (code): producers publish to Dragonfly `widget-feed` (`widget_feed/bot-events.ts`) after their own claim —
+- Delivery (code): producers publish to Valkey `widget-feed` (`widget_feed/bot-events.ts`) after their own claim —
   pets after the ready→playing update and the terminal `finishRequest` claim, duels after the accept/`fightStreamer`
   write and the `run.completedAt: null` settle claim, roulette after the start CAS (never a replay). The API drops a
   pet `speaking` that arrives after its `done` (producers run in different processes), refuses roulette deadlines more
