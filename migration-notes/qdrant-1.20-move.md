@@ -1,6 +1,6 @@
 # Qdrant 1.17 → 1.20 move (2026-11-23)
 
-**Status: code on branch `qdrant-migration`; cutover evidence is added below as each step completes.**
+**Status: live since 2026-11-24 00:05 UTC (code `a7c4ec74`, checks `8ea4e2e1`).**
 
 The owner approved moving DomDimaBot's Qdrant from the `qdrant` 1.17.0 container on `databases` to a dedicated Qdrant 1.20.2 server at `10.10.0.22:6333` (API key required). A 1.17 snapshot cannot be restored into 1.20, so:
 
@@ -59,6 +59,22 @@ Second round (both, on `b2cd21a5`), fixed in the next commit: malformed Polar pa
 - `ops/checks/qdrant-integration.mjs` against a disposable `qdrant/qdrant:v1.20.2`: 7/7 groups (layout, UUID IDs through the batcher, combined search thresholds/fusion/dedupe, per-channel BM25 statistics, ordered and spread chat window, memory passive/explicit/scope rules including a stopword-only overlap, retention per tier).
 - Local runs of the worker entry against disposable Qdrant, Mongo and Valkey: one JSON line per channel, run finished; a second start waits for 00:00 UTC; with the completed-day key removed it catches up at once.
 
-## Cutover evidence
+## Cutover evidence (2026-11-23/24, UTC)
 
-_Filled in during the cutover._
+Old server before the move (read-only count, 23:20): `twitch_chat_logs` 1,112,445 points (dropped as decided), `twitch_channel_memories` 5,404 points; Mongo had 5,644 memories, 5,404 confirmed in 135 channels, 81 without `qdrantPointID`.
+
+1. **Collections** created on the empty 10.10.0.22 at 23:46 with `create_qdrant_collections.script.ts` (key read from its file); `GET /collections/{name}` matched the definitions (turbo8 + cached vectors, `m` 0 / `payload_m` 16, no quantization, the listed indexes and parameters).
+2. **Configuration** (same images, new `QDRANT_HOST`/`QDRANT_API_KEY`, or `QDRANT_URL`/`QDRANT_API_KEY` for analytics), each with `--check ops/checks/qdrant-server.mjs` passing: `cron-f91f1942c4ba` 23:47, `api-1e6486ad70a7`, `bot-ecc5d7a2f625`, `analytics-2e3b4490daf5` 23:49. `config-plan` showed only those variable names changed. The key file was shredded after the checks.
+3. **Code releases** (built from the worktree, `a7c4ec74`):
+   - `cron-ae3cf78670f9`: `chat-log-retention.mjs` 4/4 and `ai-chat.mjs` (cron) passed; deployed 00:01. 27 workers started. The first retention run (catch-up, 00:01) covered 4 channels: all free, 0 deleted, 0 skipped (Polar lookups by external ID and customer worked).
+   - `api-4fde07d90a86`: `ai-chat.mjs` and `pet-runtime.mjs` passed; deployed 00:03. Startup: `created 0, skipped 2, failed 0` (existing indexes validated).
+   - `bot-b2751b8b53c4`: `ai-chat.mjs` and `shared-chat-origin.mjs` passed; deployed 00:05.
+   - Between the configuration switch and the code release the old bot wrote 207 chat points with numeric IDs (no `message_id`); they read fine and age out with retention. Every point after 00:05 has a UUID ID equal to its `message_id`.
+4. **Memory resync** `docker exec dima-cron node dist/scripts/resync_ai_memories.script.js --execute`, 00:05:27–00:51:51: `synchronized=5645, failed=0`. Afterwards Qdrant held 5,405 memory points = 5,405 confirmed memories in Mongo (one was confirmed during the run); no memory lacks `qdrantPointID`. `lfm2.5-embeddings` memory: 2.266 GiB before, peak 2.289 GiB (1,377 samples, limit 7 GiB) while it served live chat at ~500% CPU.
+5. **Verification**: `ops/checks/qdrant-live.mjs` in `dima-cron` (00:52): newest 50 chat points all UUID + `message_id`; chat window on the busiest channel 382 stored, 250 returned in order; combined chat search high pass, cosine 0.918 with a keyword match; memory recall found the queried memory in passive (via keyword match, cosine 0.632) and explicit mode, same channel only. `dima-analytics` stored `qdrant collector_up=1` every 30 s since 23:49:38. api, bot and cron logs from 00:05 to 00:53 had no Qdrant errors (console and Valkey error logs; the only new error entries were `ai_usage_backfill` "Usage history is too large", unrelated). A stream summary right after the switch built its context from 26 messages, since chat logs only start at 23:48.
+
+The old `qdrant` 1.17 container was left running and untouched.
+
+**Check fixtures and the dev user.** Since agents run as `dev` (2026-11-21), `saas-ops verify` copies fixtures into the candidate owned by uid 1000, and the capability-less container root cannot create files in `/tmp/saas-fixtures`. Checks that write there fail with `EACCES` (seen with `ai-chat.mjs`; `shared-chat-origin.mjs` and others write the same way). This release used staged copies writing their call log to `/tmp`; `chat-log-retention.mjs` writes to `/tmp/chat-log-retention`. The general fix (copy fixtures owned by root, e.g. a tar stream with owner 0) belongs in `ops/saas_ops.py` and is not part of this change.
+
+**Going back.** The 1.20 code needs the 1.20 server. To return to 1.17: `scripts/saas-ops rollback` the three code runs above (old images, still on 10.10.0.22, which they read fine), then make a new configuration change pointing `QDRANT_HOST`/`QDRANT_URL` back at `qdrant`. The configuration runs' own rollback is refused once a newer release replaced their container. Memories created after the switch exist only on the new server.
