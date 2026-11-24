@@ -1,12 +1,13 @@
 // Isolated providers for ops/checks/chat-log-retention.mjs. No production credentials or outbound requests.
 // Qdrant keeps chat points in a JSON file (QDRANT_FIXTURE_STATE) so the check and the worker it starts
-// see the same data; Polar subscriptions per customer come from /tmp/saas-fixtures/polar-subscriptions.json.
+// see the same data; Polar subscriptions per customer come from /tmp/chat-log-retention/polar-subscriptions.json.
+// Runtime files live in /tmp/chat-log-retention: the copied fixture folder keeps the host owner and is not writable.
 import fs from 'node:fs';
 const realFetch = globalThis.fetch;
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
-const statePath = () => process.env.QDRANT_FIXTURE_STATE || '/tmp/saas-fixtures/qdrant-state.json';
+const statePath = () => process.env.QDRANT_FIXTURE_STATE || '/tmp/chat-log-retention/qdrant-state.json';
 const load = () => { try { return JSON.parse(fs.readFileSync(statePath(), 'utf8')); } catch { return { points: [], requests: [] }; } };
-const save = state => fs.writeFileSync(statePath(), JSON.stringify(state));
+const save = state => { fs.mkdirSync('/tmp/chat-log-retention', { recursive: true }); fs.writeFileSync(statePath(), JSON.stringify(state)); };
 
 function matches(point, filter) {
     for (const condition of filter?.must || []) {
@@ -50,10 +51,11 @@ globalThis.fetch = async (input, init = {}) => {
         const customer = url.searchParams.get('customer_id') ?? `external:${url.searchParams.get('external_customer_id')}`;
         if (customer === 'customer-down') return json({ detail: 'fixture outage' }, 503);
         let subscriptions = {};
-        try { subscriptions = JSON.parse(fs.readFileSync('/tmp/saas-fixtures/polar-subscriptions.json', 'utf8')); } catch { /* none */ }
+        try { subscriptions = JSON.parse(fs.readFileSync('/tmp/chat-log-retention/polar-subscriptions.json', 'utf8')); } catch { /* none */ }
         const list = subscriptions[customer] || [];
         const page = Number(url.searchParams.get('page') || 1);
-        fs.appendFileSync('/tmp/saas-fixtures/polar-requests.jsonl', `${JSON.stringify({ customer, page })}\n`);
+        fs.mkdirSync('/tmp/chat-log-retention', { recursive: true });
+        fs.appendFileSync('/tmp/chat-log-retention/polar-requests.jsonl', `${JSON.stringify({ customer, page })}\n`);
         return json({ items: list.slice(page - 1, page), pagination: { total_count: list.length, max_page: Math.max(1, list.length) } });
     }
     if (url.hostname === 'us.i.posthog.com') return json({ status: 1 });

@@ -11,7 +11,7 @@
 // Real Qdrant 1.20 behavior is covered by ops/checks/qdrant-integration.mjs (needs a disposable server).
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const app = '/app';
@@ -19,6 +19,8 @@ const uri = new URL(process.env.MONGO_URI || '');
 assert.equal(decodeURIComponent(uri.pathname.slice(1)), 'chat_log_retention_fixture', 'disposable fixture database only');
 assert.equal(uri.hostname, 'mongo');
 assert.equal(process.env.QDRANT_HOST, 'qdrant.test', 'Qdrant is the fixture mock');
+// The copied fixture folder keeps the host owner; runtime files go to /tmp/chat-log-retention.
+mkdirSync('/tmp/chat-log-retention', { recursive: true });
 const passed = [];
 const group = async (name, run) => { await run(); passed.push(name); console.log(`ok ${passed.length} - ${name}`); };
 
@@ -68,7 +70,7 @@ const runWorkerEntry = async (env, until, timeout = 30000) => {
 };
 
 await group('with today\'s run completed, a restarted worker waits for the next 00:00 UTC', async () => {
-    const waitingState = '/tmp/saas-fixtures/qdrant-waiting-state.json';
+    const waitingState = '/tmp/chat-log-retention/qdrant-waiting-state.json';
     writeFileSync(waitingState, JSON.stringify({ points: [{ id: 'w', payload: { channel_id: 'ret-wait', message: 'old', timestamp: 1 } }], requests: [] }));
     const ready = await runWorkerEntry({ QDRANT_FIXTURE_STATE: waitingState }, output => output.includes('worker ready'));
     assert.equal(ready.code, 0, ready.output.slice(-2000));
@@ -114,11 +116,11 @@ for (const [channel, row] of Object.entries(channels)) {
         plan_tier_until: null, polar_sh_customer_id: row.customer, ...(row.event ? { polar_plan_event_key: row.event } : {}), created_at: new Date() });
     if (row.external) subscriptions[`external:${insertedId}`] = row.external;
 }
-writeFileSync('/tmp/saas-fixtures/polar-subscriptions.json', JSON.stringify(subscriptions));
+writeFileSync('/tmp/chat-log-retention/polar-subscriptions.json', JSON.stringify(subscriptions));
 const ages = [5, 16, 46, 121];
 const points = Object.keys(channels).flatMap(channel => ages.map(age => ({
     id: `${channel}-${age}`, payload: { channel_id: channel, message: `age ${age}`, timestamp: nowUnix - age * day } })));
-const state = '/tmp/saas-fixtures/qdrant-run-state.json';
+const state = '/tmp/chat-log-retention/qdrant-run-state.json';
 writeFileSync(state, JSON.stringify({ points, requests: [] }));
 
 await group('a nightly run keeps each channel by its tier, counts before deleting, and skips unresolved tiers', async () => {
@@ -132,9 +134,10 @@ await group('a nightly run keeps each channel by its tier, counts before deletin
     const expected = { pro: [5, 16, 46], premium: [5, 16], free: [5], null: [5, 16, 46, 121] };
     for (const [channel, row] of Object.entries(channels)) assert.deepEqual(keptAges(channel), expected[row.tier], channel);
 
-    const requests = left.requests.map(request => request.path.split('/').at(-1));
+    // After the startup GET /collections, the run starts with the channel listing.
+    const requests = left.requests.map(request => request.path.split('/').at(-1)).filter(path => path !== 'collections');
     assert.equal(requests[0], 'facet');
-    const polar = readFileSync('/tmp/saas-fixtures/polar-requests.jsonl', 'utf8').trim().split('\n').map(JSON.parse);
+    const polar = readFileSync('/tmp/chat-log-retention/polar-requests.jsonl', 'utf8').trim().split('\n').map(JSON.parse);
     assert(polar.some(request => request.customer === 'customer-pages' && request.page === 2), 'second Polar page read');
     for (const [channel, row] of Object.entries(channels)) {
         const own = left.requests.filter(request => JSON.stringify(request.body).includes(`"${channel}"`)).map(request => request.path.split('/').at(-1));
