@@ -278,19 +278,17 @@ Todas las funciones de pin requieren acceso de moderador en el chat de IA.
 
 Para que suene el audio, **TTS** debe estar encendido en tu canal; si está apagado, devuelve `TTS is disabled for this channel`.
 
-| Función | Voz | Ejemplo |
-|---------|-----|---------|
-| `$(tts mensaje)` o `$(tts.ai mensaje)` | Usa la voz y el proveedor predeterminados de tu canal | `$(tts Hola mundo)` |
-| `$(tts.speak mensaje)` o `$(tts.piper mensaje)` | Usa siempre Piper (la voz integrada), sin importar el proveedor por defecto del canal | `$(tts.speak Hola)` |
-| `$(tts.kokoro nombre_voz texto)` | Habla con una voz preestablecida de Kokoro, como `af_heart` | `$(tts.kokoro af_heart ¡Hola chat!)` |
-| `$(tts.clone nombre mensaje)` o `$(tts.fish nombre mensaje)` | Habla con una voz de Fish Audio usando su nombre o ID de voz | `$(tts.clone gojo ¡Hola chat!)` |
-| `$(set.voice nombre_voz)` | Establece la voz predeterminada de Fish del canal y cambia el proveedor a Fish; acepta una de las cuatro voces integradas (`gojo`, `rias_gremory`, `toji_fushiguro`, `carlos_bodoque`) o un favorito guardado, y publica `TTS voice changed to …` en el chat (requiere moderador en chat de IA) | `$(set.voice gojo)` |
+| Función | Qué hace |
+|---|---|
+| `$(tts mensaje)` | Usa el nivel predeterminado del canal. |
+| `$(tts.standard mensaje)` | Usa Estándar con la voz Femenina/Masculina del canal para el idioma del mensaje. Agrega primero un ID para elegir una voz: `$(tts.standard ef_dora mensaje)`. |
+| `$(tts.quality mensaje)` | Calidad llegará pronto. No agrega nada a la cola ni gasta créditos y responde «Las voces de Calidad llegarán pronto.» (o su equivalente en inglés según el idioma del canal); nunca usa Estándar como respaldo. |
+| `$(tts.ai mensaje)` | Usa la voz IA predeterminada. Agrega `voice:` y un nombre integrado, apodo de favorita o ID de 32 caracteres para elegir voz: `$(tts.ai voice:gojo mensaje)`. Una primera palabra sin `voice:` siempre forma parte del mensaje. |
+| `$(set.voice nombre)` | Cambia la voz IA predeterminada y selecciona Voces IA. Acepta un nombre integrado, apodo o nombre visible de una favorita. En el chat de IA requiere moderador; cuida los permisos de comandos personalizados porque cambia el ajuste de todo el canal. |
 
-Detalles importantes sobre el audio y los créditos:
+Las funciones anteriores siguen funcionando: `$(tts.speak …)` y `$(tts.piper …)` usan Estándar; `$(tts.kokoro id_de_voz …)` usa Estándar con ese ID; `$(tts.clone voz …)` y `$(tts.fish voz …)` usan Voces IA con esa voz.
 
-- **Texto hablado:** Las funciones leen exactamente el texto que les pasas (aplicando los filtros y límites de TTS). La plantilla predeterminada de `!s` antepone el usuario y `dice:`, y puedes editarla cuando quieras.
-- **Longitud:** Si el texto rebasa el máximo configurado para TTS en tu canal, se recorta.
-- **Créditos:** Kokoro consume 1 crédito cada 15 caracteres y Fish también usa créditos de IA. `$(tts.speak)` cuesta 1 crédito cada 50 caracteres y sigue funcionando incluso sin créditos. Al agotarse los créditos de Fish o Kokoro, el bot pasa automáticamente a Piper en Gratis y a Kokoro en Premium y Pro.
+La voz está sujeta a los filtros y límites del canal. Estándar cuesta 1 crédito por cada 15 caracteres, redondeado hacia arriba, y sigue funcionando con saldo negativo. Voces IA cuesta 1.5 créditos por carácter; si se agotan los créditos, no se puede verificar el saldo o falla la voz, usa Estándar sin etiquetas en todos los planes. Las vistas previas cuestan la tarifa normal; las de Estándar funcionan sin créditos.
 
 ## Estado y controles de TTS
 

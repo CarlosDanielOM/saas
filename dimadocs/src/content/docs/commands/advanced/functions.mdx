@@ -278,19 +278,17 @@ Every pin function requires moderator access in AI chat.
 
 **TTS** must be enabled on your channel for speech to play; otherwise these functions return `TTS is disabled for this channel`.
 
-| Function | Voice | Example |
-|----------|-------|---------|
-| `$(tts message)` or `$(tts.ai message)` | Uses the channel's default voice and provider | `$(tts Hello world)` |
-| `$(tts.speak message)` or `$(tts.piper message)` | Always uses Piper (built-in voice), overriding your channel default | `$(tts.speak Hello)` |
-| `$(tts.kokoro voice_name text)` | Speaks with a Kokoro preset voice such as `af_heart` | `$(tts.kokoro af_heart Hello chat!)` |
-| `$(tts.clone name message)` or `$(tts.fish name message)` | Speaks with a Fish Audio voice by name or voice ID | `$(tts.clone gojo Hello chat!)` |
-| `$(set.voice voice_name)` | Changes the channel's default Fish voice and sets the provider to Fish—accepts the four built-in voices (`gojo`, `rias_gremory`, `toji_fushiguro`, `carlos_bodoque`) or a saved favorite, and posts `TTS voice changed to …` in chat (moderator access in AI chat) | `$(set.voice gojo)` |
+| Function | What it does |
+|---|---|
+| `$(tts message)` | Uses the channel's default tier. |
+| `$(tts.standard message)` | Uses Standard with the channel's Female/Male voice for the message language. Add an ID first to choose a voice: `$(tts.standard ef_dora message)`. |
+| `$(tts.quality message)` | Quality is coming soon. Queues nothing, spends no credits, and replies “Quality voices are coming soon.” (or its Spanish equivalent based on the channel language); it never falls back to Standard. |
+| `$(tts.ai message)` | Uses the default AI voice. Add `voice:` and a built-in name, favorite nickname, or 32-character ID to choose a voice: `$(tts.ai voice:gojo message)`. A plain first word is always part of the message. |
+| `$(set.voice name)` | Changes the default AI voice and selects AI Voices. Accepts a built-in name, favorite nickname, or favorite display name. In AI chat it requires moderator access; set custom command permissions carefully because it changes a channel-wide setting. |
 
-Good to know about playback and credits:
+Older functions still work: `$(tts.speak …)` and `$(tts.piper …)` use Standard; `$(tts.kokoro voice_id …)` uses Standard with that ID; `$(tts.clone voice …)` and `$(tts.fish voice …)` use AI Voices with that voice.
 
-- **Spoken text:** Functions read the exact text you pass (subject to TTS filters and limits). The default `!s` template explicitly prepends the caller and `dice:`, which you can customize anytime.
-- **Length:** Messages longer than your channel's TTS limit are trimmed automatically.
-- **Credits:** Kokoro uses 1 credit per 15 characters and Fish uses AI credits as well. `$(tts.speak)` costs 1 credit per 50 characters and keeps working even at zero credits. Once Fish or Kokoro credits run out, playback falls back to Piper on Free and to Kokoro on Premium and Pro.
+Speech is subject to the channel’s filters and length limit. Standard costs 1 credit per 15 characters, rounded up, and keeps working below zero. AI Voices costs 1.5 credits per character; when credits run out, the balance cannot be verified, or the voice fails, it falls back to Standard without voice tags on every plan. Previews cost the normal speech rate; Standard previews work at zero credits.
 
 ## TTS status and controls
 

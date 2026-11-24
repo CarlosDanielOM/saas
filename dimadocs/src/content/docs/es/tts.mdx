@@ -1,6 +1,6 @@
 ---
 title: Texto a voz
-description: Conecta el overlay de voz en OBS, elige un motor de voz, usa el comando !s y las funciones AST, y configura filtros, límites de cola y créditos de IA.
+description: Conecta el overlay de voz en OBS, elige un nivel de voz, usa el comando !s y las funciones AST, y configura filtros, límites de cola y créditos de IA.
 sidebar:
   order: 3
 ---
@@ -8,7 +8,7 @@ sidebar:
 Texto a voz (TTS) lee en voz alta los mensajes de tu comunidad durante el stream. Tus espectadores pueden activarlo con el comando `!s`, y tú puedes meter voz en comandos personalizados o recompensas de puntos de canal usando funciones AST. El audio sale desde una fuente de navegador en OBS para que todo el stream lo escuche.
 
 - **Quién puede hacer cambios:** el dueño del canal o un administrador con `tts:manage`. Quienes solo tienen `tts:view` pueden consultar la configuración, pero no editarla.
-- **Planes:** todos los planes incluyen todos los motores de voz; el consumo sale de tus [créditos de IA](#créditos-de-ia-y-respaldos) mensuales.
+- **Planes:** todos los planes incluyen los niveles de voz disponibles; el consumo sale de tus [créditos de IA](#créditos-de-ia-y-respaldos) mensuales.
 
 ## Conecta el overlay de voz
 
@@ -27,74 +27,57 @@ La tarjeta muestra en cuántos lugares está abierto el TTS y te avisa si hay al
 
 Si OBS no reproduce el audio, coloca la fuente de navegador del TTS en la escena con la que transmites —o en una escena anidada dentro de todas tus escenas— con el ojo encendido. OBS no inicia audio en fuentes de navegador ocultas o fuera de la escena activa. No conviene probar en un celular ni en una pestaña común del navegador, porque suelen bloquear el sonido hasta que tocas o haces clic en la página. Después de esta actualización, actualiza una vez la fuente de navegador en OBS para que pueda reportar problemas.
 
-## Elegir un motor de voz
+<span id="elegir-un-motor-de-voz"></span>
+## Elige un nivel de voz
 
-Elige tu motor predeterminado en **Módulos → Texto a voz → Voz**. Esa selección se usa por defecto en `!s` y en `$(tts ...)`.
+Elige el nivel predeterminado en **Módulos → Texto a voz → Voz**. Se usa para `!s` y `$(tts ...)` en todos los planes.
 
-[![Configuración, TTS activo, Kokoro seleccionado, controles de voz en español y barra para guardar.](/guides/alerts/tts-es.png)](/guides/alerts/tts-es.png)
-
-*Ejemplo de configuración de Texto a voz en español con Kokoro seleccionado (DemoStreamer).*
-
-| Motor | Voces | Costo | Etiquetas de voz |
+| Nivel | Voces | Costo | Etiquetas de voz |
 |---|---|---|---|
-| **Piper** | Una voz en inglés (Ryan, `en_US-ryan-medium`) y una en español (Ald, `es_MX-ald-medium`). | 1 crédito por cada 50 caracteres, redondeado hacia arriba. | Se quitan. |
-| **Kokoro** | Voces predefinidas como `af_heart` (inglés) y `ef_dora` (español). | 1 crédito por cada 15 caracteres, redondeado hacia arriba. | Se quitan. |
-| **Fish Audio** | Voces clonadas: cuatro voces integradas más cualquier voz que encuentres en el explorador. | 1.5 créditos por carácter, redondeado hacia arriba. | Funcionan. |
+| **Estándar** | Predeterminado para todos los canales; voces predefinidas en el servidor de voz de DomDimaBot. | 1 crédito por cada 15 caracteres, redondeado hacia arriba. | Se quitan. |
+| **Calidad** | Próximamente. | Aún no disponible. | Aún no disponibles. |
+| **Voces IA** | Voces clonadas: cuatro integradas, favoritas guardadas o un ID de voz de 32 caracteres. | 1.5 créditos por carácter, redondeado hacia arriba. | Compatibles. |
 
-**Dima Voice** aparece en la lista como "Próximamente" y todavía no se puede elegir.
+<span id="piper"></span>
+<span id="kokoro"></span>
+### Estándar
 
-### Piper
+Elige el **Idioma** predeterminado del canal (inglés o español) y la **Voz**: Femenina o Masculina. Los canales nuevos empiezan con Masculina. La misma elección cubre ambos idiomas: un mensaje en el otro idioma usa una voz del mismo género en ese idioma.
 
-Piper usa a Ryan para inglés y a Ald para español de forma automática, según el idioma predeterminado de tu canal en el panel.
+| Idioma | Femenina | Masculina |
+|---|---|---|
+| Inglés | Heart (`af_heart`) | Michael (`am_michael`) |
+| Español | Dora (`ef_dora`) | Alex (`em_alex`) |
 
-Piper sigue funcionando aunque te quedes sin créditos; su uso puede dejar tu saldo de créditos en números negativos.
+También puedes elegir **Otra voz** para reemplazar la voz Femenina/Masculina por otro ID Estándar. Hay IDs de inglés de EE. UU. y Reino Unido, español, francés, hindi, italiano, portugués, japonés y chino. Una voz alternativa en inglés o español solo lee mensajes en su propio idioma; la voz Femenina/Masculina elegida lee los del otro idioma. Por ejemplo, `em_santa` lee mensajes en español y la voz masculina inglesa sigue leyendo los mensajes en inglés. Una voz alternativa de otro idioma lee mensajes en el idioma predeterminado del canal.
 
-### Kokoro
+Estándar sigue leyendo cuando se agotan los créditos, aunque el saldo quede debajo de cero. Si el servidor de voz está ocupado o no disponible, un proveedor de respaldo usa la misma voz.
 
-Elige Kokoro si prefieres voces predefinidas. Puedes escoger una voz predeterminada en el panel o elegir una distinta por comando con `$(tts.kokoro voz_name texto)`.
+<span id="fish-audio"></span>
+### Voces IA
 
-### Fish Audio
+Voces IA ofrece voces clonadas y es el único nivel que interpreta [etiquetas de voz](#etiquetas-de-voz-solo-voces-ia). Las cuatro voces integradas son `gojo`, `rias_gremory`, `toji_fushiguro` y `carlos_bodoque`.
 
-Fish Audio ofrece voces clonadas. Incluye cuatro voces integradas listas para usarse:
+<span id="buscar-y-guardar-voces-de-fish"></span>
+### Buscar y guardar Voces IA
 
-- `gojo` (Gojo)
-- `rias_gremory` (Rias Gremory)
-- `toji_fushiguro` (Toji Fushiguro)
-- `carlos_bodoque` (Carlos Bodoque)
+Haz clic en **Buscar voz** para explorar el catálogo. Escuchar muestras del catálogo es gratis; generar una vista previa cuesta la tarifa normal de voz.
 
-Fish Audio es el único motor que interpreta [etiquetas de voz](#etiquetas-de-voz-solo-fish-audio).
+Toca la estrella para guardar una **favorita** (hasta 20 por canal) y asignarle un **apodo**:
 
-### Buscar y guardar voces de Fish
+- Usa entre 1 y 40 letras, números o guiones bajos, empezando con una letra.
+- No distingue mayúsculas y se guarda en minúsculas. Debe ser único y no puede usar un nombre de voz integrada.
+- Si lo dejas vacío, se genera a partir del nombre visible, por ejemplo `pinky_pie` o `pinky_pie_2`.
 
-Haz clic en **Buscar voz** dentro de la sección de Fish Audio para explorar el catálogo. Escuchar las muestras de Fish es gratis, pero generar una vista previa personalizada consume créditos.
+Solo el dueño y administradores con `tts:manage` pueden administrar favoritas. `$(tts.ai voice:bodoquin &t)` usa un apodo; `$(set.voice ...)` también acepta el nombre visible completo, con espacios.
 
-Toca la estrella en una voz para guardarla como **favorita** (hasta 20 por canal) y ponle un **apodo** para llamarla desde comandos:
-
-- Entre 1 y 40 letras, números o guiones bajos, empezando con una letra.
-- No distingue mayúsculas y se guarda en minúsculas.
-- Debe ser único: no puedes usar los nombres de las cuatro voces integradas.
-- Si no escribes un apodo, DomDimaBot genera uno a partir del nombre de la voz (por ejemplo, **Pinky Pie** pasa a `pinky_pie`, o `pinky_pie_2` si ya está ocupado).
-
-Solo el dueño del canal y los administradores con `tts:manage` pueden guardar, renombrar o quitar favoritas.
-
-### Usar una voz de Fish en un comando
-
-En `$(tts.clone ...)` y su alias `$(tts.fish ...)`, el primer argumento debe ser una sola clave de voz: una clave integrada, el apodo de una favorita o el ID de una voz de Fish. Aquí no funcionan nombres con espacios.
-
-```text
-$(tts.fish carlos_bodoque &t)
-$(tts.fish bodoquin &t)
-```
-
-En la primera línea, `&t` es el mensaje que escribió el espectador; en la segunda, `bodoquin` es el apodo de una favorita guardada.
-
-En cambio, `$(set.voice ...)` sí acepta el nombre visible completo de una favorita, con todo y espacios.
+<span id="usar-una-voz-de-fish-en-un-comando"></span>
 
 ## El comando `!s`
 
 **Uso:** `!s <mensaje>`
 
-`!s` corre como un comando AST normal y lee el mensaje usando el motor y la voz predeterminados del canal. El comando **Speech Chat** viene encendido para todos y sin tiempo de espera.
+`!s` corre como un comando AST normal y lee el mensaje usando el nivel y la voz predeterminados del canal. El comando **Speech Chat** viene encendido para todos y sin tiempo de espera.
 
 Su plantilla predeterminada es:
 
@@ -118,23 +101,13 @@ Todos los mensajes pasan por tus [filtros de mensajes](#filtros-y-límites-de-me
 
 | Función | Qué hace |
 |---|---|
-| `$(tts <mensaje>)` | Lee el texto con el motor y la voz predeterminados del canal. |
-| `$(tts.ai <mensaje>)` | Alias de `$(tts ...)`. |
-| `$(tts.speak <mensaje>)` | Lee siempre con Piper, aunque tengas otro motor predeterminado. |
-| `$(tts.piper <mensaje>)` | Alias de `$(tts.speak ...)`. |
-| `$(tts.kokoro <voz> <mensaje>)` | Lee con una voz predefinida de Kokoro, como `ef_dora`. |
-| `$(tts.clone <voz> <mensaje>)` | Lee con una voz de Fish Audio (clave integrada, apodo de favorita o ID de voz de Fish). |
-| `$(tts.fish <voz> <mensaje>)` | Alias de `$(tts.clone ...)`. |
-| `$(set.voice <voz>)` | Cambia la voz predeterminada de Fish del canal y pone a Fish como motor predeterminado. Acepta una clave integrada, un apodo o el nombre visible de una favorita, y luego publica "TTS voice changed to …" en el chat. En el chat de personalidad de IA requiere permiso de moderador; en un comando propio tú eliges quién puede usarlo, así que cuida los permisos porque cambia un ajuste de todo el canal. |
+| `$(tts mensaje)` | Usa el nivel predeterminado del canal. |
+| `$(tts.standard mensaje)` | Usa Estándar con la voz Femenina/Masculina del canal para el idioma del mensaje. Agrega primero un ID para elegir una voz: `$(tts.standard ef_dora mensaje)`. |
+| `$(tts.quality mensaje)` | Calidad llegará pronto. No agrega nada a la cola ni gasta créditos y responde «Las voces de Calidad llegarán pronto.» (o su equivalente en inglés según el idioma del canal); nunca usa Estándar como respaldo. |
+| `$(tts.ai mensaje)` | Usa la voz IA predeterminada. Agrega `voice:` y un nombre integrado, apodo de favorita o ID de 32 caracteres para elegir voz: `$(tts.ai voice:gojo mensaje)`. Una primera palabra sin `voice:` siempre forma parte del mensaje. |
+| `$(set.voice nombre)` | Cambia la voz IA predeterminada y selecciona Voces IA. Acepta un nombre integrado, apodo o nombre visible de una favorita. En el chat de IA requiere moderador; cuida los permisos de comandos personalizados porque cambia el ajuste de todo el canal. |
 
-```text
-$(tts Hola chat!)
-$(tts.speak Esto usa Piper.)
-$(tts.kokoro ef_dora ¡Hola chat!)
-$(tts.clone gojo ¡Hola desde Gojo!)
-$(tts.fish carlos_bodoque &t)
-$(set.voice mi_favorita)
-```
+Las funciones anteriores siguen funcionando: `$(tts.speak …)` y `$(tts.piper …)` usan Estándar; `$(tts.kokoro id_de_voz …)` usa Estándar con ese ID; `$(tts.clone voz …)` y `$(tts.fish voz …)` usan Voces IA con esa voz.
 
 Las funciones que leen texto del espectador con `&t` van muy bien en recompensas de puntos de canal con **El espectador debe escribir algo** activado. Consulta [Recompensas del canal](/es/rewards/).
 
@@ -162,17 +135,18 @@ Configúralos en **Módulos → Texto a voz → Límites de mensajes**:
 
 Estos filtros aplican tanto a mensajes del chat como a voz por AST, y las etiquetas se limpian antes de contar el límite de caracteres.
 
-## Etiquetas de voz (solo Fish Audio)
+<span id="etiquetas-de-voz-solo-fish-audio"></span>
+## Etiquetas de voz (solo Voces IA)
 
-Con Fish Audio puedes cambiar la entonación o agregar efectos poniendo una etiqueta entre corchetes:
+Con Voces IA puedes cambiar la entonación o agregar efectos poniendo una etiqueta entre corchetes:
 
 ```text
 !s [happy] ¡Gran stream hoy!
 !s [whisper] [pause] ¿Puedes guardar un secreto?
-$(tts.clone gojo [excited] ¡Vamos!)
+$(tts.ai voice:gojo [excited] ¡Vamos!)
 ```
 
-El dueño del canal y los administradores con `tts:manage` pueden activar o desactivar etiquetas una por una en **Módulos → Texto a voz → Etiquetas de voz** (todas vienen encendidas). Cualquier etiqueta apagada o desconocida se elimina antes de generar el audio. Piper y Kokoro borran todas las etiquetas y leen el resto del mensaje normal.
+El dueño del canal y los administradores con `tts:manage` pueden activar o desactivar etiquetas una por una en **Módulos → Texto a voz → Etiquetas de voz** (todas vienen encendidas). Cualquier etiqueta apagada o desconocida se elimina antes de generar el audio. El nivel Estándar borra todas las etiquetas y lee el resto del mensaje normalmente.
 
 Etiquetas disponibles:
 
@@ -199,7 +173,7 @@ También funcionan algunas formas cortas: `[anger]` equivale a `[angry]`, `[whis
 El dueño del canal siempre tiene acceso total al TTS. Para los administradores, los permisos se asignan por separado:
 
 - `tts:view` — permite ver la configuración del TTS sin modificarla.
-- `tts:manage` — permite cambiar ajustes, administrar favoritas de Fish y generar vistas previas de voz (incluye `tts:view`).
+- `tts:manage` — permite cambiar ajustes, administrar favoritas de Voces IA y generar vistas previas de voz (incluye `tts:view`).
 - `commands:manage` — permite editar el comando **Speech Chat** (`!s`), sin dar acceso a los ajustes del TTS.
 - `*` — acceso total al TTS y a los comandos.
 
@@ -215,19 +189,12 @@ Todas las funciones de IA de tu canal comparten el mismo saldo mensual de crédi
 | Premium | 200,000 |
 | Pro | 800,000 |
 
-Consumo por mensaje según el motor:
+Costos por mensaje y vista previa:
 
-- **Piper:** 1 crédito por cada 50 caracteres, redondeado hacia arriba.
-- **Kokoro:** 1 crédito por cada 15 caracteres, redondeado hacia arriba.
-- **Fish Audio:** 1.5 créditos por carácter, redondeado hacia arriba por cada mensaje.
-- **Las vistas previas de voz** consumen créditos igual que el motor que estás probando.
+- **Estándar:** 1 crédito por cada 15 caracteres, redondeado hacia arriba. La voz y las vistas previas Estándar siguen funcionando sin créditos, aunque el saldo quede debajo de cero.
+- **Voces IA:** 1.5 créditos por carácter. Las vistas previas cuestan lo mismo que la voz normal.
+- **Calidad:** Próximamente.
 
-Si se te acaban los créditos o falla la generación de audio, el TTS cambia en automático a una voz de respaldo para no dejar mudo el stream:
-
-- **Se acaban los créditos al pedir Fish Audio o Kokoro:** los planes Gratis pasan a Piper; los planes Premium y Pro pasan a Kokoro.
-- **Fish Audio o Kokoro fallan al generar el audio:** el mensaje se lee con Piper.
-- **No se puede revisar tu saldo de créditos:** el mensaje se lee con Piper.
-
-Tu voz elegida sigue guardada; el respaldo aplica únicamente al mensaje que lo necesitó.
+En todos los planes, si se agotan los créditos de IA, no se puede verificar el saldo o falla una voz IA, el mensaje usa Estándar y se quitan las etiquetas de voz. La voz predeterminada guardada no cambia. Si el servidor Estándar está ocupado o no disponible, un proveedor de respaldo usa la misma voz.
 
 Para el resto de la configuración de tu canal, consulta la guía del [Panel](/es/dashboard/).

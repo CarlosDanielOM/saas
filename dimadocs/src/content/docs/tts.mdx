@@ -1,6 +1,6 @@
 ---
 title: Text to Speech
-description: Connect the speech overlay in OBS, pick a voice engine, customize the !s command and AST speech functions, and manage filters, queues, and AI credits.
+description: Connect the speech overlay in OBS, pick a voice tier, customize the !s command and AST speech functions, and manage filters, queues, and AI credits.
 sidebar:
   order: 3
 ---
@@ -8,7 +8,7 @@ sidebar:
 Text to speech (TTS) lets your stream hear viewer messages out loud. Viewers can trigger it with the `!s` chat command, and you can build speech right into custom commands and Channel Points rewards using AST functions. Audio plays out of an OBS Browser Source so it lands straight in your stream mix.
 
 - **Permissions:** Only the channel owner or an admin with `tts:manage` can edit TTS settings. Admins with `tts:view` can inspect the page without making changes.
-- **Plan access:** Every plan unlocks all voice engines; speech usage simply draws from your monthly [AI credits](#ai-credits-and-fallbacks).
+- **Plan access:** Every plan can use the available voice tiers; speech usage draws from your monthly [AI credits](#ai-credits-and-fallbacks).
 
 ## Connect the speech overlay
 
@@ -27,74 +27,57 @@ The card displays **Open in N places** along with live health warnings, refreshi
 
 If OBS stays silent, place the TTS browser source in your active streaming scene—or in a shared scene nested inside all your scenes—with its eye icon turned on. OBS won't start audio for a browser source that's hidden or not in the active scene. Avoid testing in a phone browser or regular browser tab, since browsers often block audio until you tap or click the page. After this update, refresh the browser source in OBS once so it can report status properly.
 
-## Choose a voice engine
+<span id="choose-a-voice-engine"></span>
+## Choose a voice tier
 
-Pick your default engine under **Modules → Text to Speech → Voice**. That choice becomes the default for `!s` and `$(tts ...)`.
+Choose the default tier under **Modules → Text to Speech → Voice**. It applies to `!s` and `$(tts ...)` on every plan.
 
-[![Settings, TTS active, Kokoro selected, English voice controls and save bar.](/guides/alerts/tts-en.png)](/guides/alerts/tts-en.png)
-
-*Example Text to Speech settings in English with Kokoro active (DemoStreamer).*
-
-| Engine | Voices | Cost | Voice tags |
+| Tier | Voices | Cost | Voice tags |
 |---|---|---|---|
-| **Piper** | One English voice (Ryan, `en_US-ryan-medium`) and one Spanish voice (Ald, `es_MX-ald-medium`). | 1 credit per 50 characters, rounded up. | Removed. |
-| **Kokoro** | Preset voices such as `af_heart` (English) and `ef_dora` (Spanish). | 1 credit per 15 characters, rounded up. | Removed. |
-| **Fish Audio** | Cloned voices: four built-in voices plus anything you discover in the voice browser. | 1.5 credits per character, rounded up. | Works. |
+| **Standard** | Default for every channel; preset voices run on DomDimaBot's own speech server. | 1 credit per 15 characters, rounded up. | Removed. |
+| **Quality** | Coming soon. | Not available yet. | Not available yet. |
+| **AI Voices** | Cloned voices: four built-ins, saved favorites, or a 32-character voice ID. | 1.5 credits per character, rounded up. | Supported. |
 
-**Dima Voice** is currently listed as "Coming soon." and cannot be selected yet.
+<span id="piper"></span>
+<span id="kokoro"></span>
+### Standard
 
-### Piper
+Choose your channel's default **Language** (English or Spanish) and **Voice**: Female or Male. New channels start on Male. One choice covers both languages: a message in the other language uses the same gender in that language.
 
-Piper automatically speaks with Ryan for English and Ald for Spanish, based on your channel's default language in the dashboard.
+| Language | Female | Male |
+|---|---|---|
+| English | Heart (`af_heart`) | Michael (`am_michael`) |
+| Spanish | Dora (`ef_dora`) | Alex (`em_alex`) |
 
-Piper continues working even after your monthly credits run out—its usage can take your credit balance below zero.
+Optionally choose **Other voice** to replace the Female/Male voice with another Standard voice ID. IDs are available for US and UK English, Spanish, French, Hindi, Italian, Portuguese, Japanese, and Chinese. An English or Spanish other voice speaks only messages in its own language; the chosen Female/Male voice handles the other language. For example, `em_santa` speaks Spanish messages while English messages keep the male English voice. An other voice in any other language speaks messages in the channel's default language.
 
-### Kokoro
+Standard keeps speaking when credits run out, even if the balance goes below zero. If the speech server is busy or unavailable, a backup provider speaks with the same voice.
 
-Choose Kokoro for clean preset voices. Pick a channel default in the dashboard, or override the voice on individual commands with `$(tts.kokoro voice_name text)`.
+<span id="fish-audio"></span>
+### AI Voices
 
-### Fish Audio
+AI Voices supports cloned voices and is the only tier that reads [voice tags](#voice-tags-ai-voices-only). The four built-in voices are `gojo`, `rias_gremory`, `toji_fushiguro`, and `carlos_bodoque`.
 
-Fish Audio unlocks expressive cloned voices. Four built-in voices are ready out of the box:
+<span id="find-and-save-fish-voices"></span>
+### Find and save AI voices
 
-- `gojo` (Gojo)
-- `rias_gremory` (Rias Gremory)
-- `toji_fushiguro` (Toji Fushiguro)
-- `carlos_bodoque` (Carlos Bodoque)
+Click **Find voice** to browse the catalog. Listening to catalog samples is free; generating a preview costs the normal speech rate.
 
-Fish Audio is the only engine that supports [voice tags](#voice-tags-fish-audio-only).
+Click the star to save a **favorite** (up to 20 per channel) and give it a **nickname**:
 
-### Find and save Fish voices
+- Use 1–40 letters, numbers, or underscores, starting with a letter.
+- Nicknames are case-insensitive and stored in lowercase. They must be unique and cannot reuse a built-in voice name.
+- Leave it blank to derive one from the display name, such as `pinky_pie` or `pinky_pie_2`.
 
-Click **Find voice** inside the Fish Audio panel to browse the voice catalog. Playing Fish's own audio samples is free, while generating a custom preview spends credits.
+Only the channel owner and admins with `tts:manage` can manage favorites. `$(tts.ai voice:bodoquin &t)` uses a favorite nickname; `$(set.voice ...)` also accepts its full display name, including spaces.
 
-Click the star icon on any voice to save it as a **favorite** (up to 20 per channel), then assign a **nickname** to call it from commands:
-
-- 1–40 characters using letters, numbers, or underscores, starting with a letter.
-- Case-insensitive and automatically stored in lowercase.
-- Must be unique—you can't reuse the four built-in voice names.
-- Leave the nickname blank and DomDimaBot derives one from the voice's display name (for example, **Pinky Pie** becomes `pinky_pie`, or `pinky_pie_2` if taken).
-
-Saving, renaming, and removing favorites is limited to the channel owner and admins with `tts:manage`.
-
-### Call a Fish voice in commands
-
-In `$(tts.clone ...)` and its alias `$(tts.fish ...)`, pass a single voice key as the first argument: a built-in key, a saved favorite's nickname, or a raw Fish voice ID. Spaces aren't allowed here.
-
-```text
-$(tts.fish carlos_bodoque &t)
-$(tts.fish bodoquin &t)
-```
-
-Here, `&t` expands to the viewer's message, and `bodoquin` points to a saved favorite's nickname.
-
-Unlike the speak functions, `$(set.voice ...)` also accepts a favorite's full display name, spaces included.
+<span id="call-a-fish-voice-in-commands"></span>
 
 ## The `!s` chat command
 
 **Usage:** `!s <message>`
 
-`!s` is a regular AST command that speaks through your channel's default engine and voice. Out of the box, the **Speech Chat** command is enabled for everyone with zero cooldown.
+`!s` is a regular AST command that speaks through your channel's default tier and voice. Out of the box, the **Speech Chat** command is enabled for everyone with zero cooldown.
 
 Its default template is:
 
@@ -118,23 +101,13 @@ Drop these functions into custom commands, timers, and Channel Points rewards. S
 
 | Function | What it does |
 |---|---|
-| `$(tts <message>)` | Reads text with your channel's default engine and voice. |
-| `$(tts.ai <message>)` | Alias for `$(tts ...)`. |
-| `$(tts.speak <message>)` | Always speaks with Piper, regardless of your default engine. |
-| `$(tts.piper <message>)` | Alias for `$(tts.speak ...)`. |
-| `$(tts.kokoro <voice> <message>)` | Speaks using a specific Kokoro preset voice, such as `ef_dora`. |
-| `$(tts.clone <voice> <message>)` | Speaks using a Fish Audio voice (pass a built-in key, favorite nickname, or Fish voice ID). |
-| `$(tts.fish <voice> <message>)` | Alias for `$(tts.clone ...)`. |
-| `$(set.voice <voice>)` | Switches the channel's default Fish voice and sets Fish as the default engine. Accepts a built-in key, favorite nickname, or favorite display name, then announces "TTS voice changed to …" in chat. In AI personality chat this requires moderator access; inside custom commands you choose who can run it, so set permissions carefully since it changes a channel-wide setting. |
+| `$(tts message)` | Uses the channel's default tier. |
+| `$(tts.standard message)` | Uses Standard with the channel's Female/Male voice for the message language. Add an ID first to choose a voice: `$(tts.standard ef_dora message)`. |
+| `$(tts.quality message)` | Quality is coming soon. Queues nothing, spends no credits, and replies “Quality voices are coming soon.” (or its Spanish equivalent based on the channel language); it never falls back to Standard. |
+| `$(tts.ai message)` | Uses the default AI voice. Add `voice:` and a built-in name, favorite nickname, or 32-character ID to choose a voice: `$(tts.ai voice:gojo message)`. A plain first word is always part of the message. |
+| `$(set.voice name)` | Changes the default AI voice and selects AI Voices. Accepts a built-in name, favorite nickname, or favorite display name. In AI chat it requires moderator access; set custom command permissions carefully because it changes a channel-wide setting. |
 
-```text
-$(tts Hello chat!)
-$(tts.speak This uses Piper.)
-$(tts.kokoro ef_dora Hola chat!)
-$(tts.clone gojo Hello from Gojo!)
-$(tts.fish carlos_bodoque &t)
-$(set.voice my_favorite)
-```
+Older functions still work: `$(tts.speak …)` and `$(tts.piper …)` use Standard; `$(tts.kokoro voice_id …)` uses Standard with that ID; `$(tts.clone voice …)` and `$(tts.fish voice …)` use AI Voices with that voice.
 
 Commands that read viewer input via `&t` pair well with Channel Points rewards that enable **Viewer must type something**. See [Channel Rewards](/rewards/).
 
@@ -162,17 +135,18 @@ Tune these rules under **Modules → Text to Speech → Message limits**:
 
 Filters run on both chat commands and AST speech, and voice tags are processed before the character limit kicks in.
 
-## Voice tags (Fish Audio only)
+<span id="voice-tags-fish-audio-only"></span>
+## Voice tags (AI Voices only)
 
-With Fish Audio, adding square-bracket tags adjusts how a line is delivered:
+With AI Voices, adding square-bracket tags adjusts how a line is delivered:
 
 ```text
 !s [happy] Great stream today!
 !s [whisper] [pause] Can you keep a secret?
-$(tts.clone gojo [excited] Let's go!)
+$(tts.ai voice:gojo [excited] Let's go!)
 ```
 
-Channel owners and admins with `tts:manage` can enable or disable individual tags under **Modules → Text to Speech → Voice tags** (every tag starts enabled). Any disabled or unrecognized tag is stripped before synthesis. Piper and Kokoro strip all tags automatically and read the remaining text normally.
+Channel owners and admins with `tts:manage` can enable or disable individual tags under **Modules → Text to Speech → Voice tags** (every tag starts enabled). Any disabled or unrecognized tag is stripped before synthesis. Standard strips all tags automatically and reads the remaining text normally.
 
 Supported tags:
 
@@ -199,7 +173,7 @@ Several shorthand aliases work too—`[anger]` maps to `[angry]`, `[whispering]`
 Channel owners always have full TTS control. For channel admins, permissions are split cleanly:
 
 - `tts:view` — view TTS settings without editing them.
-- `tts:manage` — edit settings, manage Fish favorites, and generate voice previews (includes `tts:view`).
+- `tts:manage` — edit settings, manage AI voice favorites, and generate voice previews (includes `tts:view`).
 - `commands:manage` — edit the **Speech Chat** `!s` command, without access to TTS settings.
 - `*` — full access to both TTS and commands.
 
@@ -215,19 +189,12 @@ All AI features on your channel pull from one shared monthly pool of AI credits:
 | Premium | 200,000 |
 | Pro | 800,000 |
 
-Per-message cost by engine:
+Per-message and preview costs:
 
-- **Piper:** 1 credit per 50 characters, rounded up.
-- **Kokoro:** 1 credit per 15 characters, rounded up.
-- **Fish Audio:** 1.5 credits per character, rounded up for each message.
-- **Voice previews** spend credits at the exact same rate as the engine being previewed.
+- **Standard:** 1 credit per 15 characters, rounded up. Standard speech and previews keep working at zero credits, even if the balance goes below zero.
+- **AI Voices:** 1.5 credits per character. Previews cost the same as normal speech.
+- **Quality:** Coming soon.
 
-If your balance runs dry or an engine hits an error, TTS automatically falls back so messages still get read aloud:
-
-- **Credits run out while Fish Audio or Kokoro is requested:** Free channels fall back to Piper; Premium and Pro channels fall back to Kokoro.
-- **Fish Audio or Kokoro fails to synthesize:** falls back to Piper.
-- **Credit balance can't be verified:** falls back to Piper.
-
-Your saved default voice never gets overwritten—only the affected message uses the fallback engine.
+On every plan, if AI credits run out, the balance cannot be verified, or an AI voice fails, the message uses Standard instead and voice tags are removed. The saved default voice is unchanged. If the Standard server is busy or unavailable, a backup provider speaks with the same voice.
 
 For broader channel configuration, head to the [dashboard](/dashboard/) guide.
