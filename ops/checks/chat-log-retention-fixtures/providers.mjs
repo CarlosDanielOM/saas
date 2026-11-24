@@ -1,7 +1,7 @@
 // Isolated providers for ops/checks/chat-log-retention.mjs. No production credentials or outbound requests.
 // Qdrant keeps chat points in a JSON file (QDRANT_FIXTURE_STATE) so the check and the worker it starts
 // see the same data; Polar subscriptions per customer come from /tmp/chat-log-retention/polar-subscriptions.json.
-// Runtime files live in /tmp/chat-log-retention: the copied fixture folder keeps the host owner and is not writable.
+// Runtime files live in /tmp/chat-log-retention, outside the copied fixture folder.
 import fs from 'node:fs';
 const realFetch = globalThis.fetch;
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });

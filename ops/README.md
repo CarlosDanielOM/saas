@@ -172,7 +172,7 @@ Checks are `.py`, `.mjs`, or `.sh` files. They are copied into the candidate and
 
 Piper's `--seed-models` copies `/voices` from its allowlisted production container into private temporary storage, then copies those files into the disposable candidate. Production voices are never mounted or modified. This avoids downloading voices inside a network-isolated test. For a custom-ID change, provide fixtures and a check that exercises those IDs and the required error cases.
 
-For other fixtures, use `--fixtures /path/to/disposable-fixtures`; they are copied to `/tmp/saas-fixtures` inside the candidate. Symlinks are rejected. Use a materialized model directory for embedding tests rather than an HF cache containing symlinks, and configure the model/cache location with test settings.
+For other fixtures, use `--fixtures /path/to/disposable-fixtures`; they are copied to `/tmp/saas-fixtures` inside the candidate, owned by the image's own user (root, or its `USER`) whoever runs the helper, so checks and provider mocks may create and change files there without added capabilities. Only plain files and folders are accepted: symlinks, sockets, FIFOs and devices are refused before any test container starts. In the copy the owner can always read and write, and setuid/setgid bits are dropped; host files are not changed. Use a materialized model directory for embedding tests rather than an HF cache containing symlinks, and configure the model/cache location with test settings.
 
 Services needing databases or dummy configuration can use:
 

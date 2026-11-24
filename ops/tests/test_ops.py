@@ -6,9 +6,11 @@ import io
 import json
 import os
 import shutil
+import socket
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -26,6 +28,7 @@ class FakeOps(mod.Ops):
     def __init__(self, root, state):
         super().__init__(root, state)
         self.calls = []
+        self.archives = []  # tar streams piped into `docker cp -`
         self.objects = {}
         self.current = {"Id": "old-container", "Image": OLD}
         self.fail_candidate = False
@@ -42,6 +45,8 @@ class FakeOps(mod.Ops):
 
     def docker(self, *args, **kwargs):
         self.calls.append(args)
+        if kwargs.get("stdin_file") is not None:
+            self.archives.append(kwargs["stdin_file"].read())
         if args[:2] == ("container", "rm"):
             for key, value in list(self.objects.items()):
                 if key[0] == "container" and value["Id"] == args[-1]:
@@ -469,6 +474,81 @@ class OpsTests(unittest.TestCase):
             create = next(call for call in self.ops.calls if call[0] == "create")
             self.assertNotIn("--cap-add", create)
             self.assertEqual(create[create.index("--cap-drop") + 1], "ALL")
+
+    def fixture_tree(self):
+        fixtures = self.root / "fixtures"
+        (fixtures / "nested").mkdir(parents=True)
+        (fixtures / "providers.mjs").write_text("export {};")
+        (fixtures / "nested" / "seed.json").write_text("{}")
+        (fixtures / "tool").write_text("#!/bin/sh")
+        fixtures.chmod(0o700)
+        (fixtures / "providers.mjs").chmod(0o600)
+        (fixtures / "tool").chmod(0o6755)
+        (fixtures / "nested" / "seed.json").chmod(0o444)
+        (fixtures / "nested").chmod(0o555)
+        return fixtures
+
+    def verify_with_fixtures(self, target, fixtures):
+        check = self.root / "check.mjs"
+        check.write_text("process.exit(0)")
+        self.receipt["target"] = target
+        inspected = {"Id": "test-id", "Config": {"Labels": self.labels()}}
+        with patch.object(self.ops, "readiness"), patch.object(self.ops, "inspect", return_value=inspected):
+            self.ops.verify_container(self.path, self.receipt, mod.TARGETS[target], check, fixtures, False, None, ("redis",))
+
+    def test_fixtures_are_owned_by_the_candidate_user_not_the_host_user(self):
+        # Agents run as dev (uid 1000); the candidate's root has no CAP_DAC_OVERRIDE and must still
+        # be able to write call logs into /tmp/saas-fixtures. Entries go in as 0:0 and --archive lets
+        # Docker hand them to the image's USER when one is set.
+        fixtures = self.fixture_tree()
+        for target in ("api", "bot", "cron", "analytics"):
+            self.ops.calls.clear()
+            self.ops.archives.clear()
+            self.verify_with_fixtures(target, fixtures)
+            copies = [call for call in self.ops.calls if call[0] == "cp"]
+            self.assertEqual(copies[0], ("cp", "--archive", "-", "test-id:/tmp"))
+            self.assertFalse(any(Path(str(call[1])) == fixtures for call in copies), "no plain docker cp of the host folder")
+            self.assertEqual(len(self.ops.archives), 1)
+            with tarfile.open(fileobj=io.BytesIO(self.ops.archives[0])) as tar:
+                members = {member.name: member for member in tar.getmembers()}
+                self.assertEqual(tar.extractfile("saas-fixtures/nested/seed.json").read(), b"{}")
+            self.assertEqual(sorted(members), ["saas-fixtures", "saas-fixtures/nested", "saas-fixtures/nested/seed.json",
+                                               "saas-fixtures/providers.mjs", "saas-fixtures/tool"])
+            for member in members.values():
+                self.assertEqual((member.uid, member.gid, member.uname, member.gname), (0, 0, "", ""), member.name)
+            modes = {name: member.mode for name, member in members.items()}
+            self.assertEqual(modes, {"saas-fixtures": 0o700, "saas-fixtures/providers.mjs": 0o600,
+                                     "saas-fixtures/tool": 0o755,  # setuid/setgid bits are dropped
+                                     "saas-fixtures/nested": 0o755, "saas-fixtures/nested/seed.json": 0o644})  # owner may write
+        self.assertEqual(sorted(p.name for p in self.path.iterdir()), ["receipt.json", "test.log"], "the spooled archive is removed")
+        self.assertEqual((fixtures / "nested").stat().st_mode & 0o7777, 0o555, "host files are never changed")
+
+    def test_fixtures_with_anything_but_files_and_folders_are_refused_before_any_container(self):
+        fixtures = self.fixture_tree()
+        server = socket.socket(socket.AF_UNIX)
+        self.addCleanup(server.close)
+        specials = [lambda: os.mkfifo(fixtures / "special"), lambda: server.bind(str(fixtures / "special")),
+                    lambda: (fixtures / "special").symlink_to("/etc/hostname")]
+        for make in specials:
+            make()
+            self.ops.calls.clear()
+            with self.assertRaises(mod.OpsError):
+                self.verify_with_fixtures("api", fixtures)
+            self.assertEqual(self.ops.calls, [], "no network, dependency or candidate was created")
+            with self.assertRaises(mod.OpsError):
+                mod.fixture_archive(fixtures, io.BytesIO())  # tarfile alone would skip a socket silently
+            (fixtures / "special").unlink()
+        self.assertEqual(self.ops.archives, [])
+        with self.assertRaises(mod.OpsError):
+            mod.fixture_archive(fixtures / "providers.mjs", io.BytesIO())
+
+    def test_commands_can_read_a_binary_file_as_standard_input(self):
+        with tempfile.TemporaryFile(dir=self.temp.name) as stream:
+            stream.write(b"\x00\x80\xff" * 400)  # not UTF-8: passes through untouched despite text=True
+            stream.seek(0)
+            self.assertEqual(mod.run(["wc", "-c"], capture=True, stdin_file=stream).strip(), "1200")
+            with self.assertRaises(mod.OpsError):
+                mod.run(["wc", "-c"], stdin_text="x", stdin_file=stream)
 
     def test_cleanup_still_removes_compiler_directories_left_by_older_runs(self):
         for name in ("source", "rust-source", "rust-work", "rust-artifacts"):

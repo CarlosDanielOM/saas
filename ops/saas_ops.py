@@ -16,6 +16,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -136,13 +137,15 @@ def clean_env():
     return {k: v for k, v in os.environ.items() if k in {"PATH", "HOME", "LANG", "TERM"}}
 
 
-def run(argv, *, cwd=None, capture=False, timeout=1800, env=None, combine_stderr=False, stdin_text=None):
+def run(argv, *, cwd=None, capture=False, timeout=1800, env=None, combine_stderr=False, stdin_text=None, stdin_file=None):
+    """`stdin_file` is an open binary file passed to the command as its standard input."""
+    require(stdin_text is None or stdin_file is None, "Give a command either stdin_text or stdin_file")
     process = None
     try:
         process = subprocess.Popen([str(a) for a in argv], cwd=cwd, env=env or clean_env(),
                                    text=True, stdout=subprocess.PIPE if capture else None,
                                    stderr=subprocess.STDOUT if combine_stderr else (subprocess.PIPE if capture else None),
-                                   stdin=subprocess.PIPE if stdin_text is not None else None,
+                                   stdin=subprocess.PIPE if stdin_text is not None else stdin_file,
                                    start_new_session=True)
         stdout, _ = process.communicate(input=stdin_text, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -180,6 +183,33 @@ def files_under(path):
             require(not child.is_symlink(), f"Symlinks are not supported: {child}")
         result.extend(Path(base) / name for name in sorted(files))
     return sorted(result)
+
+
+def check_fixtures(source):
+    """A fixture folder holds only plain files and folders: no symlinks, sockets, FIFOs or devices."""
+    for file in files_under(source):
+        require(file.is_file(), f"Fixtures must be plain files and folders: {file}")
+
+
+def fixture_archive(source, stream):
+    """Write the fixture folder to `stream` as a tar of `saas-fixtures/...` with every entry owned by 0:0.
+
+    A plain `docker cp DIR` keeps the host owner (uid 1000 when agents run as `dev`), and a candidate's root
+    has no CAP_DAC_OVERRIDE, so checks got EACCES writing there. Sent with `docker cp --archive`, Docker keeps
+    0:0 for an image without USER and chowns every entry to the image's USER (looked up in the container's
+    own /etc/passwd) when one is set, so the folder belongs to whoever the candidate runs as."""
+    check_fixtures(source)  # tarfile silently skips sockets, so they are refused before archiving
+
+    def entry(info):
+        # Checked again as each entry is archived: a symlink must never reach the container.
+        require(info.isdir() or info.isreg() or info.islnk(), f"Fixtures must be plain files and folders: {info.name}")
+        info.uid = info.gid = 0
+        info.uname = info.gname = ""
+        # Entries are now root-owned: never carry setuid/setgid bits. The owner may always read and change them.
+        info.mode = (info.mode & 0o777) | (0o700 if info.isdir() else 0o600)
+        return info
+    with tarfile.open(fileobj=stream, mode="w") as tar:
+        tar.add(source, arcname="saas-fixtures", filter=entry)
 
 
 def tree_hash(path):
@@ -588,6 +618,8 @@ class Ops:
     def verify_container(self, path, receipt, target, check, fixtures, seed_models, test_env, dependencies):
         prefix = "saas-ops-" + receipt["run"] + "-"
         network = "none"
+        if fixtures:
+            check_fixtures(Path(fixtures))  # before any test network or container exists
         if dependencies:
             network = prefix + "net"
             self.add_resource(path, receipt, "network", network)
@@ -621,8 +653,7 @@ class Ops:
             fixtures.mkdir()
             production = self.live(target)
             self.docker("cp", production["Id"] + ":/voices/.", fixtures, capture=True)
-        if fixtures:
-            files_under(Path(fixtures))  # reject external symlinks before docker cp
+            check_fixtures(fixtures)  # the seeded voices too, before the candidate exists
         name = prefix + "app"
         self.add_resource(path, receipt, "container", name)
         env_args = [part for key, value in env.items() for part in ("--env", key + "=" + value)]
@@ -634,7 +665,7 @@ class Ops:
         self.owned(obj, receipt["run"], "container")
         container = obj["Id"]
         if fixtures:
-            self.docker("cp", Path(fixtures), container + ":/tmp/saas-fixtures", capture=True)
+            self.copy_fixtures(path, container, Path(fixtures))
         self.docker("cp", check, container + ":/tmp/saas-check" + check.suffix, capture=True)
         self.docker("start", container, capture=True)
         try:
@@ -647,6 +678,14 @@ class Ops:
             logs = self.docker("logs", "--tail", "150", container, capture=True, combine_stderr=True)
             (path / "test.log").write_text(logs)
             print(f"Test logs saved privately in {path / 'test.log'}")
+
+    def copy_fixtures(self, path, container, fixtures):
+        """Fixtures land in /tmp/saas-fixtures owned by the candidate's own user, whoever runs saas-ops."""
+        # Spooled in the private run folder, not /tmp (RAM-backed on this host).
+        with tempfile.TemporaryFile(dir=path) as archive:
+            fixture_archive(fixtures, archive)
+            archive.seek(0)
+            self.docker("cp", "--archive", "-", container + ":/tmp", capture=True, stdin_file=archive)
 
     def production_root(self):
         require(self.root == Path("/root/saas"), "Production deploy/rollback is restricted to /root/saas")

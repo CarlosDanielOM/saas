@@ -28,6 +28,24 @@ class FixtureOps(mod.Ops):
         return super().readiness(container, target, **kwargs)
 
 
+# Fixtures from the host user (uid 1000 when agents run as dev) must be writable by the candidate's own user,
+# with no added capabilities. Run against a root image and against an image whose USER is not uid 1000.
+WRITES_FIXTURES = """import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const dir = '/tmp/saas-fixtures';
+assert.equal(fs.readFileSync(dir + '/nested/seed.json', 'utf8'), '{}');
+for (const name of ['', '/nested', '/nested/seed.json']) {
+  const { uid, gid } = fs.statSync(dir + name);
+  assert.deepEqual([uid, gid], [process.getuid(), process.getgid()], 'owned by the candidate user and group');
+}
+fs.appendFileSync(dir + '/calls.jsonl', JSON.stringify({ call: 1 }) + '\\n');
+fs.writeFileSync(dir + '/nested/seed.json', '{"changed":true}');
+fs.mkdirSync(dir + '/runtime/logs', { recursive: true });
+fs.unlinkSync(dir + '/nested/seed.json');
+console.log('Fixtures writable by uid ' + process.getuid() + ' gid ' + process.getgid());
+"""
+
+
 def production_ids(ops):
     ids = ops.docker("ps", "--all", "--format", "{{.ID}} {{.Names}}", capture=True)
     return {line for line in ids.splitlines() if "saas-ops-" not in line}
@@ -46,7 +64,10 @@ def main():
         ops.initialize()
         before = production_ids(ops)
         volumes_before = ops.docker("volume", "ls", "--quiet", capture=True).splitlines()
-        run_id = None
+        run_id = user_run_id = None
+        fixtures = Path(temp) / "fixtures"
+        (fixtures / "nested").mkdir(parents=True)
+        (fixtures / "nested" / "seed.json").write_text("{}")
         try:
             ops.build("dimadb")
             run_id = next(p.name for p in ops.state.iterdir() if p.is_dir())
@@ -72,6 +93,16 @@ console.log('Disposable Redis responded over the isolated network');
 """)
             ops.verify(run_id, check, dependencies=("redis",))
             assert ops.load(run_id)[1]["resources"] == []
+            check.write_text(WRITES_FIXTURES)
+            ops.verify(run_id, check, fixtures=fixtures)  # root image, no capabilities
+            assert ops.load(run_id)[1]["status"] == "verified"
+            # Same probe with a USER the host does not have (alpine's guest, uid 405). The umask makes probe.mjs 0600.
+            source.joinpath("dockerfile").write_text('FROM dimadb:latest\nCOPY --chmod=0644 probe.mjs /ops-probe.mjs\nUSER guest\nCMD ["node", "/ops-probe.mjs"]\n')
+            ops.build("dimadb")
+            user_run_id = next(p.name for p in ops.state.iterdir() if p.is_dir() and p.name != run_id)
+            ops.verify(user_run_id, check, fixtures=fixtures)
+            assert ops.load(user_run_id)[1]["status"] == "verified"
+            assert ops.load(user_run_id)[1]["resources"] == []
             check.write_text("process.exit(17)")
             try:
                 ops.verify(run_id, check)
@@ -88,13 +119,15 @@ console.log('Disposable Redis responded over the isolated network');
             else:
                 raise AssertionError("Failed/unrelated fixture allowed to deploy")
         finally:
-            if run_id:
-                ops.cleanup(run_id)
+            for created in (run_id, user_run_id):
+                if created:
+                    ops.cleanup(created)
             assert production_ids(ops) == before, "Production container identities changed"
             assert ops.docker("volume", "ls", "--quiet", capture=True).splitlines() == volumes_before, "Temporary volumes remain"
             remaining = ops.docker("ps", "--all", "--filter", "label=" + mod.OWNER + ".repo=" + ops.repo_id, "--quiet", capture=True)
             assert not remaining.strip(), "Fixture containers remain"
-        print("Real Docker: build, startup, passing/failing behavior checks, deployment refusal, cleanup passed; production containers unchanged.")
+        print("Real Docker: build, startup, passing/failing behavior checks, writable fixtures (root and USER images), "
+              "deployment refusal, cleanup passed; production containers unchanged.")
 
 
 if __name__ == "__main__":

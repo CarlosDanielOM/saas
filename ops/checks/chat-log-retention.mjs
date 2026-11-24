@@ -19,7 +19,7 @@ const uri = new URL(process.env.MONGO_URI || '');
 assert.equal(decodeURIComponent(uri.pathname.slice(1)), 'chat_log_retention_fixture', 'disposable fixture database only');
 assert.equal(uri.hostname, 'mongo');
 assert.equal(process.env.QDRANT_HOST, 'qdrant.test', 'Qdrant is the fixture mock');
-// The copied fixture folder keeps the host owner; runtime files go to /tmp/chat-log-retention.
+// Runtime files go to /tmp/chat-log-retention, outside the copied fixture folder.
 mkdirSync('/tmp/chat-log-retention', { recursive: true });
 const passed = [];
 const group = async (name, run) => { await run(); passed.push(name); console.log(`ok ${passed.length} - ${name}`); };
