@@ -82,9 +82,21 @@ export function quantityText(quantity: number | null, unit: UsageTransaction['un
   return `${formatNumber(quantity)} ${quantity === 1 ? one : unit}`;
 }
 
-/** What a call was, in plain words: "Voice · fish · 49 characters". */
+/** Voice tiers by provider id: the names streamers see. `piper` is the old Standard voice. */
+export function voiceTierLabel(provider: string | null | undefined): string | null {
+  return provider === 'fish' ? 'AI Voices' : provider === 'kokoro' || provider === 'piper' ? 'Standard' : null;
+}
+
+/** Which server spoke a Standard line, from its receipt model (the fallback costs money; our own server does not). */
+export function voiceBackendLabel(model: string | null | undefined): string | null {
+  return model === 'kokoro-82m/self-hosted' ? 'our server' : model === 'hexgrad/kokoro-82m' ? 'backup server' : modelName(model);
+}
+
+/** What a call was, in plain words: "Voice · AI Voices · drama-3 · 49 characters", "Voice · Standard · our server · 45 characters". */
 export function transactionLine(tx: UsageTransaction): string {
   if (tx.entryKind === 'adjustment') return [adjustmentLabel(tx.adjustmentType ?? tx.operation), tx.source ? sourceLabel(tx.source) : null].filter(Boolean).join(' · ');
+  const tier = tx.category === 'tts' ? voiceTierLabel(tx.provider) : null;
+  if (tier) return [CATEGORY_LABEL[tx.category] ?? 'Voice', tier, voiceBackendLabel(tx.model), quantityText(tx.quantity, tx.unit)].filter(Boolean).join(' · ');
   return [CATEGORY_LABEL[tx.category] ?? 'Other', modelOrProvider(tx.model, tx.provider), quantityText(tx.quantity, tx.unit)].filter(Boolean).join(' · ');
 }
 

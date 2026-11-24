@@ -116,7 +116,6 @@ const KNOWN: Record<string, { label: string; role: string; group: GroupId }> = {
   dragonfly: { label: 'Dragonfly', role: 'Cache, sessions & job queues', group: 'db' },
   postgres: { label: 'PostgreSQL', role: 'Analytics storage', group: 'db' },
   qdrant: { label: 'Qdrant', role: 'Vector search for chat memory', group: 'db' },
-  'piper-tts': { label: 'Piper voices', role: 'Text to speech', group: 'ai' },
   'lfm2.5-embeddings': { label: 'Embeddings', role: 'Turns chat into searchable memory', group: 'ai' },
   'dimabot-site': { label: 'Website', role: 'Public site and streamer dashboard', group: 'web' },
   'dima-admin': { label: 'Admin site', role: 'This admin panel', group: 'web' },

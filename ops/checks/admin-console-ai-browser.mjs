@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
 const { default: AxeBuilder } = require('@axe-core/playwright');
 
 const base = process.env.SAAS_PREVIEW_URL || 'http://127.0.0.1:4310';
-const artifacts = process.env.SAAS_SCREENSHOTS || '/tmp/saas-admin-console-ai';
+const artifacts = process.env.SAAS_SCREENSHOTS || `/tmp/saas-admin-console-ai-${process.getuid?.() ?? 'user'}`;
 fs.mkdirSync(artifacts, { recursive: true });
 const TOKEN = 'disposable-admin-console-ai-fixture';
 

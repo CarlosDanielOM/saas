@@ -171,6 +171,15 @@ const ADJUSTMENT: Record<string, string> = {
 };
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
+/** Voice tiers instead of engine ids (kokoro/piper = Standard, fish = AI Voices), plus which server spoke a Standard line. */
+const VOICE_TIER: Record<string, string> = { kokoro: 'Standard voice', piper: 'Standard voice', fish: 'AI voice' };
+const voiceTier = (value: unknown): string | null => { const id = text(value); return id ? VOICE_TIER[id] ?? id : null; };
+const VOICE_BACKEND: Record<string, string> = { 'self-hosted': 'our server', openrouter: 'backup server' };
+const voiceBackend = (data: Record<string, unknown>): string | null => {
+  const backend = VOICE_BACKEND[text(data['backend']) ?? ''];
+  const reason = text(data['fallbackReason']);
+  return backend ? (backend === 'backup server' && reason ? `${backend} (${reason.replace(/_/g, ' ')})` : backend) : null;
+};
 const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 const who = (item: FeedItem): string => item.actor?.name || item.actor?.login || 'a viewer';
 const percent = (score: number | null): string | null => (score === null ? null : `${Math.round(score * 100)}%`);
@@ -307,20 +316,20 @@ export function feedLine(item: FeedItem): FeedLine {
       if (item.name === 'playback') {
         const pages = num(data['pages']);
         const moved = text(data['movedBecause']);
-        const detail = join(text(data['provider']), text(data['voice']), chars !== null ? `${formatNumber(chars)} characters` : null,
+        const detail = join(voiceTier(data['provider']), text(data['voice']), voiceBackend(data), chars !== null ? `${formatNumber(chars)} characters` : null,
           moved ? `moved to another speech page (${pageReason(moved)})` : null, data['everyPage'] === true && pages ? `played on ${pages} pages` : null);
         if (item.outcome === 'ok') return { ...base, tone: 'ok', title: `Voice message from ${who(item)} played`, detail };
         if (item.outcome === 'skipped') return { ...base, title: `Voice message from ${who(item)} not finished${because(item)}`, detail };
         const partly = data['heard'] === true && item.reason !== 'page_closed_while_playing' ? ' after it started' : '';
         return { ...base, title: `Voice message from ${who(item)} didn't play${partly}${because(item)}`, detail: join(detail, text(data['error'])) };
       }
-      const detail = join(item.name, text(data['voice']), chars !== null ? `${formatNumber(chars)} characters` : null, source ? `from a ${source}` : null);
+      const detail = join(voiceTier(item.name), text(data['voice']), voiceBackend(data), chars !== null ? `${formatNumber(chars)} characters` : null, source ? `from a ${source}` : null);
       if (item.outcome === 'ok') return { ...base, title: `Voice for ${who(item)}`, detail };
       const fallback = text(data['fallback']);
       return {
         ...base,
         title: `Voice for ${who(item)} ${item.outcome === 'failed' ? 'failed' : 'skipped'}${because(item)}`,
-        detail: join(detail, fallback ? `${fallback} spoke instead` : null),
+        detail: join(detail, fallback ? `${voiceTier(fallback)} spoke instead` : null),
       };
     }
     case 'ai': {

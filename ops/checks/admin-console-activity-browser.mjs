@@ -13,7 +13,7 @@ const require = createRequire((process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cool
 const { chromium } = require('playwright');
 const { default: AxeBuilder } = require('@axe-core/playwright');
 const base = process.env.SAAS_PREVIEW_URL || 'http://127.0.0.1:4310';
-const artifacts = process.env.SAAS_SCREENSHOTS || '/tmp/saas-admin-console-activity';
+const artifacts = process.env.SAAS_SCREENSHOTS || `/tmp/saas-admin-console-activity-${process.getuid?.() ?? 'user'}`;
 fs.mkdirSync(artifacts, { recursive: true });
 
 // ---------- Fake data (fictional names only) ----------

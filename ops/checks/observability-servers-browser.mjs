@@ -15,7 +15,7 @@ const GB = 1073741824, MB = 1048576;
 const CONTAINERS = [
   ['dima-server', 'dimabot', 4.6, 250 * MB, null], ['dima-bot', 'dimabot', 0.6, 178 * MB, null], ['dima-cron', 'dimabot', 18.7, 2.6 * GB, null],
   ['mongodb', 'databases', 12.6, 1.0 * GB, 5 * GB], ['dragonfly', 'databases', 5, 77 * MB, 4 * GB], ['postgres', 'databases', 3.6, 239 * MB, 4 * GB], ['qdrant', 'databases', 0.6, 1.2 * GB, 6 * GB],
-  ['lfm2.5-embeddings', 'dimabot', 14.8, 2.3 * GB, 3 * GB],
+  ['valkey-forward', 'databases', 0, 1.0 * GB, null], ['lfm2.5-embeddings', 'dimabot', 14.8, 2.3 * GB, 3 * GB],
   ['dimabot-site', 'dimasite', 0, 15 * MB, null], ['dima-admin', 'admin', 0, 14 * MB, null], ['dimadocs', 'dimadocs', 0, 16 * MB, null], ['dimafx', 'dimafx', 0, 14 * MB, null], ['dimafx-server', 'dimafx', 0, 32 * MB, null], ['NPM', 'network', 0.9, 246 * MB, null],
   ['dimadb', 'dimadb', 0, 35 * MB, null], ['dima-analytics', 'dima-analytics', 0.7, 81 * MB, 512 * MB],
 ];
