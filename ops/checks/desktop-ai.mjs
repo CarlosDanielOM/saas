@@ -6,7 +6,7 @@ import { once } from 'node:events';
 const { WebSocket } = createRequire('/app/package.json')('ws');
 const { GridFSBucket, ObjectId } = createRequire('/app/package.json')('mongodb');
 assert.match(process.env.MONGO_URI, /saas_ops_oauth_beta_test$/);
-assert.equal(process.env.PIPER_HTTP_URL, 'http://pet-piper.test');
+assert.equal(process.env.KOKORO_TTS_URL, 'http://pet-kokoro.test');
 const { getMongoDBConnection } = await import('/app/dist/utils/databases/mongodb.database.js');
 const { getDragonflyClient } = await import('/app/dist/utils/databases/dragonfly.database.js');
 const { AI_CREDITS_CACHE_SCHEMA_VERSION } = await import('/app/dist/utils/billing.js');

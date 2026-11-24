@@ -26,6 +26,7 @@ export interface IUsers {
     email: string;
     accounts: IAccounts[];
     language?: 'en' | 'es' | null;
+    /** No longer read or written (2026-11-24): every channel defaults to the standard voice. */
     tts_default_provider?: 'kokoro';
     polar_sh_customer_id: string;
     polar_plan_event_at?: Date;

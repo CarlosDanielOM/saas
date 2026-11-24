@@ -46,21 +46,22 @@ Use the root production workflow and [`../ops/README.md`](../ops/README.md). Age
 From the repository root:
 
 ```bash
-scripts/saas-ops plan piper
-scripts/saas-ops build piper
+scripts/saas-ops plan api
+scripts/saas-ops build api
 # Use the exact run ID printed above; extend the check for the changed behavior.
-scripts/saas-ops verify piper-<run-id> --seed-models --check ops/checks/piper.py
-scripts/saas-ops deploy piper-<run-id>
-scripts/saas-ops cleanup piper-<run-id>
+scripts/saas-ops verify api-<run-id> --dependency mongo --dependency redis \
+  --fixtures ops/checks/fish-fixtures --test-env ops/checks/fish-fixtures/test-env.json --check ops/checks/standard-tts.mjs
+scripts/saas-ops deploy api-<run-id>
+scripts/saas-ops cleanup api-<run-id>
 ```
 
-Target mapping: `api` → `api-server`, `bot` → `chat-bot`, `cron` → `dima-cron`, `piper` → `piper-tts`, `embeddings` → `lfm2.5-embeddings`. Select affected services by actual imports and runtime consumers. Shared code may require separate verified runs for multiple targets. The helper does not provide a bulk deployment command.
+Target mapping: `api` → `api-server`, `bot` → `chat-bot`, `cron` → `dima-cron`, `embeddings` → `lfm2.5-embeddings` (`piper` → `piper-tts` is retired: Piper was removed on 2026-11-24). Select affected services by actual imports and runtime consumers. Shared code may require separate verified runs for multiple targets. The helper does not provide a bulk deployment command.
 
 - Builds run from source snapshots outside the live checkout. The API/bot/cron images compile `src/` inside their Dockerfile; TTS and embeddings have separate Dockerfiles.
 - Verification runs the actual candidate command in a disposable container with test data/settings. Use `--test-env`, `--fixtures`, and the allowlisted `--dependency mongo|redis` as needed. API/bot/cron initialization may need provider mocks or additional task-specific test setup; do not point tests at production services to make them pass.
 - `server:dev`, `bot:dev`, and `cron:dev` start real application processes. Running them with production credentials can duplicate live actions. The existing development Compose file is not proof of isolation.
 - The package has no `dev` script, and its default `npm test` is a failing placeholder. Inspect source and use the relevant existing suites and behavior checks.
-- The Piper baseline check verifies voice listing, default/explicit synthesis, WAV output, and empty-input rejection. Add cases for a custom-ID or other feature change. `--seed-models` copies production voice files read-only into disposable storage; it does not mount production volumes into tests.
+- **Standard voice (TTS):** our own Kokoro-82M server (`KOKORO_TTS_URL` + `KOKORO_TTS_TOKEN`, API container only; the token lives in the gitignored `dimabot/.env.tts.local`) speaks first with `X-Deadline-Ms: 15000`; any failure, and Japanese/Chinese voices, fall back to OpenRouter → DeepInfra with the same voice (`src/server/services/tts/kokoro_tts.service.ts`). Voices: `voices.gender` (Female/Male) + optional `voices.override`, with `voices.en/es` derived (`src/utils/tts/kokoro_voices.util.ts`). Tests stub both servers: `ops/checks/standard-tts.mjs` with `ops/checks/fish-fixtures` (`kokoro.test`).
 - After tests pass, deployment promotes the exact tested image with dependencies untouched and preserves rollback. Use `scripts/saas-ops rollback <run-id>` if task-specific production checks reveal a regression. Check the relevant service's readiness, logs, and behavior; a general API health endpoint does not verify a TTS change.
 - Compose/Dockerfile changes do not justify a blanket stack rebuild. Dockerfile changes use the relevant target. The helper refuses Compose/environment drift; review configuration changes separately rather than bypassing the check.
 
@@ -93,7 +94,7 @@ See [ADMIN_CONSOLE.md](./ADMIN_CONSOLE.md) for the owner console, activity trail
 Units on every `ai_usage` event (see the root guide for the full rule): `_cost.amount` = the provider's real charge in **cents**; `cost` = the same charge in **USD**, as the provider reports it; `credits` = what the streamer pays (1 credit = $0.00001). LLM credits follow the real cost (cents × 1000); voice credits are a fixed price per character and never follow the provider's price.
 
 - `ingestPolarSHEvent` (`src/utils/polarsh.ts`): pass `cost` in USD as the provider reports it plus `llm` (credits derived) or `credits` (fixed price, voice). It stores the USD in `cost` and the cents in `_cost`, debits the local balance once per entry, writes the receipt, and queues the event durably.
-- Voice lines go through `trackTtsUsage` → `sendTtsUsageEvent` (`src/utils/tts_usage.ts`). OpenRouter lines (Drama 3, Kokoro) carry an `x-generation-id`; they are parked in `tts_usage_pending` with their credits already taken locally, and the `tts-usage` worker looks up `GET /api/v1/generation?id=` (ready ~20–60 s after the call), then sends the event. After 15 minutes without an answer it uses the list price in `src/utils/tts/tts_provider_cost.ts`; Fish's own API always uses it. Keep those list prices current.
+- Voice lines go through `trackTtsUsage` → `sendTtsUsageEvent` (`src/utils/tts_usage.ts`). Lines from our own Kokoro server (`kokoro-82m/self-hosted`) cost 0 and are sent at once. OpenRouter lines (Drama 3, the Standard voice's fallback) carry an `x-generation-id`; they are parked in `tts_usage_pending` with their credits already taken locally, and the `tts-usage` worker looks up `GET /api/v1/generation?id=` (ready ~20–60 s after the call), then sends the event. After 15 minutes without an answer it uses the list price in `src/utils/tts/tts_provider_cost.ts`; Fish's own API always uses it. Keep those list prices current.
 - Polar events are immutable. Test event shapes in `src/utils/polarsh_accounting.test.ts` and `src/utils/tts_usage.test.ts` before shipping.
 
 - **Qdrant (vector search):** Qdrant 1.20 runs on its own server (`QDRANT_HOST`/`QDRANT_PORT`/`QDRANT_API_KEY`; see [`ops/README.md`](../ops/README.md#vector-database-qdrant)). Collection layouts live in `src/utils/qdrant/collections/twitch/` and are created only when missing (API startup or `src/scripts/create_qdrant_collections.script.ts`); changing a layout on a live collection needs a reviewed migration, not a code release. Chat points use the EventSub `message_id` (UUID) as point ID and payload field; memory points keep the `qdrantPointID` stored on each Mongo memory. Chat and memory recall use `src/utils/qdrant/functions/hybrid_search.qdrant.ts`: one batch with the meaning search, BM25 per text field (IDF over the channel only) and the BM25 hits re-scored by meaning, merged with RRF; every item keeps its cosine `score` for thresholds and metrics. The `chat-log-retention` worker deletes chat logs older than 15/45/120 days (free/premium/pro, tier from Polar subscriptions that have not ended, see `getChatRetentionPlanTier` in `src/utils/billing.ts`) every day at 00:00 UTC. Checks: `ops/checks/qdrant-integration.mjs` (disposable Qdrant server), `ops/checks/chat-log-retention.mjs` (cron candidate).

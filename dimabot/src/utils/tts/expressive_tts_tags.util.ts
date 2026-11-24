@@ -64,13 +64,13 @@ export function reinforceFishTtsTags(text: string): string {
 }
 
 /**
- * Keeps the Fish cues a channel allows and removes the rest (every cue for Piper/Kokoro).
+ * Keeps the Fish (AI Voices) cues a channel allows and removes the rest (every cue for the Standard voice).
  * `freeformTags` (TTS setting "Allow any tag") also keeps square-bracket cues outside the list,
  * e.g. `[sad in a nervous voice]`, as written; listed tags still follow their own switch.
  */
 export function filterExpressiveTtsTags(
   rawText: string,
-  options: { provider: 'piper' | 'fish' | 'kokoro'; enabledTags?: ExpressiveTtsTagSettings; freeformTags?: boolean } = { provider: 'piper' },
+  options: { provider: 'fish' | 'kokoro'; enabledTags?: ExpressiveTtsTagSettings; freeformTags?: boolean } = { provider: 'kokoro' },
 ): string {
   return String(rawText || '')
     .replace(/<\s*(\/?)\s*([a-z][a-z -]*?)\s*>|\[([^\[\]]*)\]/gi, (_match, closing: string | undefined, angleTag: string | undefined, squareTag: string | undefined) => {

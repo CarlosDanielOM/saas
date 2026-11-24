@@ -22,5 +22,6 @@
   "OPENROUTER_API_KEY": "dummy",
   "FISH_AUDIO_API_KEY": "dummy",
   "SAAS_AST_BOOT_KIND": "bot",
-  "PIPER_HTTP_URL": "http://piper.test"
+  "KOKORO_TTS_URL": "http://kokoro.test",
+  "KOKORO_TTS_TOKEN": "test-only-kokoro-token"
 }

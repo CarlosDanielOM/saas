@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 const { createClient } = createRequire('/app/package.json')('redis');
-if (!/^mongodb:\/\/mongo:27017\/saas_ops_[a-z_]+_test$/.test(process.env.MONGO_URI || '') || process.env.PIPER_HTTP_URL !== 'http://pet-piper.test') throw new Error('DIMA032 fixtures require disposable Mongo/Redis and mock providers');
+if (!/^mongodb:\/\/mongo:27017\/saas_ops_[a-z_]+_test$/.test(process.env.MONGO_URI || '') || process.env.KOKORO_TTS_URL !== 'http://pet-kokoro.test') throw new Error('DIMA032 fixtures require disposable Mongo/Redis and mock providers');
 // Fixture-only command mailbox invokes the actual API singleton; no application test endpoint.
 if ((process.argv[1] || '').endsWith('/dist/server/index.js')) {
     const cache = createClient({ url: 'redis://redis:6379' }); await cache.connect();
@@ -86,7 +86,7 @@ if ((process.argv[1] || '').endsWith('/dist/server/index.js')) {
     const inheritedFetch = globalThis.fetch;
     globalThis.fetch = async (input, options) => {
         const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
-        if (url.hostname === 'pet-piper.test') {
+        if (url.hostname === 'pet-kokoro.test') {
             const priorId = await cache.get('dima032:test:terminal-before-provider');
             if (priorId) {
                 const prior = await findPrivateRequest.call(PetRequest, priorId).lean();
@@ -94,14 +94,14 @@ if ((process.argv[1] || '').endsWith('/dist/server/index.js')) {
             }
         }
         const response = await inheritedFetch(input, options);
-        if (url.hostname !== 'pet-piper.test') return response;
+        if (url.hostname !== 'pet-kokoro.test') return response;
         await barrier('synthesis');
         if (!await cache.get('dima032:test:long-audio')) return response;
         const bytes = 16000 * 2 * 300, wav = Buffer.alloc(44 + bytes);
         wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
         wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28);
         wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(bytes, 40);
-        return new Response(wav, { headers: { 'Content-Type': 'audio/wav' } });
+        return new Response(wav, { headers: { 'Content-Type': 'audio/mpeg' } });
     };
     const mongoose = createRequire('/app/package.json')('mongoose');
     let configurationReads = 0;

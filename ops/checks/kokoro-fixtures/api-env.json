@@ -21,5 +21,6 @@
   "FREE_CREDIT_RESET_ENABLED": "false",
   "OPENROUTER_API_KEY": "dummy",
   "FISH_AUDIO_API_KEY": "dummy",
-  "PIPER_HTTP_URL": "http://piper.test"
+  "KOKORO_TTS_URL": "http://kokoro.test",
+  "KOKORO_TTS_TOKEN": "test-only-kokoro-token"
 }

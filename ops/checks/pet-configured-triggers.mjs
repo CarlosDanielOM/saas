@@ -16,7 +16,7 @@ const { WebSocket } = require('ws');
 const { GridFSBucket, ObjectId } = require('mongodb');
 assert.equal(process.env.MONGO_URI, 'mongodb://mongo:27017/saas_ops_pet_producer_test');
 assert.ok(['bot', 'cron'].includes(process.env.SAAS_TARGET));
-assert.equal(process.env.PIPER_HTTP_URL, 'http://pet-piper.test');
+assert.equal(process.env.KOKORO_TTS_URL, 'http://pet-kokoro.test');
 const cron = process.env.SAAS_TARGET === 'cron';
 const { getMongoDBConnection } = await import('/app/dist/utils/databases/mongodb.database.js');
 const { getDragonflyClient } = await import('/app/dist/utils/databases/dragonfly.database.js');

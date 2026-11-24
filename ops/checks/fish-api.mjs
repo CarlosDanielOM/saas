@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 execFileSync(process.execPath, ['--experimental-test-module-mocks', '--test', '/app/dist/server/services/tts/fish_tts_backend.test.js',
-  '/app/dist/server/services/tts/kokoro_tts.test.js'], {
+  '/app/dist/server/services/tts/kokoro_tts.test.js', '/app/dist/handlers/tts_credit_fallback.test.js'], {
   env: { ...process.env, NODE_OPTIONS: '' }, stdio: 'inherit',
 });
 const require = createRequire('/app/package.json');
@@ -185,8 +185,8 @@ assert.equal(saved.status, 200); assert.equal(saved.body.data.settings.filters.f
 assert.equal((await request('/speech/' + channel, 'POST', { mode: 'clone', text: freeText, language: 'en' })).status, 200);
 await finishSpeech('b'.repeat(32));
 assert.equal(lastSpokenText(), '[sad in a nervous voice] Hola [laugh softly] chat x');
-// Piper never receives free cues, even with the option on.
-const piperBefore = calls().filter(c => c.piper).length;
+// The Standard voice never receives free cues, even with the option on (the legacy `piper` provider is the Standard voice).
+const standardBefore = calls().filter(c => c.selfHosted).length;
 assert.equal((await request('/speech/' + channel, 'POST', { mode: 'speak', provider: 'piper', text: freeText, language: 'en' })).status, 200);
 const finishAny = async () => {
   const event = await overlay.wait(`42/speech/${channel},["speech",`);
@@ -199,9 +199,11 @@ const finishAny = async () => {
   }
 };
 await finishAny();
-const piperCalls = calls().filter(c => c.piper).slice(piperBefore);
-assert.equal(piperCalls.length, 1, 'one Piper synthesis');
-assert.ok(!JSON.stringify(piperCalls[0].piper).includes('nervous') && JSON.stringify(piperCalls[0].piper).includes('Hola chat x'), 'Piper reads the words without free cues');
+const standardCalls = calls().filter(c => c.selfHosted).slice(standardBefore);
+assert.equal(standardCalls.length, 1, 'one Standard synthesis on our own server');
+assert.ok(!JSON.stringify(standardCalls[0].selfHosted).includes('nervous') && standardCalls[0].selfHosted.input.includes('Hola chat x'), 'the Standard voice reads the words without free cues');
+assert.equal(standardCalls[0].selfHosted.voice, 'am_michael', 'an English message on a new channel uses the male English voice');
+assert.equal(standardCalls[0].auth, true); assert.equal(standardCalls[0].deadline, '15000');
 // Turn it back off for the rest of the check.
 freeSettings.filters.freeformTags = false; freeSettings.filters.expressiveTags.happy = true;
 saved = await request(settingsUrl, 'PUT', freeSettings);
@@ -269,7 +271,7 @@ const previewCredits = async (balance, available = true) => {
     status: available ? balance > 0 ? 'available' : 'exhausted' : 'unavailable'
   }));
 };
-const previewCalls = () => calls().filter(call => call.kokoro || call.piper);
+const previewCalls = () => calls().filter(call => call.kokoro || call.selfHosted);
 const currentBalance = async () => JSON.parse(await redis.get(`twitch:${channel}:ai:credits`)).balance;
 for (const body of [
   { provider: 'kokoro', voiceId: 'gojo', language: 'en' },
@@ -283,80 +285,74 @@ for (const body of [
   assert.equal((await socket.send(body)).code, 'invalid_voice');
   assert.equal(previewCalls().length, before, 'invalid requests never reach providers');
 }
-for (const [balance, available] of [[-10, true], [0, true], [1, true], [10000, false]]) {
-  await cooldown(); await previewCredits(balance, available);
-  const before = previewCalls().length;
-  assert.equal((await socket.send({ provider: 'kokoro', voiceId: 'af_heart', language: 'en' })).code, 'insufficient_credits');
-  assert.equal(previewCalls().length, before, 'no synthesis without sufficient verified credits');
-  assert.equal(await currentBalance(), balance);
-}
-for (const [provider, voiceId, language] of [
-  ['kokoro', 'af_heart', 'en'], ['kokoro', 'ef_dora', 'es'],
-  ['piper', 'en_US-ryan-medium', 'en'], ['piper', 'es_MX-ald-medium', 'es']
+// Standard previews (like Standard speech) work at any balance, also when it can't be verified, and charge 1/15.
+for (const [provider, voiceId, language, expectedVoice, balance, available] of [
+  ['kokoro', 'af_heart', 'en', 'af_heart', 10000, true], ['kokoro', 'ef_dora', 'es', 'ef_dora', 0, true],
+  ['kokoro', 'em_santa', 'es', 'em_santa', -10, true], ['kokoro', 'bf_emma', 'en', 'bf_emma', 1, true],
+  // A dashboard tab from before 2026-11-24 previews Ryan/Ald: the Standard voices that replaced them.
+  ['piper', 'en_US-ryan-medium', 'en', 'am_michael', 10000, false], ['piper', 'es_MX-ald-medium', 'es', 'em_alex', 0, true]
 ]) {
-  await cooldown(); await previewCredits(provider === 'piper' ? 0 : 10000);
+  await cooldown(); await previewCredits(balance, available);
   fs.writeFileSync('/tmp/saas-fixtures/state.json', '{}');
   const before = previewCalls().length;
   result = await socket.send({ provider, voiceId, language, text: 'This user text must be ignored.' });
   assert.equal(result.error, false, JSON.stringify(result));
-  assert.equal(result.data.provider, provider);
+  assert.equal(result.data.provider, 'kokoro');
   assert.equal(result.data.voiceId, voiceId);
   assert.ok(PREVIEW_PHRASES[language].includes(result.data.text));
-  assert.equal(result.data.credits, Math.ceil(Array.from(result.data.text).length / (provider === 'piper' ? 50 : 15)));
-  assert.equal(result.data.mimeType, provider === 'piper' ? 'audio/wav' : 'audio/mpeg');
-  const audio = Buffer.from(result.data.audio, 'base64');
-  assert.ok(audio.length > 100);
-  if (provider === 'piper') assert.equal(audio.toString('ascii', 0, 4), 'RIFF');
-  assert.equal(previewCalls().length, before + 1, 'one successful generation per click');
-  assert.equal(await currentBalance(), (provider === 'piper' ? 0 : 10000) - result.data.credits);
-  if (provider === 'piper') {
-    assert.equal(await redis.exists(`twitch:${channel}:ai:exhaust`), 1);
-    assert.equal(await redis.exists(`${channel}:ai:exhaust`), 1);
-  }
-  if (provider === 'kokoro') {
-    assert.deepEqual(previewCalls().at(-1).kokoro.provider, { only: ['deepinfra'], order: ['deepinfra'], allow_fallbacks: false });
-    assert.equal(previewCalls().at(-1).kokoro.voice, voiceId);
-  } else assert.equal(previewCalls().at(-1).piper.voice, voiceId);
+  assert.equal(result.data.credits, Math.ceil(Array.from(result.data.text).length / 15));
+  assert.equal(result.data.mimeType, 'audio/mpeg');
+  assert.ok(Buffer.from(result.data.audio, 'base64').length > 100);
+  assert.equal(previewCalls().length, before + 1, 'one successful generation per click, on our own server');
+  const last = previewCalls().at(-1);
+  assert.equal(last.selfHosted?.voice, expectedVoice, JSON.stringify(last));
+  assert.equal(last.selfHosted.response_format, 'mp3');
+  // An unverifiable balance is not debited locally (the usage event still carries the credits), as before.
+  assert.equal(await currentBalance(), available ? balance - result.data.credits : balance, `${voiceId} charges below zero too`);
   await cooldown();
   const directory = '/app/dist/server/routes/public/speech/' + channel;
   assert.equal(fs.readdirSync(directory).some(name => name.startsWith('preview-')), false, 'preview files are deleted');
 }
-// Piper keeps charging below zero and the durable Polar event carries the same usage.
-await cooldown(); await previewCredits(-10);
-result = await socket.send({ provider: 'piper', voiceId: 'en_US-ryan-medium', language: 'en' });
-assert.equal(result.error, false);
-assert.equal(await currentBalance(), -10 - result.data.credits);
-const piperEvents = calls().flatMap(call => call.body?.events || []).filter(event => event.metadata?.reason === 'tts_piper');
-assert.ok(piperEvents.length >= 3, JSON.stringify(calls().filter(call=>call.billing)));
-const lastPiperEvent = piperEvents.at(-1);
-assert.equal(lastPiperEvent.metadata.credits, result.data.credits);
-assert.equal(lastPiperEvent.metadata.category, 'tts');
-assert.equal(lastPiperEvent.metadata.provider, 'piper');
-assert.equal(lastPiperEvent.metadata.quantity, Array.from(result.data.text).length);
-assert.equal(lastPiperEvent.metadata.usage_source, 'voice_preview');
-// Piper also bypasses unavailable balances, and supports an existing saved custom model.
-const savedSettings = (await request(settingsUrl)).body.data.settings;
-savedSettings.voices.en = 'custom_english';
-assert.equal((await request(settingsUrl, 'PUT', savedSettings)).status, 200);
-await cooldown(); await previewCredits(0, false);
-result = await socket.send({ provider: 'piper', voiceId: 'custom_english', language: 'en' });
-assert.equal(result.error, false);
-assert.equal(result.data.credits, Math.ceil(Array.from(result.data.text).length / 50));
-assert.equal(await currentBalance(), 0);
-assert.equal(previewCalls().at(-1).piper.voice, 'custom_english');
-// Paid failure never falls back to Piper and never charges for unavailable audio.
-for (const [provider, voiceId, state] of [
-  ['kokoro', 'af_heart', { fail: true }], ['piper', 'en_US-ryan-medium', { piperFail: true }]
-]) {
-  await cooldown(); await previewCredits(10000);
-  fs.writeFileSync('/tmp/saas-fixtures/state.json', JSON.stringify(state));
-  const before = previewCalls().length;
-  assert.equal((await socket.send({ provider, voiceId, language: 'en' })).code, 'synthesis_failed');
-  assert.equal(previewCalls().length, before + 1, 'preview must use only the requested provider');
-  assert.equal(await currentBalance(), 10000);
-}
+// The durable Polar event of a self-hosted line: Standard credits, no provider cost, no pending OpenRouter lookup.
+const standardEvents = calls().flatMap(call => call.body?.events || []).filter(event => event.metadata?.reason === 'tts_kokoro');
+assert.ok(standardEvents.length >= 4, JSON.stringify(calls().filter(call=>call.billing)));
+const lastStandardEvent = standardEvents.at(-1);
+assert.equal(lastStandardEvent.metadata.credits, result.data.credits);
+assert.equal(lastStandardEvent.metadata.category, 'tts');
+assert.equal(lastStandardEvent.metadata.provider, 'kokoro');
+assert.equal(lastStandardEvent.metadata.cost, 0, 'our own server costs nothing');
+assert.equal(lastStandardEvent.metadata._cost?.amount ?? 0, 0);
+assert.equal(lastStandardEvent.metadata.quantity, Array.from(result.data.text).length);
+assert.equal(lastStandardEvent.metadata.usage_source, 'voice_preview');
+const { default: TtsUsagePending } = await import('/app/dist/schemas/tts_usage_pending.schema.js');
+assert.equal(await TtsUsagePending.countDocuments({ provider: 'kokoro' }), 0, 'self-hosted previews never wait for an OpenRouter charge');
+// Our server busy: the same voice through OpenRouter (DeepInfra only), with its generation id parked for the real charge.
 await cooldown(); await previewCredits(10000);
-fs.writeFileSync('/tmp/saas-fixtures/state.json', JSON.stringify({ slow: true }));
+fs.writeFileSync('/tmp/saas-fixtures/state.json', JSON.stringify({ selfHosted: 'busy' }));
+let before = previewCalls().length;
+result = await socket.send({ provider: 'kokoro', voiceId: 'em_santa', language: 'es' });
+assert.equal(result.error, false, JSON.stringify(result));
+assert.deepEqual(previewCalls().slice(before).map(call => call.selfHosted ? 'self-hosted' : 'openrouter'), ['self-hosted', 'openrouter']);
+assert.deepEqual(previewCalls().at(-1).kokoro.provider, { only: ['deepinfra'], order: ['deepinfra'], allow_fallbacks: false });
+assert.equal(previewCalls().at(-1).kokoro.voice, 'em_santa');
+assert.equal(await currentBalance(), 10000 - result.data.credits, 'the fallback charges the same Standard credits once');
+assert.equal(await TtsUsagePending.countDocuments({ provider: 'kokoro' }), 1, 'an OpenRouter fallback keeps the generation-id cost path');
+// A Standard failure on both servers never charges.
+await cooldown(); await previewCredits(10000);
+fs.writeFileSync('/tmp/saas-fixtures/state.json', JSON.stringify({ selfHosted: 'busy', fail: true }));
+before = previewCalls().length;
+assert.equal((await socket.send({ provider: 'kokoro', voiceId: 'af_heart', language: 'en' })).code, 'synthesis_failed');
+assert.equal(previewCalls().length, before + 2, 'our server, then OpenRouter, nothing else');
+assert.equal(await currentBalance(), 10000);
+// The female choice changes both languages' stored voices.
+const savedSettings = (await request(settingsUrl)).body.data.settings;
+assert.deepEqual([savedSettings.voices.gender, savedSettings.voices.en, savedSettings.voices.es], ['male', 'am_michael', 'em_alex']);
+assert.equal((await request(settingsUrl, 'PUT', { ...savedSettings, voices: { ...savedSettings.voices, gender: 'female' } })).status, 200);
+const femaleSettings = (await request(settingsUrl)).body.data.settings;
+assert.deepEqual([femaleSettings.voices.gender, femaleSettings.voices.en, femaleSettings.voices.es], ['female', 'af_heart', 'ef_dora']);
+assert.equal(femaleSettings.provider, 'fish', 'the backup voice choice keeps the AI Voices tier');
+await cooldown(); await previewCredits(10000);
+fs.writeFileSync('/tmp/saas-fixtures/state.json', JSON.stringify({ selfHosted: 'busy', slow: true }));
 const kokoroPending = socket.send({ provider: 'kokoro', voiceId: 'af_heart', language: 'en' });
 await new Promise(resolve => setTimeout(resolve, 50));
 assert.equal((await other.send({ provider: 'piper', voiceId: 'en_US-ryan-medium', language: 'en' })).code, 'preview_busy', 'lock applies across providers');
@@ -369,5 +365,5 @@ for (const ws of sockets) ws.close();
 assert.ok(calls().filter(call => call.synthesis).every(call => ['fish-audio/drama-3', 's2.1-pro'].includes(call.model)),
   'Fish synthesis must use only OpenRouter Drama 3 and direct Fish s2.1-pro');
 await redis.quit();
-console.log('PASS TTS previews: Fish compatibility/catalog/AST, Kokoro rounded credits and DeepInfra routing, metered Piper at exhausted/negative/unavailable balances, authentication, validation, shared concurrency, failures, saved choices and file cleanup.');
+console.log('PASS TTS previews: AI Voices compatibility/catalog/AST, Standard voice on our own server at any balance (1/15 credits, zero cost, no pending lookup), OpenRouter fallback with its cost path, legacy Piper previews, authentication, validation, shared concurrency, failures, Female/Male saves and file cleanup.');
 process.exit(0);

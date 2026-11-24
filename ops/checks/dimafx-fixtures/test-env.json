@@ -9,7 +9,8 @@
   "POLARSH_OAT": "dummy",
   "SECRET_KEY": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "DIMAFX_SERVICE_TOKEN": "fixture-service-token",
-  "PIPER_HTTP_URL": "http://piper.test",
+  "KOKORO_TTS_URL": "http://kokoro.test",
+  "KOKORO_TTS_TOKEN": "test-only-kokoro-token",
   "PUBLIC_API_URL": "http://127.0.0.1:3000",
   "INTERNAL_API_URL": "http://127.0.0.1:3000",
   "OTEL_SDK_DISABLED": "true"

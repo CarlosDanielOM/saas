@@ -13,7 +13,7 @@ if (process.argv[1]?.endsWith('/dist/server/index.js')) {
   assert.equal(process.env.PET_RUST_INTEROP_FIXTURE, 'disposable-v1');
   assert.equal(process.env.MONGO_URI, 'mongodb://mongo:27017/saas_ops_oauth_beta_test');
   assert.equal(process.env.DRAGONFLY_HOST, 'redis');
-  assert.equal(process.env.PIPER_HTTP_URL, 'http://pet-piper.test');
+  assert.equal(process.env.KOKORO_TTS_URL, 'http://pet-kokoro.test');
   const addresses = Object.values(networkInterfaces()).flat().filter(value => value.family === 'IPv4' && !value.internal);
   assert.equal(addresses.length, 1, 'one isolated bridge interface required');
   const address = addresses[0].address;

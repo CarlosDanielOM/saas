@@ -70,9 +70,9 @@ mock.module('../utils/billing.js', { namedExports: { isAiCreditsExhausted: async
 mock.module('../utils/tts_usage.js', { namedExports: { trackTtsUsage: async () => {} } });
 mock.module('../utils/posthog_events.js', { namedExports: { trackAiOperation: () => {} } });
 mock.module('../utils/tts/tts_playback_timeout.util.js', { namedExports: { getTtsPlaybackTimeoutMs: async () => 60000 } });
-for (const provider of ['piper', 'fish', 'kokoro']) mock.module(`../server/services/tts/${provider}_tts.service.js`, { namedExports: {
+mock.module('../server/services/tts/speech_output.js', { namedExports: { PUBLIC_SPEECH_DIR: '/tmp/tts-delivery', buildPublicPath: (channel: string, speech: string) => `/speech/audio/${channel}/${speech}`, ensureSpeechOutputDir: async () => '/tmp/tts-delivery' } });
+for (const provider of ['fish', 'kokoro']) mock.module(`../server/services/tts/${provider}_tts.service.js`, { namedExports: {
   [`${provider}TtsService`]: { synthesize: async (input: any) => { synthesized.push(input.speechID); await synthGates.get(input.speechID); return { error: false, outputPath: `/tmp/${input.speechID}.wav`, publicPath: `/audio/${input.speechID}` }; } },
-  ...(provider === 'piper' ? { PIPER_PUBLIC_SPEECH_DIR: '/tmp/tts-delivery' } : {})
 } });
 const { ttsQueueHandler: handler } = await import('./tts_queue.handler.js');
 const { registerStudioBridge } = await import('../overlays/bridge.js');
@@ -81,7 +81,7 @@ handler.outputTimings = { startAfterReadyMs: 40, startAfterSendMs: 120, cancelAc
 
 function seed(channel: string, speechID: string, extra: Record<string, unknown> = {}) {
   queues.set(`twitch:${channel}:tts:queue`, [...queues.get(`twitch:${channel}:tts:queue`) ?? [], speechID]);
-  data.set(`twitch:${channel}:tts:queue:data:${speechID}`, JSON.stringify({ channelID: channel, speechID, provider: 'piper', mode: 'speak', language: 'en', voice: 'test', text: speechID, ...extra }));
+  data.set(`twitch:${channel}:tts:queue:data:${speechID}`, JSON.stringify({ channelID: channel, speechID, provider: 'kokoro', mode: 'speak', language: 'en', voice: 'test', text: speechID, ...extra }));
 }
 async function until(condition: () => boolean, label = 'condition') {
   for (let i = 0; i < 300; i++) { if (condition()) return; await new Promise(resolve => setTimeout(resolve, 5)); }
@@ -373,7 +373,7 @@ test('each message that was made leaves one playback row for the owner: played a
     await until(() => rowsFor('rows-1').length === 1, 'played row');
     const played = rowsFor('rows-1')[0];
     assert.deepEqual([played.outcome, played.reason, played.actorLogin], ['ok', '', 'viewer']);
-    assert.deepEqual([played.data.movedBecause, played.data.pages, played.data.heard, played.data.provider], ['play-error', 2, true, 'piper']);
+    assert.deepEqual([played.data.movedBecause, played.data.pages, played.data.heard, played.data.provider], ['play-error', 2, true, 'kokoro']);
 
     // A mod skips it while it plays.
     seed('rows', 'rows-2', viewer);

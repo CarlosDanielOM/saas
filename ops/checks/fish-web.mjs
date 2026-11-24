@@ -320,10 +320,10 @@ try {
   await openBrowser();
   assert.equal(await browserUI.locator('.voice-more audio').count(), 0, 'reopening has no stale preview');
 
-  settings.provider = 'piper';
+  settings.provider = 'kokoro';
   await page.reload();
-  await page.getByRole('button', { name: 'Favorite Fish voices' }).click();
-  assert.equal(await page.locator('.lf-favorites').isVisible(), true, 'favorites stay available with Piper as default');
+  await page.getByRole('button', { name: 'Favorite AI voices' }).click();
+  assert.equal(await page.locator('.lf-favorites').isVisible(), true, 'favorites stay available with the Standard voice as default');
   await openBrowser();
   await chip('Any language').click();
   await browserUI.getByRole('button', { name: 'Add Alice to favorites' }).click();

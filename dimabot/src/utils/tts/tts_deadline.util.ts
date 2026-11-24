@@ -28,7 +28,7 @@ export async function readAudioStream(
 ): Promise<Buffer> {
   if (signal.aborted) {
     await audio.cancel(signal.reason).catch(() => {});
-    throw new Error("Fish Audio TTS timed out");
+    throw new Error("TTS audio timed out");
   }
 
   const reader = audio.getReader();
@@ -71,13 +71,13 @@ async function readNextChunk(
   const pending = reader.read();
   if (signal.aborted) {
     await reader.cancel(signal.reason).catch(() => {});
-    throw new Error("Fish Audio TTS timed out");
+    throw new Error("TTS audio timed out");
   }
 
   return await new Promise((resolve, reject) => {
     const onAbort = () => {
       void reader.cancel(signal.reason).catch(() => {});
-      reject(new Error("Fish Audio TTS timed out"));
+      reject(new Error("TTS audio timed out"));
     };
     signal.addEventListener("abort", onAbort, { once: true });
     pending.then(

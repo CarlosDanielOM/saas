@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 const { WebSocket } = createRequire('/app/package.json')('ws');
 const { GridFSBucket, ObjectId } = createRequire('/app/package.json')('mongodb');
 assert.match(process.env.MONGO_URI, /saas_ops_oauth_beta_test$/, 'disposable database required');
-assert.equal(process.env.PIPER_HTTP_URL, 'http://pet-piper.test');
+assert.equal(process.env.KOKORO_TTS_URL, 'http://pet-kokoro.test');
 const { getMongoDBConnection } = await import('/app/dist/utils/databases/mongodb.database.js');
 const { getDragonflyClient } = await import('/app/dist/utils/databases/dragonfly.database.js');
 const mongo = await getMongoDBConnection('pet-runtime-check');
@@ -266,7 +266,9 @@ assert.equal(play.audio.durationMs, 500);
 assert.ok(Number.isSafeInteger(play.startBefore));
 assert.ok(!play.audio.url.includes('/speech/audio/'));
 const media = await fetch(base + new URL(play.audio.url).pathname + new URL(play.audio.url).search);
-assert.equal(media.status, 200); assert.equal((await media.arrayBuffer()).byteLength, 16044);
+// The Standard voice stub's real MP3 (pet-runtime-fixtures/providers.mjs), delivered byte for byte.
+assert.equal(media.status, 200); assert.equal((await media.arrayBuffer()).byteLength, (await import('node:fs')).statSync('/tmp/saas-fixtures/pet-standard.mp3').size);
+assert.match(media.headers.get('content-type') || '', /audio\/mpeg/);
 assert.match(media.headers.get('cache-control'), /no-store/);
 assert.equal((await fetch(base + `/pets/playback/${requestId}/audio`)).status, 401);
 // A busy pet queues new requests (TTS queue for pet.talk) instead of failing busy.
@@ -465,7 +467,9 @@ const countBefore = await redis.lLen('pet:test:provider-calls');
 await redis.set('pet:test:provider-mode', 'ambiguous');
 const failed = await admitPetAction(action('Ambiguous provider'));
 await until(() => PetRequest.findOne({ _id: failed.requestId, status: 'failed' }).lean(), 'ambiguous failure is terminal');
-assert.equal(await redis.lLen('pet:test:provider-calls'), countBefore + 1, 'no provider retry');
+// Our own Kokoro server costs nothing, so a connection error there falls back once to OpenRouter (the owner's
+// rule); neither provider is ever asked twice for the same line.
+assert.equal(await redis.lLen('pet:test:provider-calls'), countBefore + 2, 'one self-hosted attempt, one fallback, no retry');
 await redis.del('pet:test:provider-mode');
 // No-tool LLM is raw spoken text; its AST-looking reply never executes.
 // Legacy requests have no authenticated chat provenance, but still receive normal
@@ -581,7 +585,7 @@ await PetRuntime.updateOne({ _id: ownerId }, { $set: { notBefore: new Date(0) } 
 lease = await acquire(desktop);
 const fallback = await admitPetAction(action('[happy] Use example.com fallback'));
 const fallbackPlay = await desktop.event('pet:play', data => data.requestId === fallback.requestId);
-assert.equal(fallbackPlay.audio.mimeType, 'audio/wav');
+assert.equal(fallbackPlay.audio.mimeType, 'audio/mpeg');
 assert.equal((await PetRequest.findById(fallback.requestId).lean()).outputText, 'Use [link] fallback');
 assert.equal((await redis.lRange('pet:test:provider-calls', 0, -1)).map(JSON.parse).at(-1).body.text, 'Use [link] fallback');
 await desktop.send('pet:playback', identityFor(fallbackPlay, 0, 'ended'));

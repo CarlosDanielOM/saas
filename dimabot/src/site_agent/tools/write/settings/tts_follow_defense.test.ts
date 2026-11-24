@@ -56,23 +56,35 @@ test('update_tts_settings validates like the page (ranges, voices, tags)', () =>
     assert.throws(() => updateTtsSettings.validate({}), ToolInputError);
     assert.throws(() => updateTtsSettings.validate({ maxLength: 20 }), /at least 30/);
     assert.throws(() => updateTtsSettings.validate({ maxQueue: 21 }), /at most 20/);
-    assert.throws(() => updateTtsSettings.validate({ kokoroVoice: 'zz_nope' }), /not a Kokoro voice/);
+    assert.throws(() => updateTtsSettings.validate({ otherVoice: 'zz_nope' }), /not a Standard voice id/);
+    assert.throws(() => updateTtsSettings.validate({ kokoroVoice: 'zz_nope' }), /not a Standard voice id/);
+    assert.throws(() => updateTtsSettings.validate({ voiceGender: 'robot' }), ToolInputError);
+    assert.throws(() => updateTtsSettings.validate({ engine: 'quality' }), ToolInputError);
+    assert.throws(() => updateTtsSettings.validate({ provider: 'xyz' }), /engine must be/);
     assert.throws(() => updateTtsSettings.validate({ voiceTagsOn: ['whisper'], voiceTagsOff: ['whisper'] }), /both on and off/);
     assert.throws(() => updateTtsSettings.validate({ voiceTagsOff: ['not-a-tag'] }), ToolInputError);
-    assert.deepEqual(updateTtsSettings.validate({ kokoroVoice: ' AF_HEART ' }).kokoroVoice, 'af_heart');
+    // The older input names keep working: kokoroVoice is the other voice, provider piper/kokoro is Standard.
+    assert.deepEqual(updateTtsSettings.validate({ kokoroVoice: ' AF_HEART ' }).otherVoice, 'af_heart');
+    assert.equal(updateTtsSettings.validate({ otherVoice: 'None' }).otherVoice, null);
+    assert.equal(updateTtsSettings.validate({ provider: 'piper' }).provider, 'kokoro');
+    assert.equal(updateTtsSettings.validate({ engine: 'standard' }).provider, 'kokoro');
+    assert.equal(updateTtsSettings.validate({ engine: 'ai_voices' }).provider, 'fish');
+    assert.equal(updateTtsSettings.validate({ fishVoice: 'gojo' }).fishVoice, 'gojo');
+    assert.equal(updateTtsSettings.validate({ voiceGender: 'female' }).voiceGender, 'female');
 });
 
 test('update_tts_settings proposes only the changed fields and never writes before approval', async () => {
     const ctx = makeCtx();
     const stored = JSON.stringify(ttsRow());
-    const outcome = await updateTtsSettings.run(updateTtsSettings.validate({ enabled: true, maxLength: 400, fishVoice: 'pinky_pie', voiceTagsOff: ['whisper'] }), ctx);
+    const outcome = await updateTtsSettings.run(updateTtsSettings.validate({ enabled: true, maxLength: 400, aiVoice: 'pinky_pie', voiceTagsOff: ['whisper'] }), ctx);
     assert.equal(outcome.type, 'approval');
     const proposal = (outcome as any).proposal;
     assert.deepEqual(proposal.permissions, ['tts:manage']);
     assert.deepEqual(proposal.payload.after, { 'filters.maxLength': 400, 'voices.cloneDefault': 'b'.repeat(32), 'filters.expressiveTags.whisper': false });
-    assert.deepEqual(proposal.before, { 'Maximum characters per message': 280, 'Fish Audio voice': 'gojo', 'Voice tag [whisper]': true });
-    assert.equal(proposal.after['Fish Audio voice'], 'pinky_pie');
-    assert.ok(proposal.warnings.some((w: string) => /Fish Audio/.test(w)));
+    assert.deepEqual(proposal.before, { 'Maximum characters per message': 280, 'AI voice': 'gojo', 'Voice tag [whisper]': true });
+    assert.equal(proposal.after['AI voice'], 'pinky_pie');
+    assert.ok(proposal.warnings.some((w: string) => /only work with AI Voices/.test(w)));
+    assert.ok(!/Fish|Kokoro|Piper/.test(JSON.stringify(proposal)), 'the card never names the engines');
     assert.equal(JSON.stringify(ttsRow()), stored, 'nothing written before approval');
     const unchanged = await updateTtsSettings.run(updateTtsSettings.validate({ enabled: true }), ctx);
     assert.equal(unchanged.type, 'result');
@@ -80,12 +92,13 @@ test('update_tts_settings proposes only the changed fields and never writes befo
 
 test('update_tts_settings applies onto fresh settings, refuses stale proposals and undoes', async () => {
     const ctx = makeCtx({ lang: 'es' });
-    const proposal = await propose(updateTtsSettings, { maxQueue: 9, provider: 'kokoro', fishVoice: 'pinky_pie' }, ctx);
+    const proposal = await propose(updateTtsSettings, { maxQueue: 9, engine: 'ai_voices', aiVoice: 'pinky_pie' }, ctx);
+    assert.deepEqual([proposal.before?.['Nivel de voz'], proposal.after?.['Nivel de voz']], ['Estándar', 'Voces IA']);
     assert.equal(proposal.title, 'Cambiar la configuración de Texto a voz');
     ttsRow().filters.skipEmotes = false; // someone else changed an unrelated field before the approval
     const { change } = await applyProposal(updateTtsSettings, proposal, ctx);
     assert.equal(ttsRow().queue.maxItems, 9);
-    assert.equal(ttsRow().provider, 'kokoro');
+    assert.equal(ttsRow().provider, 'fish');
     assert.equal(ttsRow().voices.cloneDefault, 'b'.repeat(32));
     assert.equal(ttsRow().filters.skipEmotes, false, 'unrelated concurrent edit survives');
 
@@ -97,7 +110,7 @@ test('update_tts_settings applies onto fresh settings, refuses stale proposals a
     ttsRow().queue.maxItems = 9;
     await undoChange(updateTtsSettings, change!, ctx);
     assert.equal(ttsRow().queue.maxItems, 5);
-    assert.equal(ttsRow().provider, 'piper');
+    assert.equal(ttsRow().provider, 'kokoro');
     assert.equal(ttsRow().voices.cloneDefault, 'gojo');
     assert.equal(ttsRow().filters.skipEmotes, false, 'undo leaves fields it did not change alone');
     ttsRow().provider = 'fish';
@@ -154,7 +167,7 @@ test('update_tts_settings creates the settings only if they still do not exist',
     await applyProposal(updateTtsSettings, await propose(updateTtsSettings, { maxQueue: 9 }, ctx), ctx);
     assert.equal(ttsDb.store.size, 1);
     assert.equal(ttsRow().queue.maxItems, 9);
-    assert.equal(ttsRow().provider, 'piper');
+    assert.equal(ttsRow().provider, 'kokoro');
 
     ttsDb.store.clear();
     const second = await propose(updateTtsSettings, { maxQueue: 9 }, ctx);
@@ -212,4 +225,19 @@ test('update_follow_defense_settings: an edit between the read and the write win
     followDb.beforeNextWrite(() => { followRow().attackThreshold = 1000; }, guardedWrite);
     await assert.rejects(undoChange(updateFollowDefenseSettingsTool, change!, ctx), ToolConflictError);
     assert.equal(followRow().attackThreshold, 1000);
+});
+
+test('update_tts_settings: Female / Male and the other voice also update the stored English and Spanish voices', async () => {
+    const ctx = makeCtx();
+    const proposal = await propose(updateTtsSettings, { voiceGender: 'female' }, ctx);
+    assert.deepEqual([proposal.before?.['Standard voice'], proposal.after?.['Standard voice']], ['Male', 'Female']);
+    const { change } = await applyProposal(updateTtsSettings, proposal, ctx);
+    assert.deepEqual([ttsRow().voices.gender, ttsRow().voices.en, ttsRow().voices.es], ['female', 'af_heart', 'ef_dora']);
+    // A Spanish other voice replaces only the Spanish voice; English keeps the female voice.
+    await applyProposal(updateTtsSettings, await propose(updateTtsSettings, { otherVoice: 'em_santa' }, ctx), ctx);
+    assert.deepEqual([ttsRow().voices.override, ttsRow().voices.en, ttsRow().voices.es], ['em_santa', 'af_heart', 'em_santa']);
+    await applyProposal(updateTtsSettings, await propose(updateTtsSettings, { otherVoice: 'none' }, ctx), ctx);
+    assert.deepEqual([ttsRow().voices.override, ttsRow().voices.es], [null, 'ef_dora']);
+    await undoChange(updateTtsSettings, change!, ctx);
+    assert.deepEqual([ttsRow().voices.gender, ttsRow().voices.en, ttsRow().voices.es], ['male', 'am_michael', 'em_alex']);
 });

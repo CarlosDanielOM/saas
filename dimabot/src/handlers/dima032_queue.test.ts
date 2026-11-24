@@ -60,9 +60,9 @@ mock.module('../utils/billing.js', { namedExports: { isAiCreditsExhausted: async
 mock.module('../utils/tts_usage.js', { namedExports: { trackTtsUsage: async () => { usage++; } } });
 mock.module('../utils/posthog_events.js', { namedExports: { trackAiOperation: () => {} } });
 mock.module('../utils/tts/tts_playback_timeout.util.js', { namedExports: { getTtsPlaybackTimeoutMs: async () => playbackTimeoutMs } });
-for (const provider of ['piper', 'fish', 'kokoro']) mock.module(`../server/services/tts/${provider}_tts.service.js`, { namedExports: {
+mock.module('../server/services/tts/speech_output.js', { namedExports: { PUBLIC_SPEECH_DIR: '/tmp/tts-controls', buildPublicPath: (channel: string, speech: string) => `/speech/audio/${channel}/${speech}`, ensureSpeechOutputDir: async () => '/tmp/tts-controls' } });
+for (const provider of ['fish', 'kokoro']) mock.module(`../server/services/tts/${provider}_tts.service.js`, { namedExports: {
   [`${provider}TtsService`]: { synthesize: (input: any) => { synthesized.push(input.speechID); return synthesize(input); } },
-  ...(provider === 'piper' ? { PIPER_PUBLIC_SPEECH_DIR: '/tmp/tts-controls' } : {})
 } });
 const { ttsQueueHandler: handler } = await import('./tts_queue.handler.js');
 const { registerStudioBridge } = await import('../overlays/bridge.js');
@@ -75,7 +75,7 @@ registerReadTtsBridge({ configured: async () => readRoute !== null, owns: (chann
 
 function seed(channel: string, ...ids: string[]) {
   queues.set(`twitch:${channel}:tts:queue`, ids);
-  for (const speechID of ids) data.set(`twitch:${channel}:tts:queue:data:${speechID}`, JSON.stringify({ channelID: channel, speechID, provider: 'piper', mode: 'speak', language: 'en', voice: 'test', text: speechID }));
+  for (const speechID of ids) data.set(`twitch:${channel}:tts:queue:data:${speechID}`, JSON.stringify({ channelID: channel, speechID, provider: 'kokoro', mode: 'speak', language: 'en', voice: 'test', text: speechID }));
 }
 async function until(condition: () => boolean) {
   for (let i = 0; i < 200; i++) { if (condition()) return; await new Promise(resolve => setTimeout(resolve, 5)); }

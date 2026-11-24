@@ -26,7 +26,7 @@ const entries = catalog.entries;
 const nameIndex = new Map<string, AstCatalogEntry>();
 for (const entry of entries) {
     nameIndex.set(entry.name.toLowerCase(), entry);
-    for (const alias of entry.aliases) {
+    for (const alias of [...entry.aliases, ...(entry.legacyAliases ?? [])]) {
         nameIndex.set(alias.toLowerCase(), entry);
     }
 }

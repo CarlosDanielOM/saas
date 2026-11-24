@@ -17,10 +17,7 @@ import type {
 } from "../schemas/channel_tts_settings.schema.js";
 import { generateSpeechID } from "../utils/tts/generate_speech_id.util.js";
 import { getIO } from "../server/websocket.js";
-import {
-  piperTtsService,
-  PIPER_PUBLIC_SPEECH_DIR,
-} from "../server/services/tts/piper_tts.service.js";
+import { PUBLIC_SPEECH_DIR } from "../server/services/tts/speech_output.js";
 import { kokoroTtsService } from "../server/services/tts/kokoro_tts.service.js";
 import { fishTtsService } from "../server/services/tts/fish_tts.service.js";
 import type {
@@ -35,6 +32,7 @@ import {
   type AiCreditStatus,
 } from "../utils/billing.js";
 import { resolveTtsForCreditStatus } from "../utils/tts/tts_credit_fallback.util.js";
+import { normalizeTtsProvider, resolveStandardVoice } from "../utils/tts/kokoro_voices.util.js";
 import { promiseWithTimeout } from "../utils/tts/tts_deadline.util.js";
 import { getTtsPlaybackTimeoutMs } from "../utils/tts/tts_playback_timeout.util.js";
 import { trackAiOperation } from "../utils/posthog_events.js";
@@ -135,6 +133,9 @@ export interface TtsQueueItem extends TtsRequestPayload {
   observability?: TraceContext;
   speechID: string;
   timestamp: number;
+  /** The channel's Standard voice for this message's language: what a Fish request falls back to. */
+  standardFallbackVoice?: string;
+  /** Items queued before 2026-11-24 carry these instead (read through `resolveStandardVoice`). */
   piperFallbackVoice?: string;
   kokoroFallbackVoice?: string;
   usageRequestID?: string;
@@ -142,11 +143,25 @@ export interface TtsQueueItem extends TtsRequestPayload {
   queueSession?: string | null;
   /** Snapshot of `playback.allOutputs` when the message was queued (absent on older items: one page). */
   allOutputs?: boolean;
+  /** Set after synthesis: which server spoke a Standard line, and why our own server did not. */
+  backend?: 'self-hosted' | 'openrouter';
+  backendFallbackReason?: string;
+}
+
+/**
+ * Items queued before 2026-11-24 may name Piper: they are spoken with the Standard voice, their voice id
+ * mapped (Ryan → am_michael, Ald → em_alex). Pet lane items keep their placeholder untouched otherwise.
+ */
+function upgradeQueueItem(item: TtsQueueItem): TtsQueueItem {
+  const provider = normalizeTtsProvider(item.provider) ?? "kokoro";
+  if (provider === item.provider) return item;
+  const language = item.language === "en" ? "en" : "es";
+  return { ...item, provider, ...(provider === "kokoro" && item.voice ? { voice: resolveStandardVoice(item.voice, language) } : {}) };
 }
 
 const ttsCharacters = (item: TtsQueueItem) => {
   const text = String(item.text ?? '');
-  // Kokoro and Piper count Unicode characters, including surrogate pairs once.
+  // The Standard voice counts Unicode characters, including surrogate pairs once; Fish counts UTF-16 units.
   return item.provider === 'fish' ? text.length : Array.from(text).length;
 };
 
@@ -245,7 +260,6 @@ class TtsQueueHandler {
   /** Speech page timings (tests shorten them). */
   outputTimings = { startAfterReadyMs: START_AFTER_READY_MS, startAfterSendMs: START_AFTER_SEND_MS, cancelAckMs: CANCEL_ACK_MS };
   private readonly services: Record<RuntimeTtsProvider, TtsServiceContract> = {
-    piper: piperTtsService,
     fish: fishTtsService,
     kokoro: kokoroTtsService,
   };
@@ -375,8 +389,7 @@ class TtsQueueHandler {
       observability: telemetryContext(),
       speechID,
       timestamp: Date.now(),
-      piperFallbackVoice: settings.voices[payload.language],
-      kokoroFallbackVoice: settings.voices.kokoroDefault,
+      standardFallbackVoice: settings.voices[payload.language],
       usageRequestID,
       usageEntryID: randomUUID(),
       allOutputs: settings.playback?.allOutputs === true,
@@ -474,7 +487,7 @@ class TtsQueueHandler {
 
         let queueItem: TtsQueueItem;
         try {
-          queueItem = JSON.parse(rawData) as TtsQueueItem;
+          queueItem = upgradeQueueItem(JSON.parse(rawData) as TtsQueueItem);
         } catch {
           await this.cache!.del(`twitch:${channelID}:tts:queue:data:${speechID}`);
           this.headClaims.delete(channelID);
@@ -549,17 +562,18 @@ class TtsQueueHandler {
           console.error("Failed to load TTS billing account; using free voice", { channelID, error });
         }
         let creditStatus: AiCreditStatus = "available";
-        if (queueItem.provider !== "piper") {
+        // The Standard voice speaks after credits run out; only AI Voices (Fish) need verified credits.
+        if (queueItem.provider === "fish") {
           creditStatus = "unavailable";
           try {
             const exhausted = await isAiCreditsExhausted(channelID, this.cache!);
             if (exhausted) {
               creditStatus = "exhausted";
             } else if (streamer) {
-              creditStatus = (await getAiCredits(streamer, channelID)).status;
+              creditStatus = (await getAiCredits(streamer, channelID, { requireVerified: true })).status;
             }
           } catch (creditError) {
-            console.error("Failed to check AI credits before TTS synthesis; using Piper", {
+            console.error("Failed to check AI credits before TTS synthesis; using the Standard voice", {
               channelID,
               speechID,
               error:
@@ -606,10 +620,18 @@ class TtsQueueHandler {
         }
 
         const synthesize = () => restoreContext(queueItem.observability, channelID, () => traced('queue_run', `tts.${queueItem.provider}`, async () => {
-          const ttsService = this.services[queueItem.provider] || piperTtsService;
+          const ttsService = this.services[queueItem.provider] || kokoroTtsService;
+          const limitMs = queueItem.provider === "fish"
+            ? Math.min(this.synthesisTimeoutMs, 45_000)
+            : this.synthesisTimeoutMs;
+          // The timeout also aborts the provider, so a timed-out request stops instead of finishing unseen.
+          const deadline = new AbortController();
+          const timer = setTimeout(() => deadline.abort(new Error("TTS synthesis timed out")), limitMs);
           try {
             return await promiseWithTimeout(
               ttsService.synthesize({
+                signal: deadline.signal,
+                deadlineAt: Date.now() + limitMs,
                 channelID,
                 speechID,
                 mode: queueItem.mode,
@@ -621,9 +643,7 @@ class TtsQueueHandler {
                 cloneName: queueItem.cloneName,
                 outputPath: "",
               }),
-              queueItem.provider === "fish"
-                ? Math.min(this.synthesisTimeoutMs, 45_000)
-                : this.synthesisTimeoutMs,
+              limitMs,
               "TTS synthesis timed out",
             );
           } catch (synthesisError) {
@@ -634,13 +654,16 @@ class TtsQueueHandler {
                   ? synthesisError.message
                   : String(synthesisError),
             };
+          } finally {
+            clearTimeout(timer);
           }
         }, channelID));
 
         let synthesisResult = await synthesize();
         let fallbackSkipped = false;
+        // AI Voices (Fish) that fail are spoken once with the Standard voice; the Standard voice has its own fallback inside.
         if ((synthesisResult.error || !synthesisResult.outputPath || !synthesisResult.publicPath)
-          && queueItem.provider !== "piper") {
+          && queueItem.provider === "fish") {
           const failedItem = queueItem;
           const failedProvider = queueItem.provider;
           const providerError = synthesisResult.message;
@@ -652,11 +675,11 @@ class TtsQueueHandler {
           } else {
             fallbackSkipped = true;
           }
-          console.warn(`${failedProvider} TTS unavailable; used Piper fallback`, {
+          console.warn(`${failedProvider} TTS unavailable; used the Standard voice`, {
             channelID,
             speechID,
             providerError,
-            piperError: synthesisResult.error ? synthesisResult.message : undefined,
+            standardError: synthesisResult.error ? synthesisResult.message : undefined,
           });
         }
 
@@ -756,6 +779,10 @@ class TtsQueueHandler {
           `${channelID}:${speechID}`,
           synthesisResult.outputPath,
         );
+        if (synthesisResult.backend) {
+          queueItem.backend = synthesisResult.backend;
+          queueItem.backendFallbackReason = synthesisResult.fallbackReason;
+        }
         this.trackPlayback(channelID, queueItem);
 
         if (this.controls.has(channelID) || this.interruptedSpeechIds.get(channelID) === speechID || !hasReadTtsTurn(channelID, speechID) && !await this.hasOverlayConnection(channelID)) {
@@ -779,7 +806,7 @@ class TtsQueueHandler {
         const generatedHead = this.readHeads.get(channelID);
         if (generatedHead && generatedHead.item.speechID === speechID) {
           generatedHead.generated = { file: synthesisResult.outputPath, audioUrl: synthesisResult.publicPath,
-            mime: synthesisResult.mimeType || 'audio/wav', text: queueItem.text, mode: queueItem.mode, timeoutMs: playbackTimeoutMs };
+            mime: synthesisResult.mimeType || 'audio/mpeg', text: queueItem.text, mode: queueItem.mode, timeoutMs: playbackTimeoutMs };
           generatedHead.phase = 'generated';
           await this.runHead(channelID, generatedHead); return;
         }
@@ -798,7 +825,7 @@ class TtsQueueHandler {
           if (this.adoptReadHead(channelID, queueItem, next.session)) {
             const head = this.readHeads.get(channelID)!;
             head.generated = { file: synthesisResult.outputPath, audioUrl: synthesisResult.publicPath,
-              mime: synthesisResult.mimeType || 'audio/wav', text: queueItem.text, mode: queueItem.mode, timeoutMs: playbackTimeoutMs };
+              mime: synthesisResult.mimeType || 'audio/mpeg', text: queueItem.text, mode: queueItem.mode, timeoutMs: playbackTimeoutMs };
             head.phase = 'generated'; await this.runHead(channelID, head); return;
           }
           await this.cleanupSpeech(channelID, speechID, true); continue;
@@ -815,12 +842,12 @@ class TtsQueueHandler {
           const outcome = await publishStudioReadTts(channelID, { speechID, durationMs: playbackTimeoutMs, text: queueItem.text,
             onOwner: source => { if (!legacy && valid()) { owner.source = source; const audible = this.audibleSpeech.get(`${channelID}:${speechID}`); if (audible) audible.source = source; } },
             legacy: !!legacy, cancelled: () => !valid(), ...(!legacy ? { beforeEmit: () => { if (!valid()) return false; owner.emitted = true; this.audibleSpeech.set(`${channelID}:${speechID}`, { source: owner.source, deadline: Date.now() + playbackTimeoutMs + 20_000 }); this.widgetTtsStart(channelID, queueItem, queueItem.text); return true; } } : {}),
-            file: synthesisResult.outputPath, mime: synthesisResult.mimeType || 'audio/wav' });
+            file: synthesisResult.outputPath, mime: synthesisResult.mimeType || 'audio/mpeg' });
           if (!valid()) return;
           const live = targets.filter(socket => socket.connected && socket.data.ttsReady);
           if (legacy && live.length) {
             owner.emitted = true;
-            this.startDelivery(channelID, owner, live, { speechID, audioUrl: synthesisResult.publicPath!, mimeType: synthesisResult.mimeType || 'audio/wav', mode: queueItem.mode, text: queueItem.text }, playbackTimeoutMs);
+            this.startDelivery(channelID, owner, live, { speechID, audioUrl: synthesisResult.publicPath!, mimeType: synthesisResult.mimeType || 'audio/mpeg', mode: queueItem.mode, text: queueItem.text }, playbackTimeoutMs);
             this.audibleSpeech.set(`${channelID}:${speechID}`, { source: owner.source, deadline: Date.now() + playbackTimeoutMs + 20_000 });
             this.widgetTtsStart(channelID, queueItem, queueItem.text);
           } else if (!owner.emitted) await this.handleSpeechEnded(channelID, speechID, 'output_unavailable');
@@ -1715,6 +1742,7 @@ class TtsQueueHandler {
       const item = entry.item;
       recordTtsPlayback({
         channelID, speechID, reason, heard, actor: requester(item), provider: item.provider, voice: item.voice,
+        backend: item.backend, fallbackReason: item.backendFallbackReason,
         source: item.receiptSource || item.source, chars: ttsCharacters(item), pages: members.length,
         movedBecause: own?.movedBecause ?? null, everyPage: own?.every ?? false, totalMs: Date.now() - item.timestamp, error,
       });
@@ -1805,7 +1833,7 @@ class TtsQueueHandler {
     await this.cache!.del(`twitch:${channelID}:tts:connected`);
     await this.cache!.del(`twitch:${channelID}:tts:processing`);
 
-    const channelDir = path.join(PIPER_PUBLIC_SPEECH_DIR, channelID);
+    const channelDir = path.join(PUBLIC_SPEECH_DIR, channelID);
     for (const [fileKey, filePath] of this.currentFiles.entries()) {
       if (!fileKey.startsWith(`${channelID}:`)) {
         continue;

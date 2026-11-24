@@ -15,9 +15,8 @@ import type { TtsProviderCost } from "../server/services/tts/tts_provider.interf
  * the streamer's price.
  */
 const TTS_CREDITS_PER_CHARACTER: Record<string, number> = {
-  piper: 50, // One credit per 50 characters; available even after exhaustion
-  kokoro: 15, // One credit per 15 characters, rounded up
-  fish: 1.5, // 1.5 credits per character
+  kokoro: 15, // Standard voice: one credit per 15 characters, rounded up; keeps speaking after exhaustion
+  fish: 1.5, // AI Voices: 1.5 credits per character
 };
 
 function generateTimeLeftToNextMonthInSeconds(): number {
@@ -38,11 +37,11 @@ export interface TtsUsageTrackOptions {
     polar_sh_customer_id?: string;
     plan_tier?: string;
   };
-  provider: "piper" | "fish" | "kokoro";
+  provider: "fish" | "kokoro";
   characters: number;
   text: string;
   requireDurableUsage?: boolean;
-  /** From the synthesis result: what the provider will charge us. Absent for Piper, which runs on our host. */
+  /** From the synthesis result: what the provider will charge us (`kokoro-82m/self-hosted`: nothing). */
   providerCost?: TtsProviderCost;
   usage?: {
     entryId?: string;
@@ -98,7 +97,9 @@ export function calculateTtsUsage(
 export async function trackTtsUsage(
   options: TtsUsageTrackOptions,
 ): Promise<TtsUsageResult> {
-  const { channelID, streamer, provider, characters, usage: usageContext } = options;
+  const { channelID, streamer, characters, usage: usageContext } = options;
+  // Callers normalize providers; anything else is the Standard voice (Piper's old lines included).
+  const provider: TtsUsageTrackOptions["provider"] = options.provider === "fish" ? "fish" : "kokoro";
 
   const usage = calculateTtsUsage(provider, characters);
 
@@ -155,9 +156,7 @@ export async function trackTtsUsage(
     const customerId = streamer.polar_sh_customer_id;
     // One id for the local debit, the Polar event and the receipt, also when the line waits for its cost.
     const entryId = usageContext?.entryId || `aiu_${randomUUID()}`;
-    const cost = provider === "piper"
-      ? undefined
-      : options.providerCost ?? { backend: provider, bytes: Buffer.byteLength(options.text, "utf8") };
+    const cost = options.providerCost ?? { backend: provider, bytes: Buffer.byteLength(options.text, "utf8") };
     const event: TtsUsageEvent = {
       customerId,
       channelID,
@@ -180,7 +179,8 @@ export async function trackTtsUsage(
 
     // OpenRouter reports the charge only some seconds later: the line waits for it with its credits
     // already taken locally, and the `tts-usage` worker sends the event.
-    if (cost?.generationId && provider !== "piper") {
+    // A line our own Kokoro server spoke has no generation id and costs nothing.
+    if (cost.generationId) {
       try {
         await parkTtsUsage({
           insert: (row) => TtsUsagePending.create(row),
@@ -197,7 +197,7 @@ export async function trackTtsUsage(
       }
     }
 
-    const costUsd = cost && provider !== "piper" ? listPriceCostUsd(provider, cost.backend, cost.bytes) : 0;
+    const costUsd = listPriceCostUsd(provider, cost.backend, cost.bytes);
     const ingestion = await sendTtsUsageEvent(event, costUsd);
     if (options.requireDurableUsage && ingestion.error) throw new Error('TTS usage recording unavailable');
   }

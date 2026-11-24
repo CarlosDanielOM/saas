@@ -40,6 +40,6 @@ test('readAudioStream cancels a stream that never finishes', async () => {
   const pending = readAudioStream(stream, controller.signal);
   controller.abort();
 
-  await assert.rejects(pending, /Fish Audio TTS timed out/);
+  await assert.rejects(pending, /TTS audio timed out/);
   assert.equal(cancelled, true);
 });

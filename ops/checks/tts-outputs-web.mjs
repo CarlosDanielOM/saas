@@ -31,8 +31,8 @@ await context.addInitScript(({ user, app }) => localStorage.setItem('dimasite.se
 
 let role = 'owner';
 // An older saved document without `playback`: the page must treat it as off.
-let settings = { channelID: '999991', channel: 'test', enabled: true, provider: 'piper', defaultLanguage: 'es',
-  voices: { en: 'en_US-ryan-medium', es: 'es_MX-ald-medium', cloneDefault: 'gojo', kokoroDefault: 'ef_dora' },
+let settings = { channelID: '999991', channel: 'test', enabled: true, provider: 'kokoro', defaultLanguage: 'es',
+  voices: { en: 'am_michael', es: 'em_alex', gender: 'male', override: null, cloneDefault: 'gojo' },
   filters: { skipEmotes: true, stripLinks: true, normalizeWhitespace: true, maxLength: 280, expressiveTags: {} }, queue: { maxItems: 5 } };
 const puts = [];
 const outputs = (extra) => ({ total: 2, playable: 1, hidden: 1, blocked: 0, failing: 0, unknown: 0, mode: 'one', ...extra });

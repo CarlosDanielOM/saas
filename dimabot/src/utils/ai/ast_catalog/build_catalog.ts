@@ -12,7 +12,7 @@ function hashEntries(entries: AstCatalogEntry[]): string {
 /**
  * Builds the AST command catalog from registered function metadata.
  * - Validates every entry (errors fail generation)
- * - Folds aliasOf entries into their canonical entry's aliases list
+ * - Folds aliasOf entries into their canonical entry's aliases list (legacy ones into legacyAliases)
  * - Applies defaults (minUserLevel 1, both surfaces)
  */
 export function buildCatalogFromRegistry(registered: RegisteredFunctionEntry[]): CatalogBuildResult {
@@ -81,7 +81,11 @@ export function buildCatalogFromRegistry(registered: RegisteredFunctionEntry[]):
         const aliasOf = entry.metadata?.aliasOf;
         if (!aliasOf) continue;
         const canonical = canonicalByName.get(aliasOf);
-        if (canonical && !canonical.aliases.includes(entry.name)) {
+        if (!canonical) continue;
+        if (entry.metadata?.legacy) {
+            canonical.legacyAliases ??= [];
+            if (!canonical.legacyAliases.includes(entry.name)) canonical.legacyAliases.push(entry.name);
+        } else if (!canonical.aliases.includes(entry.name)) {
             canonical.aliases.push(entry.name);
         }
     }

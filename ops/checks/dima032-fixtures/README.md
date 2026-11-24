@@ -15,7 +15,7 @@ cp ops/checks/pet-runtime-fixtures/providers.mjs "$DIMA032_FIXTURES/runtime-prov
 cp ops/checks/oauth-beta-fixtures/providers.mjs "$DIMA032_FIXTURES/oauth-providers.mjs"
 ```
 
-The new preload imports the established pet-runtime and OAuth provider mocks. It refuses any Mongo URI outside the disposable `mongo` alias/test database pattern and requires `PIPER_HTTP_URL=http://pet-piper.test`. Only when running the actual packaged API entrypoint does it poll a disposable Redis mailbox, which invokes the real API `ttsQueueHandler` singleton. The mailbox has no production route, feature flag or production code hook. The check process cannot accidentally substitute its own queue singleton. Mock provider calls, TTS usage counters and private media are checked through the real API/Redis/Mongo paths.
+The new preload imports the established pet-runtime and OAuth provider mocks. It refuses any Mongo URI outside the disposable `mongo` alias/test database pattern and requires `KOKORO_TTS_URL=http://pet-kokoro.test` (the Standard voice stub). Only when running the actual packaged API entrypoint does it poll a disposable Redis mailbox, which invokes the real API `ttsQueueHandler` singleton. The mailbox has no production route, feature flag or production code hook. The check process cannot accidentally substitute its own queue singleton. Mock provider calls, TTS usage counters and private media are checked through the real API/Redis/Mongo paths.
 
 The owner approved the limited DIMA-032 existing-daemon build exception; the manager owns its recorded resource boundary and all candidate execution. Use the executable workflow, retaining the actual returned run ID. Do not run broad Docker commands, a second compilation, or a manual deployment:
 

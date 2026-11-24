@@ -34,9 +34,9 @@ function enqueue(channel: string, id: string, score: number, payload: Record<str
   strings.set(`twitch:${channel}:tts:queue:data:${id}`, JSON.stringify({ ...payload, speechID: id, queueSession: null }));
 }
 const normal = (channel: string, id: string, score: number) => enqueue(channel, id, score,
-  { channelID: channel, source: 'chat-command', mode: 'speak', provider: 'piper', text: `normal ${id}`, language: 'en', voice: 'piper-en', timestamp: score });
+  { channelID: channel, source: 'chat-command', mode: 'speak', provider: 'kokoro', text: `normal ${id}`, language: 'en', voice: 'am_michael', timestamp: score });
 const petItem = (channel: string, id: string, score: number, requestId: string) => enqueue(channel, id, score,
-  { channelID: channel, source: 'ast', mode: 'speak', provider: 'piper', text: 'pet', language: 'en', voice: '', timestamp: score,
+  { channelID: channel, source: 'ast', mode: 'speak', provider: 'kokoro', text: 'pet', language: 'en', voice: '', timestamp: score,
     pet: { requestId, ownerId: '111111111111111111111111', operation: 'talk' } });
 
 let overlayConnected = true;
@@ -56,9 +56,9 @@ mock.module('../utils/billing.js', { namedExports: { isAiCreditsExhausted: async
 mock.module('../utils/tts_usage.js', { namedExports: { trackTtsUsage: async () => {} } });
 mock.module('../utils/posthog_events.js', { namedExports: { trackAiOperation: () => {} } });
 mock.module('../utils/tts/tts_playback_timeout.util.js', { namedExports: { getTtsPlaybackTimeoutMs: async () => 30_000 } });
-for (const provider of ['fish', 'piper', 'kokoro']) mock.module(`../server/services/tts/${provider}_tts.service.js`, { namedExports: {
+mock.module('../server/services/tts/speech_output.js', { namedExports: { PUBLIC_SPEECH_DIR: '/tmp/pet-lane-test', buildPublicPath: (channel: string, speech: string) => `/speech/audio/${channel}/${speech}`, ensureSpeechOutputDir: async () => '/tmp/pet-lane-test' } });
+for (const provider of ['fish', 'kokoro']) mock.module(`../server/services/tts/${provider}_tts.service.js`, { namedExports: {
   [`${provider}TtsService`]: { synthesize: async (request: { speechID: string }) => ({ error: false, message: 'ok', outputPath: `/tmp/pet-lane-${request.speechID}.wav`, publicPath: `/audio/${request.speechID}`, mimeType: 'audio/wav' }) },
-  ...(provider === 'piper' ? { PIPER_PUBLIC_SPEECH_DIR: '/tmp/pet-lane-test' } : {}),
 } });
 
 const { ttsQueueHandler } = await import('./tts_queue.handler.js');

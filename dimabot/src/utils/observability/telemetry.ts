@@ -143,6 +143,11 @@ export function httpTelemetry(req: Request, res: Response, next: NextFunction): 
     else run();
 }
 
+/** `host:port` of `KOKORO_TTS_URL`, read on every call so tests and config changes need no restart. */
+function kokoroHost(): string | null {
+    try { return process.env.KOKORO_TTS_URL ? new URL(process.env.KOKORO_TTS_URL).host : null; } catch { return null; }
+}
+
 export function instrumentFetch(): void {
     const original = globalThis.fetch as typeof fetch & { instrumented?: boolean };
     if (original.instrumented) return;
@@ -151,9 +156,11 @@ export function instrumentFetch(): void {
         try { url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url); }
         catch { return original(input, init); }
         // Fixed provider labels avoid putting tokens and user-controlled URLs in telemetry.
-        const provider = url.hostname === 'api.twitch.tv' ? 'twitch' : url.hostname === 'openrouter.ai' ? 'openrouter'
+        // Our own Kokoro server (the Standard voice) is matched first by host:port, which can be a loopback stub in tests.
+        const provider = kokoroHost() === url.host ? 'kokoro'
+            : url.hostname === 'api.twitch.tv' ? 'twitch' : url.hostname === 'openrouter.ai' ? 'openrouter'
             : url.hostname.includes('qdrant') ? 'qdrant' : url.hostname === 'dima-server' || url.hostname === '127.0.0.1' ? 'internal-api'
-            : url.hostname.includes('piper') ? 'piper' : 'external';
+            : 'external';
         if (['us.i.posthog.com', 'dima-analytics'].includes(url.hostname)) return original(input, init);
         const span = beginSpan('http_client', `${provider} ${init?.method || (input instanceof Request ? input.method : 'GET')}`);
         return span.run(async () => {

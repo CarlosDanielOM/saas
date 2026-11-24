@@ -339,7 +339,7 @@ try {
   await page.goto(`${base}/ai/usage?view=calls`);
   const calls = page.locator('[data-usage-call]');
   await until(async () => (await calls.count()) === 40, 'first page of calls');
-  assert.match(await calls.first().innerText(), /Voice · fish · 20 characters/);
+  assert.match(await calls.first().innerText(), /Voice · AI Voices · 20 characters/);
   await page.locator('[data-usage-more]').click();
   await until(async () => (await calls.count()) === 80, 'second page');
   assert.equal(seen.transactions.at(-1).get('cursor'), '40');

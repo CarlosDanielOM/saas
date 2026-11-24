@@ -5,8 +5,8 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { OverlayError, object } from './store.js';
-import { piperTtsService } from '../server/services/tts/piper_tts.service.js';
-import { DEFAULT_TTS_SETTINGS } from '../schemas/channel_tts_settings.schema.js';
+import { kokoroTtsService } from '../server/services/tts/kokoro_tts.service.js';
+import { getChannelTtsSettings } from '../schemas/channel_tts_settings.schema.js';
 import { getChannelClips } from '../functions/clips/get_clips.clip.js';
 import { TriggerSchema } from '../schemas/trigger.schema.js';
 import { MediaAssetSchema } from '../schemas/media_asset.schema.js';
@@ -45,15 +45,16 @@ export async function prepareTest(channel: string, kind: string, input: unknown)
   if (kind === 'tts') {
     const language = body.language === 'es' ? 'es' : 'en';
     const text = language === 'es' ? 'Esta es una prueba de voz de tu overlay. El audio funciona.' : 'This is a voice test for your overlay. Audio playback is working.';
-    const speechID = `overlay-test-${randomUUID()}`, voice = DEFAULT_TTS_SETTINGS.voices[language], startedAt = Date.now();
-    const result = await piperTtsService.synthesize({ channelID: channel, speechID, provider: 'piper', mode: 'speak', language, text, voice, outputPath: '' });
+    // The channel's own Standard voice, so the test sounds like its speech.
+    const speechID = `overlay-test-${randomUUID()}`, voice = (await getChannelTtsSettings(channel)).voices[language], startedAt = Date.now();
+    const result = await kokoroTtsService.synthesize({ channelID: channel, speechID, provider: 'kokoro', mode: 'speak', language, text, voice, outputPath: '' });
     const failed = result.error || !result.outputPath;
     // A free test voice with no usage receipt: the owner's activity log is its only trace.
-    recordActivity({ kind: 'voice', name: 'piper', channelID: channel, outcome: failed ? 'failed' : 'ok', reason: failed ? 'synthesis_failed' : null,
+    recordActivity({ kind: 'voice', name: 'kokoro', channelID: channel, outcome: failed ? 'failed' : 'ok', reason: failed ? 'synthesis_failed' : null,
       ref: speechID, durationMs: Date.now() - startedAt,
-      data: { source: 'overlay_test', chars: Array.from(text).length, voice, error: failed ? result.message : undefined } });
+      data: { source: 'overlay_test', chars: Array.from(text).length, voice, backend: result.backend, fallbackReason: result.fallbackReason, error: failed ? result.message : undefined } });
     if (failed) throw new OverlayError('Speech test is temporarily unavailable', 502);
-    return { text, file: result.outputPath, mime: result.mimeType || 'audio/wav', media: { type: 'audio', title: text, volume: 1 }, cleanup: () => rm(result.outputPath!, { force: true }) };
+    return { text, file: result.outputPath, mime: result.mimeType || 'audio/mpeg', media: { type: 'audio', title: text, volume: 1 }, cleanup: () => rm(result.outputPath!, { force: true }) };
   }
   if (kind === 'clip') {
     const result = await getChannelClips(channel);

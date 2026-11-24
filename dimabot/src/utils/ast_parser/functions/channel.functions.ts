@@ -348,12 +348,12 @@ export function registerChannelFunctions(): void {
         keywords: ['game', 'category', 'juego', 'categoria', 'cambiar juego']
     });
     registerFunction('set.voice', setVoiceHandler, {
-        description: 'Changes the channel default Fish TTS voice to one of the four built-in voices or a saved favorite. Also selects Fish as the TTS provider. A voice outside this account is rejected.',
+        description: 'Changes the channel default AI voice to one of the four built-in voices or a saved favorite. Also selects AI Voices as the TTS tier. A voice outside this account is rejected.',
         syntax: 'set.voice voice_name',
         category: 'tts',
         examples: ['set.voice gojo', 'set.voice rias_gremory', 'set.voice favorite_alias'],
         minUserLevel: 7,
-        keywords: ['voice', 'tts voice', 'fish audio', 'change voice', 'cambiar voz', 'voz favorita']
+        keywords: ['voice', 'tts voice', 'ai voice', 'change voice', 'cambiar voz', 'voz favorita', 'voz ia']
     });
     registerFunction('start.prediction', startPredictionHandler, {
         description: 'Starts a channel points prediction (betting with points). Options are separated by / and the three parts (title, options, seconds) by ;. Requires 2-10 options. The whole argument must be wrapped in double quotes because ; is reserved syntax.',

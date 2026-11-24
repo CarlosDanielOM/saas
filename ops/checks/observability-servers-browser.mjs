@@ -15,20 +15,20 @@ const GB = 1073741824, MB = 1048576;
 const CONTAINERS = [
   ['dima-server', 'dimabot', 4.6, 250 * MB, null], ['dima-bot', 'dimabot', 0.6, 178 * MB, null], ['dima-cron', 'dimabot', 18.7, 2.6 * GB, null],
   ['mongodb', 'databases', 12.6, 1.0 * GB, 5 * GB], ['dragonfly', 'databases', 5, 77 * MB, 4 * GB], ['postgres', 'databases', 3.6, 239 * MB, 4 * GB], ['qdrant', 'databases', 0.6, 1.2 * GB, 6 * GB],
-  ['piper-tts', 'dimabot', 0, 1.0 * GB, null], ['lfm2.5-embeddings', 'dimabot', 14.8, 2.3 * GB, 3 * GB],
+  ['lfm2.5-embeddings', 'dimabot', 14.8, 2.3 * GB, 3 * GB],
   ['dimabot-site', 'dimasite', 0, 15 * MB, null], ['dima-admin', 'admin', 0, 14 * MB, null], ['dimadocs', 'dimadocs', 0, 16 * MB, null], ['dimafx', 'dimafx', 0, 14 * MB, null], ['dimafx-server', 'dimafx', 0, 32 * MB, null], ['NPM', 'network', 0.9, 246 * MB, null],
   ['dimadb', 'dimadb', 0, 35 * MB, null], ['dima-analytics', 'dima-analytics', 0.7, 81 * MB, 512 * MB],
 ];
 function snapshot(problem) {
   const containers = CONTAINERS.map(([name, project, cpu, mem, limit]) => {
-    const down = problem && name === 'piper-tts';
+    const down = problem && name === 'dimadb';
     return { name, project, service: name, image: name === 'mongodb' ? 'mongo:8.2.6' : name === 'dima-cron' ? 'sha256:' + '72df59845ea8'.padEnd(64, 'f') : `saas-ops/${name}:release`, state: down ? 'exited' : 'running',
       health: problem && name === 'qdrant' ? 'unhealthy' : ['mongodb', 'dragonfly', 'postgres', 'qdrant', 'dima-analytics', 'NPM'].includes(name) ? 'healthy' : null,
       failingStreak: problem && name === 'qdrant' ? 4 : 0, startedAt: iso(name === 'dima-bot' ? 7200000 : 3 * 86400000), finishedAt: down ? iso(600000) : null,
       oomKilled: down, exitCode: down ? 137 : 0, restartCount: problem && name === 'dima-bot' ? 2 : 0, restartPolicy: 'unless-stopped',
       cpuPct: down ? null : cpu, cpuLimit: limit ? 1 : null, memBytes: down ? null : mem, memLimit: limit, pids: down ? null : 20, pidsLimit: limit ? 128 : null,
       netRx: 1e9, netTx: 2e9, netRxBps: down ? null : 24000, netTxBps: down ? null : 40000, blkRead: 1e8, blkWrite: 2e8, blkReadBps: down ? null : 0, blkWriteBps: down ? null : 180000,
-      imageBytes: 1.6e9, writableBytes: 4096, volumeBytes: name === 'piper-tts' ? 126 * MB : null };
+      imageBytes: 1.6e9, writableBytes: 4096, volumeBytes: name === 'dimadb' ? 126 * MB : null };
   });
   return { at: iso(4000), sampleMs: 15000,
     host: { cpus: 16, uptimeSec: 3609241, cpuPct: 26, iowaitPct: 0.1, stealPct: 0, load1: 2.72, load5: 1.63, load15: 1.38, running: 14, procs: 2231,
@@ -47,7 +47,7 @@ function series(problem, minutes, container) {
     ['net_rx_bps', i => 20000 + 5000 * Math.sin(i / 5)], ['net_tx_bps', i => 40000 + 8000 * Math.cos(i / 6)], ['disk_read_bps', () => 1e4], ['disk_write_bps', () => 1e6], ['swap_used_bytes', () => 0], ['iowait_pct', () => 0.1]])
     out.push({ service: 'host', name, detail: false, points: pts(hostN, hostStep, f) });
   for (const [cname, , cpu, mem] of CONTAINERS) {
-    const down = problem && cname === 'piper-tts';
+    const down = problem && cname === 'dimadb';
     out.push({ service: 'container:' + cname, name: 'running', detail: false, points: pts(listN, listStep, i => (down && i > listN - 3 ? 0 : 1)) });
     out.push({ service: 'container:' + cname, name: 'cpu_pct', detail: false, points: pts(listN, listStep, i => cpu * (1 + 0.3 * Math.sin(i / 4))) });
     out.push({ service: 'container:' + cname, name: 'mem_bytes', detail: false, points: pts(listN, listStep, () => mem) });
@@ -185,13 +185,13 @@ try {
     // Problems: answer names them, rows carry the tone, overview lists them with a shortcut.
     state.problem = true;
     await page.getByRole('button', { name: 'Last 24 hours' }).click();
-    await page.getByText(/Piper voices is not running/).first().waitFor();
+    await page.getByText(/DB console is not running/).first().waitFor();
     const status = await page.locator(".srv-status").innerText();
     assert.match(status, /^4 things on the server need a look/);
-    for (const expected of [/Piper voices is not running[\s\S]*stopped after running out of memory/, /Qdrant is unhealthy/, /Disk is 93% full/, /Chat bot restarted 2 times in the last 24 hours/])
+    for (const expected of [/DB console is not running[\s\S]*stopped after running out of memory/, /Qdrant is unhealthy/, /Disk is 93% full/, /Chat bot restarted 2 times in the last 24 hours/])
       assert.match(status, expected);
-    assert.equal(await page.locator('.srv-row', { hasText: 'Piper voices' }).locator('.srv-dot').getAttribute('data-tone'), 'live');
-    assert.match(await page.locator('.srv-row', { hasText: 'Piper voices' }).innerText(), /Stopped \d+ min ago · out of memory/);
+    assert.equal(await page.locator('.srv-row', { hasText: 'DB console' }).locator('.srv-dot').getAttribute('data-tone'), 'live');
+    assert.match(await page.locator('.srv-row', { hasText: 'DB console' }).innerText(), /Stopped \d+ min ago · out of memory/);
     assert.equal(await page.locator('.srv-gauge--bad').count(), 1, 'disk gauge turns red');
     await axe(page, `servers problems ${tag}`);
     await shot(page, `servers-${tag}-problems`);
@@ -201,8 +201,8 @@ try {
     await page.locator('.obs-attention__row', { hasText: 'Disk is 93% full' }).waitFor();
     const overviewCall = state.calls.filter(c => c.name === 'resources').at(-1);
     assert.equal(overviewCall.params.include, 'snapshot', 'overview asks for the light snapshot only');
-    await page.locator('.obs-attention__row', { hasText: 'Piper voices is not running' }).click();
-    await until(async () => (await page.locator('.srv-row', { hasText: 'Piper voices' }).getAttribute('aria-expanded')) === 'true', 'overview shortcut opens container');
+    await page.locator('.obs-attention__row', { hasText: 'DB console is not running' }).click();
+    await until(async () => (await page.locator('.srv-row', { hasText: 'DB console' }).getAttribute('aria-expanded')) === 'true', 'overview shortcut opens container');
 
     // Sidecar not deployed / not reporting: honest empty state, database tiles still render.
     state.infra = false; state.problem = false;

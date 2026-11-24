@@ -30,8 +30,9 @@ mock.module('fish-audio', { namedExports: {
     };
   },
 } });
-mock.module('./piper_tts.service.js', { namedExports: {
-  PIPER_PUBLIC_SPEECH_DIR: outputDir, buildPublicPath: () => '/test/audio',
+mock.module('./speech_output.js', { namedExports: {
+  PUBLIC_SPEECH_DIR: outputDir, buildPublicPath: () => '/test/audio',
+  ensureSpeechOutputDir: async (channel: string) => { const dir = `${outputDir}/${channel}`; await (await import('node:fs/promises')).mkdir(dir, { recursive: true }); return dir; },
 } });
 const { fishTtsService, FISH_OPENROUTER_MODEL } = await import('./fish_tts.service.js');
 const request = {

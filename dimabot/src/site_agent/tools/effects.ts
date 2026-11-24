@@ -82,7 +82,9 @@ const FUNCTION_EFFECTS: Record<string, EffectKey | ((args: string[]) => EffectKe
     'chat.send': 'chat',
     'create.clip': 'clipCreate',
     'show.clip': 'clipShow',
-    tts: 'tts', 'tts.speak': 'tts', 'tts.clone': 'tts', 'tts.kokoro': 'tts',
+    tts: 'tts', 'tts.standard': 'tts', 'tts.ai': 'tts',
+    // Older names that stored commands still use.
+    'tts.speak': 'tts', 'tts.piper': 'tts', 'tts.clone': 'tts', 'tts.fish': 'tts', 'tts.kokoro': 'tts',
     'set.voice': 'ttsVoice',
     'tts.skip': 'ttsControl', 'tts.clear': 'ttsControl', 'tts.refresh': 'ttsControl',
     'pet.talk': 'pet', 'pet.ask': 'pet',

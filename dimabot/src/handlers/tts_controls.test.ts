@@ -52,9 +52,9 @@ mock.module('../utils/billing.js', { namedExports: { isAiCreditsExhausted: async
 mock.module('../utils/tts_usage.js', { namedExports: { trackTtsUsage: async () => {} } });
 mock.module('../utils/posthog_events.js', { namedExports: { trackAiOperation: () => {} } });
 mock.module('../utils/tts/tts_playback_timeout.util.js', { namedExports: { getTtsPlaybackTimeoutMs: async () => 60000 } });
-for (const provider of ['piper', 'fish', 'kokoro']) mock.module(`../server/services/tts/${provider}_tts.service.js`, { namedExports: {
+mock.module('../server/services/tts/speech_output.js', { namedExports: { PUBLIC_SPEECH_DIR: '/tmp/tts-controls', buildPublicPath: (channel: string, speech: string) => `/speech/audio/${channel}/${speech}`, ensureSpeechOutputDir: async () => '/tmp/tts-controls' } });
+for (const provider of ['fish', 'kokoro']) mock.module(`../server/services/tts/${provider}_tts.service.js`, { namedExports: {
   [`${provider}TtsService`]: { synthesize: (input: any) => { synthesized.push(input.speechID); return synthesize(input); } },
-  ...(provider === 'piper' ? { PIPER_PUBLIC_SPEECH_DIR: '/tmp/tts-controls' } : {})
 } });
 const { ttsQueueHandler: handler } = await import('./tts_queue.handler.js');
 const { registerStudioBridge } = await import('../overlays/bridge.js');
@@ -65,7 +65,7 @@ registerStudioBridge({ hasSource: () => false, media: async () => {}, trigger: a
 
 function seed(channel: string, ...ids: string[]) {
   queues.set(`twitch:${channel}:tts:queue`, ids);
-  for (const speechID of ids) data.set(`twitch:${channel}:tts:queue:data:${speechID}`, JSON.stringify({ channelID: channel, speechID, provider: 'piper', mode: 'speak', language: 'en', voice: 'test', text: speechID }));
+  for (const speechID of ids) data.set(`twitch:${channel}:tts:queue:data:${speechID}`, JSON.stringify({ channelID: channel, speechID, provider: 'kokoro', mode: 'speak', language: 'en', voice: 'test', text: speechID }));
 }
 async function until(condition: () => boolean) {
   for (let i = 0; i < 200; i++) { if (condition()) return; await new Promise(resolve => setTimeout(resolve, 5)); }
@@ -202,7 +202,7 @@ test('custom widget tts events: one start when audio goes out, one end (with a p
   registerStudioBridge({ hasSource: () => false, media: async () => {}, trigger: async () => {}, controlTts: async () => {},
     widgetEvent: (channel, use, type, data) => { widgetEvents.push({ channel, use, type, data: data as Record<string, unknown> }); return 1; } });
   seed('widgets', 'w-a', 'w-b', 'w-c');
-  data.set('twitch:widgets:tts:queue:data:w-a', JSON.stringify({ channelID: 'widgets', speechID: 'w-a', provider: 'piper', mode: 'speak', language: 'en', voice: 'test', text: 'Ada says: hello',
+  data.set('twitch:widgets:tts:queue:data:w-a', JSON.stringify({ channelID: 'widgets', speechID: 'w-a', provider: 'kokoro', mode: 'speak', language: 'en', voice: 'test', text: 'Ada says: hello',
     requestedBy: { userID: '42', userLogin: 'ada', userName: 'Ada', userLevel: 7 }, meta: { originalText: 'RAW hello' } }));
   await handler.processNext('widgets');
   await until(() => dispatched('w-a'));

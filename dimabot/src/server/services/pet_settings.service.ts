@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { PetRuntime } from '../../schemas/pet_runtime.schema.js';
 import { PetSettingsSchema, type PetSettings } from '../../schemas/pet_settings.schema.js';
 import { ChannelAIPersonalitySchema } from '../../schemas/channel_ai_personality.schema.js';
-import { KOKORO_VOICES } from '../../utils/tts/kokoro_voices.util.js';
+import { FEATURED_VOICES, KOKORO_VOICES, DEFAULT_STANDARD_GENDER, featuredVoiceChoice, kokoroVoiceGender, kokoroVoiceLanguage, mapPiperVoice, normalizeTtsProvider, resolveStandardVoice } from '../../utils/tts/kokoro_voices.util.js';
 import { FISH_VOICES } from './tts/fish_tts.service.js';
 import { findAsset, registerAssetConsumer, withAssetLibrary } from '../../assets/library.js';
 import { invalidatePet } from '../../pets/state.js';
@@ -25,20 +25,26 @@ export async function requirePetPlan(userId: string, channelID: string) {
     return user.plan_tier;
 }
 
+/** Standard voices (`kokoro`; featured = the Female / Male pick of a language) and the built-in AI voices (`fish`). */
 export const PET_VOICES = [
-    { provider: 'piper', id: 'en_US-ryan-medium', name: 'Ryan', language: 'en' },
-    { provider: 'piper', id: 'es_MX-ald-medium', name: 'Ald', language: 'es' },
     ...KOKORO_VOICES.map(id => ({ provider: 'kokoro', id,
         name: id.split('_')[1].replace(/^./, c => c.toUpperCase()),
-        language: id.startsWith('e') ? 'es' : /^[ab]/.test(id) ? 'en' : 'other' })),
+        language: kokoroVoiceLanguage(id) ?? 'other', gender: kokoroVoiceGender(id), featured: !!featuredVoiceChoice(id) })),
     ...Object.keys(FISH_VOICES).map(id => ({ provider: 'fish', id: FISH_VOICES[id],
         name: id.split('_').map(word => word.replace(/^./, c => c.toUpperCase())).join(' '), language: 'any' }))
 ];
 
+/** A stored pet voice: Piper (and its Ryan/Ald voices) read as the Standard voice that replaced it. */
+export function normalizePetTts(tts: PetSettings['tts']): PetSettings['tts'] {
+    const provider = normalizeTtsProvider(tts.provider) ?? 'kokoro';
+    if (provider === tts.provider) return tts;
+    return { ...tts, provider, voice: provider === 'kokoro' ? resolveStandardVoice(tts.voice, tts.language) : tts.voice };
+}
+
 export function defaultPetSettings(): PetSettings {
     return { moods: defaultPetMoods(), sources: { independent: true, readTts: false }, ttsAudio: 'pet', appearance: { kind: 'png', idleAssetId: null, talkingAssetId: null },
         playback: { target: 'browser', desktopSessionId: null, vtsSessionId: null }, enabled: false, name: 'Dima',
-        tts: { enabled: true, provider: 'piper', language: 'es', voice: 'es_MX-ald-medium' },
+        tts: { enabled: true, provider: 'kokoro', language: 'es', voice: FEATURED_VOICES.es[DEFAULT_STANDARD_GENDER] },
         personality: { source: 'custom', profileId: '', prompt: 'You are a friendly, playful virtual companion. Keep replies short and respectful.' },
         rules: [], behavior: { respondToChat: true, respondToEvents: true, cooldownSeconds: 15, maxReplyLength: 280, queueSize: PET_DEFAULT_QUEUE_SIZE, askLane: 'independent' } };
 }
@@ -81,19 +87,23 @@ export function validatePetSettings(input: unknown): PetSettings {
     const behavior = object(value.behavior, ['respondToChat', 'respondToEvents', 'cooldownSeconds', 'maxReplyLength', 'queueSize', 'askLane']);
     const askLane = behavior.askLane ?? 'independent';
     if (askLane !== 'independent' && askLane !== 'tts') throw new PetSettingsError('invalid_settings');
-    if (!['piper', 'kokoro', 'fish'].includes(String(tts.provider)) || !['en', 'es'].includes(String(tts.language)) ||
+    // `piper` (a page loaded before 2026-11-24) is the Standard voice; its Ryan/Ald voice maps to the Standard one.
+    const provider = normalizeTtsProvider(tts.provider);
+    if (!provider || !['en', 'es'].includes(String(tts.language)) ||
         !['custom', 'profile'].includes(String(personality.source))) throw new PetSettingsError('invalid_settings');
-    const voice = text(tts.voice, 100);
+    // Only Ryan/Ald map; any other voice sent with `piper` must still match the Standard voice list.
+    const sentVoice = text(tts.voice, 100);
+    const voice = tts.provider === 'piper' ? mapPiperVoice(sentVoice) ?? sentVoice : sentVoice;
     // Fish also supports custom public reference IDs; never accept a URL or a filesystem path.
-    const voiceValid = tts.provider === 'fish' ? /^[a-f0-9]{32}$/i.test(voice) :
-        PET_VOICES.some(item => item.provider === tts.provider && item.id === voice && item.language === tts.language);
+    const voiceValid = provider === 'fish' ? /^[a-f0-9]{32}$/i.test(voice) :
+        PET_VOICES.some(item => item.provider === provider && item.id === voice && item.language === tts.language);
     if (sources.independent !== false && !voiceValid) throw new PetSettingsError('invalid_voice');
     if (!Array.isArray(value.rules) || value.rules.length > 20) throw new PetSettingsError('invalid_rules');
     let moods;
     try { moods = validatePetMoods(Object.hasOwn(value, 'moods') ? value.moods : defaultPetMoods()); } catch { moods = defaultPetMoods(); warnPetMood('settings_invalid'); }
     return { moods, sources: { independent: bool(sources.independent), readTts: bool(sources.readTts) }, ttsAudio: ttsAudio as 'pet' | 'overlay', appearance: { kind: appearance.kind as 'png' | 'vts', idleAssetId: nullableId(appearance.idleAssetId), talkingAssetId: nullableId(appearance.talkingAssetId) },
         playback: { target: playback.target as 'browser' | 'desktop', desktopSessionId: nullableId(playback.desktopSessionId), vtsSessionId: nullableId(playback.vtsSessionId) }, enabled: bool(value.enabled), name: text(value.name, 40),
-        tts: { enabled: bool(tts.enabled), provider: tts.provider as PetSettings['tts']['provider'],
+        tts: { enabled: bool(tts.enabled), provider,
             language: tts.language as 'en' | 'es', voice },
         personality: { source: personality.source as 'custom' | 'profile',
             profileId: text(personality.profileId, 100, personality.source === 'custom'),
@@ -117,6 +127,8 @@ export async function getPetConfiguration(userId: string, channelID: string) {
         ttsAudio: record?.settings.ttsAudio ?? 'pet',
         appearance: record?.settings.appearance ?? defaultPetSettings().appearance,
         playback: record?.settings.playback ?? defaultPetSettings().playback };
+    // Saved before the Standard voice replaced Piper (2026-11-24): read it as Standard without writing.
+    settings.tts = normalizePetTts(settings.tts);
     // Saved before the queue settings existed: normalize on read without writing.
     settings.behavior = { ...settings.behavior, queueSize: settings.behavior.queueSize ?? PET_DEFAULT_QUEUE_SIZE, askLane: settings.behavior.askLane ?? 'independent' };
     const profiles = (personality?.profiles ?? []).map(profile => ({ id: profile.profileID, name: profile.name }));

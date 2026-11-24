@@ -65,7 +65,7 @@ Fully verify each new or changed worker against the exact candidate image. Retes
 | `admin` | Helper target `admin` publishes to `admin/dist/admin/browser/`, served by `dima-admin` |
 | `dimadocs` | Helper target `docs` publishes to `dimadocs/dist/`, served by `dimadocs` |
 | `dimafx` client | `dimafx/` is mounted directly into `dimafx`; client file edits are immediately live |
-| `dimabot` | Helper targets `api`, `bot`, `cron`, `piper`, `embeddings` use `dimabot/docker-compose.yaml`; `cron` builds the TypeScript worker image |
+| `dimabot` | Helper targets `api`, `bot`, `cron`, `embeddings` use `dimabot/docker-compose.yaml`; `cron` builds the TypeScript worker image. The `piper` target is retired (Piper removed 2026-11-24; the Standard voice runs on the Kokoro server at `KOKORO_TTS_URL`, outside this host) |
 | `dimafx` server | Helper target `dimafx-server` uses `dimafx/docker-compose.yml` |
 | `dimadb` | Helper target `dimadb` uses `dimadb/docker-compose.yaml`; `dimadb/data/` is persistent production data |
 | `dima-analytics` | First install uses `ops/bootstrap_analytics.py`; later releases use helper target `analytics` and `dima-analytics/docker-compose.yaml` |
@@ -228,7 +228,7 @@ Every AI and voice charge reaches Polar as one `ai_usage` event. Its metadata un
   - LLM calls: OpenRouter's `usage.cost` (USD) goes in `cost` as is; × 100 = cents for `_cost`; credits = cents × 1000, so credits follow the real cost 1:1.
   - Voice (TTS): credits are a fixed price per character (`dimabot/src/utils/tts_usage.ts`) that does **not** follow the provider's price or promotions; `_cost`/`cost` still carry the real charge.
   - Fixed-price charges with no provider cost (MCP tools, clip picks, credit grants): no `_cost`; `cost` is our price in USD.
-- OpenRouter speech (Fish Drama 3, Kokoro) returns only audio plus an `x-generation-id` header; the charge appears at `GET /api/v1/generation?id=…` some 20–60 s later. Those lines wait in MongoDB (`tts_usage_pending`) with their credits already taken locally, and the `tts-usage` cron worker sends the event once the charge is known. Fish's own API reports no charge (list price per UTF-8 byte); Piper runs on our host (cost 0).
+- OpenRouter speech (Fish Drama 3, and Kokoro when it is the Standard voice's fallback) returns only audio plus an `x-generation-id` header; the charge appears at `GET /api/v1/generation?id=…` some 20–60 s later. Those lines wait in MongoDB (`tts_usage_pending`) with their credits already taken locally, and the `tts-usage` cron worker sends the event once the charge is known. Fish's own API reports no charge (list price per UTF-8 byte); the Standard voice on our own Kokoro server (`kokoro-82m/self-hosted`, since 2026-11-24, replacing Piper) costs 0 and parks nothing.
 - Polar events cannot be edited or deleted: a wrong event stays wrong, so get it right before shipping.
 
 Code: `dimabot/src/utils/polarsh.ts` (`ingestPolarSHEvent`), `dimabot/src/utils/tts_usage.ts`, `dimabot/src/utils/tts/tts_provider_cost.ts`.

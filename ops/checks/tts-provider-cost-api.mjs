@@ -9,7 +9,8 @@
 // - an OpenRouter line (Drama 3, Kokoro) waits in `tts_usage_pending` with its credits taken locally
 //   and no Polar event or receipt yet: the cron `tts-usage` worker sends it once the cost is known;
 // - a Fish direct (S2.1 Pro) line is sent at once with `_cost` = list price in cents, `cost` = the same in USD;
-// - a Piper line is sent at once with `_cost`/`cost` 0; credits stay the fixed price throughout.
+// - a Standard line from our own Kokoro server is sent at once with `_cost`/`cost` 0 and parks nothing;
+//   a Standard line from the OpenRouter fallback is parked like any OpenRouter line. Credits stay the fixed price.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -136,8 +137,8 @@ const directReceipt = (await queuedReceipts()).find(receipt => receipt.id === di
 assert.equal(directReceipt.costUsd, Math.round(expected / 100 * 1e10) / 1e10, 'the receipt carries the same cost in USD');
 assert.equal(directReceipt.model, 's2.1-pro');
 
-// 3. Kokoro also goes through OpenRouter: parked the same way.
-await cooldown(); await setCredits(10000); state({});
+// 3. The Standard voice's OpenRouter fallback (our server busy): parked the same way.
+await cooldown(); await setCredits(10000); state({ selfHosted: 'busy' });
 result = await socket.send({ provider: 'kokoro', voiceId: 'af_heart', language: 'en' });
 assert.equal(result.error, false, JSON.stringify(result));
 assert.equal(await balance(), 10000 - result.data.credits);
@@ -147,17 +148,21 @@ assert.equal(rows[0].backend, 'hexgrad/kokoro-82m');
 assert.equal(rows[0].credits, result.data.credits);
 assert.equal(usageEvents().filter(event => event.metadata.reason === 'tts_kokoro').length, 0);
 
-// 4. Piper runs on our host: sent at once, real cost 0, credits as before.
-await cooldown(); await setCredits(0);
-result = await socket.send({ provider: 'piper', voiceId: 'en_US-ryan-medium', language: 'en' });
-assert.equal(result.error, false, JSON.stringify(result));
-const piperEvent = usageEvents().filter(event => event.metadata.reason === 'tts_piper').at(-1);
-assert.equal(Number(piperEvent.metadata._cost.amount), 0);
-assert.equal(piperEvent.metadata.cost, 0);
-assert.equal(piperEvent.metadata.credits, result.data.credits);
-assert.equal(await pending.countDocuments({ channelID: channel, provider: 'piper' }), 0);
+// 4. Our own Kokoro server (also for a legacy Piper preview): sent at once, real cost 0, credits as before, nothing parked.
+for (const body of [{ provider: 'kokoro', voiceId: 'em_alex', language: 'es' }, { provider: 'piper', voiceId: 'en_US-ryan-medium', language: 'en' }]) {
+  await cooldown(); await setCredits(0); state({});
+  const parked = await pending.countDocuments({ channelID: channel, provider: 'kokoro' });
+  result = await socket.send(body);
+  assert.equal(result.error, false, JSON.stringify(result));
+  const standardEvent = usageEvents().filter(event => event.metadata.reason === 'tts_kokoro').at(-1);
+  assert.equal(Number(standardEvent.metadata._cost.amount), 0);
+  assert.equal(standardEvent.metadata.cost, 0);
+  assert.equal(standardEvent.metadata.credits, result.data.credits);
+  assert.equal(await pending.countDocuments({ channelID: channel, provider: 'kokoro' }), parked, 'a self-hosted line is never parked');
+  assert.ok(await balance() < 0, 'the Standard voice charges below zero');
+}
 
 for (const ws of sockets) ws.close();
 await mongoose.disconnect();
 await redis.quit();
-console.log('PASS voice provider cost: OpenRouter lines wait in tts_usage_pending with credits taken locally; Fish direct and Piper send real cost at once (_cost cents, cost USD); credits unchanged.');
+console.log('PASS voice provider cost: OpenRouter lines (Drama 3, the Standard fallback) wait in tts_usage_pending with credits taken locally; Fish direct and our own Kokoro server send the real cost at once (_cost cents, cost USD; 0 for our server); credits unchanged.');

@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 const { WebSocket } = createRequire('/app/package.json')('ws');
 const { GridFSBucket, ObjectId } = createRequire('/app/package.json')('mongodb');
 assert.match(process.env.MONGO_URI, /saas_ops_oauth_beta_test$/, 'disposable database required');
-assert.equal(process.env.PIPER_HTTP_URL, 'http://pet-piper.test');
+assert.equal(process.env.KOKORO_TTS_URL, 'http://pet-kokoro.test');
 const { getMongoDBConnection } = await import('/app/dist/utils/databases/mongodb.database.js');
 const { getDragonflyClient } = await import('/app/dist/utils/databases/dragonfly.database.js');
 const mongo = await getMongoDBConnection('pet-runtime-check');

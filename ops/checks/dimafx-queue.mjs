@@ -198,13 +198,13 @@ try {
   assert.equal(ttsPurchase.status, 200, JSON.stringify(ttsPurchase));
   await wait(() => overlay.triggers.length === 4, 'tts trigger dispatched after timeout');
   const ttsTrigger = overlay.triggers[3];
-  assert.equal(ttsTrigger.mediaType, 'audio/wav');
+  assert.equal(ttsTrigger.mediaType, 'audio/mpeg');
   assert.ok(ttsTrigger.url.includes(`/speech/audio/${channel}/`), 'tts plays the synthesized speech URL');
 
   const synthCalls = fs.readFileSync('/tmp/saas-fixtures/provider-calls.jsonl', 'utf8').trim().split('\n').map(JSON.parse).filter((c) => c.synthesis);
   assert.equal(synthCalls.length, 1, 'exactly one synthesis for the queued tts item');
   assert.equal(synthCalls[0].synthesis.text, 'Hello from the fixture', 'viewer text trimmed and link-stripped');
-  assert.equal(synthCalls[0].synthesis.voice, 'en_US-ryan-medium', 'falls back to the channel default voice');
+  assert.equal(synthCalls[0].synthesis.voice, 'am_michael', 'falls back to the channel Standard voice (male English by default)');
 
   const audio = await fetch(ttsTrigger.url.replace('https://api.domdimabot.com', root));
   assert.equal(audio.status, 200, 'synthesized speech is served');

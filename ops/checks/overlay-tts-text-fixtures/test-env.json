@@ -16,5 +16,6 @@
   "DOMAIN_EVENTS_WAKEUPS_ENABLED": "false",
   "EVENTSUB_RECONCILIATION_ENABLED": "false",
   "AI_USAGE_BACKFILL_ENABLED": "false",
-  "PIPER_HTTP_URL": "http://piper.test:5000"
+  "KOKORO_TTS_URL": "http://kokoro.test:8880",
+  "KOKORO_TTS_TOKEN": "test-only-kokoro-token"
 }

@@ -13,9 +13,14 @@ services:
     container_name: dima-server
     command: node dist/server/index.js
     restart: always
-    env_file: .env
+    # .env.tts.local (gitignored, 0600) holds KOKORO_TTS_TOKEN, so only the API (the only process that speaks) has it.
+    env_file:
+      - .env
+      - .env.tts.local
     environment:
       PIPER_HTTP_URL: http://piper-tts:5000
+      # The Standard voice: our own Kokoro server (Smally2, private network); OpenRouter is its fallback.
+      KOKORO_TTS_URL: http://10.10.0.30:8880
       PUBLIC_API_URL: https://api.domdimabot.com
     networks:
       - web-proxy

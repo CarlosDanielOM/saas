@@ -50,11 +50,8 @@ function resolveTtsMode(input: QueueDefaultTtsInput, settings: ChannelTtsSetting
         return { mode: 'clone', provider: 'fish' };
     }
 
-    if (preferredMode === 'kokoro') return { mode: 'speak', provider: 'kokoro' };
-
-    if (preferredMode === 'speak') {
-        return { mode: 'speak', provider: 'piper' };
-    }
+    // $(tts.kokoro voice …) names a Standard voice; $(tts.speak …) and $(tts.piper …) use the channel's Standard voice.
+    if (preferredMode === 'kokoro' || preferredMode === 'speak') return { mode: 'speak', provider: 'kokoro' };
 
     return settings.provider === 'fish'
         ? { mode: 'clone', provider: 'fish' }

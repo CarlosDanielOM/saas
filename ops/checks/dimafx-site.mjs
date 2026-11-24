@@ -11,8 +11,8 @@ const base = process.env.SAAS_PREVIEW_URL;
 assert.ok(base, 'SAAS_PREVIEW_URL is required');
 
 for (const [language, testLabel, voiceDefault] of [
-  ['en', 'Test on stream', 'Channel default (TTS settings)'],
-  ['es', 'Probar en stream', 'Predeterminada del canal (ajustes TTS)'],
+  ['en', 'Test on stream', 'Channel voice (from Text to Speech)'],
+  ['es', 'Probar en stream', 'Voz del canal (de Texto a voz)'],
 ]) {
   const response = await fetch(`${base}/assets/i18n/${language}.json`);
   assert.equal(response.status, 200, `${language} i18n bundle`);

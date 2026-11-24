@@ -23,8 +23,8 @@ const seed = voice => ({ schemaVersion: 3, revision: 1, updatedAt: null,
     tts: { enabled: true, provider: 'fish', language: 'es', voice },
     personality: { source: 'custom', profileId: '', prompt: 'A friendly virtual companion.' }, rules: [],
     behavior: { respondToChat: true, respondToEvents: true, cooldownSeconds: 15, maxReplyLength: 280, queueSize: 5, askLane: 'independent' } },
-  profiles: [], voices: [...defaultVoices, { provider: 'piper', id: 'es_MX-ald-medium', name: 'Ald', language: 'es' },
-    { provider: 'piper', id: 'en_US-ryan-medium', name: 'Ryan', language: 'en' }],
+  profiles: [], voices: [...defaultVoices, { provider: 'kokoro', id: 'em_alex', name: 'Alex', language: 'es', gender: 'male', featured: true }, { provider: 'kokoro', id: 'ef_dora', name: 'Dora', language: 'es', gender: 'female', featured: true },
+    { provider: 'kokoro', id: 'am_michael', name: 'Michael', language: 'en', gender: 'male', featured: true }, { provider: 'kokoro', id: 'af_heart', name: 'Heart', language: 'en', gender: 'female', featured: true }],
   runtime: { enabled: false, issues: [], playbackAvailable: false } });
 const browser = await chromium.launch({ args: ['--no-sandbox'] });
 const pageErrors = [];

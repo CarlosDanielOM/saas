@@ -123,7 +123,7 @@ test('angle cues share the existing allowlist, aliases and streamer toggles', ()
     assert.equal(filterExpressiveTtsTags(input, { provider: 'fish', enabledTags: normalizeExpressiveTtsTags() }), input);
     const disabled = normalizeExpressiveTtsTags({ [tag]: false });
     assert.equal(filterExpressiveTtsTags(input, { provider: 'fish', enabledTags: disabled }), 'word');
-    for (const provider of ['piper', 'kokoro'] as const) {
+    for (const provider of ['kokoro'] as const) {
       assert.equal(filterExpressiveTtsTags(input, { provider }), 'word');
     }
   }
@@ -136,9 +136,9 @@ test('angle cues share the existing allowlist, aliases and streamer toggles', ()
   }), '<whisper>secret</whisper> <long-pause>');
 });
 
-test('Piper strips expressive cues without removing their spoken text', () => {
+test('the Standard voice strips expressive cues without removing their spoken text', () => {
   assert.equal(
-    filterExpressiveTtsTags('[whisper] Keep this <loud>message</loud> [sigh]', { provider: 'piper' }),
+    filterExpressiveTtsTags('[whisper] Keep this <loud>message</loud> [sigh]', { provider: 'kokoro' }),
     'Keep this message',
   );
 });
@@ -171,7 +171,7 @@ test('"Allow any tag" keeps free Fish cues as written while listed tags follow t
   );
   // Off (the default) and non-Fish voices keep removing every unlisted cue.
   assert.equal(filterExpressiveTtsTags(input, { provider: 'fish', enabledTags }), 'Hola ok [whisper] bye');
-  for (const provider of ['piper', 'kokoro'] as const) {
+  for (const provider of ['kokoro'] as const) {
     assert.equal(filterExpressiveTtsTags(input, { provider, enabledTags, freeformTags: true }), 'Hola ok bye');
   }
   // Spacing or case variants of a listed tag are that tag, so its switch still applies.

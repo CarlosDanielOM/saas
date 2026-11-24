@@ -1,5 +1,5 @@
 // Loaded only by saas-ops --test-env NODE_OPTIONS, inside the isolated API candidate.
-// Mocks every external dependency of the DimaFX queue: Piper TTS HTTP, Qdrant,
+// Mocks every external dependency of the DimaFX queue: our Kokoro server (Standard voice), Qdrant,
 // Polar billing, and Twitch. Loopback API traffic passes through untouched.
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -16,8 +16,8 @@ mongoose.Model.updateOne = function (filter, update, ...args) {
   return originalUpdateOne.call(this, filter, update, ...args);
 };
 
-if (!fs.existsSync('/tmp/saas-fixtures/sample.wav')) {
-  execFileSync('ffmpeg', ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.3', '-y', '/tmp/saas-fixtures/sample.wav', '-loglevel', 'error']);
+if (!fs.existsSync('/tmp/saas-fixtures/sample.mp3')) {
+  execFileSync('ffmpeg', ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.3', '-codec:a', 'libmp3lame', '-y', '/tmp/saas-fixtures/sample.mp3', '-loglevel', 'error']);
 }
 
 const originalFetch = globalThis.fetch;
@@ -29,15 +29,13 @@ globalThis.fetch = async (input, options = {}) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
   if (url.hostname === '127.0.0.1' && ['3000', '4001'].includes(url.port)) return originalFetch(input, options);
 
-  if (url.hostname === 'piper.test') {
-    if (url.pathname === '/voices') return json({ 'en_US-ryan-medium': {}, 'es_MX-ald-medium': {} });
-    if (url.pathname === '/synthesize') {
-      const payload = JSON.parse(options.body || '{}');
-      fs.appendFileSync(logPath, JSON.stringify({ synthesis: payload }) + '\n');
-      if (!payload.text || !String(payload.text).trim()) return json({ error: 'empty text' }, 400);
-      if (String(payload.text).includes('RESTART_PENDING')) await new Promise(resolve => setTimeout(resolve, 5000));
-      return new Response(fs.readFileSync('/tmp/saas-fixtures/sample.wav'), { headers: { 'Content-Type': 'audio/wav' } });
-    }
+  // Our own Kokoro server (the Standard voice). Logged with the spoken text as `text`, like the old Piper stub.
+  if (url.hostname === 'kokoro.test' && url.pathname === '/v1/audio/speech') {
+    const payload = JSON.parse(options.body || '{}');
+    fs.appendFileSync(logPath, JSON.stringify({ synthesis: { text: payload.input, voice: payload.voice, format: payload.response_format } }) + '\n');
+    if (!payload.input || !String(payload.input).trim()) return json({ error: 'no text' }, 400);
+    if (String(payload.input).includes('RESTART_PENDING')) await new Promise(resolve => setTimeout(resolve, 5000));
+    return new Response(fs.readFileSync('/tmp/saas-fixtures/sample.mp3'), { headers: { 'Content-Type': 'audio/mpeg' } });
   }
 
   if (url.hostname === 'qdrant.test') {

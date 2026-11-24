@@ -21,8 +21,8 @@ const seed = voice => ({ schemaVersion: 3, revision: 1, updatedAt: null,
     tts: { enabled: true, provider: 'fish', language: 'es', voice },
     personality: { source: 'custom', profileId: '', prompt: 'A friendly virtual companion.' }, rules: [],
     behavior: { respondToChat: true, respondToEvents: true, cooldownSeconds: 15, maxReplyLength: 280, queueSize: 5, askLane: 'independent' } },
-  profiles: [], voices: [...defaultVoices, { provider: 'piper', id: 'es_MX-ald-medium', name: 'Ald', language: 'es' },
-    { provider: 'piper', id: 'en_US-ryan-medium', name: 'Ryan', language: 'en' }],
+  profiles: [], voices: [...defaultVoices, { provider: 'kokoro', id: 'em_alex', name: 'Alex', language: 'es', gender: 'male', featured: true }, { provider: 'kokoro', id: 'ef_dora', name: 'Dora', language: 'es', gender: 'female', featured: true },
+    { provider: 'kokoro', id: 'am_michael', name: 'Michael', language: 'en', gender: 'male', featured: true }, { provider: 'kokoro', id: 'af_heart', name: 'Heart', language: 'en', gender: 'female', featured: true }],
   runtime: { enabled: false, issues: [], playbackAvailable: false } });
 const browser = await chromium.launch({ args: ['--no-sandbox'] });
 const pageErrors = [];
@@ -93,10 +93,10 @@ try {
     assert.equal(await voiceSelect(page).inputValue(), favoriteId);
     await page.locator('select[formcontrolname=language]').selectOption('en');
     assert.equal(await voiceSelect(page).inputValue(), favoriteId, 'reply language does not reset a Fish favorite');
-    await page.getByRole('radio', { name: /Piper/ }).check();
-    await page.waitForFunction(() => document.querySelector('select[formcontrolname=voice]')?.value === 'en_US-ryan-medium');
-    assert.equal(await voiceSelect(page).inputValue(), 'en_US-ryan-medium');
-    await page.getByRole('radio', { name: /Fish Audio/ }).check();
+    // Back to the Standard voice: the male voice of the reply language (no voice select, Female / Male instead).
+    await page.getByRole('radio', { name: /Standard/ }).check();
+    await page.waitForFunction(() => document.querySelector('input[name="pet-gender"][value="male"]')?.checked);
+    await page.getByRole('radio', { name: /AI Voices/ }).check();
     await page.waitForFunction(() => /^[a-f\d]{32}$/i.test(document.querySelector('select[formcontrolname=voice]')?.value || ''));
     assert.ok((await voiceSelect(page).inputValue()).match(/^[a-f\d]{32}$/i));
     assert.equal(state.favoriteReads, 2, 'one favorites read per page, no form-driven refetches');

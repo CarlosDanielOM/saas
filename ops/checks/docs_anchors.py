@@ -21,7 +21,9 @@ BASE = os.environ['SAAS_PREVIEW_URL'].rstrip('/')
 ORIGIN = 'https://docs.domdimabot.com'
 CHECKS = Path(__file__).resolve().parent if Path(__file__).name == 'docs_anchors.py' else Path.cwd() / 'ops/checks'
 # Linked from dimabot/src/site_agent (tool descriptions and docs ids).
-APP_ANCHORS = ['/tts/#choose-a-voice-engine', '/tts/#piper', '/tts/#kokoro', '/es/tts/#elegir-un-motor-de-voz']
+# The old engine anchors stay (hidden ids above the renamed headings) so links from before 2026-11-24 still land.
+APP_ANCHORS = ['/tts/#choose-a-voice-engine', '/tts/#piper', '/tts/#kokoro', '/tts/#voice-tags-fish-audio-only', '/es/tts/#elegir-un-motor-de-voz',
+               '/tts/#choose-a-voice-tier', '/tts/#standard', '/tts/#ai-voices', '/es/tts/#estándar']
 
 
 def fetch(path):

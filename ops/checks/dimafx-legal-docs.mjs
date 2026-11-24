@@ -53,7 +53,9 @@ for (const document of documents) {
   assert.doesNotMatch(text, /\[(?:publication date|confirm|before publi|operator|fecha de publi)/i);
   assert.doesNotMatch(text, /\b(?:TODO|TBD)\b|implementation-gap/);
   if (document.kind === 'privacy') {
-    for (const expected of ['365', 'Hetzner', 'HEL1', 'Piper']) assert.ok(text.includes(expected), `${document.path}: ${expected}`);
+    // Speech: our own server, OpenRouter/DeepInfra only as the fallback (2026-11-24, replaced Piper).
+    for (const expected of ['365', 'Hetzner', 'HEL1', 'OpenRouter', 'DeepInfra']) assert.ok(text.includes(expected), `${document.path}: ${expected}`);
+    assert.ok(!text.includes('Piper'), `${document.path}: no Piper`);
     assert.ok(text.includes(document.language === 'en'
       ? 'use or share it for advertising or marketing'
       : 'no la usamos ni compartimos para publicidad o marketing'), `${document.path}: no advertising or marketing use`);

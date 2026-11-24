@@ -20,7 +20,6 @@ import { resolveUserIdentity, serializeUserIdentity } from '../utils/permissions
 import { getChannelModerators } from '../functions/moderation/get_moderators.moderation.js';
 import { resolveTtsForCreditStatus } from '../utils/tts/tts_credit_fallback.util.js';
 import { trackTtsUsage } from '../utils/tts_usage.js';
-import { piperTtsService } from '../server/services/tts/piper_tts.service.js';
 import { kokoroTtsService } from '../server/services/tts/kokoro_tts.service.js';
 import { fishTtsService } from '../server/services/tts/fish_tts.service.js';
 import { petPeers, desktopCandidates, selectedVtsController, type PetPeer } from './peers.js';
@@ -44,6 +43,8 @@ import { filterExpressiveTtsTags } from '../utils/tts/expressive_tts_tags.util.j
 const tasks = new Map<string, { controller: AbortController; requestId: string; generation: number }>();
 const MAX_ACTIVE_PROVIDERS = 4;
 export const MAX_PET_AUDIO_BYTES = 8_000_000;
+/** AI Voices plus a Standard fallback must finish well inside the 60 s synthesizing phase. */
+const PET_SYNTHESIS_BUDGET_MS = 48_000;
 export const MAX_PET_DURATION_MS = 60_000;
 export async function getPetRuntime(ownerId: string, channelId: string) {
     const configuration = await getPetConfiguration(ownerId, channelId);
@@ -202,10 +203,14 @@ async function generate(request: PetRequestRecord, signal: AbortSignal) {
         }
         signal.throwIfAborted();
         ({ configuration } = await current(request));
-        const cache = await getDragonflyClient('pet-credits');
-        let creditStatus: AiCreditStatus = 'unavailable';
-        try { creditStatus = await isAiCreditsExhausted(request.channelId, cache) ? 'exhausted' : (await getAiCredits(streamer, request.channelId, { requireVerified: true, signal })).status; }
-        catch { /* Existing unavailable-credit rule falls back to Piper. */ }
+        // The Standard voice speaks after credits run out; only AI Voices (Fish) need verified credits.
+        let creditStatus: AiCreditStatus = 'available';
+        if (configuration.settings.tts.provider === 'fish') {
+            creditStatus = 'unavailable';
+            const cache = await getDragonflyClient('pet-credits');
+            try { creditStatus = await isAiCreditsExhausted(request.channelId, cache) ? 'exhausted' : (await getAiCredits(streamer, request.channelId, { requireVerified: true, signal })).status; }
+            catch { /* An unverifiable balance speaks with the Standard voice. */ }
+        }
         const tts = resolveTtsForCreditStatus({ mode: 'speak' as const, text, ...configuration.settings.tts }, creditStatus, streamer.plan_tier);
         if (request.operation === 'talk') {
             const settings = await getChannelTtsSettings(request.channelId);
@@ -238,15 +243,24 @@ async function generate(request: PetRequestRecord, signal: AbortSignal) {
         request = await phase(request, 'synthesizing', tts.text);
         directory = await mkdtemp(path.join(tmpdir(), 'dima-pet-'));
         await PetRequest.updateOne({ _id: request._id, status: 'synthesizing' }, { $set: { privateDir: directory } });
-        const audioPath = path.join(directory, tts.provider === 'piper' ? 'speech.wav' : 'speech.mp3');
+        const audioPath = path.join(directory, 'speech.mp3');
         signal.throwIfAborted();
         await current(request);
-        const provider = { piper: piperTtsService, kokoro: kokoroTtsService, fish: fishTtsService }[tts.provider];
-        const result = await provider.synthesize({ ...tts, channelID: request.channelId, speechID: request._id,
-            outputPath: audioPath, privateOutput: true, singleAttempt: true, signal, maxAudioBytes: MAX_PET_AUDIO_BYTES });
+        // Both attempts share one bound inside the 60 s synthesizing phase, leaving room for probing and delivery.
+        const deadlineAt = Date.now() + PET_SYNTHESIS_BUDGET_MS;
+        const synthesisSignal = AbortSignal.any([signal, AbortSignal.timeout(PET_SYNTHESIS_BUDGET_MS)]);
+        const speak = (input: typeof tts) => (input.provider === 'fish' ? fishTtsService : kokoroTtsService).synthesize({ ...input, channelID: request.channelId,
+            speechID: request._id, outputPath: audioPath, privateOutput: true, singleAttempt: true, signal: synthesisSignal, deadlineAt, maxAudioBytes: MAX_PET_AUDIO_BYTES });
+        let result = await speak(tts);
+        if ((result.error || result.outputPath !== audioPath || !result.mimeType) && tts.provider === 'fish' && !synthesisSignal.aborted) {
+            // AI Voices failed: the pet says it with the Standard voice instead (tags stripped), billed as Standard.
+            Object.assign(tts, resolveTtsForCreditStatus(tts, 'unavailable'));
+            if (!tts.text.trim()) throw new PetError('synthesis_failed');
+            result = await speak(tts);
+        }
         if (result.error || result.outputPath !== audioPath || !result.mimeType) throw new PetError('synthesis_failed');
         // Usage is recorded even when cancellation arrives after a known successful provider result.
-        await trackTtsUsage({ channelID: request.channelId, streamer, requireDurableUsage: true, provider: tts.provider, text: tts.text, characters: tts.text.length,
+        await trackTtsUsage({ channelID: request.channelId, streamer, requireDurableUsage: true, provider: tts.provider, text: tts.text, characters: tts.provider === 'fish' ? tts.text.length : Array.from(tts.text).length,
             providerCost: result.providerCost, usage: { entryId: `${request._id}:tts`, requestId: `${request._id}:tts`, source: 'pet', resourceType: 'speech', resourceId: request._id,
                 receipt: { actor: { id: request.actor.userId, login: request.actor.chat?.login, name: request.actor.displayName }, voice: tts.voice } } });
         signal.throwIfAborted();

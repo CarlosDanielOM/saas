@@ -11,6 +11,8 @@ export interface AstCatalogEntry {
     category: string;
     examples: string[];
     aliases: string[];
+    /** Older names kept for stored commands: name lookup resolves them, nothing suggests or documents them. */
+    legacyAliases?: string[];
     minUserLevel: number;
     keywords: string[];
     destructive: boolean;

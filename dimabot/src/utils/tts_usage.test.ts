@@ -21,22 +21,31 @@ type Sent = { cost: number; credits: number; reason: string; mode: string; exter
 const sent = (index = 0) => ingest.mock.calls[index].arguments[0] as Sent;
 const streamer = { polar_sh_customer_id: 'customer' };
 
-test('Piper speech rounds up at 50 characters per credit and reports zero provider cost', async () => {
+test('Standard speech from our own server keeps its credit rate, costs nothing and parks no OpenRouter lookup', async () => {
   reset();
-  for (const [characters, expected] of [[0, 0], [1, 1], [50, 1], [51, 2], [100, 2], [101, 3]]) {
-    assert.equal(calculateTtsUsage('piper', characters).creditsConsumed, expected);
-  }
-  const usage = await trackTtsUsage({ channelID: 'test', streamer, provider: 'piper', characters: 100, text: 'Hello' });
-  assert.equal(usage.creditsConsumed, 2);
+  const usage = await trackTtsUsage({ channelID: 'test', streamer, provider: 'kokoro', characters: 100, text: 'Hello',
+    providerCost: { backend: 'kokoro-82m/self-hosted', bytes: 5 }, usage: { entryId: 'self-hosted-entry' } });
+  assert.equal(usage.creditsConsumed, 7);
   assert.equal(ingest.mock.callCount(), 1);
-  assert.equal(create.mock.callCount(), 0);
+  assert.equal(create.mock.callCount(), 0, 'a self-hosted line never waits for an OpenRouter charge');
   const event = sent();
-  assert.equal(event.reason, 'tts_piper');
-  // Piper runs on our host: nothing was paid, only the fixed credits are charged.
+  assert.equal(event.reason, 'tts_kokoro');
+  // Our own server charges nothing: cost (USD) and the receipt cost are 0; the fixed credits stay.
   assert.equal(event.cost, 0);
-  assert.equal(event.credits, 2);
+  assert.equal(event.credits, 7);
   assert.equal(event.mode, 'batch');
+  assert.equal(event.externalId, 'self-hosted-entry');
   assert.equal(event.usage.receipt?.costUsd, 0);
+  assert.equal(event.usage.receipt?.model, 'kokoro-82m/self-hosted');
+});
+
+test('a legacy Piper provider is billed as the Standard voice', async () => {
+  reset();
+  const usage = await trackTtsUsage({ channelID: 'test', streamer, provider: 'piper' as 'kokoro', characters: 16, text: 'Hello',
+    providerCost: { backend: 'kokoro-82m/self-hosted', bytes: 5 } });
+  assert.equal(usage.creditsConsumed, 2);
+  assert.equal(sent().reason, 'tts_kokoro');
+  assert.equal(sent().cost, 0);
 });
 
 test('Fish speech keeps its credit rate and, without an OpenRouter generation, sends the list price at once', async () => {

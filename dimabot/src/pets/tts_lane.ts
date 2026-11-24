@@ -38,7 +38,8 @@ export function petLaneItem(payload: unknown): PetLaneItem | null {
 /** Same Redis layout and stream-session tagging as normal TTS enqueue. */
 export async function enqueuePetLaneItem(cache: RedisClientType, input: { channelId: string; speechId: string; timestamp: number; text: string; item: PetLaneItem }) {
     const { enqueueTtsSession } = await import('../utils/tts/tts_session.util.js');
-    const payload = { channelID: input.channelId, source: 'ast', mode: 'speak', provider: 'piper', text: input.text.slice(0, 500),
+    // The provider is a placeholder: the pet runtime speaks the item with the pet's own voice.
+    const payload = { channelID: input.channelId, source: 'ast', mode: 'speak', provider: 'kokoro', text: input.text.slice(0, 500),
         language: 'en', voice: '', speechID: input.speechId, timestamp: input.timestamp, pet: input.item };
     await enqueueTtsSession(cache, input.channelId, input.speechId, input.timestamp, JSON.stringify(payload));
 }

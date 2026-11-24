@@ -9,12 +9,12 @@ const axePath = process.env.AXE_PATH || '/tmp/saas-cooldown-browser/node_modules
 const shots = process.env.SAAS_SCREENSHOT_DIR || '/tmp/dima-pet-site-final-shots';
 const user = { id: '991505', login: 'pet_owner', display_name: 'Pet Owner' };
 const seed = () => ({ schemaVersion: 2, revision: 0, updatedAt: null,
-  settings: { enabled: false, name: 'Dima', appearance: { kind: 'png', idleAssetId: 'a'.repeat(24), talkingAssetId: 'b'.repeat(24) }, playback: { target: 'browser', desktopSessionId: null, vtsSessionId: null }, tts: { enabled: true, provider: 'piper', language: 'es', voice: 'es_MX-ald-medium' },
+  settings: { enabled: false, name: 'Dima', appearance: { kind: 'png', idleAssetId: 'a'.repeat(24), talkingAssetId: 'b'.repeat(24) }, playback: { target: 'browser', desktopSessionId: null, vtsSessionId: null }, tts: { enabled: true, provider: 'kokoro', language: 'es', voice: 'em_alex' },
     personality: { source: 'custom', profileId: '', prompt: 'A friendly virtual companion.' }, rules: [],
     behavior: { respondToChat: true, respondToEvents: true, cooldownSeconds: 15, maxReplyLength: 280 } },
   profiles: [{ id: 'p1', name: 'Co-host' }, { id: 'p2', name: 'Storyteller' }],
-  voices: [{ provider: 'piper', id: 'es_MX-ald-medium', name: 'Ald', language: 'es' },
-    { provider: 'piper', id: 'en_US-ryan-medium', name: 'Ryan', language: 'en' },
+  voices: [{ provider: 'kokoro', id: 'em_alex', name: 'Alex', language: 'es', gender: 'male', featured: true }, { provider: 'kokoro', id: 'ef_dora', name: 'Dora', language: 'es', gender: 'female', featured: true },
+    { provider: 'kokoro', id: 'am_michael', name: 'Michael', language: 'en', gender: 'male', featured: true }, { provider: 'kokoro', id: 'af_heart', name: 'Heart', language: 'en', gender: 'female', featured: true },
     { provider: 'kokoro', id: 'ef_dora', name: 'Dora', language: 'es' },
     { provider: 'kokoro', id: 'af_heart', name: 'Heart', language: 'en' },
     { provider: 'fish', id: '7b5626abdaa044babfc3829ec15acf31', name: 'Gojo', language: 'any' }],
@@ -220,10 +220,11 @@ try {
     await saveState(page, true);
     await page.getByRole('textbox', { name: 'Pet name' }).fill('Luna');
     await page.getByRole('switch', { name: 'Enable pet responses' }).check();
-    await page.getByRole('radio', { name: /Kokoro/ }).check();
-    await page.waitForFunction(() => document.querySelector('select[formcontrolname=voice]')?.value === 'ef_dora');
+    // The Standard voice: Female / Male for the reply language; a language switch keeps the gender (Dora → Heart).
+    await page.locator('.pet-seg-field .lf-seg__opt', { hasText: 'Female' }).click();
+    await page.waitForFunction(() => document.querySelector('input[name="pet-gender"][value="female"]')?.checked && /Dora/.test(document.querySelector('.pet-seg-field')?.textContent || ''));
     await page.getByRole('combobox', { name: 'Reply language' }).selectOption('en');
-    await page.waitForFunction(() => document.querySelector('select[formcontrolname=voice]')?.value === 'af_heart');
+    await page.waitForFunction(() => document.querySelector('input[name="pet-gender"][value="female"]')?.checked && /Heart/.test(document.querySelector('.pet-seg-field')?.textContent || ''));
     await page.getByRole('radio', { name: 'Use an AI profile', exact: true }).check();
     await saveState(page, true);
     await page.getByRole('combobox', { name: 'AI personality profile', exact: true }).selectOption('p2');
@@ -252,7 +253,7 @@ try {
     await page.getByRole('button', { name: 'Discard', exact: true }).click();
     assert.equal(await page.getByRole('textbox', { name: 'Pet name' }).inputValue(), 'Luna');
     // Provider changes, custom voices, and field validation.
-    await page.getByRole('radio', { name: /Fish Audio/ }).check();
+    await page.getByRole('radio', { name: /AI Voices/ }).check();
     await page.getByText('Custom Fish voice', { exact: true }).click();
     const custom = page.getByRole('textbox', { name: 'Public voice reference ID' });
     await custom.fill('bad'); await saveState(page, true);
@@ -308,7 +309,7 @@ try {
     const { page, context } = await open({ language: 'es', width: 390 });
     await page.getByRole('heading', { name: 'Mascota', exact: true }).waitFor();
     await page.getByRole('textbox', { name: 'Nombre de la mascota' }).waitFor();
-    await page.getByRole('radio', { name: /Kokoro/ }).check();
+    await page.locator('.pet-seg-field .lf-seg__opt', { hasText: 'Femenina' }).click();
     await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Guardar cambios' && !button.disabled));
     await axe(page, 'Spanish'); await context.close();
   }

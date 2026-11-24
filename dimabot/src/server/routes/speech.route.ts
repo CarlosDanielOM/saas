@@ -16,7 +16,7 @@ import {
     type TtsLanguage,
     type TtsMode
 } from '../../schemas/channel_tts_settings.schema.js';
-import { KOKORO_VOICES, resolveKokoroVoice } from '../../utils/tts/kokoro_voices.util.js';
+import { FEATURED_VOICES, KOKORO_VOICES, normalizeTtsProvider, resolveKokoroVoice } from '../../utils/tts/kokoro_voices.util.js';
 import { resolveFishVoice, getFishVoice, searchFishVoices, parseVoiceSearch, VoiceRequestError } from '../services/tts/fish_voice_catalog.service.js';
 import { saveChannelTtsSettings } from '../services/tts_settings.service.js';
 import { createPreviewTicket } from '../services/tts/voice_preview.service.js';
@@ -30,7 +30,8 @@ const publicDir = path.join(__dirname, 'public');
 
 interface SpeechPostBody {
     mode?: TtsMode;
-    provider?: TtsProvider;
+    /** `kokoro` or `fish`; the legacy `piper` (and `xai`/`openrouter`) means the Standard voice. */
+    provider?: TtsProvider | 'piper' | 'xai' | 'openrouter';
     text?: string;
     language?: TtsLanguage;
     voice?: string;
@@ -59,15 +60,17 @@ function normalizeRouteParam(value: string | string[] | undefined): string {
 function resolveRequestedProvider(
     settings: ChannelTtsSettingsData,
     mode: TtsMode,
-    requestedProvider?: TtsProvider
+    requestedProvider?: unknown
 ): RuntimeTtsProvider {
-    if (requestedProvider === 'kokoro' || requestedProvider === 'piper' || requestedProvider === 'fish') return requestedProvider;
+    const requested = normalizeTtsProvider(requestedProvider);
+    if (requested) return requested;
     if (mode === 'clone') return 'fish';
     return settings.provider;
 }
 
 async function resolveVoice(settings: ChannelTtsSettingsData, mode: TtsMode, provider: RuntimeTtsProvider, language: TtsLanguage, cloneName?: string, voice?: string): Promise<string | null> {
-    if (provider === 'kokoro') return resolveKokoroVoice(voice ?? settings.voices.kokoroDefault);
+    // An explicit voice ($(tts.kokoro voice …)) must be a Standard voice id; otherwise the channel's voice for the language.
+    if (provider === 'kokoro') return voice !== undefined && voice !== null && voice !== '' ? resolveKokoroVoice(voice) : settings.voices[language];
     if (provider === 'fish') {
         const requested = mode === 'clone' && cloneName ? cloneName : settings.voices.cloneDefault;
         const builtIn = resolveFishVoice(requested);
@@ -141,7 +144,8 @@ router.get('/settings/:channelID', authMiddleware as any, async (req: AuthReques
             data: {
                 role,
                 settings,
-                kokoroVoices: KOKORO_VOICES
+                kokoroVoices: KOKORO_VOICES,
+                featuredVoices: FEATURED_VOICES
             }
         });
     } catch (error) {
@@ -447,7 +451,8 @@ router.post('/:channelID', async (req: Request, res: Response) => {
             });
         }
 
-        const language = body.language === 'en' ? 'en' : settings.defaultLanguage;
+        // An explicit message language wins (it picks that language's Standard voice); otherwise the channel default.
+        const language = body.language === 'en' || body.language === 'es' ? body.language : settings.defaultLanguage;
         const provider = resolveRequestedProvider(settings, mode, body.provider);
 
         const filteredText = filterExpressiveTtsTags(String(body.text || ''), {

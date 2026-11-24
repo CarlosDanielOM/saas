@@ -65,20 +65,21 @@ async function tts(ctx: ToolContext) {
     const favorite = favorites.find((item) => item.id === fish || item.alias === fish);
     return {
         enabled: settings.enabled,
-        provider: settings.provider,
+        // Tier names only: the engines behind them are never named to users.
+        engine: settings.provider === 'fish' ? 'ai_voices' : 'standard',
         defaultLanguage: settings.defaultLanguage,
         voices: {
-            piper: { en: 'Ryan (en_US-ryan-medium)', es: 'Ald (es_MX-ald-medium)' },
-            kokoro: settings.voices.kokoroDefault,
-            fish: Object.hasOwn(FISH_VOICES, fish) ? fish : favorite ? `favorite "${favorite.alias}"` : `Fish voice ID ${fish}`
+            standard: { gender: settings.voices.gender, otherVoice: settings.voices.override ?? 'none', english: settings.voices.en, spanish: settings.voices.es },
+            aiVoice: Object.hasOwn(FISH_VOICES, fish) ? fish : favorite ? `favorite "${favorite.alias}"` : `AI voice ID ${fish}`
         },
+        qualityTier: 'coming soon (not available yet)',
         filters: { skipEmotes: settings.filters.skipEmotes, stripLinks: settings.filters.stripLinks, normalizeWhitespace: settings.filters.normalizeWhitespace, maxLength: settings.filters.maxLength },
         maxQueue: settings.queue.maxItems,
         playEverywhere: settings.playback.allOutputs,
         voiceTagsOff: Object.entries(settings.filters.expressiveTags).filter(([, on]) => !on).map(([tag]) => tag),
-        builtInFishVoices: Object.keys(FISH_VOICES),
-        fishFavorites: untrusted(favorites.map((item) => ({ nickname: item.alias, name: item.name }))),
-        kokoroVoices: KOKORO_VOICES,
+        builtInAiVoices: Object.keys(FISH_VOICES),
+        aiVoiceFavorites: untrusted(favorites.map((item) => ({ nickname: item.alias, name: item.name }))),
+        standardVoiceIds: KOKORO_VOICES,
         speechUrl: 'Not shown here. The streamer copies it from Modules → Text to Speech → Speech URL → Copy URL, and adds it to OBS as a Browser Source.'
     };
 }

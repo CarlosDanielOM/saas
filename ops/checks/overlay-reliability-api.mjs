@@ -16,9 +16,10 @@ await redis.hSet('token:reliability-other',{ id:'990182', login:'other', display
 const { ttsQueueHandler } = await import('/app/dist/handlers/tts_queue.handler.js');
 const { clipQueueHandler } = await import('/app/dist/handlers/clip_queue.handler.js');
 ttsQueueHandler.resumeIfIdle = async()=>{}; clipQueueHandler.subscribeToChannel = async()=>{};
-const { piperTtsService } = await import('/app/dist/server/services/tts/piper_tts.service.js');
-const audio='/tmp/reliability-speech.wav';
-piperTtsService.synthesize=async request=>{assert.equal(request.provider,'piper');await writeFile(audio,'test-speech');return {error:false,outputPath:audio,mimeType:'audio/wav'};};
+const { kokoroTtsService } = await import('/app/dist/server/services/tts/kokoro_tts.service.js');
+const audio='/tmp/reliability-speech.mp3';
+// The overlay test voice is the channel's Standard voice (our Kokoro server), free and without a receipt.
+kokoroTtsService.synthesize=async request=>{assert.equal(request.provider,'kokoro');assert.match(request.voice,/^[ab]m_|^[ae][fm]_/);await writeFile(audio,'test-speech');return {error:false,outputPath:audio,mimeType:'audio/mpeg',backend:'self-hosted'};};
 const live=await import('/app/dist/overlays/live/index.js');
 const { overlayStudioRoute }=await import('/app/dist/server/routes/overlay-studio.route.js');
 let server,io; const base='http://127.0.0.1:3211';

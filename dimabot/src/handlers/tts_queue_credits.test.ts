@@ -30,7 +30,7 @@ const cache = {
   },
   get: async (key: string): Promise<string | null> => key.includes(':queue:data:')
     ? JSON.stringify({ channelID: 'test', speechID: 'speech-test', provider: queuedProvider,
-      mode: 'clone', language: 'en', voice: 'fish-id', piperFallbackVoice: 'piper-en', text: rawText, ...itemExtras })
+      mode: 'clone', language: 'en', voice: 'fish-id', standardFallbackVoice: 'af_heart', text: rawText, ...itemExtras })
     : 'pending',
   set: async () => {},
   del: async (_key?: string | string[]) => {},
@@ -58,7 +58,8 @@ mock.module('../utils/billing.js', { namedExports: {
 } });
 const usageCalls: Array<Record<string, any>> = [];
 mock.module('../utils/tts_usage.js', { namedExports: { trackTtsUsage: async (options: Record<string, any>) => { usageCalls.push(options); } } });
-for (const provider of ['fish', 'piper', 'kokoro']) {
+mock.module('../server/services/tts/speech_output.js', { namedExports: { PUBLIC_SPEECH_DIR: '/tmp/tts-test', buildPublicPath: (channel: string, speech: string) => `/speech/audio/${channel}/${speech}`, ensureSpeechOutputDir: async () => '/tmp/tts-test' } });
+for (const provider of ['fish', 'kokoro']) {
   synthesizeImpls[provider] = async (request: { text: string; voice: string }) => {
     synthesis.push({ provider, text: request.text, voice: request.voice });
     return { error: true, message: 'test stops before playback' };
@@ -67,7 +68,6 @@ for (const provider of ['fish', 'piper', 'kokoro']) {
     [`${provider}TtsService`]: {
       synthesize: (request: { text: string; voice: string }) => synthesizeImpls[provider](request),
     },
-    ...(provider === 'piper' ? { PIPER_PUBLIC_SPEECH_DIR: '/tmp/tts-test' } : {}),
   } });
 }
 const operations: Array<Record<string, any>> = [];
@@ -79,7 +79,7 @@ setActivityLogSinkForTests(async rows => { flushedRows.push(...rows); });
 // A timed flush moves rows from the buffer to the sink in order, so together they are every row so far.
 const allActivityRows = (): Array<Record<string, any>> => [...flushedRows, ...pendingActivityRowsForTests()];
 
-test('queued Fish requests recheck credits and use Piper when exhausted or unavailable', async () => {
+test('queued AI Voices requests recheck credits and use the Standard voice when exhausted or unavailable', async () => {
   for (const status of ['exhausted', 'unavailable', 'available']) {
     pending = true;
     creditStatus = status;
@@ -88,14 +88,14 @@ test('queued Fish requests recheck credits and use Piper when exhausted or unava
     assert.deepEqual(synthesis.slice(before), status === 'available'
       ? [
           { provider: 'fish', text: '[happy] Hello', voice: 'fish-id' },
-          { provider: 'piper', text: 'Hello', voice: 'piper-en' },
+          { provider: 'kokoro', text: 'Hello', voice: 'af_heart' },
         ]
-      : [{ provider: 'piper', text: 'Hello', voice: 'piper-en' }]);
+      : [{ provider: 'kokoro', text: 'Hello', voice: 'af_heart' }]);
   }
   pending = true;
   lookupFails = true;
   await ttsQueueHandler.processNext('test');
-  assert.equal(synthesis.at(-1)?.provider, 'piper');
+  assert.equal(synthesis.at(-1)?.provider, 'kokoro');
   const count = synthesis.length;
   pending = true;
   rawText = '[happy]';
@@ -127,7 +127,7 @@ test('a Fish synthesis that never finishes releases the channel and continues th
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     assert.equal(started, 2);
-    assert.equal(synthesis.at(-1)?.provider, 'piper');
+    assert.equal(synthesis.at(-1)?.provider, 'kokoro');
     assert.equal(synthesis.at(-1)?.text, 'Hello again');
   } finally {
     synthesizeImpls.fish = originalFish;
@@ -136,12 +136,12 @@ test('a Fish synthesis that never finishes releases the channel and continues th
   }
 });
 
-test('a failed Fish request emits Piper audio for playback', async () => {
-  const originalPiper = synthesizeImpls.piper;
+test('a failed AI Voices request emits Standard audio for playback', async () => {
+  const originalKokoro = synthesizeImpls.kokoro;
   const originalGet = cache.get;
   const originalDel = cache.del;
-  synthesizeImpls.piper = async (request) => {
-    synthesis.push({ provider: 'piper', text: request.text, voice: request.voice });
+  synthesizeImpls.kokoro = async (request) => {
+    synthesis.push({ provider: 'kokoro', text: request.text, voice: request.voice });
     return { error: false, message: 'ok', outputPath: '/tmp/tts-test/audio.wav', publicPath: '/test/audio' };
   };
   creditStatus = 'available';
@@ -154,7 +154,7 @@ test('a failed Fish request emits Piper audio for playback', async () => {
   try {
     await ttsQueueHandler.processNext('playback-test');
     assert.deepEqual(emitted.slice(before), [{ event: 'speech', payload: {
-      speechID: 'speech-test', audioUrl: '/test/audio', mimeType: 'audio/wav',
+      speechID: 'speech-test', audioUrl: '/test/audio', mimeType: 'audio/mpeg',
       mode: 'speak', text: 'Hello',
     } }]);
     const removed: string[] = [];
@@ -169,7 +169,7 @@ test('a failed Fish request emits Piper audio for playback', async () => {
     cache.del = originalDel;
     await ttsQueueHandler.cleanupChannel('playback-test');
     playbackAvailable = false;
-    synthesizeImpls.piper = originalPiper;
+    synthesizeImpls.kokoro = originalKokoro;
   }
 });
 
@@ -237,10 +237,10 @@ test('overlay resume clears a processing key left by a dead process', async () =
 });
 
 test('playback progress extends the deadline, stalled heartbeats do not, and duplicate finishes release only once', async (t) => {
-  const originalPiper = synthesizeImpls.piper;
+  const originalKokoro = synthesizeImpls.kokoro;
   const originalDel = cache.del;
   const removed: string[] = [];
-  synthesizeImpls.piper = async () => ({ error: false, message: 'ok',
+  synthesizeImpls.kokoro = async () => ({ error: false, message: 'ok',
     outputPath: '/tmp/tts-test/audio.wav', publicPath: '/test/audio' });
   cache.del = async (key) => { if (typeof key === 'string') removed.push(key); };
   creditStatus = 'exhausted';
@@ -274,18 +274,18 @@ test('playback progress extends the deadline, stalled heartbeats do not, and dup
     await ttsQueueHandler.cleanupChannel('timing');
     t.mock.timers.reset();
     cache.del = originalDel;
-    synthesizeImpls.piper = originalPiper;
+    synthesizeImpls.kokoro = originalKokoro;
     playbackAvailable = false;
     scriptedQueue = null;
   }
 });
 
 test('early completion cannot unlock synthesis; disconnect discards its result and preserves waiting work', async () => {
-  const originalPiper = synthesizeImpls.piper;
+  const originalKokoro = synthesizeImpls.kokoro;
   const originalZCard = cache.zCard;
   let finishSynthesis!: (value: { error: boolean; message: string; outputPath: string; publicPath: string }) => void;
   let started = 0;
-  synthesizeImpls.piper = async () => {
+  synthesizeImpls.kokoro = async () => {
     started++;
     if (started === 1) return new Promise(resolve => { finishSynthesis = resolve; });
     return {error:false,message:'ok',outputPath:'/tmp/tts-test/audio.wav',publicPath:'/test/audio'};
@@ -318,7 +318,7 @@ test('early completion cannot unlock synthesis; disconnect discards its result a
     finishSynthesis?.({error:true,message:'cleanup',outputPath:'',publicPath:''});
     await processing;
     await ttsQueueHandler.cleanupChannel('disconnect-synthesis');
-    synthesizeImpls.piper = originalPiper;
+    synthesizeImpls.kokoro = originalKokoro;
     cache.zCard = originalZCard;
     playbackAvailable = false;
     scriptedQueue = null;
@@ -326,14 +326,14 @@ test('early completion cannot unlock synthesis; disconnect discards its result a
 });
 
 test('dropping a failed item retains the producer lock through cleanup', async () => {
-  const originalPiper = synthesizeImpls.piper;
+  const originalKokoro = synthesizeImpls.kokoro;
   const originalCleanup = ttsQueueHandler.cleanupSpeech.bind(ttsQueueHandler);
   let started = 0;
   let afterCleanup = 0;
   creditStatus = 'exhausted';
   playbackAvailable = true;
   scriptedQueue = [{value:'failed'},{value:'next'}];
-  synthesizeImpls.piper = async () => {
+  synthesizeImpls.kokoro = async () => {
     started++;
     return started === 1 ? {error:true,message:'fixture failure'}
       : {error:false,message:'ok',outputPath:'/tmp/tts-test/audio.wav',publicPath:'/test/audio'};
@@ -354,52 +354,50 @@ test('dropping a failed item retains the producer lock through cleanup', async (
   } finally {
     ttsQueueHandler.cleanupSpeech = originalCleanup;
     await ttsQueueHandler.cleanupChannel('cleanup-lock');
-    synthesizeImpls.piper = originalPiper;
+    synthesizeImpls.kokoro = originalKokoro;
     playbackAvailable = false;
     scriptedQueue = null;
   }
 });
 
 
-test('queued Kokoro uses Piper without charging when credits are exhausted or synthesis fails', async () => {
+test('queued Standard requests speak after credits run out, with no credit check and no further fallback', async () => {
   queuedProvider = 'kokoro';
   lookupFails = false;
   playbackAvailable = true;
   rawText = 'Hello';
   try {
-    for (const status of ['exhausted', 'unavailable', 'available']) {
-      pending = true;
-      creditStatus = status;
-      const before = synthesis.length;
-      await ttsQueueHandler.processNext('kokoro-fallback');
-      assert.deepEqual(synthesis.slice(before).map(item => item.provider), status === 'available'
-        ? ['kokoro', 'piper'] : ['piper']);
+    for (const plan of ['free', 'premium', 'pro']) {
+      planTier = plan;
+      for (const status of ['exhausted', 'unavailable', 'available']) {
+        pending = true;
+        creditStatus = status;
+        const before = synthesis.length;
+        await ttsQueueHandler.processNext('standard-exhausted');
+        // The Standard voice speaks on every plan whatever the balance; its own failure ends the request.
+        assert.deepEqual(synthesis.slice(before).map(item => item.provider), ['kokoro'], `${plan}/${status}`);
+      }
     }
-  } finally { queuedProvider = 'fish'; }
+  } finally { queuedProvider = 'fish'; planTier = 'free'; }
 });
 
-test('queued paid requests recheck the current tier and try Kokoro only after confirmed exhaustion', async () => {
+test('queued AI Voices requests recheck credits and fall back to the Standard voice on every plan', async () => {
   lookupFails = false;
   playbackAvailable = true;
   rawText = '[happy] Hello';
   try {
     for (const plan of ['premium', 'pro', 'free']) {
       planTier = plan;
-      for (const provider of ['fish', 'kokoro', 'piper']) {
-        queuedProvider = provider;
-        for (const status of ['exhausted', 'unavailable', 'available']) {
-          creditStatus = status;
-          pending = true;
-          const before = synthesis.length;
-          await ttsQueueHandler.processNext('paid-exhaustion');
-          const expected = provider === 'piper' ? ['piper']
-            : status === 'available' ? [provider, 'piper']
-            : status === 'exhausted' && plan !== 'free' ? ['kokoro', 'piper'] : ['piper'];
-          assert.deepEqual(synthesis.slice(before).map(item => item.provider), expected, `${plan}/${provider}/${status}`);
-          if (status === 'exhausted' && plan !== 'free' && provider !== 'piper') {
-            assert.deepEqual(synthesis[before], { provider: 'kokoro', voice: 'af_heart', text: 'Hello' });
-          }
-        }
+      queuedProvider = 'fish';
+      for (const status of ['exhausted', 'unavailable', 'available']) {
+        creditStatus = status;
+        pending = true;
+        const before = synthesis.length;
+        await ttsQueueHandler.processNext('paid-exhaustion');
+        const expected = status === 'available' ? ['fish', 'kokoro'] : ['kokoro'];
+        assert.deepEqual(synthesis.slice(before).map(item => item.provider), expected, `${plan}/${status}`);
+        // The channel's Standard voice for the message language speaks it, tags removed.
+        assert.deepEqual(synthesis.at(-1), { provider: 'kokoro', voice: 'af_heart', text: 'Hello' });
       }
     }
     planTier = 'pro';
@@ -409,7 +407,7 @@ test('queued paid requests recheck the current tier and try Kokoro only after co
     pending = true;
     const before = synthesis.length;
     await ttsQueueHandler.processNext('missing-paid-account');
-    assert.deepEqual(synthesis.slice(before).map(item => item.provider), ['piper']);
+    assert.deepEqual(synthesis.slice(before).map(item => item.provider), ['kokoro']);
   } finally {
     planTier = 'free';
     queuedProvider = 'fish';
@@ -417,8 +415,36 @@ test('queued paid requests recheck the current tier and try Kokoro only after co
   }
 });
 
+test('items queued before the Standard voice keep working: Piper items and Piper fallback voices are mapped', async () => {
+  lookupFails = false;
+  playbackAvailable = true;
+  rawText = 'Hola';
+  try {
+    // A Piper item: spoken with the Standard voice that replaced Ald, without a credit check.
+    queuedProvider = 'piper';
+    itemExtras = { voice: 'es_MX-ald-medium', language: 'es', mode: 'speak', standardFallbackVoice: undefined, piperFallbackVoice: 'es_MX-ald-medium' };
+    creditStatus = 'exhausted';
+    pending = true;
+    let before = synthesis.length;
+    await ttsQueueHandler.processNext('legacy-piper');
+    assert.deepEqual(synthesis.slice(before), [{ provider: 'kokoro', voice: 'em_alex', text: 'Hola' }]);
+    // An AI Voices item with only the old Piper fallback voice falls back to its Standard replacement.
+    queuedProvider = 'fish';
+    itemExtras = { standardFallbackVoice: undefined, piperFallbackVoice: 'en_US-ryan-medium', kokoroFallbackVoice: 'ef_dora' };
+    rawText = 'Hello';
+    pending = true;
+    before = synthesis.length;
+    await ttsQueueHandler.processNext('legacy-fallback');
+    assert.deepEqual(synthesis.slice(before), [{ provider: 'kokoro', voice: 'am_michael', text: 'Hello' }]);
+  } finally {
+    queuedProvider = 'fish';
+    itemExtras = {};
+    rawText = '[happy] Hello';
+  }
+});
+
 test('voice requests that fall back or fail leave one activity row per provider that did not speak', async () => {
-  const originalPiper = synthesizeImpls.piper;
+  const originalKokoro = synthesizeImpls.kokoro;
   const requestedBy = { userID: '42', userLogin: 'Viewer', userName: 'Viewer', userLevel: 1 };
   // A reward's request: reported as 'ast' (as before), labeled 'redemption' on its receipt only.
   itemExtras = { requestedBy, ...ttsRequestSources('redemption'), timestamp: Date.now() - 50 };
@@ -436,12 +462,12 @@ test('voice requests that fall back or fail leave one activity row per provider 
     return activityRows.map(row => ({ name: row.name, outcome: row.outcome, reason: row.reason, fallback: row.data.fallback, requested: row.data.requested }));
   };
   try {
-    // No credits: Fish is skipped, then Piper fails too.
+    // No credits: Fish is skipped, then the Standard voice fails too.
     creditStatus = 'exhausted';
     rawText = 'Hello';
     assert.deepEqual(await run('activity-a'), [
-      { name: 'fish', outcome: 'skipped', reason: 'no_credits', fallback: 'piper', requested: undefined },
-      { name: 'piper', outcome: 'failed', reason: 'synthesis_failed', fallback: undefined, requested: 'fish' },
+      { name: 'fish', outcome: 'skipped', reason: 'no_credits', fallback: 'kokoro', requested: undefined },
+      { name: 'kokoro', outcome: 'failed', reason: 'synthesis_failed', fallback: undefined, requested: 'fish' },
     ]);
     const [skipped] = activityRows;
     assert.equal(skipped.kind, 'voice');
@@ -452,38 +478,38 @@ test('voice requests that fall back or fail leave one activity row per provider 
     assert.equal(skipped.data.voice, 'fish-id');
     assert.equal(skipped.data.chars, 5);
     assert.ok(skipped.data.latencyMs >= 50);
-    assert.equal(activityRows[1].data.voice, 'piper-en');
+    assert.equal(activityRows[1].data.voice, 'af_heart');
     assert.equal(activityRows[1].data.error, 'test stops before playback');
 
     // The credit check could not confirm a balance.
     creditStatus = 'unavailable';
     assert.equal((await run('activity-b'))[0].reason, 'credit_check_failed');
 
-    // Fish fails, Piper speaks: only Fish gets a row; Piper's receipt names the requester and its voice.
-    synthesizeImpls.piper = async (request) => {
-      synthesis.push({ provider: 'piper', text: request.text, voice: request.voice });
+    // Fish fails, the Standard voice speaks: only Fish gets a row; its receipt names the requester and its voice.
+    synthesizeImpls.kokoro = async (request) => {
+      synthesis.push({ provider: 'kokoro', text: request.text, voice: request.voice });
       return { error: false, message: 'ok', outputPath: '/tmp/tts-test/audio.wav', publicPath: '/test/audio' } as any;
     };
     creditStatus = 'available';
     usageCalls.length = 0;
     operations.length = 0;
     assert.deepEqual(await run('activity-c'), [
-      { name: 'fish', outcome: 'failed', reason: 'synthesis_failed', fallback: 'piper', requested: undefined },
+      { name: 'fish', outcome: 'failed', reason: 'synthesis_failed', fallback: 'kokoro', requested: undefined },
     ]);
     assert.equal(usageCalls.length, 1);
-    assert.equal(usageCalls[0].provider, 'piper');
+    assert.equal(usageCalls[0].provider, 'kokoro');
     assert.equal(usageCalls[0].characters, 5);
     assert.equal(usageCalls[0].usage.source, 'ast');
-    assert.deepEqual(usageCalls[0].usage.receipt, { actor: { id: '42', login: 'Viewer', name: 'Viewer' }, voice: 'piper-en', model: undefined, source: 'redemption' });
+    assert.deepEqual(usageCalls[0].usage.receipt, { actor: { id: '42', login: 'Viewer', name: 'Viewer' }, voice: 'af_heart', model: undefined, source: 'redemption' });
     assert.ok(operations.length > 0 && operations.every(event => event.source === 'ast'), 'PostHog keeps reporting a reward as ast');
-    synthesizeImpls.piper = originalPiper;
+    synthesizeImpls.kokoro = originalKokoro;
 
     // Nothing is left to say once the Fish-only cue is removed.
     creditStatus = 'exhausted';
     rawText = '[happy]';
     assert.deepEqual(await run('activity-d'), [
-      { name: 'fish', outcome: 'skipped', reason: 'no_credits', fallback: 'piper', requested: undefined },
-      { name: 'piper', outcome: 'skipped', reason: 'empty_text_after_fallback', fallback: undefined, requested: 'fish' },
+      { name: 'fish', outcome: 'skipped', reason: 'no_credits', fallback: 'kokoro', requested: undefined },
+      { name: 'kokoro', outcome: 'skipped', reason: 'empty_text_after_fallback', fallback: undefined, requested: 'fish' },
     ]);
 
     // An older queue entry without a requester still records the row, without an actor.
@@ -492,7 +518,7 @@ test('voice requests that fall back or fail leave one activity row per provider 
     await run('activity-e');
     assert.equal(activityRows[0].actorID, '');
   } finally {
-    synthesizeImpls.piper = originalPiper;
+    synthesizeImpls.kokoro = originalKokoro;
     itemExtras = {};
     rawText = '[happy] Hello';
     playbackAvailable = false;

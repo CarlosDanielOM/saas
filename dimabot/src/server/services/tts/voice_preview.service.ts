@@ -5,10 +5,9 @@ import { getDragonflyClient } from '../../../utils/databases/dragonfly.database.
 import TwitchStreamers from '../../../classes/twitch_streamers.class.js';
 import { getAiCredits } from '../../../utils/billing.js';
 import { calculateTtsUsage, trackTtsUsage } from '../../../utils/tts_usage.js';
-import { getChannelTtsSettings, DEFAULT_TTS_SETTINGS, type TtsProvider } from '../../../schemas/channel_tts_settings.schema.js';
-import { resolveKokoroVoice } from '../../../utils/tts/kokoro_voices.util.js';
+import type { TtsProvider } from '../../../schemas/channel_tts_settings.schema.js';
+import { mapPiperVoice, normalizeTtsProvider, resolveKokoroVoice } from '../../../utils/tts/kokoro_voices.util.js';
 import { kokoroTtsService } from './kokoro_tts.service.js';
-import { piperTtsService } from './piper_tts.service.js';
 import { fishTtsService } from './fish_tts.service.js';
 import { getFishVoice, VoiceRequestError } from './fish_voice_catalog.service.js';
 
@@ -72,22 +71,19 @@ export function registerVoicePreview(io: Server) {
             let cache: Awaited<ReturnType<typeof getDragonflyClient>> | undefined;
             try {
                 if (!body || typeof body !== 'object') throw new VoiceRequestError(400, 'invalid_voice', 'Invalid preview');
-                const { voiceId, language, provider = 'fish' } = body as Record<string, unknown>;
-                if (typeof voiceId !== 'string' || !voiceId || (language !== 'en' && language !== 'es') ||
-                    (provider !== 'piper' && provider !== 'kokoro' && provider !== 'fish')) {
+                const { voiceId: requestedVoice, language, provider: requestedProvider = 'fish' } = body as Record<string, unknown>;
+                // No provider means AI Voices (older pages); `piper` from a page loaded before 2026-11-24 means Standard.
+                const provider = normalizeTtsProvider(requestedProvider);
+                if (typeof requestedVoice !== 'string' || !requestedVoice || (language !== 'en' && language !== 'es') || !provider) {
                     throw new VoiceRequestError(400, 'invalid_voice', 'Invalid voice or language');
                 }
-                if (provider === 'kokoro' && !resolveKokoroVoice(voiceId)) {
-                    throw new VoiceRequestError(400, 'invalid_voice', 'Invalid Kokoro preset');
-                }
+                // That older page sends the Piper voice (Ryan/Ald): preview the Standard voice that replaced it.
+                const voiceId = provider === 'kokoro'
+                    ? (requestedProvider === 'piper' ? mapPiperVoice(requestedVoice) : null) ?? resolveKokoroVoice(requestedVoice)
+                    : requestedVoice;
+                if (!voiceId) throw new VoiceRequestError(400, 'invalid_voice', 'Invalid Standard voice');
                 if (provider === 'fish' && !/^[a-f\d]{32}$/i.test(voiceId)) {
-                    throw new VoiceRequestError(400, 'invalid_voice', 'Invalid Fish voice');
-                }
-                if (provider === 'piper') {
-                    const settings = await getChannelTtsSettings(channelID);
-                    if (voiceId !== DEFAULT_TTS_SETTINGS.voices[language] && voiceId !== settings.voices[language]) {
-                        throw new VoiceRequestError(400, 'invalid_voice', 'Invalid Piper voice');
-                    }
+                    throw new VoiceRequestError(400, 'invalid_voice', 'Invalid AI voice');
                 }
                 cache = await getDragonflyClient('VoicePreview');
                 locked = await cache.set(lockKey, lockId, { NX: true, EX: 120 }) === 'OK';
@@ -103,8 +99,8 @@ export function registerVoicePreview(io: Server) {
                 const streamer = await TwitchStreamers.getTwitchAccountById(channelID);
                 if (!streamer) throw new VoiceRequestError(404, 'preview_unavailable', 'Account not found');
                 const { text, credits } = choosePreviewPhrase(language, provider);
-                // Piper can continue consuming credits past zero, just like regular Piper speech.
-                if (provider !== 'piper') {
+                // The Standard voice keeps speaking past zero credits, like regular Standard speech; AI Voices need a balance.
+                if (provider === 'fish') {
                     const balance = await getAiCredits(streamer, channelID, { requireVerified: true });
                     if (!balance.available || balance.status !== 'available' || balance.balance < credits) {
                         throw new VoiceRequestError(402, 'insufficient_credits', 'Not enough available credits for this preview');
@@ -113,7 +109,7 @@ export function registerVoicePreview(io: Server) {
                 if (!socket.connected) return;
                 const speechID = `preview-${randomUUID()}`;
                 const usageRequestID = randomUUID();
-                const service = provider === 'kokoro' ? kokoroTtsService : provider === 'piper' ? piperTtsService : fishTtsService;
+                const service = provider === 'kokoro' ? kokoroTtsService : fishTtsService;
                 const result = await service.synthesize({
                     channelID, speechID, provider, mode: provider === 'fish' ? 'clone' : 'speak',
                     language, text, voice: voiceId, outputPath: ''
@@ -140,7 +136,7 @@ export function registerVoicePreview(io: Server) {
                         receipt: { voice: voiceId }
                     }
                 });
-                ack({ error: false, data: { provider, voiceId, text, credits, mimeType: result.mimeType ?? (provider === 'piper' ? 'audio/wav' : 'audio/mpeg'), audio: audio.toString('base64') } });
+                ack({ error: false, data: { provider, voiceId: requestedVoice, text, credits, mimeType: result.mimeType ?? 'audio/mpeg', audio: audio.toString('base64') } });
             } catch (error) {
                 ack({ error: true, code: error instanceof VoiceRequestError ? error.code : 'preview_unavailable' });
             } finally {

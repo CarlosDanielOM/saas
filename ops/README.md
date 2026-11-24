@@ -8,16 +8,16 @@ Use `scripts/saas-ops` from the repository root. Python 3, Docker Compose, Git, 
 
 ```bash
 scripts/saas-ops list
-scripts/saas-ops plan piper
+scripts/saas-ops plan api
 ```
 
-No arguments prints help. `list` and `plan` do not change containers or files. Only the targets printed by `list` are accepted: `analytics`, `api`, `bot`, `cron`, `piper`, `embeddings`, `dimafx-server`, `dimadb`, `hoststats`, `site`, `admin`, `docs`. There is no `all`, wildcard, free-form container name, automatic Git pull, stack shutdown, or prune command.
+No arguments prints help. `list` and `plan` do not change containers or files. Only the targets printed by `list` are accepted: `analytics`, `api`, `bot`, `cron`, `piper` (retired: Piper was removed on 2026-11-24 and its Compose service is gone, so its commands now fail), `embeddings`, `dimafx-server`, `dimadb`, `hoststats`, `site`, `admin`, `docs`. There is no `all`, wildcard, free-form container name, automatic Git pull, stack shutdown, or prune command.
 
 The script checks the container's Compose project, service, checkout, and configuration against the selected target. It talks only to the local Unix Docker socket, ignoring Docker/Compose environment overrides. It refuses configuration/environment drift rather than guessing which live configuration to replace. Code and asset releases use the workflow below. Container Compose and environment changes use the configuration-change workflow; nginx, networking, and database migrations need separately reviewed procedures.
 
 ## Configuration changes
 
-For container targets (`analytics`, `api`, `bot`, `cron`, `piper`, `embeddings`, `dimafx-server`, `dimadb`, `hoststats`), begin before editing Compose or `.env` files:
+For container targets (`analytics`, `api`, `bot`, `cron`, `embeddings`, `dimafx-server`, `dimadb`, `hoststats`), begin before editing Compose or `.env` files:
 
 ```bash
 scripts/saas-ops config-begin TARGET
@@ -156,21 +156,21 @@ scripts/saas-ops cleanup cron-<run-id>
 The check runs the real supervisor and seven returned workers against disposable MongoDB and Valkey. Add checks for the actual change. Fully verify each new or changed worker; retest existing workers when their code, relevant dependencies, or shared runtime behavior can affect them. A shared image alone does not establish impact. After deployment check startup and health for all workers, and perform scoped production checks. Historical release evidence is in [migration notes](../migration-notes/README.md).
 
 ```bash
-scripts/saas-ops build piper
+scripts/saas-ops build embeddings
 # Copy the exact run ID printed above into the following commands:
-scripts/saas-ops verify piper-<run-id> --seed-models --check ops/checks/piper.py
-scripts/saas-ops deploy piper-<run-id>
-scripts/saas-ops status piper-<run-id>
-scripts/saas-ops cleanup piper-<run-id>
+scripts/saas-ops verify embeddings-<run-id> --check <behavior-check>
+scripts/saas-ops deploy embeddings-<run-id>
+scripts/saas-ops status embeddings-<run-id>
+scripts/saas-ops cleanup embeddings-<run-id>
 ```
 
 `<run-id>` is a placeholder for the generated twelve hexadecimal characters; do not type it literally. Each build prints complete next-step commands with its actual ID. `build` snapshots the current Git-visible project files (including uncommitted changes) outside the served checkout, excluding `.env*`, data, dependencies, and generated output. Review the working tree first so unrelated changes are not included. It builds a uniquely tagged candidate without changing production image tags or containers. For `api`, `bot`, `cron` and `site`, `build` checks the shared overlay files before snapshotting and refuses stale generated copies. It runs this checkout's own copy of `scripts/sync-overlay-widget-contract.mjs` with the source as data (`--check --root`), so a worktree's scripts never run on the host. Edit the canonical dimabot files and run `node scripts/sync-overlay-widget-contract.mjs` before building.
 
 `verify` starts the candidate with its actual runtime command, runs readiness checks and the supplied behavior script, then removes its test containers/network even on failure. Test containers have generated names and ownership labels, CPU/memory/PID limits (2 CPUs; 3 GB memory, 6 GB for `cron`, whose TypeScript workers use ~3.4 GiB steady and ~4.9 GiB at start; set per target as `test_memory`), no Docker socket or host mounts, and no inherited production environment. They use `--network none` unless disposable dependencies are requested. Test images remain available for promotion until cleanup.
 
-Checks are `.py`, `.mjs`, or `.sh` files. They are copied into the candidate and executed there with Python, Node, or sh respectively, so use a runtime installed in that image. Checks must be self-contained or use modules available inside the image. Their working directory is the image's normal working directory. Container checks can call their service on loopback. The checked-in Piper and dimadb scripts establish baseline behavior; **extend or replace them to verify the actual change**. A passing generic health check does not establish that a new feature works.
+Checks are `.py`, `.mjs`, or `.sh` files. They are copied into the candidate and executed there with Python, Node, or sh respectively, so use a runtime installed in that image. Checks must be self-contained or use modules available inside the image. Their working directory is the image's normal working directory. Container checks can call their service on loopback. The checked-in dimadb script establishes baseline behavior; **extend or replace them to verify the actual change**. A passing generic health check does not establish that a new feature works.
 
-Piper's `--seed-models` copies `/voices` from its allowlisted production container into private temporary storage, then copies those files into the disposable candidate. Production voices are never mounted or modified. This avoids downloading voices inside a network-isolated test. For a custom-ID change, provide fixtures and a check that exercises those IDs and the required error cases.
+`--seed-models` belonged to the retired `piper` target (it copied Piper's voices into the candidate). The Standard voice now runs on the Kokoro server outside this host; API checks stub it (`ops/checks/fish-fixtures`, host `kokoro.test`).
 
 For other fixtures, use `--fixtures /path/to/disposable-fixtures`; they are copied to `/tmp/saas-fixtures` inside the candidate, owned by the image's own user (root, or its `USER`) whoever runs the helper, so checks and provider mocks may create and change files there without added capabilities. Only plain files and folders are accepted: symlinks, sockets, FIFOs and devices are refused before any test container starts. In the copy the owner can always read and write, and setuid/setgid bits are dropped; host files are not changed. Use a materialized model directory for embedding tests rather than an HF cache containing symlinks, and configure the model/cache location with test settings.
 
@@ -209,8 +209,8 @@ The tool verifies the served entrypoints through the exact nginx container and r
 ## Rollback, cleanup, and recovery
 
 ```bash
-scripts/saas-ops rollback piper-<run-id>
-scripts/saas-ops cleanup piper-<run-id>
+scripts/saas-ops rollback api-<run-id>
+scripts/saas-ops cleanup api-<run-id>
 ```
 
 Rollback is allowed only while the receipt still matches the current release; an old run cannot overwrite a newer deployment. Cleanup checks generated names plus repository/run ownership labels and removes containers by inspected immutable ID. It never removes unrelated containers, named production volumes, or networks with remaining attachments. Failed tests can be retried after cleanup; rebuilding is required if the candidate image was removed.

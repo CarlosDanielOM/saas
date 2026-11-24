@@ -53,15 +53,18 @@ test('GET and PUT check tts:view / tts:manage with the manager role for admins',
     res = await harness.request('GET', '/settings/1');
     assert.equal(res.status, 200);
     assert.equal(res.body.data.role, 'admin');
-    assert.equal(res.body.data.settings.provider, 'piper');
+    assert.equal(res.body.data.settings.provider, 'kokoro');
+    assert.deepEqual([res.body.data.settings.voices.gender, res.body.data.settings.voices.en, res.body.data.settings.voices.es], ['male', 'am_michael', 'em_alex']);
     assert.equal(state.saves.length, 0);
 });
 
-test('PUT rejects unknown Kokoro and Fish voices', async () => {
-    let res = await harness.request('PUT', '/settings/1', { voices: { kokoroDefault: 'zz_nope' } });
-    assert.deepEqual(res, { status: 400, body: { error: true, message: 'Invalid Kokoro voice', status: 400 } });
+test('PUT rejects an unknown voice gender, Standard voice and AI voice', async () => {
+    let res = await harness.request('PUT', '/settings/1', { voices: { gender: 'robot' } });
+    assert.deepEqual(res, { status: 400, body: { error: true, message: 'Invalid standard voice', status: 400, code: 'invalid_voice' } });
+    res = await harness.request('PUT', '/settings/1', { voices: { gender: 'female', override: 'zz_nope' } });
+    assert.deepEqual(res, { status: 400, body: { error: true, message: 'Invalid standard voice', status: 400, code: 'invalid_voice' } });
     res = await harness.request('PUT', '/settings/1', { voices: { cloneDefault: 'not a voice' } });
-    assert.deepEqual(res, { status: 400, body: { error: true, status: 400, code: 'invalid_voice', message: 'Invalid Fish voice' } });
+    assert.deepEqual(res, { status: 400, body: { error: true, status: 400, code: 'invalid_voice', message: 'Invalid AI voice' } });
     res = await harness.request('PUT', '/settings/1', { voices: { cloneDefault: 'f'.repeat(32) } });
     assert.deepEqual(res, { status: 404, body: { error: true, status: 404, code: 'voice_not_found', message: 'Voice not found' } });
     assert.equal(state.saves.length, 0);

@@ -28,9 +28,9 @@ Content-Type: application/json
     "playback": { "target": "browser", "desktopSessionId": null, "vtsSessionId": null },
     "tts": {
       "enabled": true,
-      "provider": "piper",
+      "provider": "kokoro",
       "language": "es",
-      "voice": "es_MX-ald-medium"
+      "voice": "em_alex"
     },
     "personality": {
       "source": "custom",
@@ -50,7 +50,7 @@ Content-Type: application/json
 }
 ```
 
-The returned `data` contains `schemaVersion: 3`, `revision`, `updatedAt`, the normalized saved `settings`, the channel's available `profiles`, the supported `voices`, and a resolved `runtime` view. Settings include `sources`, `ttsAudio`, `appearance`, and `playback`; missing legacy `sources` and `ttsAudio` normalize to `{ independent: true, readTts: false }` and `pet` without writing. Default PNG appearance has null asset IDs, so `runtime.issues` includes `appearance_unavailable` until valid images are selected. `runtime.enabled` reflects the master switch and all runtime issues. `runtime.readTtsEnabled` is false for unavailable appearance/VTS readiness but ignores `personality_unavailable`; `playbackAvailable` reflects an active unexpired lease. The accepted providers are `piper`, `kokoro`, and `fish`; language is `en` or `es`. Fish voice values may be public reference IDs matching 32 hexadecimal characters. Other provider/voice/language combinations must match the advertised voice list. Names are limited to 40 characters, custom prompts to 4,000, profile IDs to 100, and there may be at most 20 additional rules of up to 300 characters each. Cooldown is an integer from 0 to 3,600 seconds; maximum reply length is an integer from 30 to 500.
+The returned `data` contains `schemaVersion: 3`, `revision`, `updatedAt`, the normalized saved `settings`, the channel's available `profiles`, the supported `voices`, and a resolved `runtime` view. Settings include `sources`, `ttsAudio`, `appearance`, and `playback`; missing legacy `sources` and `ttsAudio` normalize to `{ independent: true, readTts: false }` and `pet` without writing. Default PNG appearance has null asset IDs, so `runtime.issues` includes `appearance_unavailable` until valid images are selected. `runtime.enabled` reflects the master switch and all runtime issues. `runtime.readTtsEnabled` is false for unavailable appearance/VTS readiness but ignores `personality_unavailable`; `playbackAvailable` reflects an active unexpired lease. The accepted providers are `kokoro` (the Standard voice) and `fish` (AI Voices); the legacy `piper` is accepted and saved as `kokoro` with the voice that replaced Ryan/Ald (`am_michael`/`em_alex`). Language is `en` or `es`. Fish voice values may be public reference IDs matching 32 hexadecimal characters. Other provider/voice/language combinations must match the advertised voice list. Names are limited to 40 characters, custom prompts to 4,000, profile IDs to 100, and there may be at most 20 additional rules of up to 300 characters each. Cooldown is an integer from 0 to 3,600 seconds; maximum reply length is an integer from 30 to 500.
 
 `personality.source` selects either the supplied custom `prompt` or an existing AI personality profile by `profileId`. The runtime resolver copies only explicit profile persona fields (prompt, persona mode/reference, tone preset, voice profile) and combines the profile's rules followed by the pet's additional `settings.rules`. It does not expose or reuse AI memories, known users, or moderation tools. If `settings.sources.independent` is true and a saved profile selection later disappears, the response reports `runtime.issues: ["personality_unavailable"]` and sets `runtime.enabled` to `false`. When `settings.sources.independent` is false, a missing profile does not add that issue; Read-TTS-only readiness ignores unavailable independent personality. The profile list and voice catalog are provided to the dashboard editor.
 
@@ -79,7 +79,7 @@ This route is bound to the Twitch account that approved the OAuth grant; it take
     "ttsAudio": "pet",
     "appearance": { "kind": "png", "idleAssetId": null, "talkingAssetId": null },
     "playback": { "target": "browser", "desktopSessionId": null, "vtsSessionId": null },
-    "tts": { "enabled": true, "provider": "piper", "language": "es", "voice": "es_MX-ald-medium" },
+    "tts": { "enabled": true, "provider": "kokoro", "language": "es", "voice": "em_alex" },
     "personality": {
       "source": "custom",
       "profileId": "",

@@ -83,9 +83,9 @@ mock.module('../utils/billing.js', { namedExports: { isAiCreditsExhausted: async
 mock.module('../utils/tts_usage.js', { namedExports: { trackTtsUsage: async () => { usage++; } } });
 mock.module('../utils/posthog_events.js', { namedExports: { trackAiOperation: () => {} } });
 mock.module('../utils/tts/tts_playback_timeout.util.js', { namedExports: { getTtsPlaybackTimeoutMs: async () => playbackTimeoutMs } });
-for (const provider of ['piper', 'fish', 'kokoro']) mock.module(`../server/services/tts/${provider}_tts.service.js`, { namedExports: {
+mock.module('../server/services/tts/speech_output.js', { namedExports: { PUBLIC_SPEECH_DIR: '/tmp/tts-controls', buildPublicPath: (channel: string, speech: string) => `/speech/audio/${channel}/${speech}`, ensureSpeechOutputDir: async () => '/tmp/tts-controls' } });
+for (const provider of ['fish', 'kokoro']) mock.module(`../server/services/tts/${provider}_tts.service.js`, { namedExports: {
   [`${provider}TtsService`]: { synthesize: (input: any) => { synthesized.push(input.speechID); return synthesize(input); } },
-  ...(provider === 'piper' ? { PIPER_PUBLIC_SPEECH_DIR: '/tmp/tts-controls' } : {})
 } });
 import fs from 'node:fs/promises';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -203,7 +203,7 @@ async function executeCapacityWake(internals:any,hints=1) {
 }
 function seedChannel(target:string,...ids:string[]) {
   queues.set(`twitch:${target}:tts:queue`,ids);
-  for(const [i,speechID] of ids.entries())data.set(`twitch:${target}:tts:queue:data:${speechID}`,JSON.stringify({channelID:target,speechID,provider:'piper',mode:'speak',language:'en',voice:'test',text:speechID,timestamp:Date.now()-10000+i}));
+  for(const [i,speechID] of ids.entries())data.set(`twitch:${target}:tts:queue:data:${speechID}`,JSON.stringify({channelID:target,speechID,provider:'kokoro',mode:'speak',language:'en',voice:'test',text:speechID,timestamp:Date.now()-10000+i}));
 }
 async function until(condition: () => boolean) {
   for (let i=0; i<200; i++) { if (condition()) return; await new Promise(resolve => setTimeout(resolve, 5)); }
@@ -215,8 +215,8 @@ async function directoryRemoved(directory: string) {
 }
 function seed(id: string, ...later: string[]) {
   queues.set(`twitch:${channel}:tts:queue`, [id, ...later]);
-  for (const speechID of later) data.set(`twitch:${channel}:tts:queue:data:${speechID}`, JSON.stringify({ channelID:channel, speechID, provider:'piper', mode:'speak', language:'en', voice:'test', text:speechID }));
-  data.set(`twitch:${channel}:tts:queue:data:${id}`, JSON.stringify({ channelID:channel, speechID:id, provider:'piper', mode:'speak', language:'en', voice:'test', text:id }));
+  for (const speechID of later) data.set(`twitch:${channel}:tts:queue:data:${speechID}`, JSON.stringify({ channelID:channel, speechID, provider:'kokoro', mode:'speak', language:'en', voice:'test', text:speechID }));
+  data.set(`twitch:${channel}:tts:queue:data:${id}`, JSON.stringify({ channelID:channel, speechID:id, provider:'kokoro', mode:'speak', language:'en', voice:'test', text:id }));
 }
 async function setup() {
   studioConnected=graceConnected=false;peer.audioReady=false;for(const socket of legacySockets.values())socket.data.ttsReady=false;
@@ -417,7 +417,7 @@ test('R4 stream marker publication is atomic with old queue removal; post-bounda
   afterSessionWrite=async()=>{entered.resolve();await resume.promise;};const clearing=clearActualStream();await entered.promise;
   try {
     assert.equal((queues.get(`twitch:${channel}:tts:queue`)??[]).length,0,'new marker cannot coexist with the old queued payload');
-    const result=await handler.queueRequest({channelID:channel,source:'chat-command',mode:'speak',provider:'piper',language:'en',voice:'test',text:'new session'} as any,{queue:{maxItems:20},voices:{en:'test',es:'test',kokoroDefault:'af_heart'}} as any);
+    const result=await handler.queueRequest({channelID:channel,source:'chat-command',mode:'speak',provider:'kokoro',language:'en',voice:'test',text:'new session'} as any,{queue:{maxItems:20},voices:{en:'test',es:'test',gender:'male'}} as any);
     assert.equal(result.error,false);resume.resolve();await clearing;
     await until(()=>(handler as any).readHeads.get(channel)?.phase==='emitted');assert.equal(synthesized.length,1);
     assert.equal((handler as any).readHeads.get(channel).item.speechID,result.data!.speechID);
@@ -467,7 +467,7 @@ for(const stage of ['reserve','independent'] as const) for(const action of ['ski
 test('R4 cancelling one owner wait does not strand another channel waiting on the same independent turn',async()=>{
   await setup();const other='123457';runtime.activeRequestId='shared-independent';rows.set('shared-independent',{_id:'shared-independent',status:'playing',phaseDeadline:new Date(Date.now()+120000)});
   seed('first-shared');const first=handler.processNext(channel);await until(()=>(handler as any).activePumps===1&&!!runtime.ttsReservation);await new Promise<void>(done=>setImmediate(done));
-  queues.set(`twitch:${other}:tts:queue`,['second-shared']);data.set(`twitch:${other}:tts:queue:data:second-shared`,JSON.stringify({channelID:other,speechID:'second-shared',provider:'piper',mode:'speak',language:'en',voice:'test',text:'second'}));
+  queues.set(`twitch:${other}:tts:queue`,['second-shared']);data.set(`twitch:${other}:tts:queue:data:second-shared`,JSON.stringify({channelID:other,speechID:'second-shared',provider:'kokoro',mode:'speak',language:'en',voice:'test',text:'second'}));
   const second=handler.processNext(other);await new Promise<void>(done=>setImmediate(done));
   try {
     await bounded(Promise.all([first,handler.control(channel,'skip')]),'first owner wait did not abort');
@@ -499,7 +499,7 @@ for (const setting of ['readTts', 'master'] as const) test(`R6 ${setting} disabl
 test('R6 reservation release wakes a ready other-channel contender only after authoritative clear',async()=>{
   await setup();seed('release-first');await handler.processNext(channel);
   const other='123458',entered=barrier(),resume=barrier();
-  queues.set(`twitch:${other}:tts:queue`,['release-second']);data.set(`twitch:${other}:tts:queue:data:release-second`,JSON.stringify({channelID:other,speechID:'release-second',provider:'piper',mode:'speak',language:'en',voice:'test',text:'second'}));
+  queues.set(`twitch:${other}:tts:queue`,['release-second']);data.set(`twitch:${other}:tts:queue:data:release-second`,JSON.stringify({channelID:other,speechID:'release-second',provider:'kokoro',mode:'speak',language:'en',voice:'test',text:'second'}));
   const second=handler.processNext(other);await until(()=>failedClaims>0);await new Promise<void>(done=>setImmediate(done));
   beforeReservationClear=async()=>{entered.resolve();await resume.promise;};
   const ending=handler.handleSpeechEnded(channel,'release-first');await entered.promise;
@@ -546,7 +546,7 @@ test('R6 reservation-only recovery transition resumes a ready queue without leas
 for(const failure of ['rejected','replaced-token'] as const) test(`R6 ${failure} reservation clear cannot advertise availability or clear its successor`,async()=>{
   await setup();seed(`clear-${failure}`);await handler.processNext(channel);
   const other='123459',entered=barrier(),resume=barrier();
-  queues.set(`twitch:${other}:tts:queue`,[`wait-${failure}`]);data.set(`twitch:${other}:tts:queue:data:wait-${failure}`,JSON.stringify({channelID:other,speechID:`wait-${failure}`,provider:'piper',mode:'speak',language:'en',voice:'test',text:'second'}));
+  queues.set(`twitch:${other}:tts:queue`,[`wait-${failure}`]);data.set(`twitch:${other}:tts:queue:data:wait-${failure}`,JSON.stringify({channelID:other,speechID:`wait-${failure}`,provider:'kokoro',mode:'speak',language:'en',voice:'test',text:'second'}));
   const second=handler.processNext(other);await until(()=>failedClaims>0);await new Promise<void>(done=>setImmediate(done));
   beforeReservationClear=async()=>{entered.resolve();await resume.promise;if(failure==='rejected')throw new Error('fixture Mongo clear rejected');};
   const ending=handler.handleSpeechEnded(channel,`clear-${failure}`);const outcome=ending.then(()=>null,error=>error);await entered.promise;
@@ -667,7 +667,7 @@ for(const action of ['skip','clear','stream-end'] as const)test(`R8 ${action} cr
     if(action==='stream-end') {
       await clearActualStream();
       const {enqueueTtsSession}=await import('../utils/tts/tts_session.util.js');
-      await enqueueTtsSession(cache as any,channel,'after-capacity-boundary',Date.now(),JSON.stringify({channelID:channel,speechID:'after-capacity-boundary',provider:'piper',mode:'speak',language:'en',voice:'test',text:'new session'}));
+      await enqueueTtsSession(cache as any,channel,'after-capacity-boundary',Date.now(),JSON.stringify({channelID:channel,speechID:'after-capacity-boundary',provider:'kokoro',mode:'speak',language:'en',voice:'test',text:'new session'}));
     } else controlling=handler.control(channel,action);
     finishRequeue.resolve();await Promise.all([processing,controlling]);
     assert.equal(synthesized.length,0);assert.equal(usage,0);assert.equal(data.has(`twitch:${channel}:tts:queue:data:${speech}`),false);
@@ -783,7 +783,7 @@ for(const action of ['skip','clear','stream-end'] as const)test(`R9 ${action} st
     if(action==='stream-end') {
       await clearActualStream();
       const {enqueueTtsSession}=await import('../utils/tts/tts_session.util.js');
-      await enqueueTtsSession(cache as any,channel,next,Date.now(),JSON.stringify({channelID:channel,speechID:next,provider:'piper',mode:'speak',language:'en',voice:'test',text:'new session'}));
+      await enqueueTtsSession(cache as any,channel,next,Date.now(),JSON.stringify({channelID:channel,speechID:next,provider:'kokoro',mode:'speak',language:'en',voice:'test',text:'new session'}));
     } else controlling=handler.control(channel,action);
     assert.equal(synthesized.length,0);assert.equal(usage,0);
     finishRequeue.resolve();await Promise.all([processing,controlling]);
@@ -801,7 +801,7 @@ test('R10 held clear of first capacity waiter cannot starve a second ready chann
   await setup();const internals=handler as any,other='123460',entered=barrier(),resume=barrier();
   for(let i=0;i<128;i++)internals.headClaims.add(`fair-claim-${i}`);
   seed('fair-clear-A');queues.set(`twitch:${other}:tts:queue`,['fair-ready-B']);
-  data.set(`twitch:${other}:tts:queue:data:fair-ready-B`,JSON.stringify({channelID:other,speechID:'fair-ready-B',provider:'piper',mode:'speak',language:'en',voice:'test',text:'ready B'}));
+  data.set(`twitch:${other}:tts:queue:data:fair-ready-B`,JSON.stringify({channelID:other,speechID:'fair-ready-B',provider:'kokoro',mode:'speak',language:'en',voice:'test',text:'ready B'}));
   await handler.processNext(channel);await handler.processNext(other);assert.deepEqual([...internals.capacityWaiters],[channel,other]);
   beforeStudioControl=async(id,action)=>{if(id===channel&&action==='clear'){beforeStudioControl=undefined;entered.resolve();await resume.promise;}};
   const clearing=handler.control(channel,'clear');await entered.promise;
@@ -871,10 +871,10 @@ test('R11 every accepted channel survives finite waiter overflow without another
   const channels=Array.from({length:257},(_,i)=>String(700000+i));let reads=0;
   for(const id of channels)studioChannels.set(id,true);
   beforeProcessingRead=async()=>{reads++;if(reads===channels.length)admitted.resolve();if(reads===channels.length*2)followersAdmitted.resolve();await releaseAdmission.promise;};
-  const settings={queue:{maxItems:3},voices:{en:'test',kokoroDefault:'test'}} as any;
-  const requests=channels.map(channelID=>handler.queueRequest({channelID,provider:'piper',mode:'speak',language:'en',voice:'test',text:`accepted ${channelID}`} as any,settings));
+  const settings={queue:{maxItems:3},voices:{en:'test',gender:'male'}} as any;
+  const requests=channels.map(channelID=>handler.queueRequest({channelID,provider:'kokoro',mode:'speak',language:'en',voice:'test',text:`accepted ${channelID}`} as any,settings));
   await admitted.promise;
-  const followers=channels.map(channelID=>handler.queueRequest({channelID,provider:'piper',mode:'speak',language:'en',voice:'test',text:`follower ${channelID}`} as any,settings));
+  const followers=channels.map(channelID=>handler.queueRequest({channelID,provider:'kokoro',mode:'speak',language:'en',voice:'test',text:`follower ${channelID}`} as any,settings));
   await followersAdmitted.promise;beforeProcessingRead=undefined;releaseAdmission.resolve();
   const responses=await Promise.all([...requests,...followers]);const accepted=responses.map(response=>{assert.equal(response.status,200);assert.equal(response.error,false);return response.data!.speechID;});
   const completionErrors:unknown[]=[];

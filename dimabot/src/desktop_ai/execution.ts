@@ -25,7 +25,6 @@ import { getDragonflyClient } from '../utils/databases/dragonfly.database.js';
 import { getAiCredits, isAiCreditsExhausted, type AiCreditStatus } from '../utils/billing.js';
 import { resolveTtsForCreditStatus } from '../utils/tts/tts_credit_fallback.util.js';
 import { trackTtsUsage } from '../utils/tts_usage.js';
-import { piperTtsService } from '../server/services/tts/piper_tts.service.js';
 import { kokoroTtsService } from '../server/services/tts/kokoro_tts.service.js';
 import { fishTtsService } from '../server/services/tts/fish_tts.service.js';
 import { OAuthError } from '../server/oauth/catalog.js';
@@ -35,6 +34,9 @@ import { prepareSpeechActivity, startSpeechActivity, finishSpeechActivity, finis
 type ActivityHandle = NonNullable<Awaited<ReturnType<typeof prepareSpeechActivity>>>;
 const botActivities = new Map<string, ActivityHandle>();
 const speechControllers = new Map<string, AbortController>();
+/** AI Voices plus a Standard fallback stay inside the bot speech window. */
+const DESKTOP_SYNTHESIS_BUDGET_MS = 48_000;
+
 export function cancelPendingSpeech(id: string) { speechControllers.get(id)?.abort(); }
 export async function startBotSpeech(id: string) {
     const handle = botActivities.get(id);
@@ -99,11 +101,15 @@ export async function executeDesktopTurn(turn: DesktopTurn, signal: AbortSignal)
     if (persona && !turn.silent && await speechActive(turn._id)) {
         const ttsSettings = await getChannelTtsSettings(turn.channelId);
         const emotes = ttsSettings.filters.skipEmotes ? await getTtsEmoteNames(turn.channelId) : [];
-        const creditsCache = await getDragonflyClient('desktop-ai-pet-credits');
-        let creditStatus: AiCreditStatus = 'unavailable';
-        try { creditStatus = await isAiCreditsExhausted(turn.channelId, creditsCache) ? 'exhausted' :
-            (await getAiCredits({ plan_tier: streamer.plan_tier ?? 'free', polar_sh_customer_id: streamer.polar_sh_customer_id ?? '' },
-                turn.channelId, { requireVerified: true, signal })).status; } catch { /* Use the established Piper fallback. */ }
+        // The Standard voice speaks after credits run out; only AI Voices (Fish) need verified credits.
+        let creditStatus: AiCreditStatus = 'available';
+        if (persona.settings.tts.provider === 'fish') {
+            creditStatus = 'unavailable';
+            const creditsCache = await getDragonflyClient('desktop-ai-pet-credits');
+            try { creditStatus = await isAiCreditsExhausted(turn.channelId, creditsCache) ? 'exhausted' :
+                (await getAiCredits({ plan_tier: streamer.plan_tier ?? 'free', polar_sh_customer_id: streamer.polar_sh_customer_id ?? '' },
+                    turn.channelId, { requireVerified: true, signal })).status; } catch { /* An unverifiable balance speaks with the Standard voice. */ }
+        }
         const effective = resolveTtsForCreditStatus({ mode: 'speak' as const, text, ...persona.settings.tts }, creditStatus, streamer.plan_tier);
         const normalized = filterPetTalkText(effective.text, effective.provider, ttsSettings.filters, emotes);
         if (normalized.error) throw new OAuthError('no_speakable_text', 400);
@@ -150,31 +156,42 @@ export async function speakBot(turn: DesktopTurn, streamer: { user_id: string; n
     try {
         const settings = await getChannelTtsSettings(turn.channelId);
         if (!settings.enabled) throw new OAuthError('tts_disabled', 409);
-        const cache = await getDragonflyClient('desktop-ai-credits');
-        let creditStatus: AiCreditStatus = 'unavailable';
-        try { creditStatus = await isAiCreditsExhausted(turn.channelId, cache) ? 'exhausted' : (await getAiCredits({ plan_tier: streamer.plan_tier ?? 'free', polar_sh_customer_id: streamer.polar_sh_customer_id ?? '' }, turn.channelId, { requireVerified: true, signal })).status; } catch { /* normal TTS fallback */ }
         const provider = settings.provider;
+        // The Standard voice speaks after credits run out; only AI Voices (Fish) need verified credits.
+        let creditStatus: AiCreditStatus = 'available';
+        if (provider === 'fish') {
+            creditStatus = 'unavailable';
+            const cache = await getDragonflyClient('desktop-ai-credits');
+            try { creditStatus = await isAiCreditsExhausted(turn.channelId, cache) ? 'exhausted' : (await getAiCredits({ plan_tier: streamer.plan_tier ?? 'free', polar_sh_customer_id: streamer.polar_sh_customer_id ?? '' }, turn.channelId, { requireVerified: true, signal })).status; } catch { /* normal TTS fallback */ }
+        }
         const language = settings.defaultLanguage;
-        const voice = provider === 'fish' ? settings.voices.cloneDefault || 'gojo' : provider === 'kokoro' ? settings.voices.kokoroDefault || settings.voices[language] : settings.voices[language];
+        const voice = provider === 'fish' ? settings.voices.cloneDefault || 'gojo' : settings.voices[language];
         const request = resolveTtsForCreditStatus({ mode: 'speak' as const, text: turn.replyText!, provider, language, voice,
-            piperFallbackVoice: settings.voices[language], kokoroFallbackVoice: settings.voices.kokoroDefault }, creditStatus, streamer.plan_tier);
+            standardFallbackVoice: settings.voices[language] }, creditStatus, streamer.plan_tier);
         signal.throwIfAborted();
         if (!await speechActive(turn._id)) return;
         if (request.text !== turn.replyText) await updateTurn({ _id: turn._id, status: 'running' }, { $set: { replyText: request.text }, $inc: { revision: 1 } });
         if (!await claimSpeechPreparing(turn._id)) return;
         signal.throwIfAborted();
         directory = await mkdtemp(path.join(tmpdir(), 'dima-desktop-ai-'));
-        const audioPath = path.join(directory, request.provider === 'piper' ? 'speech.wav' : 'speech.mp3');
-        const service = { piper: piperTtsService, kokoro: kokoroTtsService, fish: fishTtsService }[request.provider];
+        const audioPath = path.join(directory, 'speech.mp3');
         const synthesis = await operation(turn._id, 'tts:synthesis', 'speech', async () => {
             if (!await speechStillPreparing(turn._id) || signal.aborted) return { prevented: true as const };
-            const result = await service.synthesize({ ...request, channelID: turn.channelId,
-                speechID: turn._id, outputPath: audioPath, privateOutput: true, singleAttempt: true, signal, maxAudioBytes: 8_000_000 });
+            const deadlineAt = Date.now() + DESKTOP_SYNTHESIS_BUDGET_MS;
+            const synthesisSignal = AbortSignal.any([signal, AbortSignal.timeout(DESKTOP_SYNTHESIS_BUDGET_MS)]);
+            const speak = () => (request.provider === 'fish' ? fishTtsService : kokoroTtsService).synthesize({ ...request, channelID: turn.channelId,
+                speechID: turn._id, outputPath: audioPath, privateOutput: true, singleAttempt: true, signal: synthesisSignal, deadlineAt, maxAudioBytes: 8_000_000 });
+            let result = await speak();
+            if ((result.error || result.outputPath !== audioPath || !result.mimeType) && request.provider === 'fish' && !synthesisSignal.aborted) {
+                // AI Voices failed: say it with the Standard voice instead (tags stripped), billed as Standard.
+                Object.assign(request, resolveTtsForCreditStatus(request, 'unavailable'));
+                if (request.text.trim()) result = await speak();
+            }
             if (!result.error && result.outputPath === audioPath && result.mimeType) {
                 // A known paid result is accounted before the provider receipt is
                 // completed, even if cancellation or lease loss raced the result.
                 await operation(turn._id, 'tts:billing', 'billing', () => trackTtsUsage({ channelID: turn.channelId, streamer, requireDurableUsage: true,
-                    provider: request.provider, text: request.text, characters: request.text.length, providerCost: result.providerCost,
+                    provider: request.provider, text: request.text, characters: request.provider === 'fish' ? request.text.length : Array.from(request.text).length, providerCost: result.providerCost,
                     usage: { entryId: `${turn._id}:tts`, requestId: `${turn._id}:tts`, source: 'oauth_desktop', resourceType: 'speech', resourceId: turn._id,
                         // The streamer asked from the desktop app; the stored account name is all the turn knows of them.
                         receipt: { actor: { id: streamer.user_id, login: streamer.name, name: streamer.name }, voice: request.voice } } }));

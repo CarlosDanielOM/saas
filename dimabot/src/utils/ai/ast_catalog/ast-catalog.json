@@ -1,6 +1,6 @@
 {
-  "version": "f5e4b014cd8b",
-  "generatedAt": "2026-11-17T20:12:44.401Z",
+  "version": "58646bc16e0c",
+  "generatedAt": "2026-11-24T18:17:06.471Z",
   "model": "lfm2.5-embedding-350m",
   "dim": 1024,
   "functionCount": 142,
@@ -1410,7 +1410,7 @@
     },
     {
       "name": "set.voice",
-      "description": "Changes the channel default Fish TTS voice to one of the four built-in voices or a saved favorite. Also selects Fish as the TTS provider. A voice outside this account is rejected.",
+      "description": "Changes the channel default AI voice to one of the four built-in voices or a saved favorite. Also selects AI Voices as the TTS tier. A voice outside this account is rejected.",
       "syntax": "set.voice voice_name",
       "category": "tts",
       "examples": [
@@ -1423,10 +1423,11 @@
       "keywords": [
         "voice",
         "tts voice",
-        "fish audio",
+        "ai voice",
         "change voice",
         "cambiar voz",
-        "voz favorita"
+        "voz favorita",
+        "voz ia"
       ],
       "destructive": false,
       "surfaces": [
@@ -2613,40 +2614,14 @@
       ]
     },
     {
-      "name": "tts.kokoro",
-      "description": "Speaks text with a Kokoro preset voice using DeepInfra only. Costs one credit per 15 characters, rounded up; falls back to Piper when credits are exhausted or synthesis fails.",
-      "syntax": "tts.kokoro voice_name text",
-      "category": "tts",
-      "examples": [
-        "tts.kokoro af_heart Hello chat!",
-        "tts.kokoro ef_dora Hola chat!"
-      ],
-      "aliases": [],
-      "minUserLevel": 1,
-      "keywords": [
-        "kokoro",
-        "preset voice",
-        "deepinfra",
-        "tts",
-        "voz"
-      ],
-      "destructive": false,
-      "surfaces": [
-        "action",
-        "authoring"
-      ]
-    },
-    {
       "name": "tts",
-      "description": "Speaks a message out loud using the channel default TTS voice.",
+      "description": "Speaks a message out loud with the channel's default voice tier (Standard or AI Voices, set on the Text to Speech page).",
       "syntax": "tts message",
       "category": "tts",
       "examples": [
         "tts Hello chat!"
       ],
-      "aliases": [
-        "tts.ai"
-      ],
+      "aliases": [],
       "minUserLevel": 1,
       "keywords": [
         "tts",
@@ -2663,24 +2638,54 @@
       ]
     },
     {
-      "name": "tts.speak",
-      "description": "Speaks a message using Piper (1 credit per 50 characters, rounded up), including after credit exhaustion.",
-      "syntax": "tts.speak message",
+      "name": "tts.standard",
+      "description": "Speaks a message with the Standard voice: the channel's female or male voice for the message language. Put a Standard voice id first (af_heart, am_michael, ef_dora, em_alex, …) to use that voice. 1 credit per 15 characters, rounded up; keeps speaking when credits run out.",
+      "syntax": "tts.standard [voice_id] message",
       "category": "tts",
       "examples": [
-        "tts Hello chat!"
+        "tts.standard Hello chat!",
+        "tts.standard ef_dora ¡Hola chat!"
       ],
-      "aliases": [
-        "tts.piper"
-      ],
+      "aliases": [],
       "minUserLevel": 1,
       "keywords": [
         "tts",
-        "speak",
-        "text to speech",
-        "hablar",
-        "voz",
-        "di esto"
+        "standard",
+        "standard voice",
+        "female voice",
+        "male voice",
+        "voz estándar",
+        "voz femenina",
+        "voz masculina",
+        "hablar"
+      ],
+      "destructive": false,
+      "surfaces": [
+        "action",
+        "authoring"
+      ],
+      "legacyAliases": [
+        "tts.speak",
+        "tts.piper",
+        "tts.kokoro"
+      ]
+    },
+    {
+      "name": "tts.quality",
+      "description": "Quality voices are coming soon. Until they launch this queues nothing, spends no credits and replies that Quality is coming soon.",
+      "syntax": "tts.quality message",
+      "category": "tts",
+      "examples": [
+        "tts.quality Hello chat!"
+      ],
+      "aliases": [],
+      "minUserLevel": 1,
+      "keywords": [
+        "tts",
+        "quality",
+        "calidad",
+        "coming soon",
+        "próximamente"
       ],
       "destructive": false,
       "surfaces": [
@@ -2689,23 +2694,23 @@
       ]
     },
     {
-      "name": "tts.clone",
-      "description": "Speaks a message with a named Fish Audio cloned voice. First argument is the voice name or voice ID, the rest is the message.",
-      "syntax": "tts.clone voice_name message",
+      "name": "tts.ai",
+      "description": "Speaks a message with AI Voices (cloned voices) using the channel's default AI voice. Start with voice:<name> (a built-in voice such as gojo, a saved favorite nickname, or a voice ID) to pick another. 1.5 credits per character; uses the Standard voice when credits run out or the AI voice fails.",
+      "syntax": "tts.ai [voice:name] message",
       "category": "tts",
       "examples": [
-        "tts.clone gojo Hello chat!",
-        "tts.clone rias_gremory Welcome!"
+        "tts.ai Hello chat!",
+        "tts.ai voice:gojo Welcome!"
       ],
-      "aliases": [
-        "tts.fish"
-      ],
+      "aliases": [],
       "minUserLevel": 1,
       "keywords": [
+        "tts",
+        "ai voices",
+        "ai voice",
         "clone voice",
-        "fish audio",
+        "voces ia",
         "voz clonada",
-        "hablar con voz",
         "gojo",
         "rias_gremory",
         "carlos_bodoque",
@@ -2715,6 +2720,10 @@
       "surfaces": [
         "action",
         "authoring"
+      ],
+      "legacyAliases": [
+        "tts.clone",
+        "tts.fish"
       ]
     },
     {

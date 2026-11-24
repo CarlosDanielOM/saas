@@ -6,7 +6,7 @@ import { FishAudioClient, type Backends } from 'fish-audio';
 import { OPENROUTER_APP_HEADERS } from '../../../utils/ai/openrouter/app_attribution.util.js';
 import { reinforceFishTtsTags } from '../../../utils/tts/expressive_tts_tags.util.js';
 import { readAudioStream } from '../../../utils/tts/tts_deadline.util.js';
-import { PIPER_PUBLIC_SPEECH_DIR, buildPublicPath } from './piper_tts.service.js';
+import { buildPublicPath, ensureSpeechOutputDir } from './speech_output.js';
 import type { TtsProvider, TtsProviderCost, TtsSynthesisRequest, TtsSynthesisResult } from './tts_provider.interface.js';
 
 export const FISH_VOICES: Record<string, string> = {
@@ -26,12 +26,6 @@ const FISH_TTS_BACKENDS = [
     's2.1-pro',
 ] as const;
 const FISH_ATTEMPT_TIMEOUT_MS = 20_000;
-
-async function ensureSpeechOutputDir(channelID: string): Promise<string> {
-    const outputDir = path.join(PIPER_PUBLIC_SPEECH_DIR, channelID);
-    await fs.mkdir(outputDir, { recursive: true });
-    return outputDir;
-}
 
 function backendText(text: string, backend: string): string {
     return backend.startsWith('s2.1-') ? reinforceFishTtsTags(text) : text;

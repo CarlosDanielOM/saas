@@ -1,3 +1,4 @@
+import { FEATURED_VOICES, isStandardGender, resolveKokoroVoice, resolveStandardVoice, type StandardLanguage } from "../../utils/tts/kokoro_voices.util.js";
 import { AdminSchema } from "../../schemas/admin.schema.js";
 import { hasGlobalChannelOwnerAccess } from "../../middleware/admin.middleware.js";
 
@@ -141,13 +142,25 @@ export function selectRedeemCandidate<
 export const DIMAFX_TTS_FIXED_TEXT_MAX = 500;
 export const DIMAFX_TTS_VIEWER_TEXT_MAX = 280;
 
-// Piper voice IDs look like "en_US-ryan-medium". The pattern doubles as a
-// safety guard: the voice is passed to the Piper CLI/HTTP API, so reject
-// anything that could be parsed as a flag or path.
-const PIPER_VOICE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}$/;
+/** Former Piper voices an item may still store; they are read as the Standard voice that replaced them. */
+const LEGACY_PIPER_VOICES = new Set(["en_us-ryan-medium", "es_mx-ald-medium"]);
 
+/**
+ * An item's voice: '' (the channel's Standard voice), 'female' / 'male' (that featured Standard voice in
+ * the item language, so a language change follows), a Standard voice id, or a former Piper voice.
+ */
 export function isValidDimafxTtsVoice(value: unknown): value is string {
-  return typeof value === "string" && PIPER_VOICE_PATTERN.test(value.trim());
+  if (typeof value !== "string") return false;
+  const voice = value.trim().toLowerCase();
+  return isStandardGender(voice) || !!resolveKokoroVoice(voice) || LEGACY_PIPER_VOICES.has(voice);
+}
+
+/** The Standard voice an item speaks with, or null for the channel's own voice. */
+export function resolveDimafxVoice(value: unknown, language: StandardLanguage): string | null {
+  const voice = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (!voice) return null;
+  if (isStandardGender(voice)) return FEATURED_VOICES[language][voice];
+  return resolveStandardVoice(voice, language);
 }
 
 /**
@@ -178,7 +191,7 @@ export function normalizeDimafxTtsConfig(
     throw new Error(`TTS text must be ${DIMAFX_TTS_FIXED_TEXT_MAX} characters or fewer`);
   }
 
-  const voice = typeof input.voice === "string" ? input.voice.trim() : "";
+  const voice = typeof input.voice === "string" ? input.voice.trim().toLowerCase() : "";
   if (voice && !isValidDimafxTtsVoice(voice)) {
     throw new Error("Invalid TTS voice");
   }

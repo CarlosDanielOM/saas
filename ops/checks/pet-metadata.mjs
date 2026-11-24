@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 assert.equal(process.env.SAAS_TARGET, 'api');
 assert.equal(process.env.MONGO_URI, 'mongodb://mongo:27017/saas_ops_oauth_beta_test');
-assert.equal(process.env.PIPER_HTTP_URL, 'http://pet-piper.test');
+assert.equal(process.env.KOKORO_TTS_URL, 'http://pet-kokoro.test');
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const sourcePath = '/app/src/utils/ai/ast_catalog/ast-catalog.json';
 const compiledPath = '/app/dist/utils/ai/ast_catalog/ast-catalog.json';

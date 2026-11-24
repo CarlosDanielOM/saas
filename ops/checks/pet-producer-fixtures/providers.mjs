@@ -20,7 +20,7 @@ globalThis.fetch = async (input, options) => {
     await redis.rPush('keywords:test:messages', JSON.stringify(body));
     return Response.json({ data: [{ is_sent: true, message_id: 'pet-producer-chat-reply' }] });
   }
-  if (url.hostname === 'pet-piper.test' || url.hostname === 'openrouter.ai' || url.hostname === 'api.polar.sh') {
+  if (url.hostname === 'pet-kokoro.test' || url.hostname === 'openrouter.ai' || url.hostname === 'api.polar.sh') {
     await (await cache()).rPush('pet:producer:outbound', JSON.stringify({
       host: url.hostname, path: url.pathname, role: process.env.PET_PRODUCER_ROLE || 'producer', pid: process.pid
     }));

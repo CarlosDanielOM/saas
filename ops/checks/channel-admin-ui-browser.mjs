@@ -15,8 +15,8 @@ const app = {
   administrating: [{ channelID, channelName: streamer }]
 };
 const speech = {
-  channelID, channel: streamer, enabled: true, provider: 'piper', defaultLanguage: 'en',
-  voices: { en: 'en_US-ryan-medium', es: 'es_MX-ald-medium', cloneDefault: 'gojo' },
+  channelID, channel: streamer, enabled: true, provider: 'kokoro', defaultLanguage: 'en',
+  voices: { en: 'am_michael', es: 'em_alex', gender: 'male', override: null, cloneDefault: 'gojo' },
   filters: { skipEmotes: true, stripLinks: true, normalizeWhitespace: true, maxLength: 280, expressiveTags: {} },
   queue: { maxItems: 5 }
 };

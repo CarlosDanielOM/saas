@@ -404,7 +404,7 @@ try {
   const details = await page.locator('[data-feed-row]').evaluateAll((els) => els.map((el) => el.querySelector('.feed-row__detail')?.textContent?.trim() ?? null));
   assert.equal(details[1], 'The bot replied how to use it');
   assert.equal(details[3], 'Speech overlay is not connected. Open the speech URL first and try again. · from a command');
-  assert.equal(details[4], 'fish · rias · 42 characters · moved to another speech page (couldn\'t start the sound)');
+  assert.equal(details[4], 'AI voice · rias · 42 characters · moved to another speech page (couldn\'t start the sound)');
   const open = async (index) => {
     await rows.nth(index).locator('summary').click();
     const body = rows.nth(index).locator('[data-feed-body]');

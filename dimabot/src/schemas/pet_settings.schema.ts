@@ -9,7 +9,8 @@ export interface PetSettings {
     ttsAudio: 'pet' | 'overlay';
     enabled: boolean;
     name: string;
-    tts: { enabled: boolean; provider: 'piper' | 'kokoro' | 'fish'; language: 'en' | 'es'; voice: string };
+    /** `kokoro` = the Standard voice, `fish` = AI Voices. Stored `piper` (before 2026-11-24) is read as `kokoro`. */
+    tts: { enabled: boolean; provider: 'kokoro' | 'fish'; language: 'en' | 'es'; voice: string };
     personality: { source: 'custom' | 'profile'; profileId: string; prompt: string };
     rules: string[];
     behavior: { respondToChat: boolean; respondToEvents: boolean; cooldownSeconds: number; maxReplyLength: number; queueSize: number; askLane: 'independent' | 'tts' };
@@ -32,7 +33,8 @@ const settingsSchema = new Schema<PetSettings>({
     name: { type: String, required: true, maxlength: 40 },
     tts: {
         enabled: { type: Boolean, required: true },
-        provider: { type: String, enum: ['piper', 'kokoro', 'fish'], required: true },
+        // 'piper' only so older documents stay valid; it is read (and saved again) as 'kokoro'.
+        provider: { type: String, enum: ['kokoro', 'fish', 'piper'], required: true },
         language: { type: String, enum: ['en', 'es'], required: true },
         voice: { type: String, required: true, maxlength: 100 }
     },

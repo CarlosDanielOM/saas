@@ -13,11 +13,11 @@ const seed = () => ({ schemaVersion: 3, revision: 0, updatedAt: null,
   settings: { enabled: false, name: 'Dima', sources: { independent: true, readTts: false }, ttsAudio: 'pet',
     appearance: { kind: 'png', idleAssetId: 'a'.repeat(24), talkingAssetId: null },
     playback: { target: 'browser', desktopSessionId: null, vtsSessionId: null },
-    tts: { enabled: true, provider: 'piper', language: 'es', voice: 'es_MX-ald-medium' },
+    tts: { enabled: true, provider: 'kokoro', language: 'es', voice: 'em_alex' },
     personality: { source: 'custom', profileId: '', prompt: 'A friendly virtual companion.' }, rules: [],
     behavior: { respondToChat: true, respondToEvents: true, cooldownSeconds: 15, maxReplyLength: 280, queueSize: 5, askLane: 'independent' } },
   profiles: [{ id: 'p1', name: 'Co-host' }],
-  voices: [{ provider: 'piper', id: 'es_MX-ald-medium', name: 'Ald', language: 'es' }, { provider: 'kokoro', id: 'ef_dora', name: 'Dora', language: 'es' },
+  voices: [{ provider: 'kokoro', id: 'em_alex', name: 'Alex', language: 'es', gender: 'male', featured: true }, { provider: 'kokoro', id: 'ef_dora', name: 'Dora', language: 'es', gender: 'female', featured: true }, { provider: 'kokoro', id: 'em_santa', name: 'Santa', language: 'es', gender: 'male', featured: false },
     { provider: 'fish', id: '7b5626abdaa044babfc3829ec15acf31', name: 'Gojo', language: 'any' }],
   runtime: { enabled: false, issues: [], playbackAvailable: false } });
 const errors = [];
@@ -88,7 +88,7 @@ try {
     assert.equal(await steps.count(), 4);
     assert.deepEqual(await page.locator('.pet-step--done .pet-step__label').evaluateAll(e => e.map(x => x.firstChild.textContent.trim())),
       ['Add the browser source to OBS', 'Choose what it says']);
-    assert.match(await page.locator('.lf-head__chips').innerText(), /Player not open[\s\S]*Image pet[\s\S]*Piper · Ald/);
+    assert.match(await page.locator('.lf-head__chips').innerText(), /Player not open[\s\S]*Image pet[\s\S]*Standard · Alex/);
     // "Turn on" from the checklist flips the header switch and blocks saving on the missing image, with a jump chip.
     await page.locator('.pet-step', { hasText: 'Turn it on' }).getByRole('button', { name: 'Turn on' }).click();
     await until(() => page.getByRole('switch', { name: 'Enable pet responses' }).isChecked(), 'header switch follows checklist');
@@ -111,15 +111,20 @@ try {
     await page.getByRole('switch', { name: 'Speak on its own' }).uncheck();
     await page.getByRole('heading', { name: 'Its own voice and personality are off' }).waitFor();
     assert.equal(await page.locator('#pet-voice, #pet-personality, #pet-behavior').count(), 0);
-    assert.equal(await page.locator('.lf-head__chips').getByText(/Piper/).count(), 0);
+    assert.equal(await page.locator('.lf-head__chips').getByText(/Standard/).count(), 0);
     await page.getByText('Turn on “Speak on its own” for these to work.').waitFor();
     await page.locator('.pet-off').getByRole('button', { name: 'Turn on' }).click();
     await page.locator('#pet-voice').waitFor();
     await page.locator('select[formcontrolname=voice]').waitFor();
     // Provider cards show honest cost tags; Kokoro adds the credits note.
-    assert.match(await page.locator('.pet-providers').innerText(), /Piper[\s\S]*Free[\s\S]*Kokoro[\s\S]*Uses credits[\s\S]*Fish Audio[\s\S]*Uses credits/);
-    await page.getByRole('radio', { name: /Kokoro/ }).check();
-    await page.locator('.lf-note--gold').getByText(/Uses your credits each time/).waitFor();
+    assert.match(await page.locator('.pet-providers').innerText(), /Standard[\s\S]*1 credit \/ 15 characters[\s\S]*Quality[\s\S]*Coming soon[\s\S]*AI Voices[\s\S]*Uses credits/);
+    assert.doesNotMatch(await page.locator('app-pet-page').innerText(), /Piper|Kokoro|Fish Audio/);
+    // Female / Male for the reply language; another Standard voice in the tucked-away list; a language switch keeps the gender.
+    assert.equal(await page.locator('input[name="pet-gender"][value="male"]').isChecked(), true);
+    await page.locator('.pet-seg-field .lf-seg__opt', { hasText: 'Female' }).click();
+    await page.waitForFunction(() => document.querySelector('input[name="pet-gender"][value="female"]')?.checked);
+    await page.getByRole('radio', { name: /AI Voices/ }).check();
+    await page.locator('.lf-note--gold').getByText(/AI Voices use your credits each time/).waitFor();
     // Copy buttons for the pet functions.
     await page.getByRole('button', { name: 'Copy $(pet.talk Hello chat!)' }).click();
     await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === '$(pet.talk Hello chat!)', 'function copied');

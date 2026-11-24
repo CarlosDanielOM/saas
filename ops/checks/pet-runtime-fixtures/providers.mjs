@@ -5,6 +5,11 @@ const { createClient } = createRequire('/app/package.json')('redis');
 let client;
 async function redis() { if (!client) { client = createClient({ url: 'redis://redis:6379' }); await client.connect(); } return client; }
 const inherited = globalThis.fetch;
+// Our Kokoro server answers with real MP3 (500 ms); the long/oversize modes below keep their raw bytes.
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+const mp3Path = '/tmp/saas-fixtures/pet-standard.mp3';
+if (!fs.existsSync(mp3Path)) execFileSync('ffmpeg', ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.5', '-codec:a', 'libmp3lame', '-y', mp3Path, '-loglevel', 'error']);
 function wav() {
   const buffer = Buffer.alloc(44 + 16000); // 500ms, mono PCM16 16kHz.
   buffer.write('RIFF'); buffer.writeUInt32LE(buffer.length - 8, 4); buffer.write('WAVEfmt ', 8);
@@ -41,11 +46,12 @@ globalThis.fetch = async (input, options) => {
     for (const event of events) await cache.rPush('pet:test:billing-events', JSON.stringify(event));
     return Response.json({ inserted: events.length, duplicates: 0 });
   }
-  if (url.hostname !== 'pet-piper.test' && url.hostname !== 'openrouter.ai') return inherited(input, options);
+  if (url.hostname !== 'pet-kokoro.test' && url.hostname !== 'openrouter.ai') return inherited(input, options);
   const cache = await redis();
   const body = JSON.parse(options.body);
   const kind = url.pathname.includes('chat/completions') ? 'llm' : 'tts';
-  await cache.rPush('pet:test:provider-calls', JSON.stringify({ kind, body }));
+  // Our Kokoro server takes `input`; the checks read the spoken text as `body.text` (the old Piper field).
+  await cache.rPush('pet:test:provider-calls', JSON.stringify({ kind, body: kind === 'tts' && typeof body.input === 'string' ? { ...body, text: body.input } : body }));
   const mode = await cache.get('pet:test:provider-mode');
   options.signal?.throwIfAborted();
   if (mode === 'hold') await new Promise((resolve, reject) => {
@@ -61,7 +67,7 @@ globalThis.fetch = async (input, options) => {
   if (kind === 'llm') return Response.json({ choices: [{ message: { role: 'assistant', content: 'Kappa [happy] example.com $(counter must-not-evaluate)',
     ...(body.tools?.length ? {} : { tool_calls: [{ function: { name: 'ast_parser', arguments: '{"command":"must-not-run"}' } }] }) } }],
     usage: { total_tokens: 20, prompt_tokens: 10, completion_tokens: 10, cost_details: { upstream_inference_prompt_cost: 0.00001, upstream_inference_completions_cost: 0.00001 } } });
-  if (mode === 'oversize') return new Response(Buffer.alloc(8_000_001), { headers: { 'Content-Type': 'audio/wav' } });
+  if (mode === 'oversize') return new Response(Buffer.alloc(8_000_001), { headers: { 'Content-Type': 'audio/mpeg' } });
   if (url.hostname === 'openrouter.ai') return new Response('mock paid provider failure', { status: 503 });
-  return new Response(wav(), { headers: { 'Content-Type': 'audio/wav' } });
+  return new Response(fs.readFileSync(mp3Path), { headers: { 'Content-Type': 'audio/mpeg' } });
 };

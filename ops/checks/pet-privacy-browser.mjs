@@ -65,10 +65,10 @@ async function open(path, { referrer, owner = false, tokenMode = 'readable' } = 
       else if (url.pathname.endsWith('/overlay-token')) data = { token: tokenMode === 'readable' ? capability : null, exists: true, version: 'a'.repeat(64) };
       else if (url.pathname === `/pets/${user.id}/settings`) data = { schemaVersion: 2, revision: 0, updatedAt: null,
         settings: { enabled: false, name: 'Dima', appearance: { kind: 'png', idleAssetId: null, talkingAssetId: null },
-          playback: { target: 'browser', desktopSessionId: null, vtsSessionId: null }, tts: { enabled: true, provider: 'piper', language: 'es', voice: 'es_MX-ald-medium' },
+          playback: { target: 'browser', desktopSessionId: null, vtsSessionId: null }, tts: { enabled: true, provider: 'kokoro', language: 'es', voice: 'em_alex' },
           personality: { source: 'custom', profileId: '', prompt: 'Friendly companion.' }, rules: [],
           behavior: { respondToChat: true, respondToEvents: true, cooldownSeconds: 15, maxReplyLength: 280 } }, profiles: [],
-        voices: [{ provider: 'piper', id: 'es_MX-ald-medium', name: 'Ald', language: 'es' }], runtime: { enabled: false, issues: [], playbackAvailable: true } };
+        voices: [{ provider: 'kokoro', id: 'em_alex', name: 'Alex', language: 'es', gender: 'male', featured: true }, { provider: 'kokoro', id: 'ef_dora', name: 'Dora', language: 'es', gender: 'female', featured: true }], runtime: { enabled: false, issues: [], playbackAvailable: true } };
       return route.fulfill({ json: { error: false, data } });
     }
     // Everything else, including analytics script/config/ingestion hosts, is

@@ -331,6 +331,11 @@ export interface FunctionMetadata {
     aliases?: string[];
     /** When set, this name is an alias of the given canonical function name */
     aliasOf?: string;
+    /**
+     * With `aliasOf`: an older name kept only so stored commands keep working. It resolves by name but is
+     * left out of catalog search, authoring docs and the command block editor's palette.
+     */
+    legacy?: boolean;
     /** When set, this name is deprecated; value names the recommended replacement */
     deprecated?: string;
     /** True for destructive actions (ban, unmod, clear.chat, ...) that deserve double-checking */

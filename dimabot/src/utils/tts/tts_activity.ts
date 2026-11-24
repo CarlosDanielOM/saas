@@ -111,6 +111,9 @@ export interface TtsPlaybackEnd {
     actor?: { id?: string | null; login?: string | null; name?: string | null } | null;
     provider?: string | null;
     voice?: string | null;
+    /** Standard voice only: `self-hosted` or `openrouter` (the fallback), and why our own server did not speak it. */
+    backend?: string | null;
+    fallbackReason?: string | null;
     source?: string | null;
     chars?: number | null;
     /** Some page reported playing it (or a position past the start). */
@@ -142,6 +145,8 @@ export function ttsPlaybackActivity(end: TtsPlaybackEnd) {
         data: {
             provider: end.provider || undefined,
             voice: end.voice || undefined,
+            backend: end.backend || undefined,
+            fallbackReason: end.fallbackReason || undefined,
             source: end.source || undefined,
             chars: typeof end.chars === 'number' ? end.chars : undefined,
             heard: end.heard,

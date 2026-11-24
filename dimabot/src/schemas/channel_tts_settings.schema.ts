@@ -1,11 +1,19 @@
 import { Schema, model, type HydratedDocument, type Model, Types } from 'mongoose';
-import UsersSchema from './users.schema.js';
-import { DEFAULT_KOKORO_VOICES, resolveKokoroVoice } from '../utils/tts/kokoro_voices.util.js';
+import {
+    DEFAULT_STANDARD_GENDER,
+    featuredVoiceChoice,
+    isStandardGender,
+    normalizeTtsProvider,
+    resolveKokoroVoice,
+    standardVoiceFor,
+    type StandardGender
+} from '../utils/tts/kokoro_voices.util.js';
 import { EXPRESSIVE_TTS_TAGS, normalizeExpressiveTtsTags, type ExpressiveTtsTagSettings } from '../utils/tts/expressive_tts_tags.util.js';
 
 export type TtsLanguage = 'en' | 'es';
 export type TtsMode = 'speak' | 'ai' | 'clone';
-export type TtsProvider = 'piper' | 'fish' | 'kokoro';
+/** `kokoro` is the standard voice (our own Kokoro server, OpenRouter as fallback); `fish` the paid cloned voices. */
+export type TtsProvider = 'fish' | 'kokoro';
 
 export interface ChannelTtsSettingsData {
     channelID: string;
@@ -14,9 +22,16 @@ export interface ChannelTtsSettingsData {
     provider: TtsProvider;
     defaultLanguage: TtsLanguage;
     voices: {
+        /** Standard voice for English messages; always derived from `gender` + `override`. */
         en: string;
+        /** Standard voice for Spanish messages; always derived from `gender` + `override`. */
         es: string;
+        /** The streamer's Female / Male choice for the standard voice (both languages). */
+        gender: StandardGender;
+        /** "Other voice": a Kokoro id that replaces the Female / Male pick (see `standardVoiceFor`); null = none. */
+        override: string | null;
         cloneDefault?: string;
+        /** Retired 2026-11-24: kept in stored documents for rollback, never read for speech. */
         kokoroDefault?: string;
     };
     filters: {
@@ -47,13 +62,14 @@ export type ChannelTtsSettingsDocument = HydratedDocument<IChannelTtsSettings>;
 
 export const DEFAULT_TTS_SETTINGS: Omit<ChannelTtsSettingsData, 'channelID' | 'channel'> = {
     enabled: true,
-    provider: 'piper',
+    provider: 'kokoro',
     defaultLanguage: 'es',
     voices: {
-        en: 'en_US-ryan-medium',
-        es: 'es_MX-ald-medium',
-        cloneDefault: 'gojo',
-        kokoroDefault: DEFAULT_KOKORO_VOICES.es
+        en: standardVoiceFor('en', DEFAULT_STANDARD_GENDER),
+        es: standardVoiceFor('es', DEFAULT_STANDARD_GENDER),
+        gender: DEFAULT_STANDARD_GENDER,
+        override: null,
+        cloneDefault: 'gojo'
     },
     filters: {
         skipEmotes: true,
@@ -72,15 +88,25 @@ export const DEFAULT_TTS_SETTINGS: Omit<ChannelTtsSettingsData, 'channelID' | 'c
 };
 
 function sanitizeProvider(value: unknown, fallback: TtsProvider): TtsProvider {
-    if (value === 'fish' || value === 'kokoro') {
-        return value;
-    }
+    // Piper and its old aliases (xai, openrouter) are read as the standard voice.
+    return normalizeTtsProvider(value) ?? fallback;
+}
 
-    if (value === 'piper' || value === 'xai' || value === 'openrouter') {
-        return 'piper';
+/**
+ * The Female / Male choice and "other voice" of a settings document or body. A document saved before
+ * 2026-11-24 has no `voices.gender`: it gets exactly what the migration (`migrate_standard_tts.script.ts`)
+ * stores. A Kokoro channel keeps its Kokoro voice (a featured one as its gender, any other as the
+ * override on male); everyone else (Piper Ryan/Ald, Fish whose fallback was Piper) becomes male.
+ */
+export function standardVoiceChoice(input: Partial<ChannelTtsSettingsData> | null | undefined): { gender: StandardGender; override: string | null } {
+    const voices = input?.voices as Partial<ChannelTtsSettingsData['voices']> | undefined;
+    if (voices && isStandardGender(voices.gender)) {
+        return { gender: voices.gender, override: resolveKokoroVoice(voices.override) };
     }
-
-    return fallback;
+    const legacy = input?.provider === 'kokoro' ? resolveKokoroVoice(voices?.kokoroDefault) : null;
+    if (!legacy) return { gender: DEFAULT_STANDARD_GENDER, override: null };
+    const featured = featuredVoiceChoice(legacy);
+    return featured ? { gender: featured.gender, override: null } : { gender: DEFAULT_STANDARD_GENDER, override: legacy };
 }
 
 function sanitizeMaxLength(value: unknown, fallback: number): number {
@@ -122,20 +148,26 @@ export function normalizeChannelTtsSettings(
 ): ChannelTtsSettingsData {
     const defaults = createDefaultChannelTtsSettings(channelID, channel);
     const provider = sanitizeProvider(input?.provider, defaults.provider);
+    const { gender, override } = standardVoiceChoice(input);
+    const defaultLanguage: TtsLanguage = input?.defaultLanguage === 'en' ? 'en' : defaults.defaultLanguage;
+    const storedKokoroDefault = input?.voices?.kokoroDefault;
 
     return {
         channelID,
         channel: String(input?.channel || channel || defaults.channel).trim(),
         enabled: input?.enabled ?? defaults.enabled,
         provider,
-        defaultLanguage: input?.defaultLanguage === 'en' ? 'en' : defaults.defaultLanguage,
+        defaultLanguage,
         voices: {
-            en: String(input?.voices?.en || defaults.voices.en).trim() || defaults.voices.en,
-            es: String(input?.voices?.es || defaults.voices.es).trim() || defaults.voices.es,
+            en: standardVoiceFor('en', gender, override, defaultLanguage),
+            es: standardVoiceFor('es', gender, override, defaultLanguage),
+            gender,
+            override,
             cloneDefault: typeof input?.voices?.cloneDefault === 'string' && input.voices.cloneDefault.trim() !== ''
                 ? input.voices.cloneDefault.trim()
                 : defaults.voices.cloneDefault ?? 'gojo',
-            kokoroDefault: resolveKokoroVoice(input?.voices?.kokoroDefault) ?? DEFAULT_KOKORO_VOICES.es
+            // Not read any more; passed through so saving a document never drops it (rollback copy).
+            ...(typeof storedKokoroDefault === 'string' ? { kokoroDefault: storedKokoroDefault } : {})
         },
         filters: {
             skipEmotes: input?.filters?.skipEmotes ?? defaults.filters.skipEmotes,
@@ -158,13 +190,17 @@ const channelTtsSettingsSchema = new Schema<IChannelTtsSettings>({
     channelID: { type: String, required: true, unique: true },
     channel: { type: String, default: '' },
     enabled: { type: Boolean, default: DEFAULT_TTS_SETTINGS.enabled },
-    provider: { type: String, enum: ['piper', 'fish', 'kokoro'], default: DEFAULT_TTS_SETTINGS.provider },
+    // 'piper' only so documents stored before 2026-11-24 stay valid; it is read (and saved again) as 'kokoro'.
+    provider: { type: String, enum: ['fish', 'kokoro', 'piper'], default: DEFAULT_TTS_SETTINGS.provider },
     defaultLanguage: { type: String, enum: ['en', 'es'], default: DEFAULT_TTS_SETTINGS.defaultLanguage },
     voices: {
         en: { type: String, default: DEFAULT_TTS_SETTINGS.voices.en },
         es: { type: String, default: DEFAULT_TTS_SETTINGS.voices.es },
+        gender: { type: String, enum: ['female', 'male'] },
+        override: { type: String, default: null },
         cloneDefault: { type: String, default: 'gojo' },
-        kokoroDefault: { type: String, default: DEFAULT_KOKORO_VOICES.es }
+        // Retired: no default, so new documents never get one; stored values stay for rollback.
+        kokoroDefault: { type: String }
     },
     filters: {
         skipEmotes: { type: Boolean, default: DEFAULT_TTS_SETTINGS.filters.skipEmotes },
@@ -188,12 +224,8 @@ export const ChannelTtsSettingsSchema = model<IChannelTtsSettings>('channel_tts_
 
 export async function getChannelTtsSettings(channelID: string, channel: string = ''): Promise<ChannelTtsSettingsData> {
     const doc = await ChannelTtsSettingsSchema.findOne({ channelID }).lean<ChannelTtsSettingsData | null>();
-    if (doc) return normalizeChannelTtsSettings(doc, channelID, channel);
-    // Only new registrations carry this marker. Existing accounts without a
-    // settings document retain Piper; saved settings always take precedence.
-    const user = await UsersSchema.findOne({ accounts: { $elemMatch: { type: 'twitch', id: channelID } } })
-        .select('tts_default_provider').lean();
-    return normalizeChannelTtsSettings({ provider: user?.tts_default_provider === 'kokoro' ? 'kokoro' : 'piper' }, channelID, channel);
+    // Without a settings document every channel gets the standard voice (Kokoro, default gender).
+    return normalizeChannelTtsSettings(doc, channelID, channel);
 }
 
 export async function upsertChannelTtsSettings(
@@ -205,6 +237,11 @@ export async function upsertChannelTtsSettings(
     const existingDoc = await ChannelTtsSettingsSchema.findOne({ channelID }).exec();
 
     if (existingDoc) {
+        // The retired kokoroDefault stays in the document (rollback copy) even when the body no longer sends it.
+        const stored = (existingDoc as { voices?: { kokoroDefault?: unknown } }).voices?.kokoroDefault;
+        if (normalized.voices.kokoroDefault === undefined && typeof stored === 'string') {
+            normalized.voices.kokoroDefault = stored;
+        }
         existingDoc.set(normalized);
         await existingDoc.save();
     } else {
@@ -217,6 +254,16 @@ export async function upsertChannelTtsSettings(
 
 /** Change only the Fish default so concurrent edits to other TTS settings survive. */
 export async function setChannelFishVoice(channelID: string, voice: string, channel: string = ''): Promise<void> {
+    // A document from before 2026-11-24 keeps the Standard voice its old fields gave it once the tier changes.
+    const stored = await ChannelTtsSettingsSchema.findOne({ channelID }).lean<Partial<ChannelTtsSettingsData> | null>();
+    if (stored && !isStandardGender(stored.voices?.gender)) {
+        const { gender, override } = standardVoiceChoice(stored);
+        const kept = await ChannelTtsSettingsSchema.updateOne(
+            { channelID, 'voices.gender': { $exists: false }, provider: stored.provider ?? null, 'voices.kokoroDefault': stored.voices?.kokoroDefault ?? null },
+            { $set: { provider: 'fish', 'voices.cloneDefault': voice, 'voices.gender': gender, 'voices.override': override } }
+        );
+        if (kept.matchedCount) return;
+    }
     await ChannelTtsSettingsSchema.updateOne(
         { channelID },
         {

@@ -10,7 +10,9 @@ import { refundDimafxOnce } from "../server/services/dimafx-fulfillment.service.
 import { getChannelTtsSettings } from "../schemas/channel_tts_settings.schema.js";
 import { getIO } from "../server/websocket.js";
 import { buildMediaPlaybackUrl } from "../server/services/media_library.service.js";
-import { piperTtsService } from "../server/services/tts/piper_tts.service.js";
+import { kokoroTtsService } from "../server/services/tts/kokoro_tts.service.js";
+import { resolveDimafxVoice } from "../server/services/dimafx.service.js";
+import { resolveStandardVoice } from "../utils/tts/kokoro_voices.util.js";
 import { getAudioFileDurationMs } from "../utils/tts/tts_playback_timeout.util.js";
 import { promiseWithTimeout } from "../utils/tts/tts_deadline.util.js";
 import { recordActivity } from "../utils/activity_log.js";
@@ -111,13 +113,14 @@ export class DimafxQueueHandler {
       const text = config?.mode === 'fixed' ? config.text : (input.viewerText || '');
       if (!text.trim()) return { ok: false, status: 400, message: 'TTS text is required for this item' };
       const language = config?.language === 'es' ? 'es' : 'en';
-      const voice = config?.voice || (await getChannelTtsSettings(channelID, item.channelName || '')).voices[language];
+      // Empty = the channel's Standard voice for the item language; 'female'/'male' = that featured voice.
+      const voice = resolveDimafxVoice(config?.voice, language) ?? (await getChannelTtsSettings(channelID, item.channelName || '')).voices[language];
       tts = { text: text.trim(), voice, language };
     }
     const payload: DimafxQueueItem = {
       triggerID, channelID, itemID: String(item._id), name: item.name, category: item.category,
       mediaUrl: asset ? buildMediaPlaybackUrl(asset._id) : undefined,
-      mediaType: isTts ? 'audio/wav' : asset?.mimeType || item.mediaType,
+      mediaType: isTts ? 'audio/mpeg' : asset?.mimeType || item.mediaType,
       volume: Math.max(0, Math.min(100, Number(item.volume ?? 100))),
       durationMs: Math.max(0, Number(item.durationMs || 0)),
       ...(tts ? { tts } : {}),
@@ -213,17 +216,24 @@ export class DimafxQueueHandler {
 
     if (queueItem.tts) {
       const startedAt = Date.now();
-      let synthesis: Awaited<ReturnType<typeof piperTtsService.synthesize>>;
+      let synthesis: Awaited<ReturnType<typeof kokoroTtsService.synthesize>>;
+      // Jobs stored before 2026-11-24 may carry a Piper voice: speak them with the Standard voice that replaced it.
+      const voice = resolveStandardVoice(queueItem.tts.voice, queueItem.tts.language === "es" ? "es" : "en");
+      // The timeout also stops the request, so no late file is written after a refund started.
+      const deadline = new AbortController();
+      const timer = setTimeout(() => deadline.abort(new Error("DimaFX TTS synthesis timed out")), TTS_SYNTHESIS_TIMEOUT_MS);
       try {
         synthesis = await promiseWithTimeout(
-          piperTtsService.synthesize({
+          kokoroTtsService.synthesize({
+            signal: deadline.signal,
+            deadlineAt: Date.now() + TTS_SYNTHESIS_TIMEOUT_MS,
             channelID,
             speechID: queueItem.triggerID,
             mode: "speak",
-            provider: "piper",
+            provider: "kokoro",
             text: queueItem.tts.text,
             language: queueItem.tts.language,
-            voice: queueItem.tts.voice,
+            voice,
             outputPath: "",
           }),
           TTS_SYNTHESIS_TIMEOUT_MS,
@@ -231,17 +241,19 @@ export class DimafxQueueHandler {
         );
       } catch (error) {
         synthesis = { error: true, message: error instanceof Error ? error.message : String(error) };
+      } finally {
+        clearTimeout(timer);
       }
       const failed = synthesis.error || !synthesis.outputPath || !synthesis.publicPath;
       // Extension voice is free and has no usage receipt; the owner's activity log is its only trace.
       recordActivity({
-        kind: "voice", name: "piper", channelID, outcome: failed ? "failed" : "ok", reason: failed ? "synthesis_failed" : null,
+        kind: "voice", name: "kokoro", channelID, outcome: failed ? "failed" : "ok", reason: failed ? "synthesis_failed" : null,
         actor: queueItem.widget?.buyerId ? { id: queueItem.widget.buyerId } : null, ref: queueItem.triggerID,
         durationMs: Date.now() - startedAt,
         // A retried playback job synthesizes again; it is still one request.
         dedupeKey: `${queueItem.triggerID}:${failed ? "failed" : "ok"}`,
-        data: { source: "dimafx", chars: Array.from(String(queueItem.tts.text ?? "")).length, voice: queueItem.tts.voice,
-          error: failed ? synthesis.message : undefined },
+        data: { source: "dimafx", chars: Array.from(String(queueItem.tts.text ?? "")).length, voice,
+          backend: synthesis.backend, fallbackReason: synthesis.fallbackReason, error: failed ? synthesis.message : undefined },
       });
 
       if (synthesis.error || !synthesis.outputPath || !synthesis.publicPath) {
@@ -250,7 +262,7 @@ export class DimafxQueueHandler {
 
       this.ttsFiles.set(`${channelID}:${queueItem.triggerID}`, synthesis.outputPath);
       mediaUrl = synthesis.publicPath;
-      mediaType = synthesis.mimeType || "audio/wav";
+      mediaType = synthesis.mimeType || "audio/mpeg";
 
       const probed = await getAudioFileDurationMs(synthesis.outputPath);
       waitMs = this.clampWait((probed > 0 ? probed : DEFAULT_TTS_WAIT_MS) + PLAYBACK_GRACE_MS);

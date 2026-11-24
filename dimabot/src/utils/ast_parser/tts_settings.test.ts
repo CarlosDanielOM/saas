@@ -29,7 +29,7 @@ async function run(name: string, message: string, fragments = [{ type: 'emote', 
 }
 
 test('"Allow any tag" reaches chat/AST speech on Fish only', async () => {
-    for (const name of ['tts', 'tts.speak', 'tts.clone', 'tts.fish']) {
+    for (const name of ['tts', 'tts.standard', 'tts.speak', 'tts.ai', 'tts.clone', 'tts.fish']) {
         settings = createDefaultChannelTtsSettings('fixture');
         settings.provider = 'fish';
         settings.filters.expressiveTags.happy = false;
@@ -38,11 +38,11 @@ test('"Allow any tag" reaches chat/AST speech on Fish only', async () => {
         assert.equal(requests.at(-1)!.text, 'Hello', `${name} off by default`);
         settings.filters.freeformTags = true;
         await run(name, '[happy] [sad in a nervous voice] Hello', []);
-        assert.equal(requests.at(-1)!.text, name === 'tts.speak' ? 'Hello' : '[sad in a nervous voice] Hello', `${name} on`);
+        assert.equal(requests.at(-1)!.text, ['tts.standard', 'tts.speak'].includes(name) ? 'Hello' : '[sad in a nervous voice] Hello', `${name} on`);
     }
 });
 
-for (const name of ['tts', 'tts.speak', 'tts.ai', 'tts.clone', 'tts.fish']) {
+for (const name of ['tts', 'tts.standard', 'tts.speak', 'tts.ai', 'tts.clone', 'tts.fish']) {
     test(`${name} respects emote, link, whitespace and emotion settings`, async () => {
         settings = createDefaultChannelTtsSettings('fixture');
         settings.provider = 'fish';
@@ -50,12 +50,14 @@ for (const name of ['tts', 'tts.speak', 'tts.ai', 'tts.clone', 'tts.fish']) {
         requests.length = 0;
         assert.equal(await run(name, '[angry] Hello   Kappa [happy] https://example.com'), '');
         const payload = requests.at(-1)!;
-        assert.equal(payload.text, name === 'tts.speak' ? 'Hello [link]' : 'Hello [happy] [link]');
+        assert.equal(payload.text, ['tts.standard', 'tts.speak'].includes(name) ? 'Hello [link]' : 'Hello [happy] [link]');
         assert.equal(payload.meta.source, 'ast');
         if (name === 'tts.clone' || name === 'tts.fish') {
             assert.equal(payload.cloneName, 'rias_gremory');
             assert.equal(payload.provider, 'fish');
         }
+        if (name === 'tts.ai') assert.equal(payload.provider, 'fish');
+        if (name === 'tts.standard' || name === 'tts.speak') assert.equal(payload.provider, 'kokoro');
     });
 
     test(`${name} preserves emotes when filtering is disabled`, async () => {
@@ -110,22 +112,58 @@ test('redemption reproducer strips repeated ethand14Gojoseggs before truncation'
     assert.equal(requests.at(-1)!.text, 'Ahuevo ya vengo voy al baño');
 });
 
-test('Kokoro AST accepts a preset voice and text, respects filters and never changes saved provider', async () => {
+test('tts.standard speaks the channel Standard voice, takes a leading voice id, and the legacy names keep working', async () => {
     settings = createDefaultChannelTtsSettings('fixture');
+    settings.provider = 'fish';
     const context = createExecutionContext({ broadcasterId: 'fixture' });
+    // No voice: the channel's female/male voice for the message language (resolved by the speech route).
+    assert.equal(String((await evaluate(parse('$(tts.standard Hello [happy] Kappa)').ast, context)).value), '');
+    assert.deepEqual([requests.at(-1)!.provider, requests.at(-1)!.voice, requests.at(-1)!.text], ['kokoro', undefined, 'Hello']);
+    // A leading Standard voice id picks that voice; a word that is not one stays part of the message.
+    assert.equal(String((await evaluate(parse('$(tts.standard ef_dora Hola chat)').ast, context)).value), '');
+    assert.deepEqual([requests.at(-1)!.provider, requests.at(-1)!.voice, requests.at(-1)!.text], ['kokoro', 'ef_dora', 'Hola chat']);
+    assert.equal(String((await evaluate(parse('$(tts.standard gojo hello)').ast, context)).value), '');
+    assert.deepEqual([requests.at(-1)!.voice, requests.at(-1)!.text], [undefined, 'gojo hello']);
+    assert.equal(settings.provider, 'fish', 'the saved tier never changes');
+    // Legacy names: tts.speak / tts.piper (channel voice), tts.kokoro (required voice id).
+    for (const name of ['tts.speak', 'tts.piper']) {
+        assert.equal(String((await evaluate(parse(`$(${name} Hello)`).ast, context)).value), '');
+        assert.deepEqual([requests.at(-1)!.provider, requests.at(-1)!.voice], ['kokoro', undefined], name);
+    }
     assert.equal(String((await evaluate(parse('$(tts.kokoro af_heart Hello [happy] Kappa)').ast, context)).value), '');
-    assert.equal(requests.at(-1)!.provider, 'kokoro');
-    assert.equal(requests.at(-1)!.voice, 'af_heart');
-    assert.equal(requests.at(-1)!.text, 'Hello');
-    assert.equal(settings.provider, 'piper');
+    assert.deepEqual([requests.at(-1)!.provider, requests.at(-1)!.voice, requests.at(-1)!.text], ['kokoro', 'af_heart', 'Hello']);
     const count = requests.length;
     assert.match(String((await evaluate(parse('$(tts.kokoro af_heart)').ast, context)).value), /Usage/);
     assert.equal(requests.length, count);
+});
+
+test('tts.ai always speaks AI Voices; voice: picks one and a plain first word is never a voice', async () => {
+    settings = createDefaultChannelTtsSettings('fixture');
     settings.provider = 'kokoro';
+    const context = createExecutionContext({ broadcasterId: 'fixture' });
+    assert.equal(String((await evaluate(parse('$(tts.ai gojo is here)').ast, context)).value), '');
+    assert.deepEqual([requests.at(-1)!.provider, requests.at(-1)!.mode, requests.at(-1)!.cloneName, requests.at(-1)!.text], ['fish', 'clone', undefined, 'gojo is here']);
+    assert.equal(String((await evaluate(parse('$(tts.ai voice:rias_gremory Welcome)').ast, context)).value), '');
+    assert.deepEqual([requests.at(-1)!.provider, requests.at(-1)!.cloneName, requests.at(-1)!.text], ['fish', 'rias_gremory', 'Welcome']);
+    // Legacy tts.clone / tts.fish keep their required voice name.
+    for (const name of ['tts.clone', 'tts.fish']) {
+        assert.equal(String((await evaluate(parse(`$(${name} gojo Hello)`).ast, context)).value), '');
+        assert.deepEqual([requests.at(-1)!.provider, requests.at(-1)!.cloneName, requests.at(-1)!.text], ['fish', 'gojo', 'Hello'], name);
+    }
+    // The default tier is still what $(tts) uses.
     assert.equal(String((await evaluate(parse('$(tts Hello)').ast, context)).value), '');
     assert.equal(requests.at(-1)!.provider, 'kokoro');
-    assert.equal(String((await evaluate(parse('$(tts.piper Hello)').ast, context)).value), '');
-    assert.equal(requests.at(-1)!.provider, 'piper');
+});
+
+test('tts.quality queues nothing and says it is coming soon in the channel language', async () => {
+    settings = createDefaultChannelTtsSettings('fixture');
+    const context = createExecutionContext({ broadcasterId: 'fixture' });
+    const count = requests.length;
+    settings.defaultLanguage = 'es';
+    assert.equal(String((await evaluate(parse('$(tts.quality Hola)').ast, context)).value), 'Las voces de Calidad llegarán pronto.');
+    settings.defaultLanguage = 'en';
+    assert.equal(String((await evaluate(parse('$(tts.quality Hello)').ast, context)).value), 'Quality voices are coming soon.');
+    assert.equal(requests.length, count, 'nothing is queued, so nothing is charged');
 });
 
 test('a channel-point redemption is labeled for usage and spoken exactly like any AST voice', async () => {

@@ -14,7 +14,8 @@
   "CLIENT_ID": "oauth-beta-test-client",
   "PUBLIC_API_URL": "https://api.domdimabot.com",
   "DASHBOARD_URL": "https://domdimabot.com",
-  "PIPER_HTTP_URL": "http://pet-piper.test",
+  "KOKORO_TTS_URL": "http://pet-kokoro.test",
+  "KOKORO_TTS_TOKEN": "test-only-kokoro-token",
   "OPENROUTER_API_KEY": "pet-dummy-key",
   "DOMAIN_EVENTS_WAKEUPS_ENABLED": "false"
 }

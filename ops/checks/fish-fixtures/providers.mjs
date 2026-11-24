@@ -75,10 +75,21 @@ globalThis.fetch = async (input, options = {}) => {
     if (state.fail) return json({ error: 'Provider unavailable' }, 503);
     return new Response(fs.readFileSync('/tmp/saas-fixtures/sample.mp3'), { headers: { 'Content-Type': 'audio/mpeg', 'X-Generation-Id': generationId() } });
   }
-  if (url.hostname === 'piper.test') {
-    fs.appendFileSync(logPath, JSON.stringify({ piper: JSON.parse(options.body) }) + '\n');
-    if (state.piperFail) return json({ error: 'Voice unavailable' }, 503);
-    return new Response(fs.readFileSync('/tmp/saas-fixtures/sample.wav'), { headers: { 'Content-Type': 'audio/wav' } });
+  // Our own Kokoro server (the Standard voice). `selfHosted` in state.json: 'busy' | 'timeout' | 'down' | 'unauthorized'.
+  if (url.hostname === 'kokoro.test' && url.pathname === '/v1/audio/speech') {
+    const headers = new Headers(options.headers);
+    const body = JSON.parse(options.body);
+    fs.appendFileSync(logPath, JSON.stringify({ selfHosted: body, auth: headers.get('authorization') === 'Bearer test-only-kokoro-token',
+      deadline: headers.get('x-deadline-ms') }) + '\n');
+    if (state.selfHosted === 'down') throw new TypeError('fetch failed: connect ECONNREFUSED');
+    if (state.selfHosted === 'busy') return json({ error: 'busy' }, 503);
+    if (state.selfHosted === 'unauthorized' || headers.get('authorization') !== 'Bearer test-only-kokoro-token') return json({ error: 'unauthorized' }, 401);
+    if (state.selfHosted === 'timeout') await new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, 60_000);
+      options.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('aborted', 'AbortError')); }, { once: true });
+    });
+    if (/^[jz]/.test(body.voice)) return json({ error: 'unknown voice' }, 400);
+    return new Response(fs.readFileSync('/tmp/saas-fixtures/sample.mp3'), { headers: { 'Content-Type': 'audio/mpeg', 'X-Audio-Seconds': '0.2', 'X-Queue-Ms': '0', 'X-Synth-Ms': '5' } });
   }
   if (url.hostname === 'api.polar.sh') {
     const body = options.body ? JSON.parse(String(options.body)) : input instanceof Request ? await input.clone().json() : undefined;

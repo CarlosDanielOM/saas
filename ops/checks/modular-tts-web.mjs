@@ -34,7 +34,7 @@ try {
      if(index>=0)commands[index]=command;else commands.push(command);
      data={command};
     } else data={commands};
-   } else if(url.pathname.startsWith('/speech/settings/')) data={role:'owner',settings:{channelID:user.id,channel:'test',enabled:true,provider:'piper',defaultLanguage:'en',voices:{en:'en_US-ryan-medium',es:'es_MX-ald-medium',cloneDefault:'gojo'},filters:{skipEmotes:true,stripLinks:true,normalizeWhitespace:true,maxLength:280,expressiveTags:{}},queue:{maxItems:5}}};
+   } else if(url.pathname.startsWith('/speech/settings/')) data={role:'owner',settings:{channelID:user.id,channel:'test',enabled:true,provider:'kokoro',defaultLanguage:'en',voices:{en:'am_michael',es:'em_alex',gender:'male',override:null,cloneDefault:'gojo'},filters:{skipEmotes:true,stripLinks:true,normalizeWhitespace:true,maxLength:280,expressiveTags:{}},queue:{maxItems:5}}};
    else if(url.pathname.startsWith('/speech/favorites/')||url.pathname.startsWith('/timers/'))data=[];
    else if(url.pathname.includes('/live-status'))data={isLive:false,currentViewers:0};
    return route.fulfill({json:{error:false,status:200,data}});

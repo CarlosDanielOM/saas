@@ -16,11 +16,13 @@ export interface TtsSynthesisRequest {
     /** Private callers own outputPath; defaults preserve normal overlay delivery. */
     privateOutput?: boolean;
     signal?: AbortSignal;
+    /** When the caller stops waiting (epoch ms); lets the Standard voice keep OpenRouter's full window. */
+    deadlineAt?: number;
     maxAudioBytes?: number;
     singleAttempt?: boolean;
 }
 
-/** What a paid provider will charge us for one successful call; Piper runs on our host and has none. */
+/** What the provider will charge us for one successful call; our own Kokoro server (`kokoro-82m/self-hosted`) costs nothing. */
 export interface TtsProviderCost {
     /** The model or backend that produced the audio, e.g. `fish-audio/drama-3` or `s2.1-pro`. */
     backend: string;
@@ -37,6 +39,9 @@ export interface TtsSynthesisResult {
     publicPath?: string;
     mimeType?: 'audio/wav' | 'audio/mpeg';
     providerCost?: TtsProviderCost;
+    /** Kokoro only: which server spoke the line, and why our own server did not when it fell back. */
+    backend?: 'self-hosted' | 'openrouter';
+    fallbackReason?: string;
 }
 
 export interface TtsProvider {

@@ -1,5 +1,5 @@
 // Test-only boundaries: real application startup, AST and domain workers run
-// against saas-ops' private databases; no messages or speech leave the container.
+// against saas-ops' private databases; no messages or speech leave the container. `kokoro.test` is our Kokoro server.
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 import { execFileSync } from 'node:child_process';
@@ -29,9 +29,13 @@ globalThis.fetch = async (input, options = {}) => {
         if (state.fail) return json({ error: 'provider unavailable' }, 503);
         return new Response(fs.readFileSync(`${directory}/sample.mp3`), { headers: { 'Content-Type': 'audio/mpeg' } });
     }
-    if (url.hostname === 'piper.test') {
-        log({ piper: JSON.parse(options.body) });
-        return new Response(fs.readFileSync(`${directory}/sample.wav`), { headers: { 'Content-Type': 'audio/wav' } });
+    if (url.hostname === 'kokoro.test' && url.pathname === '/v1/audio/speech') {
+        // Our own Kokoro server (the Standard voice).
+        const body = JSON.parse(options.body);
+        log({ selfHosted: body });
+        const state = fs.existsSync(`${directory}/state.json`) ? JSON.parse(fs.readFileSync(`${directory}/state.json`)) : {};
+        if (state.selfHosted === 'busy') return json({ error: 'busy' }, 503);
+        return new Response(fs.readFileSync(`${directory}/sample.mp3`), { headers: { 'Content-Type': 'audio/mpeg' } });
     }
     if (url.hostname === 'api.polar.sh') return json({ events: [], inserted: 1, duplicates: 0 });
     if (url.hostname === 'id.twitch.tv') return json({ access_token: 'app-token', expires_in: 3600 });

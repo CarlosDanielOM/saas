@@ -11,8 +11,8 @@ import type { ITtsUsagePending } from '../../schemas/tts_usage_pending.schema.js
  * header, and the charge appears at `GET /api/v1/generation?id=…` some 20-60 s later. So an OpenRouter line
  * takes its credits from the local balance at once, waits in `tts_usage_pending` (MongoDB), and the
  * `tts-usage` worker sends its one `ai_usage` event, which also writes the receipt, once the charge is
- * known. The row stays until Polar has the event, flushing the channel's durable queue after an outage. Fish's own API reports no charge and Piper runs on our host: those are sent at once, with the list
- * price below or zero.
+ * known. The row stays until Polar has the event, flushing the channel's durable queue after an outage. Fish's own API reports no charge and our own Kokoro server costs nothing: those are sent at once,
+ * with the list price below (zero for `kokoro-82m/self-hosted`).
  */
 
 /**
@@ -23,7 +23,8 @@ import type { ITtsUsagePending } from '../../schemas/tts_usage_pending.schema.js
 export const TTS_LIST_PRICE_USD_PER_MILLION_BYTES: Readonly<Record<string, number>> = {
     'fish-audio/drama-3': 10, // OpenRouter, Fish Audio provider
     's2.1-pro': 15, // Fish Audio API
-    'hexgrad/kokoro-82m': 0.62 // OpenRouter, DeepInfra only
+    'hexgrad/kokoro-82m': 0.62, // OpenRouter, DeepInfra only (the Standard voice's fallback)
+    'kokoro-82m/self-hosted': 0 // Our own Kokoro server (Smally2): no provider charge
 };
 const PROVIDER_LIST_PRICE: Readonly<Record<PaidTtsProvider, number>> = { fish: 15, kokoro: 0.62 };
 

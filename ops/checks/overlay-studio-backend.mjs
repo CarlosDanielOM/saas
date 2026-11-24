@@ -140,7 +140,8 @@ const { ttsQueueHandler } = await import('/app/dist/handlers/tts_queue.handler.j
 await clipQueueHandler.init(); await ttsQueueHandler.init();
 const {pubSubManager}=await import('/app/dist/classes/pubsub_manager.class.js');await pubSubManager.init();
 const wave=Buffer.alloc(44+16000);wave.write('RIFF',0);wave.writeUInt32LE(wave.length-8,4);wave.write('WAVEfmt ',8);wave.writeUInt32LE(16,16);wave.writeUInt16LE(1,20);wave.writeUInt16LE(1,22);wave.writeUInt32LE(8000,24);wave.writeUInt32LE(16000,28);wave.writeUInt16LE(2,32);wave.writeUInt16LE(16,34);wave.write('data',36);wave.writeUInt32LE(16000,40);
-app.post('/piper-fixture/synthesize',(_req,res)=>res.type('audio/wav').send(wave));
+// Our Kokoro server (the Standard voice): WAV bytes probe fine, labeled as its MP3.
+app.post('/kokoro-fixture/v1/audio/speech',(_req,res)=>res.type('audio/mpeg').send(wave));
 const server=await websocket(app);const io=getIO();
 await new Promise(r=>server.listen(3210,'127.0.0.1',r));base='http://127.0.0.1:3210';
 // The actual API and this controlled in-process host have independent clip
@@ -203,7 +204,8 @@ await waitDiagnostics(d=>sources(d).length===2&&sources(d).every(s=>s.connected&
 
 reconnect.ack(mediaId);await new Promise(r=>setTimeout(r,50));assert.equal((await fetch(base+'/overlay-studio/'+mediaPath)).status,404);
 // Exercise actual TTS producer -> private retained media -> per-client release.
-process.env.PIPER_HTTP_URL=base+'/piper-fixture';
+process.env.KOKORO_TTS_URL=base+'/kokoro-fixture';process.env.KOKORO_TTS_TOKEN='fixture-token';
+// A queue item from before 2026-11-24 (provider piper, an unknown voice): spoken with the Standard voice.
 await redis.set(`twitch:${channel}:tts:queue:data:studio-tts`,JSON.stringify({channelID:channel,speechID:'studio-tts',timestamp:Date.now(),source:'ast',mode:'speak',provider:'piper',text:'Queue bridge fixture',language:'en',voice:'fixture-voice'}));
 await redis.zAdd(`twitch:${channel}:tts:queue`,{score:Date.now(),value:'studio-tts'});
 await ttsQueueHandler.processNext(channel);

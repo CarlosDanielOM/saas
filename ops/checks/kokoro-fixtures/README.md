@@ -1,7 +1,7 @@
 # Kokoro release checks
 
 These fixtures run only through `saas-ops verify` with disposable Mongo/Redis.
-`providers.mjs` blocks outbound traffic and mocks OpenRouter, Piper, Twitch,
+`providers.mjs` blocks outbound traffic and mocks our Kokoro server, OpenRouter, Twitch,
 Qdrant and Polar. The bot bootstrap stubs unrelated startup integrations. Cron
 runs the actual domain event worker and replaces unrelated workers with idle
 children. No live credentials, queues or messages are used.

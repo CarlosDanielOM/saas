@@ -41,7 +41,7 @@ test('meter snapshot is exhausted when Polar usage already equals the limit', ()
     assert.equal(snapshot.status, 'exhausted');
 });
 
-test('Piper consumption can exceed the available balance and stays exhausted', () => {
+test('Standard voice consumption can exceed the available balance and stays exhausted', () => {
     const before = buildAiCreditsDataFromMeter({ consumed_units: 25_000, balance: -25_000 }, 'free');
     const after = applyAiCreditUsageToSnapshot(before, 2);
     assert.equal(after.balance, -2);

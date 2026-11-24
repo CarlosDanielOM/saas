@@ -1,6 +1,6 @@
 # ==========================================
 # COMMAND VARIABLES & LOGIC (generated from the AST function registry)
-# Catalog version: f5e4b014cd8b
+# Catalog version: 58646bc16e0c
 # ==========================================
 
 # AST SYNTAX CORE (for command & reward message fields)
@@ -346,30 +346,30 @@
 #   Example: $(trigger.send airhorn true)
 #
 # --- tts ---
-# $(set.voice voice_name) - Changes the channel default Fish TTS voice to one of the four built-in voices or a saved favorite. Also selects Fish as the TTS provider. A voice outside this account is rejected.
+# $(set.voice voice_name) - Changes the channel default AI voice to one of the four built-in voices or a saved favorite. Also selects AI Voices as the TTS tier. A voice outside this account is rejected.
 #   Example: $(set.voice gojo)
 #   Example: $(set.voice rias_gremory)
 #   Example: $(set.voice favorite_alias)
-# $(tts message) - Speaks a message out loud using the channel default TTS voice. (aliases: tts.ai)
+# $(tts message) - Speaks a message out loud with the channel's default voice tier (Standard or AI Voices, set on the Text to Speech page).
 #   Example: $(tts Hello chat!)
+# $(tts.ai [voice:name] message) - Speaks a message with AI Voices (cloned voices) using the channel's default AI voice. Start with voice:<name> (a built-in voice such as gojo, a saved favorite nickname, or a voice ID) to pick another. 1.5 credits per character; uses the Standard voice when credits run out or the AI voice fails.
+#   Example: $(tts.ai Hello chat!)
+#   Example: $(tts.ai voice:gojo Welcome!)
 # $(tts.clear) - Stops current TTS playback and removes all waiting TTS requests.
 #   Example: $(tts.clear)
-# $(tts.clone voice_name message) - Speaks a message with a named Fish Audio cloned voice. First argument is the voice name or voice ID, the rest is the message. (aliases: tts.fish)
-#   Example: $(tts.clone gojo Hello chat!)
-#   Example: $(tts.clone rias_gremory Welcome!)
 # $(tts.connected) - Returns a boolean: true when a speech overlay or TTS-enabled Studio source is connected. False when disconnected or lookup fails. Read-only.
 #   Example: $(tts.connected)
-# $(tts.kokoro voice_name text) - Speaks text with a Kokoro preset voice using DeepInfra only. Costs one credit per 15 characters, rounded up; falls back to Piper when credits are exhausted or synthesis fails.
-#   Example: $(tts.kokoro af_heart Hello chat!)
-#   Example: $(tts.kokoro ef_dora Hola chat!)
+# $(tts.quality message) - Quality voices are coming soon. Until they launch this queues nothing, spends no credits and replies that Quality is coming soon.
+#   Example: $(tts.quality Hello chat!)
 # $(tts.queue.length) - Returns the number of waiting TTS messages, including retained Studio deliveries, excluding current speech. Duplicate OBS sources count once. Returns -1 if lookup fails. Read-only.
 #   Example: $(tts.queue.length)
 # $(tts.refresh) - Resets connected speech playback and reconnects overlay sockets, discarding interrupted speech while preserving waiting TTS requests. An offline OBS source must be reopened manually.
 #   Example: $(tts.refresh)
 # $(tts.skip) - Stops the current TTS item and advances to the next waiting request.
 #   Example: $(tts.skip)
-# $(tts.speak message) - Speaks a message using Piper (1 credit per 50 characters, rounded up), including after credit exhaustion. (aliases: tts.piper)
-#   Example: $(tts Hello chat!)
+# $(tts.standard [voice_id] message) - Speaks a message with the Standard voice: the channel's female or male voice for the message language. Put a Standard voice id first (af_heart, am_michael, ef_dora, em_alex, …) to use that voice. 1 credit per 15 characters, rounded up; keeps speaking when credits run out.
+#   Example: $(tts.standard Hello chat!)
+#   Example: $(tts.standard ef_dora ¡Hola chat!)
 # $(tts.status) - Reports the channel speech overlay connection, playing/preparing/idle state and waiting TTS count. Includes Global Overlay Studio. Read-only.
 #   Example: $(tts.status)
 #

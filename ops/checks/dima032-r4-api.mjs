@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 const { WebSocket } = createRequire('/app/package.json')('ws');
 const { ObjectId } = createRequire('/app/package.json')('mongodb');
 assert.match(process.env.MONGO_URI || '', /^mongodb:\/\/mongo:27017\/saas_ops_[a-z_]+_test$/);
-assert.equal(process.env.PIPER_HTTP_URL, 'http://pet-piper.test');
+assert.equal(process.env.KOKORO_TTS_URL, 'http://pet-kokoro.test');
 const { getMongoDBConnection } = await import('/app/dist/utils/databases/mongodb.database.js');
 const { getDragonflyClient } = await import('/app/dist/utils/databases/dragonfly.database.js');
 const { PetRuntime, PetRequest } = await import('/app/dist/schemas/pet_runtime.schema.js');

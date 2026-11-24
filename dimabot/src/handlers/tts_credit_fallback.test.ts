@@ -16,101 +16,55 @@ function fishItem(mode: TtsQueueItem['mode'] = 'clone'): TtsQueueItem {
     language: 'en',
     voice: 'fish-reference-id',
     cloneName: 'gojo',
-    piperFallbackVoice: 'en_US-ryan-medium',
+    standardFallbackVoice: 'af_heart',
     speechID: 'speech-1',
     timestamp: 1,
   };
 }
 
-for (const status of ['exhausted', 'unavailable'] as AiCreditStatus[]) {
-  test(`Fish ${status} requests fall back to the configured Piper voice`, () => {
-    const resolved = resolveTtsForCreditStatus(fishItem(), status);
-
-    assert.equal(resolved.provider, 'piper');
-    assert.equal(resolved.mode, 'speak');
-    assert.equal(resolved.voice, 'en_US-ryan-medium');
-    assert.equal(resolved.cloneName, undefined);
-    assert.equal(resolved.model, undefined);
-  });
+// AI Voices (Fish) need available credits; without them, on every plan, the Standard voice speaks.
+for (const plan of ['free', 'premium', 'pro', undefined, 'unknown']) {
+  for (const status of ['exhausted', 'unavailable'] as AiCreditStatus[]) {
+    test(`${plan} ${status} AI Voices requests fall back to the channel's Standard voice`, () => {
+      const item = { ...fishItem(), text: '[happy] Hello [laugh]' };
+      const resolved = resolveTtsForCreditStatus(item, status, plan);
+      assert.equal(resolved.provider, 'kokoro');
+      assert.equal(resolved.mode, 'speak');
+      assert.equal(resolved.voice, 'af_heart');
+      assert.equal(resolved.text, 'Hello');
+      assert.equal(resolved.cloneName, undefined);
+      assert.equal(resolved.model, undefined);
+      assert.equal(item.provider, 'fish');
+    });
+  }
 }
 
-test('Fish remains selected while credits are available', () => {
-  assert.deepEqual(
-    resolveTtsForCreditStatus(fishItem(), 'available'),
-    fishItem(),
-  );
+test('AI Voices remain selected while credits are available', () => {
+  assert.deepEqual(resolveTtsForCreditStatus(fishItem(), 'available'), fishItem());
 });
 
-test('Piper requests are unchanged regardless of credit status', () => {
-  const item = { ...fishItem('speak'), provider: 'piper' as const };
-  assert.deepEqual(
-    resolveTtsForCreditStatus(item, 'exhausted'),
-    item,
-  );
+test('Standard requests are unchanged whatever the credit status: they speak below zero', () => {
+  const item = { ...fishItem('speak'), provider: 'kokoro' as const, voice: 'em_santa' };
+  for (const status of ['exhausted', 'unavailable', 'available'] as AiCreditStatus[]) {
+    for (const plan of ['free', 'premium', 'pro']) assert.deepEqual(resolveTtsForCreditStatus(item, status, plan), item);
+  }
 });
 
-test('legacy queued Fish requests use the default Piper voice', () => {
-  const item = fishItem();
-  delete item.piperFallbackVoice;
-
-  assert.equal(
-    resolveTtsForCreditStatus(item, 'exhausted').voice,
-    'en_US-ryan-medium',
-  );
+test('a synthesis failure fallback of a fallback stays on the Standard voice', () => {
+  const exhausted = resolveTtsForCreditStatus(fishItem(), 'exhausted', 'pro');
+  assert.deepEqual(resolveTtsForCreditStatus(exhausted, 'unavailable'), exhausted);
 });
 
-test('Fish cues are removed from text when a request falls back to Piper', () => {
-  const item = { ...fishItem('speak'), text: '[happy] Hello [laugh]' };
-
-  assert.equal(
-    resolveTtsForCreditStatus(item, 'exhausted').text,
-    'Hello',
-  );
+test('items queued before 2026-11-24 map their Piper fallback voice to the Standard voice that replaced it', () => {
+  const legacy = { ...fishItem(), standardFallbackVoice: undefined, piperFallbackVoice: 'en_US-ryan-medium', kokoroFallbackVoice: 'ef_dora' };
+  assert.equal(resolveTtsForCreditStatus(legacy, 'exhausted').voice, 'am_michael');
+  assert.equal(resolveTtsForCreditStatus({ ...legacy, language: 'es', piperFallbackVoice: 'es_MX-ald-medium' }, 'exhausted').voice, 'em_alex');
 });
 
-for (const plan of ['premium', 'pro']) {
-  test(`${plan} exhausted Fish requests use the configured Kokoro preset`, () => {
-    const item = { ...fishItem(), text: '[happy] Hello [laugh]', kokoroFallbackVoice: 'am_michael' };
-    const resolved = resolveTtsForCreditStatus(item, 'exhausted', plan);
-    assert.equal(resolved.provider, 'kokoro');
-    assert.equal(resolved.mode, 'speak');
-    assert.equal(resolved.voice, 'am_michael');
-    assert.equal(resolved.text, 'Hello');
-    assert.equal(resolved.cloneName, undefined);
-    assert.equal(resolved.model, undefined);
-    assert.equal(item.provider, 'fish');
-  });
-
-  test(`${plan} exhausted Kokoro requests preserve their selected preset`, () => {
-    const item = { ...fishItem('speak'), provider: 'kokoro' as const, voice: 'af_bella', kokoroFallbackVoice: 'ef_dora' };
-    assert.equal(resolveTtsForCreditStatus(item, 'exhausted', plan).voice, 'af_bella');
-    assert.equal(resolveTtsForCreditStatus(item, 'exhausted', plan).provider, 'kokoro');
-  });
-
-  test(`${plan} unavailable credits and synthesis failures still use Piper`, () => {
-    assert.equal(resolveTtsForCreditStatus(fishItem(), 'unavailable', plan).provider, 'piper');
-    const exhausted = resolveTtsForCreditStatus(fishItem(), 'exhausted', plan);
-    assert.equal(resolveTtsForCreditStatus(exhausted, 'unavailable').voice, 'en_US-ryan-medium');
-    assert.equal(resolveTtsForCreditStatus(exhausted, 'unavailable').provider, 'piper');
-  });
-
-  test(`${plan} requests with available credits or explicit Piper remain unchanged`, () => {
-    assert.deepEqual(resolveTtsForCreditStatus(fishItem(), 'available', plan), fishItem());
-    const piper = { ...fishItem('speak'), provider: 'piper' as const };
-    assert.deepEqual(resolveTtsForCreditStatus(piper, 'exhausted', plan), piper);
-  });
-}
-
-for (const [language, voice] of [['en', 'af_heart'], ['es', 'ef_dora']] as const) {
-  test(`legacy and invalid Kokoro fallbacks use the ${language} default`, () => {
-    const item = { ...fishItem(), language };
+for (const [language, voice] of [['en', 'am_michael'], ['es', 'em_alex']] as const) {
+  test(`missing or invalid fallback voices use the ${language} default (male) Standard voice`, () => {
+    const item = { ...fishItem(), language, standardFallbackVoice: undefined };
     assert.equal(resolveTtsForCreditStatus(item, 'exhausted', 'pro').voice, voice);
-    assert.equal(resolveTtsForCreditStatus({ ...item, kokoroFallbackVoice: 'fish-id' }, 'exhausted', 'pro').voice, voice);
-  });
-}
-
-for (const plan of ['free', undefined, 'unknown']) {
-  test(`exhausted ${plan} accounts keep Piper`, () => {
-    assert.equal(resolveTtsForCreditStatus(fishItem(), 'exhausted', plan).provider, 'piper');
+    assert.equal(resolveTtsForCreditStatus({ ...item, standardFallbackVoice: 'fish-id' }, 'exhausted', 'pro').voice, voice);
   });
 }
