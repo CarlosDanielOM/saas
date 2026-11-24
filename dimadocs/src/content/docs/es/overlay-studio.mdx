@@ -39,7 +39,7 @@ Dentro de un diseño de alerta también puedes agregar capas de **Texto**, **Ima
 
 ## Crea diseños de alerta
 
-Cada diseño de alerta tiene su propia composición para **Follows**, **Bits**, **Suscripciones** y **Raids**. En el lienzo, cada capa de alerta decide cuáles de esos eventos va a mostrar, así que puedes tener varias capas de alerta en un mismo overlay y reutilizar un mismo diseño guardado en varios overlays.
+Cada diseño de alerta tiene su propia composición para **Follows**, **Bits**, **Suscripciones**, **Raids**, **Rachas** y **Aniversarios de mod**. En el lienzo, cada capa de alerta decide cuáles de esos eventos va a mostrar, así que puedes tener varias capas de alerta en un mismo overlay y reutilizar un mismo diseño guardado en varios overlays.
 
 - Si editas un diseño compartido, el cambio se refleja en todos los borradores que lo usan; solo publica cada overlay para llevarlo en vivo.
 - Si prefieres crear una versión aparte sin tocar el diseño original, usa **Guardar como diseño nuevo**.
@@ -48,19 +48,31 @@ En el texto de tus alertas puedes usar estas variables:
 
 | Valor | Muestra |
 |---|---|
-| `$(user)` | Nombre del espectador |
+| `$(user)` | Nombre del espectador o moderador que compartió el evento |
 | `$(cheer.amount)`, `$(cheer.message)` | Cantidad de Bits y mensaje del cheer |
 | `$(sub.tier)`, `$(sub.months)`, `$(gifted.user)` | Nivel de la suscripción, meses y quien recibe el regalo |
 | `$(gift.count)` | Cantidad de suscripciones regaladas (por ejemplo, 5), o 0 cuando no es regalo |
 | `$(raid.channel)`, `$(raid.viewers)` | Canal que hace el raid y cantidad de espectadores |
+| `$(twitch.streak)` | Streams vistos seguidos |
+| `$(twitch.modiversary)` | Meses como moderador |
 
 Para Bits, usa siempre `$(cheer.amount)`: `$(amount)` no funciona. El texto de la alerta acepta formatos como `upper` o `title`, pero no puede ejecutar comandos ni cambiar estados.
 
 ### Alertas predeterminadas
 
-La primera vez que abres Overlay Studio, tu overlay ya trae las alertas predeterminadas de Dima listas para editar: follows, Bits, subs, subs regaladas y raids. Cada una incluye una tarjeta animada con insignia, el nombre del espectador y un sonido; las de Bits, regalos y raids también muestran la cantidad. El texto toma automáticamente el idioma inglés o español que tengas configurado en DomDimaBot.
+La primera vez que abres Overlay Studio, tu overlay ya trae las alertas predeterminadas de Dima listas para editar: follows, Bits, subs, subs regaladas, raids, rachas y aniversarios de mod. Cada una incluye una tarjeta animada con insignia, el nombre del espectador y un sonido. El diseño de racha tiene una llama naranja y brasas que suben, y muestra la cantidad de streams; el de aniversario de mod tiene una espada verde y muestra los meses. Las alertas de Bits, regalos y raids también muestran la cantidad. El texto toma automáticamente el idioma inglés o español que tengas configurado en DomDimaBot.
+
+Los diseños creados antes de esta actualización usan estos diseños predeterminados para rachas y aniversarios de mod hasta que los cambies. Se ajustan al tamaño del diseño y usan el idioma de DomDimaBot.
 
 Las imágenes y sonidos predeterminados salen de la biblioteca de Dima, así que no consumen tu almacenamiento ni aparecen en tu Biblioteca de recursos. Si seleccionas una imagen predeterminada, verás el aviso: “De la biblioteca de Dima: no usa tu almacenamiento. Elige tu propia imagen para cambiarla.” Cuando quieras personalizarlas, cambia la imagen con **Explorar biblioteca de recursos** o elige tu propio archivo de sonido.
+
+### Rachas y aniversarios de mod
+
+Estas alertas llegan como avisos del chat de Twitch cuando un espectador comparte su racha o un moderador comparte su aniversario de mod. Twitch cuenta las rachas por streams vistos seguidos, a partir de 3. Las rachas compartidas desde otro canal durante una sesión de Shared Chat no se reproducen. Si desactivas las rachas en Twitch, Twitch no envía nada; nada queda esperando ni se rompe, y las demás alertas siguen funcionando normalmente.
+
+Los overlays nuevos reproducen los seis eventos. Las capas de alerta existentes que reproducen follows reciben automáticamente los dos eventos nuevos; las que solo reproducen Bits o no reproducen follows no los reciben. Para desactivar cualquiera, desmárcalo en **Recibir estos eventos** de la capa.
+
+Si una fuente de navegador de OBS estaba abierta antes de esta actualización, recárgala una vez para recibir los eventos nuevos. Studio la marca como una versión anterior y, hasta que la recargues, las pruebas indican que primero debes recargar esa fuente de navegador en OBS. Los widgets personalizados con el SDK de Dima o código estilo StreamElements todavía no reciben estos eventos.
 
 ### Diseños por Bits
 
@@ -74,7 +86,7 @@ En la pestaña **Bits**, tus [reglas de Bits](/es/chat-events/#reglas-de-bits) s
 
 Los cambios en las reglas (montos, activar/desactivar, alerta) se guardan y aplican al instante, incluso en overlays publicados. En cambio, los diseños visuales forman parte del diseño de alertas, así que guarda y publica el overlay para actualizarlos en OBS.
 
-Las suscripciones y los raids usan variantes en lugar de reglas: agrega una variante para cierto nivel de suscripción o un mínimo de espectadores en el raid, y se reproducirá la primera variante activa que coincida.
+Las suscripciones usan variantes que coinciden con un nivel. Los raids, las rachas y los aniversarios de mod usan una cantidad con **Al menos**, **Exactamente** o **Entre**. Escribe **Espectadores del raid**, **Streams seguidos** o **Meses como moderador**, respectivamente; para **Entre**, usa **Desde** y **Hasta**. Por ejemplo, una variante de racha con **Al menos** 10 coincide con rachas de 10 streams o más. Encontrarás estas opciones en **Variantes de racha** y **Variantes de aniversario de mod**. Se reproduce la primera variante activa que coincida; si ninguna coincide, se usa el diseño predeterminado. En el panel de prueba, **Cantidad de ejemplo** representa streams o meses para estos eventos.
 
 En la pestaña **Suscripciones**, elige **Suscripciones regaladas (cualquier nivel)** en **Nivel de suscripción** para crear un diseño exclusivo de regalos. Cuando alguien regale subs, se reproducirá la primera variante activa de suscripciones regaladas; si no tienes ninguna, usará las variantes por nivel o la alerta normal de suscripción. El diseño predeterminado ya incluye **Suscripciones regaladas**. Para probarlo, elige **Suscripciones regaladas (cualquier nivel)** en **Nivel de prueba**, donde la cantidad de ejemplo representa cuántas subs se regalaron.
 

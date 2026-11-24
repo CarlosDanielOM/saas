@@ -39,7 +39,7 @@ When you're working inside an alert design, you can also add **Text**, **Image**
 
 ## Build alert designs
 
-Each alert design holds separate layouts for **Follows**, **Bits**, **Subscriptions**, and **Raids**. Every alert layer on your canvas chooses which of those events it will display, so you can place several alert layers on one overlay and reuse the same saved design across multiple overlays.
+Each alert design holds separate layouts for **Follows**, **Bits**, **Subscriptions**, **Raids**, **Watch streaks**, and **Mod anniversaries**. Every alert layer on your canvas chooses which of those events it will display, so you can place several alert layers on one overlay and reuse the same saved design across multiple overlays.
 
 - Updating a shared design updates every draft that references it—remember to publish each affected overlay to push those changes live.
 - If you want to branch off without modifying the original, use **Save as a new design** to make a copy.
@@ -48,19 +48,31 @@ You can use these placeholders inside alert text:
 
 | Value | Shows |
 |---|---|
-| `$(user)` | Viewer name |
+| `$(user)` | Name of the viewer or moderator who shared the event |
 | `$(cheer.amount)`, `$(cheer.message)` | Bits amount and cheer message |
 | `$(sub.tier)`, `$(sub.months)`, `$(gifted.user)` | Subscription tier, months subscribed, and gift recipient |
 | `$(gift.count)` | Number of subs in a gift (for example, 5), or 0 for non-gift events |
 | `$(raid.channel)`, `$(raid.viewers)` | Raiding channel name and incoming viewer count |
+| `$(twitch.streak)` | Streams watched in a row |
+| `$(twitch.modiversary)` | Months as a moderator |
 
 For Bits alerts, always use `$(cheer.amount)`—`$(amount)` does not work. Alert text supports formatting helpers such as `upper` or `title`, but it cannot run chat commands or change state.
 
 ### Default alerts
 
-The first time you open Overlay Studio, your overlay comes pre-loaded with Dima's editable default alerts for follows, Bits, subs, gifted subs, and raids. Each alert features an animated card with a badge, the viewer's name, and a sound, with Bits, gift subs, and raids also displaying their amount. The default copy automatically uses the English or Spanish language configured in DomDimaBot.
+The first time you open Overlay Studio, your overlay comes pre-loaded with Dima's editable default alerts for follows, Bits, subs, gifted subs, raids, watch streaks, and mod anniversaries. Each alert features an animated card with a badge, the viewer's name, and a sound. The watch streak look has an orange flame and rising embers and shows the number of streams; the mod anniversary look has a green sword and shows the months. Bits, gift subs, and raids also display their amount. The default copy automatically uses the English or Spanish language configured in DomDimaBot.
+
+Designs made before this update use these default looks for watch streaks and mod anniversaries until you change them. The looks fit the design's size and use your DomDimaBot language.
 
 Default graphics and sounds live in the Dima library, so they don't count against your storage quota or clutter your Asset Library. Selecting a default picture shows: “From the Dima library: it doesn't use your storage. Pick your own picture to replace it.” Whenever you want to customize them, swap in your own artwork via **Browse Asset Library** or upload your own sound file.
+
+### Watch streaks and mod anniversaries
+
+These alerts come from Twitch chat notices when a viewer shares a watch streak or a moderator shares a mod anniversary. Twitch counts watch streaks in streams watched in a row, starting at 3. Watch streaks shared from another channel during a Shared Chat session do not play. If you turn watch streaks off on Twitch, Twitch sends nothing; nothing waits or breaks, and other alerts keep playing normally.
+
+New overlays play all six events. Existing alert layers that play follows automatically receive both new events; layers that only play Bits or do not play follows do not. To turn either event off, untick it under the layer's **Receive these events**.
+
+If an OBS browser source was open before this update, refresh it once to receive the new events. Studio marks it as an older version, and tests say “Refresh this browser source in OBS first” until you refresh it. Custom widgets using the Dima SDK or StreamElements-style code do not receive these events yet.
 
 ### Bits looks
 
@@ -74,7 +86,7 @@ On the **Bits** tab, your [Bits rules](/chat-events/#bits-rules) decide which al
 
 Edits to the rules themselves (amounts, on/off toggles, and alert state) save and take effect right away, even on already-published overlays. Because the visual looks belong to the alert design, save and publish the overlay for visual changes to show up in OBS.
 
-Subscriptions and raids work with variants instead: add variants for a specific subscription tier or a minimum raid viewer count, and the first enabled variant that matches will play.
+Subscriptions use variants that match a tier. Raids, Watch streaks, and Mod anniversaries use a number with **At least**, **Exactly**, or **Between**. Enter **Raid viewers**, **Streams in a row**, or **Months as a moderator**, respectively; for **Between**, use **From** and **To**. For example, a watch streak variant with **At least** 10 matches streaks of 10 or more streams. Find these under **Watch streak variants** and **Mod anniversary variants**. The first enabled variant that matches plays; otherwise, the Default look plays. In the Test panel, **Sample amount** represents streams or months for these events.
 
 On the **Subscriptions** tab, pick **Gifted subs (any tier)** under **Subscription tier** to design a dedicated look for gift subs. When a gift comes in, Overlay Studio plays the first enabled gifted-subs variant; if none exists, it falls back to your tier variants or standard sub alert. The default design already includes **Gifted subs**. To preview it, pick **Gifted subs (any tier)** under **Sample subscription tier**, where the sample amount represents how many subs were gifted.
 
