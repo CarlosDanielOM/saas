@@ -11,7 +11,7 @@ const batches = {
   renderer: ['overlay-renderer-parity-browser.mjs', 'alert-timed-video-browser.mjs', 'overlay-cross-tab-browser.mjs', 'overlay-interactions-browser.mjs', 'overlay-widget-modules-browser.mjs', 'overlay-tts-text-browser.mjs', 'overlay-trigger-placement-browser.mjs'],
   // Trigger looks: OBS page + Studio Test path (about 100 s) and the look editor from the Triggers page and a trigger box (about 95 s).
   looks: ['trigger-look-runtime-browser.mjs', 'trigger-look-editor-browser.mjs'],
-  samples: ['overlay-clip-designs.mjs', 'alert-studio-ast-readiness-browser.mjs', 'alert-studio-event-text-browser.mjs', 'alert-studio-image-readiness-browser.mjs', 'bits-rules-browser.mjs', 'overlay-studio-ux-touches-browser.mjs', 'overlay-studio-manage-browser.mjs']
+  samples: ['overlay-clip-designs.mjs', 'alert-studio-ast-readiness-browser.mjs', 'alert-studio-event-text-browser.mjs', 'alert-studio-image-readiness-browser.mjs', 'bits-rules-browser.mjs', 'overlay-studio-ux-touches-browser.mjs', 'overlay-studio-manage-browser.mjs', 'alert-kinds-browser.mjs']
 };
 const batch = process.env.SAAS_OVERLAY_BATCH || 'all';
 const selected = batch === 'all' ? Object.values(batches).flat() : batches[batch];

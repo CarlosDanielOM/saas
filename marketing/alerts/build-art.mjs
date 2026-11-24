@@ -1,6 +1,7 @@
 // Art for the Dima default alerts (public overlay library): badges, cards, glows, rings and sparkles.
 // SVG drawn here, rasterised by Playwright's Chromium (transparent), encoded to WebP with ffmpeg-static.
-//   node alerts/build-art.mjs [outDir]   (default: dimasite/public/overlay-library/v1)
+//   node alerts/build-art.mjs [outDir] [kind,kind…]   (default: dimasite/public/overlay-library/v1, every kind)
+// v1 files are immutable once published: to add a kind, build into a scratch folder and copy only the new files.
 import {mkdirSync, writeFileSync, rmSync, mkdtempSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -57,6 +58,24 @@ const icons = {
       <rect x="39" y="66" width="22" height="6" rx="2" fill="${c.l}"/>
       <circle cx="50" cy="37" r="10" fill="${c.d}" stroke="#ffffff" stroke-width="3.5"/>
       <circle cx="47" cy="34" r="3" fill="#ffffff" opacity=".7"/>
+    </g>`,
+  // A flame with a warm core: streams watched in a row.
+  streak: c => `
+    <defs><linearGradient id="ic" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="${c.h}"/></linearGradient>
+      <linearGradient id="core" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fef3c7"/><stop offset="1" stop-color="#fbbf24"/></linearGradient></defs>
+    <path d="M52 6 C55 22 70 30 76 47 C83 67 71 90 50 93 C30 91 18 75 22 56 C25 43 33 37 36 25 C42 31 45 38 45 45 C53 36 56 22 52 6 Z" fill="url(#ic)"/>
+    <path d="M50 50 C56 58 64 64 63 75 C62 84 56 89 50 89 C43 89 37 83 38 74 C39 67 44 63 46 56 C48 60 50 62 51 65 C53 61 52 56 50 50 Z" fill="url(#core)"/>
+    <path d="M33 54 C32 47 35 42 38 38" fill="none" stroke="${c.l}" stroke-width="4" stroke-linecap="round" opacity=".5"/>`,
+  // Twitch's moderator sword, raised: a blade, a guard, a grip and a pommel.
+  modiversary: c => `
+    <defs><linearGradient id="ic" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="${c.h}"/></linearGradient></defs>
+    <g transform="rotate(40 50 50)">
+      <path d="M50 4 L58 15 L58 63 L42 63 L42 15 Z" fill="url(#ic)"/>
+      <path d="M50 12 L50 59" stroke="${c.l}" stroke-width="2.5" stroke-linecap="round" opacity=".7"/>
+      <rect x="28" y="62" width="44" height="9" rx="4.5" fill="${c.l}" stroke="#ffffff" stroke-width="2"/>
+      <rect x="45" y="71" width="10" height="16" rx="3" fill="#ffffff"/>
+      <rect x="45" y="76" width="10" height="2.5" fill="${c.l}" opacity=".8"/>
+      <circle cx="50" cy="91" r="6" fill="${c.l}" stroke="#ffffff" stroke-width="2.5"/>
     </g>`
 };
 
@@ -146,17 +165,18 @@ function confetti(color) {
 </svg>`};
 }
 
+const only = process.argv[3] ? new Set(process.argv[3].split(',')) : null;
 const pieces = {};
-for (const kind of Object.keys(PALETTE)) {
+for (const kind of Object.keys(PALETTE).filter(kind => !only || only.has(kind))) {
   pieces[`badge-${kind}`] = badge(kind);
-  pieces[`card-${kind}`] = card(kind, kind === 'bits' || kind === 'gift' || kind === 'raid');
+  pieces[`card-${kind}`] = card(kind, ['bits', 'gift', 'raid', 'streak', 'modiversary'].includes(kind));
   pieces[`glow-${kind}`] = glow(kind);
   pieces[`ring-${kind}`] = ring(kind);
   pieces[`sparkle-${kind}`] = sparkle(kind);
 }
 
-pieces['wind-raid'] = wind();
-CONFETTI.forEach((color, i) => { pieces[`confetti${i + 1}-gift`] = confetti(color); });
+if (!only || only.has('raid')) pieces['wind-raid'] = wind();
+if (!only || only.has('gift')) CONFETTI.forEach((color, i) => { pieces[`confetti${i + 1}-gift`] = confetti(color); });
 
 const chromium = loadChromium();
 const browser = await chromium.launch();

@@ -23,7 +23,7 @@ describe('overlay widget modules', () => {
     const first = createWidget('alert', { id: 'alert-a', placement: 'scene', position: { x: 10, y: 20 }, defaultDesignId: 'design-a' })!;
     const second = createWidget('alert', { id: 'alert-b', placement: 'scene', defaultDesignId: 'design-b' })!;
     first.events!.pop();
-    expect(second.events).toEqual(['sub', 'bits', 'follow', 'raid']);
+    expect(second.events).toEqual(['sub', 'bits', 'follow', 'raid', 'streak', 'modiversary']);
     expect(first).toMatchObject({ x: 10, y: 20, width: 640, height: 192, designId: 'design-a', configVersion: 1 });
     expect(second.designId).toBe('design-b');
     expect(poll()).toMatchObject({ width: 560, height: 360, interactionDesign: 'card' });

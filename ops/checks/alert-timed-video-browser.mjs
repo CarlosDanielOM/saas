@@ -112,7 +112,7 @@ try {
     if (shots) { await mkdir(shots, { recursive: true }); await controls.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${shots}/timed-video-controls-${options.width}${options.dark ? '-dark' : ''}.png` }); }
     await page.locator('.save-button').click(); await until(() => ctx.bodies.length === 1, 'save timed video');
     const saved = ctx.bodies[0].designs[0].events.follow.widgets;
-    assert.equal(ctx.bodies[0].writer, 2); assert.equal(saved[1].volume, .5); assert.equal(saved[1].loop, false);
+    assert.equal(ctx.bodies[0].writer, 3); assert.equal(saved[1].volume, .5); assert.equal(saved[1].loop, false);
     assert.equal('volume' in saved[2] || 'loop' in saved[2], false, 'untouched video keeps neither key');
     assert.equal('volume' in ctx.bodies[0].designs[0].events.sub.widgets[1], false, 'other events unchanged');
     await sound.uncheck(); await loop.check(); await page.locator('.save-button').click(); await until(() => ctx.bodies.length === 2, 'save plain video');

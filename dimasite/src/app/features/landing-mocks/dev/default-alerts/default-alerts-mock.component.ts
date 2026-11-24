@@ -1,6 +1,6 @@
 import { isPlatformBrowser } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, PLATFORM_ID, computed, inject, signal } from '@angular/core';
-import { Gem, Gift, Heart, LucideAngularModule, Play, Rocket, Square, Star, type LucideIconData } from 'lucide-angular';
+import { Flame, Gem, Gift, Heart, LucideAngularModule, Play, Rocket, Square, Star, Sword, type LucideIconData } from 'lucide-angular';
 
 import { OverlaySceneRendererComponent } from '../../../overlays/overlay-scene-renderer.component';
 import type { OverlayRenderJob, OverlayPlaybackId } from '../../../overlays/overlay-playback';
@@ -15,8 +15,8 @@ import {
 type Scene = 'dark' | 'bright';
 const DESIGN_ID = 'dima-defaults';
 /** The box every new overlay already has (the current starter scene): centred, 640×192. */
-const BOX: OverlayWidget = { id: 'alert-1', kind: 'alert', x: 640, y: 450, width: 640, height: 192, visible: true, locked: false, designId: DESIGN_ID, events: ['sub', 'bits', 'follow', 'raid'] };
-const EVENT: Record<DefaultAlertKind, AlertEvent> = { follow: 'follow', bits: 'bits', sub: 'sub', gift: 'sub', raid: 'raid' };
+const BOX: OverlayWidget = { id: 'alert-1', kind: 'alert', x: 640, y: 450, width: 640, height: 192, visible: true, locked: false, designId: DESIGN_ID, events: ['sub', 'bits', 'follow', 'raid', 'streak', 'modiversary'] };
+const EVENT: Record<DefaultAlertKind, AlertEvent> = { follow: 'follow', bits: 'bits', sub: 'sub', gift: 'sub', raid: 'raid', streak: 'streak', modiversary: 'modiversary' };
 
 interface AlertInfo { kind: DefaultAlertKind; icon: LucideIconData; label: string; sound: string; note: string }
 const INFO: AlertInfo[] = [
@@ -24,11 +24,13 @@ const INFO: AlertInfo[] = [
   { kind: 'bits', icon: Gem, label: 'Bits', sound: 'Crystal cascade: five quick gem plucks rising, one clear ping.', note: 'Gem badge, cyan. The amount sits in the stat box.' },
   { kind: 'sub', icon: Star, label: 'Sub', sound: 'Warm fanfare: soft boom, a pad chord and a rising bell line.', note: 'Star badge, gold like Premium, extra twinkles on the card.' },
   { kind: 'gift', icon: Gift, label: 'Gifted subs', sound: 'Ribbon swish, a little pop, a music-box run, then a warm chord.', note: 'Gift box that shakes, confetti, number of subs gifted.' },
-  { kind: 'raid', icon: Rocket, label: 'Raid', sound: 'Three soft drum hits, a whoosh and a brass swell that lands on a bright chord.', note: 'Rocket, live red, speed lines, the raid’s viewer count.' }
+  { kind: 'raid', icon: Rocket, label: 'Raid', sound: 'Three soft drum hits, a whoosh and a brass swell that lands on a bright chord.', note: 'Rocket, live red, speed lines, the raid’s viewer count.' },
+  { kind: 'streak', icon: Flame, label: 'Watch streak', sound: 'Quick rising tines counting up, a soft warm whoosh and a bright landing bell.', note: 'Flickering flame, orange, rising embers, streams in a row.' },
+  { kind: 'modiversary', icon: Sword, label: 'Mod anniversary', sound: 'A warm low chord, a soft sword shing, then two proud chimes.', note: 'Moderator sword, Twitch mod green, twinkles, months as a moderator.' }
 ];
 
 /**
- * Proposal for the default alerts (follow, Bits, sub, gifted subs, raid). Plays them through the real
+ * Proposal for the default alerts (follow, Bits, sub, gifted subs, raid, watch streak, mod anniversary). Plays them through the real
  * Overlay Studio renderer (the same component OBS runs), with their sounds, over a sample stream.
  */
 @Component({
@@ -44,7 +46,7 @@ export class DefaultAlertsMockComponent {
   readonly language = signal<DefaultAlertLanguage>('en');
   readonly scene = signal<Scene>('dark');
   readonly name = signal('LunaPlays');
-  readonly bits = signal(500); readonly viewers = signal(42); readonly gifts = signal(5);
+  readonly bits = signal(500); readonly viewers = signal(42); readonly gifts = signal(5); readonly streak = signal(12); readonly months = signal(6);
   readonly playing = signal<DefaultAlertKind | null>(null);
   readonly jobs = signal<readonly OverlayRenderJob[]>([]);
   readonly sequence = signal(false);
@@ -65,7 +67,8 @@ export class DefaultAlertsMockComponent {
 
   /** What the server would print for this sample event. */
   private render(template: string): string {
-    const values: Record<string, string> = { user: this.name().trim() || 'Viewer', 'raid.channel': this.name().trim() || 'Viewer', 'cheer.amount': String(this.bits()), 'raid.viewers': String(this.viewers()), 'gift.count': String(this.gifts()) };
+    const values: Record<string, string> = { user: this.name().trim() || 'Viewer', 'raid.channel': this.name().trim() || 'Viewer', 'cheer.amount': String(this.bits()), 'raid.viewers': String(this.viewers()), 'gift.count': String(this.gifts()),
+      'twitch.streak': String(this.streak()), 'twitch.modiversary': String(this.months()) };
     return template.replace(/\$\(([a-z.]+)\)/g, (match, key: string) => values[key] ?? match);
   }
 
@@ -98,7 +101,7 @@ export class DefaultAlertsMockComponent {
 
   stop(): void { clearTimeout(this.timer); this.queue = []; this.sequence.set(false); this.jobs.set([]); this.playing.set(null); }
 
-  number(event: Event, target: 'bits' | 'viewers' | 'gifts'): void {
+  number(event: Event, target: 'bits' | 'viewers' | 'gifts' | 'streak' | 'months'): void {
     const value = Math.max(1, Math.min(1_000_000, Math.round(Number((event.target as HTMLInputElement).value) || 1)));
     this[target].set(value);
   }

@@ -2,7 +2,9 @@ import { validKeyframes } from './overlay-keyframes.generated';
 import { CLIP_DESIGN_VARIANTS } from '../clips/clips.model';
 import { DOCUMENT } from '@angular/common';
 import { Injectable, inject } from '@angular/core';
-import { ALERT_EVENTS, EVENT_KINDS, ALERT_TRANSITIONS, ALERT_LOOPS, MAX_ALERT_SOUNDS, type AlertDesign, type AlertEvent, type AlertLayout, type OverlayScene, type OverlayWidget } from './overlay-model.generated';
+import { ALERT_EVENTS, EVENT_KINDS, ALERT_TRANSITIONS, ALERT_LOOPS, MAX_ALERT_SOUNDS, VARIANT_ALERT_EVENTS, isAddedAlertEvent, withAddedAlertEvents, type AlertDesign, type AlertEvent, type AlertLayout, type OverlayScene, type OverlayWidget } from './overlay-model.generated';
+import { STUDIO_WRITER } from './overlay-protocol.generated';
+import { withDefaultLayouts, type DefaultAlertLanguage } from './overlay-default-alerts.generated';
 import { mergeOldEditorSounds, withDesignSoundLists } from './overlay-editor-sounds';
 import { validWidgetModuleConfig, type WidgetPlacement } from './overlay-widget-contract.generated';
 import { isLibraryId } from './overlay-library.generated';
@@ -10,8 +12,11 @@ import { isLibraryId } from './overlay-library.generated';
 export type DraftScene = Omit<OverlayScene, 'publicId' | 'published' | 'revision'>;
 export interface LocalOverlayDraft {
   schemaVersion: 1;
-  /** 2 = written by the editor that keeps `sounds` only. Absent = the previous editor (see `mergeOldEditorSounds`). */
-  writer?: 2;
+  /**
+   * The editor version that wrote it (STUDIO_WRITER): 2+ keeps `sounds` only (absent = the editor before, see
+   * `mergeOldEditorSounds`); 3+ knows watch streaks and mod anniversaries (older drafts get them as on load).
+   */
+  writer?: number;
   channelID: string;
   updatedAt: number;
   revision: number;
@@ -91,19 +96,18 @@ function validDesign(value: unknown): value is AlertDesign {
   const events = value['events'];
   if (value['variants'] !== undefined) {
     const variants = value['variants'];
-    if (!record(variants) || Object.entries(variants).some(([kind, items]) => !['sub','bits','raid'].includes(kind) || !Array.isArray(items) || items.length > (kind === 'bits' ? 50 : 10) || items.some(v => !record(v) || typeof v['id'] !== 'string' || typeof v['name'] !== 'string' || typeof v['enabled'] !== 'boolean' || !validLayout(v['layout'])
+    if (!record(variants) || Object.entries(variants).some(([kind, items]) => !VARIANT_ALERT_EVENTS.includes(kind as AlertEvent) || !Array.isArray(items) || items.length > (kind === 'bits' ? 50 : 10) || items.some(v => !record(v) || typeof v['id'] !== 'string' || typeof v['name'] !== 'string' || typeof v['enabled'] !== 'boolean' || !validLayout(v['layout'])
       // Bits looks belong to a shared Bits rule; older amount-based Bits looks are still accepted and dropped on restore.
       // Sub looks match a tier or gifted subs (`gift: true` without a tier), like the API's validator.
       || (kind === 'sub' ? !(['1000','2000','3000'].includes(v['tier'] as string) || v['gift'] === true && v['tier'] === undefined)
         : kind === 'bits' && typeof v['ruleId'] === 'string' ? false
         : !finite(v['min']) || v['min'] < 0 || (v['max'] !== undefined && (!finite(v['max']) || v['max'] < v['min'])))))) return false;
   }
-  return record(events) && ALERT_EVENTS.every(kind => {
-    const layout = events[kind];
-    return validLayout(layout);
-  });
+  // Drafts from before an added event have no layout for it (it is filled with the default look on restore).
+  return record(events) && ALERT_EVENTS.every(kind => events[kind] === undefined && isAddedAlertEvent(kind) || validLayout(events[kind]));
 }
-function parseDraft(serialized: string, channel: string): LocalOverlayDraft | null {
+/** `language`: for Dima's default looks of alert events a draft predates. */
+function parseDraft(serialized: string, channel: string, language: DefaultAlertLanguage): LocalOverlayDraft | null {
   try {
     const value: unknown = JSON.parse(serialized);
     if (!record(value) || value['schemaVersion'] !== 1 || value['channelID'] !== channel
@@ -119,8 +123,12 @@ function parseDraft(serialized: string, channel: string): LocalOverlayDraft | nu
       || !Array.isArray(designs) || !designs.length || designs.length > 1000 || !designs.every(validDesign)
       || !(value['designDraft'] === null || validDesign(value['designDraft']))) return null;
     if (!scenes.some(s => s.id === value['sceneId']) || scenes.some(s => s.widgets.some((w: OverlayWidget) => w.kind === 'alert' && !designs.some(d => d.id === w.designId)))) return null;
-    const draft = value as unknown as LocalOverlayDraft, oldEditor = draft.writer !== 2;
-    return { ...draft, writer: 2, designs: draft.designs.map(design => withSoundLists(design, oldEditor)), designDraft: draft.designDraft && withSoundLists(draft.designDraft, oldEditor) };
+    const draft = value as unknown as LocalOverlayDraft, writer = typeof draft.writer === 'number' ? draft.writer : 0, oldEditor = writer < 2;
+    // An editor before watch streaks and mod anniversaries never chose them: its alert layers get them as on load.
+    const restored = writer < 3 ? draft.scenes.map(scene => ({ ...scene, widgets: scene.widgets.map(withAddedAlertEvents) })) : draft.scenes;
+    // Default looks carry the legacy `sound` mirror: drop it like the editor does (withDesignSoundLists), so the copy compares equal to the saved draft.
+    const restore = (design: AlertDesign) => withDesignSoundLists(withDefaultLayouts(withSoundLists(design, oldEditor), language));
+    return { ...draft, writer: STUDIO_WRITER, scenes: restored, designs: draft.designs.map(restore), designDraft: draft.designDraft && restore(draft.designDraft) };
   } catch { return null; }
 }
 
@@ -129,6 +137,8 @@ function parseDraft(serialized: string, channel: string): LocalOverlayDraft | nu
 export class OverlayDraftStorage {
   private readonly document = inject(DOCUMENT);
   private tabId = '';
+  /** The page language (LanguageService sets `<html lang>`), for default looks a recovered draft predates. */
+  private get language(): DefaultAlertLanguage { return this.document.documentElement?.lang?.startsWith('es') ? 'es' : 'en'; }
   private previousTabId = '';
   private get storage(): Storage {
     const storage = this.document.defaultView?.localStorage;
@@ -162,7 +172,7 @@ export class OverlayDraftStorage {
       const key = storage.key(i);
       if (!key?.startsWith(`${PREFIX}${channel}:`)) continue;
       const serialized = storage.getItem(key);
-      const draft = serialized && parseDraft(serialized, channel);
+      const draft = serialized && parseDraft(serialized, channel, this.language);
       if (!draft || !serialized) continue;
       if (holdsNothingNew?.(draft)) { stale.push([key, serialized]); continue; }
       const recovery = { key, serialized, draft };

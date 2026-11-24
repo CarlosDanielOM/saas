@@ -327,6 +327,9 @@ const noticeText = page => page.locator('app-overlay-editor .lf-toast').textCont
   assert.equal(created.events.follow.widgets.find(w => w.id === 'kicker').text, 'New follower');
   assert.equal(created.events.bits.widgets.find(w => w.id === 'amount').text, '$(cheer.amount)');
   assert.deepEqual(created.events.raid.sounds.map(s => s.library), ['dima-raid-sound']);
+  // Watch streaks and mod anniversaries (2026-11-24) come with the defaults too.
+  assert.equal(created.events.streak.widgets.find(w => w.id === 'badge').library, 'dima-streak-badge');
+  assert.equal(created.events.modiversary.widgets.find(w => w.id === 'amount').text, '$(twitch.modiversary)');
   assert.equal(created.variants.sub[0].gift, true); assert.equal(created.variants.sub[0].name, 'Gifted subs');
   assert(JSON.stringify(created).indexOf('/overlay-library/') === -1, 'library ids, never file URLs');
   const layouts = [...Object.values(created.events), ...(created.variants.sub ?? []).map(v => v.layout)];

@@ -68,7 +68,7 @@ async function fixture({ width = 1280, height = 900, dark = false, touch = false
     else if (url.pathname.endsWith('/connections')) data = { checkedAt: Date.now(), pollingFailed: false, scenes: ctx.state.scenes.map(s => ({ id: s.id, published: !!s.published, revision: s.revision, width: 1920, height: 1080, receives: ['tts'], sources: s.id === 'main' ? Array.from({ length: ctx.sources }, () => ({ connected: true, connectedAt: Date.now(), disconnectedAt: null, lastReportAt: Date.now(), revision: s.revision, status: 'ready', issue: null, issueAt: null, activationFailed: false, stateFailed: false })) : [] })) };
     else if (url.pathname === `/overlay-studio/${user.id}`) {
       if (req.method() === 'PUT' && ctx.conflict) return route.fulfill({ status:409, json:{error:true,message:'conflict'} });
-      if (req.method() === 'PUT') { ctx.writes++; assert.equal(body.writer,2,'saves are marked writer 2'); const prev = ctx.state; ctx.state = { ...storeSounds(structuredClone(body)), revision: prev.revision + 1, scenes: body.scenes.map(s => { const old = prev.scenes.find(p => p.id === s.id); return { ...s, publicId: old?.publicId || 'e'.repeat(48), revision: old?.revision ?? 0, published: old?.published }; }) }; }
+      if (req.method() === 'PUT') { ctx.writes++; assert.equal(body.writer,3,'saves are marked as the current editor (writer 3)'); const prev = ctx.state; ctx.state = { ...storeSounds(structuredClone(body)), revision: prev.revision + 1, scenes: body.scenes.map(s => { const old = prev.scenes.find(p => p.id === s.id); return { ...s, publicId: old?.publicId || 'e'.repeat(48), revision: old?.revision ?? 0, published: old?.published }; }) }; }
       data = ctx.state;
     } else if (url.pathname.startsWith('/triggers/')) data = [];
     return route.fulfill({ json: { error: false, status: 200, data } });
@@ -112,8 +112,11 @@ try {
   await variants.getByRole('heading',{name:es?'Variantes de raid':'Raid variants',exact:true}).waitFor();
   await variants.getByRole('button',{name:es?'Agregar variante':'Add variant',exact:true}).click();
   await variants.getByLabel(es?'Nombre de variante':'Variant name').fill('Big cheers');await variants.getByLabel(es?'Nombre de variante':'Variant name').press('Tab');
-  await variants.getByLabel(es?'Espectadores mínimos de raid':'Minimum raid viewers').fill('500');await variants.getByLabel(es?'Espectadores mínimos de raid':'Minimum raid viewers').press('Tab');
-  await variants.getByLabel(es?'Máximo (incluido)':'Maximum (inclusive)',{exact:true}).fill('1000');await variants.getByLabel(es?'Máximo (incluido)':'Maximum (inclusive)',{exact:true}).press('Tab');
+  // Count rules (2026-11-24): at least / exactly / between, then From and To.
+  await variants.getByRole('button',{name:es?'Entre':'Between',exact:true}).click();
+  await variants.getByLabel(es?'Desde':'From',{exact:true}).fill('500');await variants.getByLabel(es?'Desde':'From',{exact:true}).press('Tab');
+  await variants.getByLabel(es?'Hasta':'To',{exact:true}).fill('1000');await variants.getByLabel(es?'Hasta':'To',{exact:true}).press('Tab');
+  await until(()=>variants.locator('.v-summary').innerText().then(t=>t.includes(es?'Se reproduce con entre 500 y 1000 espectadores del raid.':'Plays for 500 to 1000 raid viewers.')),'raid range summary');
   await page.locator('.properties textarea').fill('BIG $(user)');
   const sound=page.locator('app-overlay-sounds');await sound.getByRole('button',{name:es?'Agregar sonido':'Add sound',exact:true}).click();
   const picker=page.locator('app-asset-library-dialog');await picker.locator('.asset').first().click();await picker.locator('.use').click();
@@ -133,7 +136,7 @@ try {
   await page.getByLabel(es?'Cantidad de ejemplo':'Sample amount',{exact:true}).fill('750');
   await page.getByRole('button',{name:es?'Cambiar a Big cheers y probar':'Switch to Big cheers & preview',exact:true}).click();
   await openStudio(page,'layer');
-  await until(()=>variants.getByRole('button',{name:'Big cheers',exact:true}).getAttribute('aria-pressed').then(v=>v==='true'),'rule preview');
+  await until(()=>variants.getByRole('button',{name:/^Big cheers\b/}).getAttribute('aria-pressed').then(v=>v==='true'),'rule preview');
   assert.equal(await page.locator('.variant-match button').count(),0,'no switch button when the match is already open');
   // Adding while a variant is open copies it (the old separate Duplicate button did the same thing).
   await variants.getByRole('button',{name:es?'Agregar variante':'Add variant',exact:true}).click();
@@ -143,18 +146,18 @@ try {
   await page.locator('.save-button').click();await until(()=>ctx.state.designs[0].variants.raid[0].name==='Priority','order persisted');
   await variants.getByRole('button',{name:es?'Quitar variante':'Remove variant',exact:true}).click();
   await page.getByRole('button',{name:es?'Deshacer':'Undo',exact:true}).click();
-  await until(()=>variants.getByRole('button',{name:'Priority',exact:true}).count().then(n=>n===1),'undo deletion');
+  await until(()=>variants.getByRole('button',{name:/^Priority\b/}).count().then(n=>n===1),'undo deletion');
   await variants.getByLabel(es?'Activada':'Enabled',{exact:true}).uncheck();
   await openStudio(page,'test');
   await page.getByRole('button',{name:es?'Cambiar a Big cheers y probar':'Switch to Big cheers & preview',exact:true}).click();
   await openStudio(page,'layer');
-  await until(()=>variants.getByRole('button',{name:'Big cheers',exact:true}).getAttribute('aria-pressed').then(v=>v==='true'),'disabled priority skipped');
+  await until(()=>variants.getByRole('button',{name:/^Big cheers\b/}).getAttribute('aria-pressed').then(v=>v==='true'),'disabled priority skipped');
   await page.locator('.save-button').click();await until(()=>ctx.state.designs[0].variants.raid[0].enabled===false,'disabled saved');
   await axe(page,'designs '+options.width);assert.equal(await overflow(page),false);
   assert.deepEqual(await variants.evaluate(host=>[host,...host.querySelectorAll('*')].filter(el=>{const cs=getComputedStyle(el);return !(cs.textOverflow==='ellipsis'&&cs.overflow.includes('hidden'))&&el.clientWidth>0&&el.scrollWidth>el.clientWidth+1;}).map(el=>el.className)),[],'nothing inside the variants scrolls sideways');
   if(shots){await mkdir(shots,{recursive:true});await page.screenshot({path:shots+'/designs-'+options.width+'.png',fullPage:true});}
   await page.reload();await page.locator('.design-row__actions button').first().click();await page.locator('.design-event-tabs button').nth(3).click();
-  await variants.getByRole('button',{name:'Big cheers',exact:true}).click();await until(()=>page.locator('.properties textarea').inputValue().then(v=>v==='BIG $(user)'),'reload variant');
+  await variants.getByRole('button',{name:/^Big cheers\b/}).click();await until(()=>page.locator('.properties textarea').inputValue().then(v=>v==='BIG $(user)'),'reload variant');
 
   if(options.width===1280){
     await page.locator('.properties textarea').fill('Recovered variant');
@@ -168,7 +171,7 @@ try {
     await until(()=>page.locator('.variant-match').innerText().then(t=>t.includes('This sample plays: New variant')),'tier sample');
     assert.equal(await page.locator('.variant-match button').count(),0,'matching variant already open');
     await page.locator('.design-event-tabs button').nth(3).click();await variants.getByRole('button',{name:'Default',exact:true}).click();await variants.getByRole('button',{name:'Add variant',exact:true}).click();
-    await variants.getByLabel('Minimum raid viewers',{exact:true}).fill('50');await variants.getByLabel('Minimum raid viewers',{exact:true}).press('Tab');
+    await variants.getByLabel('Raid viewers',{exact:true}).fill('50');await variants.getByLabel('Raid viewers',{exact:true}).press('Tab');
     await openStudio(page,'test');
     await page.getByLabel('Sample amount',{exact:true}).fill('49');await page.getByRole('button',{name:'Switch to Default & preview',exact:true}).click();
     await until(()=>variants.getByRole('button',{name:'Default',exact:true}).getAttribute('aria-pressed').then(v=>v==='true'),'raid fallback');

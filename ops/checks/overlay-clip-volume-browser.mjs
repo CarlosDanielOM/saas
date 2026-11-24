@@ -123,7 +123,7 @@ try {
   await until(async () => (await label.textContent()).trim() === 'Volumen del clip · 80%', 'Spanish label');
   assert.match(await page.locator('#clip-volume-hint').textContent(), /Qué tan fuerte se escuchan los clips en esta capa/);
   await axe(); await screenshot(page, 'clip-volume-spanish');
-  assert.ok(saves.every(body => body.writer === 2), 'the Studio saves as the current editor');
+  assert.ok(saves.every(body => body.writer === 3), 'the Studio saves as the current editor');
   await context.close();
   console.log('PASS editor: full volume for old layers, slider label/name, save, Studio test at the layer volume, playing test keeps its volume and the next uses the change, publish isolation, 0% kept, en/es, dark/light, 320/390/1440, axe.');
 

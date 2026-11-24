@@ -193,6 +193,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .lf-btn:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .lf-btn--compact { padding: 0.45rem 0.85rem; font-size: 0.8rem; }
+/* "Enable Mod anniversaries in this overlay" is longer than the side column: the notice and its button wrap. */
+.event-disabled { min-width: 0; overflow-wrap: anywhere; }
+.event-disabled .lf-btn { max-width: 100%; white-space: normal; line-height: 1.25; text-align: center; }
 .lf-btn--primary { border-color: #7c3aed; color: #fff; background: #7c3aed; }
 .lf-btn--primary:hover:not(:disabled) { background: #6d28d9; border-color: #6d28d9; }
 .lf-btn--danger { color: var(--danger); }
@@ -267,20 +270,26 @@ button:disabled { opacity: 0.5; cursor: default; }
   background: transparent;
 }
 
+/* One tab per alert event; with six events the strip scrolls sideways on narrow screens instead of cutting names short. */
 .design-event-tabs {
   display: flex;
   gap: 0.2rem;
+  min-width: 0;
   padding: 0.25rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--input-bg);
 }
+.design-event-tabs::-webkit-scrollbar { display: none; }
 
 .design-event-tabs button {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-width: 0;
   min-height: 44px;
-  padding: 0.4rem 0.45rem;
+  padding: 0.4rem 0.75rem;
   overflow: hidden;
   border: 0;
   border-radius: 999px;

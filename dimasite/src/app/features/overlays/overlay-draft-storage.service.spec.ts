@@ -47,6 +47,32 @@ describe('module-aware local draft recovery', () => {
     expect(recovered?.events.follow.sounds?.[0]?.library).toBe('dima-follow-sound');
     expect(recovered?.variants?.sub?.[0]?.gift).toBe(true);
   });
+  it('recovers a draft from before watch streaks and mod anniversaries: default looks, and layers with follows get them', () => {
+    const value = draft(), design = value.designs[0];
+    delete (design.events as Partial<typeof design.events>).streak; delete (design.events as Partial<typeof design.events>).modiversary;
+    value.writer = 2;
+    value.scenes[0].widgets.push({ id: 'alerts', kind: 'alert', x: 0, y: 0, width: 640, height: 192, visible: true, locked: false, designId: 'design-a', events: ['sub', 'follow'] },
+      { id: 'bits-only', kind: 'alert', x: 0, y: 300, width: 640, height: 192, visible: true, locked: false, designId: 'design-a', events: ['bits'] });
+    storage.write('123', value);
+    const recovered = storage.find('123')!.draft;
+    expect(recovered.writer).toBe(3);
+    expect(recovered.designs[0].events.streak.widgets.some(w => w.library === 'dima-streak-badge')).toBe(true);
+    expect(recovered.designs[0].events.modiversary.sounds?.[0]?.library).toBe('dima-modiversary-sound');
+    expect(recovered.designs[0].events.streak.sound).toBeUndefined();
+    expect(recovered.designs[0].events.follow).toEqual(design.events.follow);
+    const layers = recovered.scenes[0].widgets;
+    expect(layers.find(w => w.id === 'alerts')?.events).toEqual(['sub', 'follow', 'streak', 'modiversary']);
+    expect(layers.find(w => w.id === 'bits-only')?.events).toEqual(['bits']);
+  });
+  it('keeps the events a current draft chose, and still requires the first four layouts', () => {
+    const value: LocalOverlayDraft = { ...draft(), writer: 3 };
+    value.scenes[0].widgets.push({ id: 'alerts', kind: 'alert', x: 0, y: 0, width: 640, height: 192, visible: true, locked: false, designId: 'design-a', events: ['follow'], eventsVersion: 1 });
+    storage.write('123', value);
+    expect(storage.find('123')!.draft.scenes[0].widgets.find(w => w.id === 'alerts')?.events).toEqual(['follow']);
+    const broken = draft(); delete (broken.designs[0].events as Partial<typeof broken.designs[0]['events']>).raid;
+    local.clear(); storage.write('123', broken);
+    expect(storage.find('123')).toBeNull();
+  });
   it('still rejects a sound from an unknown library item', () => {
     const value: LocalOverlayDraft = { ...draft(), writer: 2 };
     value.designs[0].events.follow = { ...value.designs[0].events.follow, sounds: [{ id: 'sound', library: 'dima-follow-badge', volume: 1, delay: 0, fadeIn: 0, fadeOut: 0 }] };

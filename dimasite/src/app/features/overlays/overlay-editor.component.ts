@@ -66,7 +66,7 @@ import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { AlignCenterHorizontal, AlignCenterVertical, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, Check, ChevronDown, Clapperboard, Code2, Copy, CopyPlus, Ellipsis, ExternalLink, Eye, EyeOff, FileUp, FlaskConical, Image, Keyboard, Languages, Link2, Moon, PanelsTopLeft, Scan, Sun, Undo2, Redo2, Layers3, LockKeyhole, LockOpen, Magnet, Monitor, Play, Plus, Puzzle, Radio, Settings2, Sparkles, Trash2, Type, Volume2, X, Zap, ZoomIn, ZoomOut, LucideAngularModule } from 'lucide-angular';
 import { LanguageService } from '../../services/language.service';
-import { ALERT_EVENTS, EVENT_KINDS, AlertDesign, AlertEvent, EventKind, OverlayScene, OverlayWidget, WidgetKind, clone, makeDesign, makeScene, matchesTrigger } from './overlay-model.generated';
+import { ALERT_EVENTS, EVENT_KINDS, AlertDesign, AlertEvent, EventKind, OverlayScene, OverlayWidget, WidgetKind, clone, isAddedAlertEvent, makeDesign, makeScene, matchesTrigger } from './overlay-model.generated';
 
 type Dimension = 'x' | 'y' | 'width' | 'height';
 interface PointerSession { id: string; action: 'move' | 'resize'; startX: number; startY: number; original: OverlayWidget; canvas: DOMRect }
@@ -76,6 +76,8 @@ type StudioPop = 'scenes' | 'obs' | 'menu';
 const MAX_ALERT_DESIGNS = 50;
 type MobileTab = 'layers' | 'add' | 'edit' | 'test' | 'more';
 type StudioPane = 'variants' | 'add' | 'layers' | 'designs' | 'timeline' | 'tester' | 'layer' | 'overlay';
+/** Where a new amount look starts: 100 Bits, 10 raid viewers or streams in a row, a year as a moderator. */
+const FIRST_LOOK_AMOUNT: Partial<Record<AlertEvent, number>> = { bits: 100, raid: 10, streak: 10, modiversary: 12 };
 /** Smallest object on a canvas (thin lines, small sparkles); the API accepts the same minimum. */
 const MIN_OBJECT_SIZE = 5;
 /** JSON with sorted object keys, so equal documents compare equal whatever order their fields were written in. */
@@ -245,9 +247,13 @@ export class OverlayEditorComponent {
   readonly variants = computed(() => this.designDraft()?.variants?.[this.designEvent()] ?? []);
   readonly editingLayout = computed(() => this.variants().find(v => v.id === this.variantId())?.layout ?? this.designDraft()?.events[this.designEvent()]);
   readonly sampleTier = signal('1000');
-  /** `gift` samples a gift of {amount} subs (the gift count is what marks a gift, as in Twitch's channel.subscription.gift). */
-  readonly sampleRaw = computed((): Record<string, unknown> => { const gift = this.sampleTier() === 'gift', amount = Number(this.sampleAmount());
-    return { tier: gift ? '1000' : this.sampleTier(), bits: amount, viewers: amount, ...(gift ? { total: Math.max(1, Math.round(amount) || 1) } : {}) }; });
+  /**
+   * `gift` samples a gift of {amount} subs (the gift count is what marks a gift, as in Twitch's channel.subscription.gift).
+   * The amount is also the streams of a watch streak and the months of a mod anniversary, in Twitch's chat notice fields.
+   */
+  readonly sampleRaw = computed((): Record<string, unknown> => { const gift = this.sampleTier() === 'gift', amount = Number(this.sampleAmount()), count = Math.max(0, Math.round(amount) || 0);
+    return { tier: gift ? '1000' : this.sampleTier(), bits: amount, viewers: amount, watch_streak: { streak_count: count }, modiversary: { months: count },
+      ...(gift ? { total: Math.max(1, Math.round(amount) || 1) } : {}) }; });
   readonly bitsRules = inject(BitsRulesService);
   /** The shared Bits rule the sample amount matches (Bits looks follow it). */
   readonly sampleBitsRule = computed(() => matchBitsRule(this.bitsRules.view()?.rules ?? [], Number(this.sampleAmount())));
@@ -456,6 +462,17 @@ export class OverlayEditorComponent {
     // (the Test button, or resizing back from the phone layout) stops instead of running out of sight.
     const hiddenPlayback = computed(() => !this.compact() && this.testOpen() && !!this.designDraft() && !!this.timeline()?.playing);
     effect(() => { if (hiddenPlayback()) untracked(() => this.closeTimeline()); });
+    // The event tab strip scrolls sideways on phones: keep the open event's tab in view (also when Test switches it).
+    effect(() => {
+      this.designEvent(); this.designDraft();
+      afterNextRender(() => {
+        const strip = this.host.querySelector<HTMLElement>('.design-event-tabs'), tab = strip?.querySelector<HTMLElement>('button.active');
+        if (!strip || !tab) return;
+        const box = strip.getBoundingClientRect(), item = tab.getBoundingClientRect();
+        if (item.left < box.left) strip.scrollLeft -= box.left - item.left + 8;
+        else if (item.right > box.right) strip.scrollLeft += item.right - box.right + 8;
+      }, { injector: this.injector });
+    });
     afterNextRender(() => {
       const media = window.matchMedia('(max-width: 959.98px)');
       const sync = () => this.compact.set(media.matches);
@@ -763,7 +780,7 @@ export class OverlayEditorComponent {
     const source = this.variants().find(v => v.id === this.variantId()), id = this.id('variant');
     this.edit(() => {
       const variant: AlertVariant = {id, name: source ? source.name.slice(0, 60) + ' · ' + this.t('copy') : this.t('newVariant'), enabled: true,
-        ...(this.designEvent() === 'sub' ? {tier: source?.tier ?? '2000'} : {min: source?.min ?? (this.designEvent() === 'bits' ? 100 : 10), ...(source?.max === undefined ? {} : {max: source.max})}), layout: clone(this.editingLayout()!)};
+        ...(this.designEvent() === 'sub' ? {tier: source?.tier ?? '2000'} : {min: source?.min ?? FIRST_LOOK_AMOUNT[this.designEvent()] ?? 10, ...(source?.max === undefined ? {} : {max: source.max})}), layout: clone(this.editingLayout()!)};
       this.updateVariants(all => [...all, variant]); this.selectVariant(id);
     }, null);
   }
@@ -1254,8 +1271,8 @@ export class OverlayEditorComponent {
     if (this.testBusy(kind)) return;
     if (kind === 'trigger') this.testTriggerRetry.update(n => n + 1);
     this.revealStage();
-    // Custom widgets get the same sample alert (viewer, amount and tier from the Test drawer).
-    const widgetAlert = ALERT_EVENTS.includes(kind as AlertEvent) && this.customLayers();
+    // Custom widgets get the same sample alert (viewer, amount and tier from the Test drawer); their SDK has no watch streaks or mod anniversaries yet.
+    const widgetAlert = ALERT_EVENTS.includes(kind as AlertEvent) && !isAddedAlertEvent(kind) && this.customLayers();
     if (widgetAlert) this.sampleAlertToWidgets(kind as AlertEvent);
     const real = kind === 'clip' || kind === 'trigger' || kind === 'tts',channel = this.testChannel();
     if (real && (!this.auth.hasValidSession() || !channel)) { this.notice.set('testSignIn'); return; }
@@ -1578,7 +1595,7 @@ export class OverlayEditorComponent {
     const existingIds = new Set(this.scenes().map(s => s.id));
     this.recoveryRequestId ??= crypto.randomUUID();
     try {
-      const state = await this.api.request<StudioState>('POST', `${this.channel}/recover`, { recoveryId: this.recoveryRequestId, writer: 2, scenes: this.scenes(), designs });
+      const state = await this.api.request<StudioState>('POST', `${this.channel}/recover`, { recoveryId: this.recoveryRequestId, writer: STUDIO_WRITER, scenes: this.scenes(), designs });
       const copy = state.scenes.find(s => !existingIds.has(s.id) && s.id.startsWith('recovered-'));
       this.designDraft.set(null); this.accept(state); this.history.clear();
       if (copy) this.switchScene(copy.id);
@@ -1708,7 +1725,7 @@ export class OverlayEditorComponent {
     return JSON.stringify(draft);
   }
   private localDraft(): LocalOverlayDraft {
-    return { schemaVersion: 1, writer: 2, channelID: this.channel, updatedAt: Date.now(), revision: this.revision,
+    return { schemaVersion: 1, writer: STUDIO_WRITER, channelID: this.channel, updatedAt: Date.now(), revision: this.revision,
       scenes: this.scenes().map(({ publicId: _publicId, published: _published, revision: _revision, ...draft }) => draft),
       // A trigger look open on top is not part of the overlays' copy.
       designs: this.designs(), designDraft: this.lookSession() ? null : this.designDraft(), sceneId: this.sceneId(), designEvent: this.designEvent(), variantId: this.variantId(),

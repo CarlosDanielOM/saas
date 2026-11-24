@@ -1,6 +1,8 @@
 // Sounds for the Dima default alerts (public overlay library). One family: soft glass bells in D major,
 // a stereo room, nothing harsh (high partials decay fast, noise is band-limited, peaks stay under -1 dBFS).
 //   node alerts/build-sounds.mjs [outDir]   (default: dimasite/public/overlay-library/v1)
+// Every sound is built in order from one seed, so a new sound goes at the end. v1 files are immutable once published:
+// to add one, build into a scratch folder, check the old files come out identical, and copy only the new ones.
 import {mkdirSync, writeFileSync, rmSync, mkdtempSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -186,10 +188,35 @@ const sounds = {
     glints(m, .72, 1.45, 6, {amp: .05});
     reverb(m, {wet: .32, room: .86});
     return m;
+  },
+  // Counting up the streams: quick rising tines, a soft warm whoosh like a flame catching, and a bright landing bell.
+  streak() {
+    const m = new Mix(2.8);
+    ['D6', 'E6', 'F#6', 'A6', 'B6'].forEach((n, i) => tine(m, i * .07, f(n), {amp: .24 + i * .025, decay: .45 + i * .05, pan: -.5 + i * .25}));
+    sweep(m, .3, .45, 260, 2400, {amp: .1, q: .9, pan: -.2, panTo: .2});
+    thump(m, .36, 160, f('D3'), {amp: .16, decay: .3, glide: .04});
+    bell(m, .4, f('D7'), {amp: .3, decay: 1.1, pan: .15});
+    bell(m, .4, f('A6'), {amp: .2, decay: 1.2, pan: -.15, bright: .7});
+    glints(m, .45, 1.1, 6, {amp: .05});
+    reverb(m, {wet: .3});
+    return m;
+  },
+  // A salute: a warm low chord, a soft metallic shing (the sword raised), then two proud chimes.
+  modiversary() {
+    const m = new Mix(3.4);
+    pad(m, 0, [f('D4'), f('A4'), f('D5')], {amp: .07, attack: .18, hold: .9, release: 1.3, warm: 2.2});
+    sweep(m, .08, .32, 1800, 7200, {amp: .1, q: 2.2, pan: .35, panTo: -.2});
+    mallet(m, .14, f('A6'), {amp: .16, decay: .3, pan: .2});
+    bell(m, .34, f('A5'), {amp: .42, decay: 1.1, pan: -.2});
+    bell(m, .62, f('D6'), {amp: .5, decay: 1.6, pan: .2});
+    bell(m, .62, f('F#6'), {amp: .2, decay: 1.4, pan: .3, bright: .6});
+    glints(m, .7, 1.3, 5, {amp: .045});
+    reverb(m, {wet: .34, room: .84});
+    return m;
   }
 };
 
-const LOUDNESS = {follow: -17.5, bits: -16.5, sub: -16, gift: -16, raid: -15.5};
+const LOUDNESS = {follow: -17.5, bits: -16.5, sub: -16, gift: -16, raid: -15.5, streak: -17, modiversary: -16};
 function loudness(file) {
   const stats = spawnSync(ffmpeg, ['-hide_banner', '-nostats', '-i', file, '-af', 'ebur128=peak=true', '-f', 'null', '-']).stderr.toString();
   const pick = re => Number([...stats.matchAll(re)].at(-1)?.[1]);

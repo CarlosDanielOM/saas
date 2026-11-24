@@ -122,7 +122,7 @@ const exactValue = (page, key) => page.locator('.properties').getByLabel(key, { 
   await audio.evaluate(a=>window.oldSound=a);await late.evaluate(a=>window.oldLate=a);await play.click();
   await until(()=>page.evaluate(()=>window.oldSound.paused && !window.oldSound.getAttribute('src') && window.oldLate.paused && !window.oldLate.getAttribute('src')),'replay stops old audio');
   const published=structuredClone(ctx.state.scenes[0].published);await page.locator('.save-button').click();await until(()=>ctx.writes===1,'save sound');
-  const body=ctx.bodies[0];assert.equal(body.writer,2,'new editor marks its saves');assert.equal(JSON.stringify(body.designs).includes('"sound":'),false,'the legacy sound key is never sent');
+  const body=ctx.bodies[0];assert.equal(body.writer,3,'new editor marks its saves');assert.equal(JSON.stringify(body.designs).includes('"sound":'),false,'the legacy sound key is never sent');
   assert.deepEqual(body.designs[0].events.follow.sounds,[{id:'sound-1',assetId:'3'.repeat(24),name:'Uploaded.wav',volume:.6,delay:.6,fadeIn:.5,fadeOut:1},{id:'sound-2',assetId:'1'.repeat(24),name:'Chime.wav',volume:1,delay:1.2,fadeIn:0,fadeOut:0}]);
   assert.deepEqual(ctx.state.designs[0].events.follow.sound,{assetId:'3'.repeat(24),name:'Uploaded.wav',volume:.6,delay:.6,fadeIn:.5,fadeOut:1},'API mirror for old OBS pages');
   assert.equal(ctx.state.designs[0].events.sub.sounds,undefined);assert.deepEqual(ctx.state.scenes[0].published,published);
@@ -188,7 +188,7 @@ const exactValue = (page, key) => page.locator('.properties').getByLabel(key, { 
   const controls=page.locator('app-overlay-sounds');await until(()=>controls.locator('.sound').count().then(n=>n===2),'merged follow sounds');
   assert.deepEqual(await controls.locator('.sound__name').allInnerTexts(),['Uploaded.wav','Second.wav'],'old editor edit replaced the first sound');
   await page.locator('.save-button').click();await until(()=>ctx.writes===1,'save restored draft');
-  const events=ctx.bodies[0].designs[0].events;assert.equal(ctx.bodies[0].writer,2);
+  const events=ctx.bodies[0].designs[0].events;assert.equal(ctx.bodies[0].writer,3);
   assert.deepEqual(events.follow.sounds,[sound('a','3','Uploaded.wav',.3,.5),sound('b','5','Second.wav',.4,1)]);
   assert.deepEqual(events.bits.sounds,[sound('y','5','Second.wav',.7,.3)],'old editor removed its sound: first dropped');
   assert.deepEqual(events.sub.sounds,[sound('sound','1','Chime.wav',.9,0)]);assert.equal(JSON.stringify(events).includes('"sound":'),false);
@@ -196,7 +196,7 @@ const exactValue = (page, key) => page.locator('.properties').getByLabel(key, { 
   await until(()=>controls.locator('input[type=range]').first().isEnabled(),'save finished');await controls.locator('input[type=range]').first().fill('20');
   await page.waitForFunction(()=>Object.keys(localStorage).some(k=>k.startsWith('domdimabot-overlay-draft:') && !k.endsWith('00000000-0000-4000-8000-000000000000')));
   const copy=await page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('domdimabot-overlay-draft:') && !k.endsWith('00000000-0000-4000-8000-000000000000')))));
-  assert.equal(copy.writer,2,'own copies are marked');assert.equal(copy.designDraft.events.follow.sounds.length,2);assert.equal('sound' in copy.designDraft.events.follow,false);
+  assert.equal(copy.writer,3,'own copies are marked');assert.equal(copy.designDraft.events.follow.sounds.length,2);assert.equal('sound' in copy.designDraft.events.follow,false);
   await page.reload();await page.locator('.stage').waitFor();
   // The copy was written with the design open, so restoring reopens it.
   await page.getByRole('button',{name:'Restore local draft',exact:true}).first().click();

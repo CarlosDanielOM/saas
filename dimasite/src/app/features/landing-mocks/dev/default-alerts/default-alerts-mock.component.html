@@ -34,6 +34,8 @@
     <label class="field">Bits<input type="number" min="1" inputmode="numeric" [value]="bits()" (change)="number($event, 'bits')" /></label>
     <label class="field">Subs gifted<input type="number" min="1" inputmode="numeric" [value]="gifts()" (change)="number($event, 'gifts')" /></label>
     <label class="field">Raid viewers<input type="number" min="1" inputmode="numeric" [value]="viewers()" (change)="number($event, 'viewers')" /></label>
+    <label class="field">Streams in a row<input type="number" min="3" inputmode="numeric" [value]="streak()" (change)="number($event, 'streak')" /></label>
+    <label class="field">Months as a mod<input type="number" min="1" inputmode="numeric" [value]="months()" (change)="number($event, 'months')" /></label>
     <button type="button" class="link" (click)="name.set('xX_TheLongestNameEver_Xx')">Try a long name</button>
   </section>
 
