@@ -30,28 +30,30 @@ Si OBS no reproduce el audio, coloca la fuente de navegador del TTS en la escena
 <span id="elegir-un-motor-de-voz"></span>
 ## Elige un nivel de voz
 
-Elige el nivel predeterminado en **Módulos → Texto a voz → Voz**. Se usa para `!s` y `$(tts ...)` en todos los planes.
+En **Módulos → Texto a voz → Voz**, elige el **Nivel de voz**. Se usa para `!s` y `$(tts ...)` en todos los planes. Calidad todavía no se puede elegir.
 
 | Nivel | Voces | Costo | Etiquetas de voz |
 |---|---|---|---|
-| **Estándar** | Predeterminado para todos los canales; voces predefinidas en el servidor de voz de DomDimaBot. | 1 crédito por cada 15 caracteres, redondeado hacia arriba. | Se quitan. |
+| **Estándar** | Predeterminado para todos los canales; voces predefinidas del servidor de voz de DomDimaBot (las voces en japonés y chino vienen de un proveedor de respaldo). | 1 crédito por cada 15 caracteres, redondeado hacia arriba. | Se quitan. |
 | **Calidad** | Próximamente. | Aún no disponible. | Aún no disponibles. |
-| **Voces IA** | Voces clonadas: cuatro integradas, favoritas guardadas o un ID de voz de 32 caracteres. | 1.5 créditos por carácter, redondeado hacia arriba. | Compatibles. |
+| **Voces IA** | Voces clonadas: cuatro integradas, favoritas guardadas o un ID de voz hexadecimal de 32 caracteres. | 1.5 créditos por carácter, redondeado hacia arriba. | Compatibles. |
 
 <span id="piper"></span>
 <span id="kokoro"></span>
 ### Estándar
 
-Elige el **Idioma** predeterminado del canal (inglés o español) y la **Voz**: Femenina o Masculina. Los canales nuevos empiezan con Masculina. La misma elección cubre ambos idiomas: un mensaje en el otro idioma usa una voz del mismo género en ese idioma.
+Elige el **Idioma por defecto** del canal (inglés o español) y, en **Voz estándar**, la **Voz**: Femenina o Masculina. Los canales nuevos empiezan con Masculina.
+
+`!s` y `$(tts ...)` hablan en el idioma por defecto del canal; no detectan el idioma de cada mensaje. Una sola elección Femenina/Masculina cubre ambos idiomas: un artículo de DimaFX en el otro idioma con **Voz del canal (de Texto a voz)** usa el mismo género en ese idioma.
 
 | Idioma | Femenina | Masculina |
 |---|---|---|
 | Inglés | Heart (`af_heart`) | Michael (`am_michael`) |
 | Español | Dora (`ef_dora`) | Alex (`em_alex`) |
 
-También puedes elegir **Otra voz** para reemplazar la voz Femenina/Masculina por otro ID Estándar. Hay IDs de inglés de EE. UU. y Reino Unido, español, francés, hindi, italiano, portugués, japonés y chino. Una voz alternativa en inglés o español solo lee mensajes en su propio idioma; la voz Femenina/Masculina elegida lee los del otro idioma. Por ejemplo, `em_santa` lee mensajes en español y la voz masculina inglesa sigue leyendo los mensajes en inglés. Una voz alternativa de otro idioma lee mensajes en el idioma predeterminado del canal.
+También puedes abrir **Otra voz** y elegir otra voz Estándar. Hay voces de inglés de EE. UU. y Reino Unido, español, francés, hindi, italiano, portugués, japonés y chino. Una voz alternativa en inglés o español reemplaza tu voz Femenina/Masculina solo en su propio idioma. Por ejemplo, con español como idioma por defecto, Santa (`em_santa`) lee los mensajes de `!s`, mientras que un artículo de DimaFX en inglés mantiene tu voz Femenina/Masculina en inglés. Una voz alternativa de otro idioma reemplaza la voz del idioma por defecto del canal.
 
-Estándar sigue leyendo cuando se agotan los créditos, aunque el saldo quede debajo de cero. Si el servidor de voz está ocupado o no disponible, un proveedor de respaldo usa la misma voz.
+Estándar sigue leyendo cuando se agotan los créditos, aunque el saldo quede debajo de cero. Las voces en japonés y chino siempre vienen de un proveedor de respaldo; para las demás, si el servidor de voz está ocupado o no puede leer una línea, el proveedor de respaldo la lee con la misma voz.
 
 <span id="fish-audio"></span>
 ### Voces IA
@@ -63,15 +65,12 @@ Voces IA ofrece voces clonadas y es el único nivel que interpreta [etiquetas de
 
 Haz clic en **Buscar voz** para explorar el catálogo. Escuchar muestras del catálogo es gratis; generar una vista previa cuesta la tarifa normal de voz.
 
-Toca la estrella para guardar una **favorita** (hasta 20 por canal) y asignarle un **apodo**:
+Toca la estrella para guardar una **favorita** (hasta 20 por canal). Recibe un **apodo** a partir de su nombre visible, por ejemplo `pinky_pie` (o `pinky_pie_2` si ya está en uso). Para cambiarlo, toca **Editar apodo**:
 
-- Usa entre 1 y 40 letras, números o guiones bajos, empezando con una letra.
+- Usa entre 1 y 40 letras (a–z, sin acentos ni ñ), números o guiones bajos, empezando con una letra.
 - No distingue mayúsculas y se guarda en minúsculas. Debe ser único y no puede usar un nombre de voz integrada.
-- Si lo dejas vacío, se genera a partir del nombre visible, por ejemplo `pinky_pie` o `pinky_pie_2`.
 
 Solo el dueño y administradores con `tts:manage` pueden administrar favoritas. `$(tts.ai voice:bodoquin &t)` usa un apodo; `$(set.voice ...)` también acepta el nombre visible completo, con espacios.
-
-<span id="usar-una-voz-de-fish-en-un-comando"></span>
 
 ## El comando `!s`
 
@@ -95,6 +94,7 @@ Todos los mensajes pasan por tus [filtros de mensajes](#filtros-y-límites-de-me
 
 **Tiempos de espera:** el comando **Speech Chat** tiene 0 segundos de tiempo de espera, y cada canal solo puede tener un comando editable con 0 segundos. Los demás comandos requieren al menos 5 segundos en Gratis, 3 segundos en Premium o 1 segundo en Pro.
 
+<span id="usar-una-voz-de-fish-en-un-comando"></span>
 ## Funciones AST de voz
 
 Úsalas en comandos personalizados, temporizadores y recompensas de puntos de canal. Revisa [Comandos avanzados](/es/commands/advanced/) para ver cómo funciona AST.
@@ -102,9 +102,9 @@ Todos los mensajes pasan por tus [filtros de mensajes](#filtros-y-límites-de-me
 | Función | Qué hace |
 |---|---|
 | `$(tts mensaje)` | Usa el nivel predeterminado del canal. |
-| `$(tts.standard mensaje)` | Usa Estándar con la voz Femenina/Masculina del canal para el idioma del mensaje. Agrega primero un ID para elegir una voz: `$(tts.standard ef_dora mensaje)`. |
-| `$(tts.quality mensaje)` | Calidad llegará pronto. No agrega nada a la cola ni gasta créditos y responde «Las voces de Calidad llegarán pronto.» (o su equivalente en inglés según el idioma del canal); nunca usa Estándar como respaldo. |
-| `$(tts.ai mensaje)` | Usa la voz IA predeterminada. Agrega `voice:` y un nombre integrado, apodo de favorita o ID de 32 caracteres para elegir voz: `$(tts.ai voice:gojo mensaje)`. Una primera palabra sin `voice:` siempre forma parte del mensaje. |
+| `$(tts.standard mensaje)` | Usa Estándar con la voz Estándar del canal (Femenina/Masculina u **Otra voz**) en el idioma por defecto del canal. Pon primero un ID de voz Estándar para elegir una voz: `$(tts.standard ef_dora mensaje)`. |
+| `$(tts.quality mensaje)` | Calidad llegará pronto. No agrega nada a la cola ni gasta créditos y responde "Las voces de Calidad llegarán pronto." (o su equivalente en inglés según el idioma del canal); nunca usa Estándar como respaldo. |
+| `$(tts.ai mensaje)` | Usa la voz IA predeterminada. Para elegir voz, agrega `voice:` y un nombre integrado, apodo de favorita o ID de voz hexadecimal de 32 caracteres: `$(tts.ai voice:gojo mensaje)`. Un nombre o ID desconocido se rechaza y no se reproduce nada. Una primera palabra sin `voice:` siempre forma parte del mensaje. |
 | `$(set.voice nombre)` | Cambia la voz IA predeterminada y selecciona Voces IA. Acepta un nombre integrado, apodo o nombre visible de una favorita. En el chat de IA requiere moderador; cuida los permisos de comandos personalizados porque cambia el ajuste de todo el canal. |
 
 Las funciones anteriores siguen funcionando: `$(tts.speak …)` y `$(tts.piper …)` usan Estándar; `$(tts.kokoro id_de_voz …)` usa Estándar con ese ID; `$(tts.clone voz …)` y `$(tts.fish voz …)` usan Voces IA con esa voz.
@@ -192,9 +192,9 @@ Todas las funciones de IA de tu canal comparten el mismo saldo mensual de crédi
 Costos por mensaje y vista previa:
 
 - **Estándar:** 1 crédito por cada 15 caracteres, redondeado hacia arriba. La voz y las vistas previas Estándar siguen funcionando sin créditos, aunque el saldo quede debajo de cero.
-- **Voces IA:** 1.5 créditos por carácter. Las vistas previas cuestan lo mismo que la voz normal.
+- **Voces IA:** 1.5 créditos por carácter, redondeado hacia arriba. Las vistas previas cuestan lo mismo que la voz normal y necesitan créditos suficientes; una vista previa de Voces IA nunca usa Estándar como respaldo.
 - **Calidad:** Próximamente.
 
-En todos los planes, si se agotan los créditos de IA, no se puede verificar el saldo o falla una voz IA, el mensaje usa Estándar y se quitan las etiquetas de voz. La voz predeterminada guardada no cambia. Si el servidor Estándar está ocupado o no disponible, un proveedor de respaldo usa la misma voz.
+En todos los planes, si se agotan los créditos de IA, no se puede verificar el saldo o una voz IA falla al leer, el mensaje usa Estándar y se quitan las etiquetas de voz. La voz predeterminada guardada no cambia. Si el servidor Estándar está ocupado o no puede leer una línea, un proveedor de respaldo usa la misma voz.
 
 Para el resto de la configuración de tu canal, consulta la guía del [Panel](/es/dashboard/).

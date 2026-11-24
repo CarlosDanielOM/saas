@@ -30,28 +30,30 @@ If OBS stays silent, place the TTS browser source in your active streaming scene
 <span id="choose-a-voice-engine"></span>
 ## Choose a voice tier
 
-Choose the default tier under **Modules → Text to Speech → Voice**. It applies to `!s` and `$(tts ...)` on every plan.
+In **Modules → Text to Speech → Voice**, choose the **Voice tier**. It applies to `!s` and `$(tts ...)` on every plan. Quality can't be selected yet.
 
 | Tier | Voices | Cost | Voice tags |
 |---|---|---|---|
-| **Standard** | Default for every channel; preset voices run on DomDimaBot's own speech server. | 1 credit per 15 characters, rounded up. | Removed. |
+| **Standard** | Default for every channel; preset voices from DomDimaBot's own speech server (Japanese and Chinese voices from a backup provider). | 1 credit per 15 characters, rounded up. | Removed. |
 | **Quality** | Coming soon. | Not available yet. | Not available yet. |
-| **AI Voices** | Cloned voices: four built-ins, saved favorites, or a 32-character voice ID. | 1.5 credits per character, rounded up. | Supported. |
+| **AI Voices** | Cloned voices: four built-ins, saved favorites, or a 32-character hexadecimal voice ID. | 1.5 credits per character, rounded up. | Supported. |
 
 <span id="piper"></span>
 <span id="kokoro"></span>
 ### Standard
 
-Choose your channel's default **Language** (English or Spanish) and **Voice**: Female or Male. New channels start on Male. One choice covers both languages: a message in the other language uses the same gender in that language.
+Choose the channel's **Default language** (English or Spanish) and, under **Standard voice**, the **Voice**: Female or Male. New channels start on Male.
+
+`!s` and `$(tts ...)` speak in the channel's default language; they don't detect the language of each message. One Female/Male choice covers both languages: a DimaFX item set to the other language with **Channel voice (from Text to Speech)** uses the same gender in that language.
 
 | Language | Female | Male |
 |---|---|---|
 | English | Heart (`af_heart`) | Michael (`am_michael`) |
 | Spanish | Dora (`ef_dora`) | Alex (`em_alex`) |
 
-Optionally choose **Other voice** to replace the Female/Male voice with another Standard voice ID. IDs are available for US and UK English, Spanish, French, Hindi, Italian, Portuguese, Japanese, and Chinese. An English or Spanish other voice speaks only messages in its own language; the chosen Female/Male voice handles the other language. For example, `em_santa` speaks Spanish messages while English messages keep the male English voice. An other voice in any other language speaks messages in the channel's default language.
+Optionally open **Other voice** and pick another Standard voice. Voices are available for US and UK English, Spanish, French, Hindi, Italian, Portuguese, Japanese, and Chinese. An English or Spanish other voice replaces your Female/Male voice only in its own language. For example, with Spanish as the default language, Santa (`em_santa`) speaks `!s` messages, while a DimaFX item set to English keeps your Female/Male English voice. An other voice in any other language replaces the voice of the channel's default language.
 
-Standard keeps speaking when credits run out, even if the balance goes below zero. If the speech server is busy or unavailable, a backup provider speaks with the same voice.
+Standard keeps speaking when credits run out, even if the balance goes below zero. Japanese and Chinese voices always come from a backup provider; for every other voice, if the speech server is busy or can't speak a line, the backup provider speaks it with the same voice.
 
 <span id="fish-audio"></span>
 ### AI Voices
@@ -63,15 +65,12 @@ AI Voices supports cloned voices and is the only tier that reads [voice tags](#v
 
 Click **Find voice** to browse the catalog. Listening to catalog samples is free; generating a preview costs the normal speech rate.
 
-Click the star to save a **favorite** (up to 20 per channel) and give it a **nickname**:
+Click the star to save a **favorite** (up to 20 per channel). It gets a **nickname** from its display name, such as `pinky_pie` (or `pinky_pie_2` if that one is taken). To change it, click **Edit nickname**:
 
-- Use 1–40 letters, numbers, or underscores, starting with a letter.
+- Use 1–40 letters (a–z, no accents), numbers, or underscores, starting with a letter.
 - Nicknames are case-insensitive and stored in lowercase. They must be unique and cannot reuse a built-in voice name.
-- Leave it blank to derive one from the display name, such as `pinky_pie` or `pinky_pie_2`.
 
 Only the channel owner and admins with `tts:manage` can manage favorites. `$(tts.ai voice:bodoquin &t)` uses a favorite nickname; `$(set.voice ...)` also accepts its full display name, including spaces.
-
-<span id="call-a-fish-voice-in-commands"></span>
 
 ## The `!s` chat command
 
@@ -95,6 +94,7 @@ Every chat message runs through your [message filters](#message-filters-and-limi
 
 **Cooldowns:** **Speech Chat** comes with a 0-second cooldown, and each channel may keep only one editable command at 0 seconds. All other commands require a minimum cooldown of 5 seconds on Free, 3 seconds on Premium, or 1 second on Pro.
 
+<span id="call-a-fish-voice-in-commands"></span>
 ## AST speech functions
 
 Drop these functions into custom commands, timers, and Channel Points rewards. See [Advanced commands](/commands/advanced/) for AST syntax.
@@ -102,9 +102,9 @@ Drop these functions into custom commands, timers, and Channel Points rewards. S
 | Function | What it does |
 |---|---|
 | `$(tts message)` | Uses the channel's default tier. |
-| `$(tts.standard message)` | Uses Standard with the channel's Female/Male voice for the message language. Add an ID first to choose a voice: `$(tts.standard ef_dora message)`. |
+| `$(tts.standard message)` | Uses Standard with the channel's Standard voice (Female/Male, or the **Other voice**) in the channel's default language. Put a Standard voice ID first to choose a voice: `$(tts.standard ef_dora message)`. |
 | `$(tts.quality message)` | Quality is coming soon. Queues nothing, spends no credits, and replies “Quality voices are coming soon.” (or its Spanish equivalent based on the channel language); it never falls back to Standard. |
-| `$(tts.ai message)` | Uses the default AI voice. Add `voice:` and a built-in name, favorite nickname, or 32-character ID to choose a voice: `$(tts.ai voice:gojo message)`. A plain first word is always part of the message. |
+| `$(tts.ai message)` | Uses the default AI voice. To choose a voice, add `voice:` and a built-in name, favorite nickname, or 32-character hexadecimal voice ID: `$(tts.ai voice:gojo message)`. An unknown name or ID is refused and nothing plays. A plain first word is always part of the message. |
 | `$(set.voice name)` | Changes the default AI voice and selects AI Voices. Accepts a built-in name, favorite nickname, or favorite display name. In AI chat it requires moderator access; set custom command permissions carefully because it changes a channel-wide setting. |
 
 Older functions still work: `$(tts.speak …)` and `$(tts.piper …)` use Standard; `$(tts.kokoro voice_id …)` uses Standard with that ID; `$(tts.clone voice …)` and `$(tts.fish voice …)` use AI Voices with that voice.
@@ -192,9 +192,9 @@ All AI features on your channel pull from one shared monthly pool of AI credits:
 Per-message and preview costs:
 
 - **Standard:** 1 credit per 15 characters, rounded up. Standard speech and previews keep working at zero credits, even if the balance goes below zero.
-- **AI Voices:** 1.5 credits per character. Previews cost the same as normal speech.
+- **AI Voices:** 1.5 credits per character, rounded up. Previews cost the same as normal speech and need enough credits; an AI voice preview never falls back to Standard.
 - **Quality:** Coming soon.
 
-On every plan, if AI credits run out, the balance cannot be verified, or an AI voice fails, the message uses Standard instead and voice tags are removed. The saved default voice is unchanged. If the Standard server is busy or unavailable, a backup provider speaks with the same voice.
+On every plan, if AI credits run out, the balance cannot be verified, or an AI voice fails while speaking, the message uses Standard instead and voice tags are removed. The saved default voice is unchanged. If the Standard server is busy or can't speak a line, a backup provider speaks with the same voice.
 
 For broader channel configuration, head to the [dashboard](/dashboard/) guide.

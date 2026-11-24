@@ -60,6 +60,8 @@ FUNCTIONS_ES = [name.replace('message', 'mensaje').replace('voice_id', 'id_de_vo
 PAGES = {
     '/tts/': {
         'prose': ['Choose a voice tier', 'Standard', 'Quality', 'AI Voices', 'Coming soon.', 'Female', 'Male', 'New channels start on Male',
+                  'Voice tier', 'Default language', 'detect the language of each message', 'Japanese and Chinese voices always come from a backup provider',
+                  'an AI voice preview never falls back to Standard', 'Edit nickname', '32-character hexadecimal voice ID',
                   '1 credit per 15 characters, rounded up.', '1.5 credits per character, rounded up.', 'Other voice',
                   'Standard keeps speaking when credits run out', 'Older functions still work',
                   'Quality voices are coming soon.', 'never falls back to Standard'],
@@ -69,10 +71,13 @@ PAGES = {
     },
     '/es/tts/': {
         'prose': ['Elige un nivel de voz', 'Estándar', 'Calidad', 'Voces IA', 'Próximamente.', 'Femenina', 'Masculina',
+                  'Nivel de voz', 'Idioma por defecto', 'no detectan el idioma de cada mensaje', 'Las voces en japonés y chino siempre vienen de un proveedor de respaldo',
+                  'una vista previa de Voces IA nunca usa Estándar como respaldo', 'Editar apodo', 'ID de voz hexadecimal de 32 caracteres',
                   '1 crédito por cada 15 caracteres, redondeado hacia arriba.', '1.5 créditos por carácter, redondeado hacia arriba.',
                   'Las funciones anteriores siguen funcionando', 'Las voces de Calidad llegarán pronto.'],
         'code': FUNCTIONS_ES + ['af_heart', 'am_michael', 'ef_dora', 'em_alex', 'em_santa'],
-        'ids': ['elegir-un-motor-de-voz', 'piper', 'kokoro', 'fish-audio', 'etiquetas-de-voz-solo-fish-audio', 'estándar'],
+        'ids': ['elegir-un-motor-de-voz', 'piper', 'kokoro', 'fish-audio', 'etiquetas-de-voz-solo-fish-audio', 'buscar-y-guardar-voces-de-fish',
+                'usar-una-voz-de-fish-en-un-comando', 'elige-un-nivel-de-voz', 'estándar', 'voces-ia', 'etiquetas-de-voz-solo-voces-ia'],
     },
     '/commands/advanced/functions/': {
         'prose': ['Older functions still work', 'Standard costs 1 credit per 15 characters, rounded up', 'falls back to Standard'],
@@ -82,10 +87,12 @@ PAGES = {
         'prose': ['Las funciones anteriores siguen funcionando', 'Estándar cuesta 1 crédito por cada 15 caracteres'],
         'code': FUNCTIONS_ES, 'ids': [],
     },
-    '/dimafx/': {'prose': ['DimaFX uses Standard', 'Channel voice', 'Female', 'Male'], 'code': [], 'ids': []},
-    '/es/dimafx/': {'prose': ['Estándar'], 'code': [], 'ids': []},
-    '/legal/dimafx-privacy/': {'prose': ['own speech server', 'OpenRouter', 'DeepInfra'], 'code': [], 'ids': [], 'legal': True},
-    '/es/legal/dimafx-privacy/': {'prose': ['servidor de voz de DomDimaBot', 'OpenRouter', 'DeepInfra'], 'code': [], 'ids': [], 'legal': True},
+    '/dimafx/': {'prose': ['DimaFX uses Standard', 'Channel voice (from Text to Speech)', 'Female', 'Male', 'paid items'], 'code': [], 'ids': []},
+    '/es/dimafx/': {'prose': ['DimaFX usa Estándar', 'Voz del canal (de Texto a voz)', 'Femenina', 'Masculina', 'artículos de pago'], 'code': [], 'ids': []},
+    '/legal/dimafx-privacy/': {'prose': ['own speech server', 'OpenRouter', 'DeepInfra', 'Japanese or Chinese'], 'code': [], 'ids': []},
+    '/es/legal/dimafx-privacy/': {'prose': ['servidor de voz de DomDimaBot', 'OpenRouter', 'DeepInfra', 'japonesa o china'], 'code': [], 'ids': []},
+    '/plans/': {'prose': ['Every available Text to Speech voice tier is included on every plan'], 'code': [], 'ids': []},
+    '/es/plans/': {'prose': ['Todos los niveles de voz disponibles de Texto a voz están incluidos en todos los planes'], 'code': [], 'ids': []},
 }
 
 for path, expected in PAGES.items():

@@ -276,19 +276,19 @@ Todas las funciones de pin requieren acceso de moderador en el chat de IA.
 
 ## Funciones de TTS
 
-Para que suene el audio, **TTS** debe estar encendido en tu canal; si está apagado, devuelve `TTS is disabled for this channel`.
+Para que suene el audio, **TTS** debe estar encendido en tu canal; si está apagado, las funciones que hablan (`$(tts)`, `$(tts.standard)`, `$(tts.ai)` y las anteriores) devuelven `TTS is disabled for this channel`.
 
 | Función | Qué hace |
 |---|---|
 | `$(tts mensaje)` | Usa el nivel predeterminado del canal. |
-| `$(tts.standard mensaje)` | Usa Estándar con la voz Femenina/Masculina del canal para el idioma del mensaje. Agrega primero un ID para elegir una voz: `$(tts.standard ef_dora mensaje)`. |
-| `$(tts.quality mensaje)` | Calidad llegará pronto. No agrega nada a la cola ni gasta créditos y responde «Las voces de Calidad llegarán pronto.» (o su equivalente en inglés según el idioma del canal); nunca usa Estándar como respaldo. |
-| `$(tts.ai mensaje)` | Usa la voz IA predeterminada. Agrega `voice:` y un nombre integrado, apodo de favorita o ID de 32 caracteres para elegir voz: `$(tts.ai voice:gojo mensaje)`. Una primera palabra sin `voice:` siempre forma parte del mensaje. |
+| `$(tts.standard mensaje)` | Usa Estándar con la voz Estándar del canal (Femenina/Masculina u **Otra voz**) en el idioma por defecto del canal. Pon primero un ID de voz Estándar para elegir una voz: `$(tts.standard ef_dora mensaje)`. |
+| `$(tts.quality mensaje)` | Calidad llegará pronto. No agrega nada a la cola ni gasta créditos y responde "Las voces de Calidad llegarán pronto." (o su equivalente en inglés según el idioma del canal); nunca usa Estándar como respaldo. |
+| `$(tts.ai mensaje)` | Usa la voz IA predeterminada. Para elegir voz, agrega `voice:` y un nombre integrado, apodo de favorita o ID de voz hexadecimal de 32 caracteres: `$(tts.ai voice:gojo mensaje)`. Un nombre o ID desconocido se rechaza y no se reproduce nada. Una primera palabra sin `voice:` siempre forma parte del mensaje. |
 | `$(set.voice nombre)` | Cambia la voz IA predeterminada y selecciona Voces IA. Acepta un nombre integrado, apodo o nombre visible de una favorita. En el chat de IA requiere moderador; cuida los permisos de comandos personalizados porque cambia el ajuste de todo el canal. |
 
 Las funciones anteriores siguen funcionando: `$(tts.speak …)` y `$(tts.piper …)` usan Estándar; `$(tts.kokoro id_de_voz …)` usa Estándar con ese ID; `$(tts.clone voz …)` y `$(tts.fish voz …)` usan Voces IA con esa voz.
 
-La voz está sujeta a los filtros y límites del canal. Estándar cuesta 1 crédito por cada 15 caracteres, redondeado hacia arriba, y sigue funcionando con saldo negativo. Voces IA cuesta 1.5 créditos por carácter; si se agotan los créditos, no se puede verificar el saldo o falla la voz, usa Estándar sin etiquetas en todos los planes. Las vistas previas cuestan la tarifa normal; las de Estándar funcionan sin créditos.
+La voz está sujeta a los filtros y límites del canal. Estándar cuesta 1 crédito por cada 15 caracteres, redondeado hacia arriba, y sigue funcionando con saldo negativo. Voces IA cuesta 1.5 créditos por carácter, redondeado hacia arriba; si se agotan los créditos, no se puede verificar el saldo o la voz falla al leer, la línea usa Estándar sin etiquetas en todos los planes. Las vistas previas cuestan la tarifa normal; las de Estándar funcionan sin créditos y las de Voces IA necesitan créditos suficientes y nunca usan Estándar como respaldo.
 
 ## Estado y controles de TTS
 

@@ -49,12 +49,20 @@ for (const document of documents) {
   for (const expected of ['Carlos D. Ordonez', 'CDOM Labs', 'Arizona', 'support@domdimabot.com']) {
     assert.ok(text.includes(expected), `${document.path}: ${expected}`);
   }
-  assert.ok(text.includes(document.language === 'en' ? 'November 4, 2026' : '4 de noviembre de 2026'), 'effective date');
+  // Terms: 2026-11-04. Privacy: 2026-11-24 (speech may reach OpenRouter/DeepInfra as the fallback).
+  const effective = document.kind === 'terms'
+    ? (document.language === 'en' ? 'Effective November 4, 2026' : 'Vigentes desde el 4 de noviembre de 2026')
+    : (document.language === 'en' ? 'Effective November 24, 2026' : 'Vigente desde el 24 de noviembre de 2026');
+  assert.ok(text.includes(effective), `${document.path}: effective date`);
   assert.doesNotMatch(text, /\[(?:publication date|confirm|before publi|operator|fecha de publi)/i);
   assert.doesNotMatch(text, /\b(?:TODO|TBD)\b|implementation-gap/);
   if (document.kind === 'privacy') {
     // Speech: our own server, OpenRouter/DeepInfra only as the fallback (2026-11-24, replaced Piper).
     for (const expected of ['365', 'Hetzner', 'HEL1', 'OpenRouter', 'DeepInfra']) assert.ok(text.includes(expected), `${document.path}: ${expected}`);
+    // When text leaves our server: any failed line, and Japanese/Chinese voices; and what is sent.
+    for (const expected of document.language === 'en'
+      ? ['can’t speak the line', 'Japanese or Chinese', 'the voice ID and the Twitch channel ID']
+      : ['no puede leer la línea', 'japonesa o china', 'el ID de la voz y el ID del canal de Twitch']) assert.ok(text.includes(expected), `${document.path}: ${expected}`);
     assert.ok(!text.includes('Piper'), `${document.path}: no Piper`);
     assert.ok(text.includes(document.language === 'en'
       ? 'use or share it for advertising or marketing'

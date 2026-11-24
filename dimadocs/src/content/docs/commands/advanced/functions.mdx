@@ -276,19 +276,19 @@ Every pin function requires moderator access in AI chat.
 
 ## TTS functions
 
-**TTS** must be enabled on your channel for speech to play; otherwise these functions return `TTS is disabled for this channel`.
+**TTS** must be enabled on your channel for speech to play; otherwise the speaking functions (`$(tts)`, `$(tts.standard)`, `$(tts.ai)` and the older ones) return `TTS is disabled for this channel`.
 
 | Function | What it does |
 |---|---|
 | `$(tts message)` | Uses the channel's default tier. |
-| `$(tts.standard message)` | Uses Standard with the channel's Female/Male voice for the message language. Add an ID first to choose a voice: `$(tts.standard ef_dora message)`. |
+| `$(tts.standard message)` | Uses Standard with the channel's Standard voice (Female/Male, or the **Other voice**) in the channel's default language. Put a Standard voice ID first to choose a voice: `$(tts.standard ef_dora message)`. |
 | `$(tts.quality message)` | Quality is coming soon. Queues nothing, spends no credits, and replies “Quality voices are coming soon.” (or its Spanish equivalent based on the channel language); it never falls back to Standard. |
-| `$(tts.ai message)` | Uses the default AI voice. Add `voice:` and a built-in name, favorite nickname, or 32-character ID to choose a voice: `$(tts.ai voice:gojo message)`. A plain first word is always part of the message. |
+| `$(tts.ai message)` | Uses the default AI voice. To choose a voice, add `voice:` and a built-in name, favorite nickname, or 32-character hexadecimal voice ID: `$(tts.ai voice:gojo message)`. An unknown name or ID is refused and nothing plays. A plain first word is always part of the message. |
 | `$(set.voice name)` | Changes the default AI voice and selects AI Voices. Accepts a built-in name, favorite nickname, or favorite display name. In AI chat it requires moderator access; set custom command permissions carefully because it changes a channel-wide setting. |
 
 Older functions still work: `$(tts.speak …)` and `$(tts.piper …)` use Standard; `$(tts.kokoro voice_id …)` uses Standard with that ID; `$(tts.clone voice …)` and `$(tts.fish voice …)` use AI Voices with that voice.
 
-Speech is subject to the channel’s filters and length limit. Standard costs 1 credit per 15 characters, rounded up, and keeps working below zero. AI Voices costs 1.5 credits per character; when credits run out, the balance cannot be verified, or the voice fails, it falls back to Standard without voice tags on every plan. Previews cost the normal speech rate; Standard previews work at zero credits.
+Speech is subject to the channel’s filters and length limit. Standard costs 1 credit per 15 characters, rounded up, and keeps working below zero. AI Voices costs 1.5 credits per character, rounded up; when credits run out, the balance cannot be verified, or the voice fails while speaking, the line falls back to Standard without voice tags on every plan. Previews cost the normal speech rate; Standard previews work at zero credits, while AI voice previews need enough credits and never fall back.
 
 ## TTS status and controls
 
