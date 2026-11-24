@@ -1,16 +1,16 @@
 /**
- * Overlay Studio alerts: Twitch follows, subs/gifts, Bits and raids read from the domain event log while a source is
- * open, one alert per viewer action, matched against the shared Bits rules.
+ * Overlay Studio alerts: Twitch follows, subs/gifts, Bits, raids, watch streaks and mod anniversaries read from the
+ * domain event log while a source is open, one alert per viewer action, matched against the shared Bits rules.
  */
 import { randomUUID } from 'node:crypto';
 import type { Types } from 'mongoose';
 import { matchBitsRule, type BitsRule } from '../../bits_rules/model.js';
 import { loadBitsRules } from '../../bits_rules/store.js';
-import { ALERT_DOMAIN_TYPES, AlertEventFilter } from '../alert-events.js';
+import { ALERT_JOURNAL_TYPES, AlertEventFilter } from '../alert-events.js';
 import { deliveries, DELIVERY_TTL_MS } from '../delivery-store.js';
 import { DomainEventSchema } from '../../schemas/domain_event.schema.js';
 import type { OverlayPlatform } from '../controls.js';
-import type { AlertEvent, EventKind } from '../model.js';
+import { isAddedAlertEvent, type AlertEvent, type EventKind } from '../model.js';
 import { recipients, restore } from './connections.live.js';
 import { deliver, pending } from './delivery.live.js';
 import { feedAlert } from './widget_feeds.live.js';
@@ -38,11 +38,12 @@ export async function publishStudioAlert(channel: string, kind: AlertEvent, raw:
 export async function pollChannelAlerts(channel: string, cursor: AlertCursor): Promise<void> {
   if (cursor.busy) return; cursor.busy = true;
   try {
-    const events = await DomainEventSchema.find({ channelID: channel, source: 'twitch-eventsub', schemaVersion: 1, _id: { $gt: cursor.after }, type: { $in: Object.keys(ALERT_DOMAIN_TYPES) } }).sort({ _id: 1 }).limit(100).lean();
+    const events = await DomainEventSchema.find({ channelID: channel, source: 'twitch-eventsub', schemaVersion: 1, _id: { $gt: cursor.after }, type: { $in: ALERT_JOURNAL_TYPES } }).sort({ _id: 1 }).limit(100).lean();
     for (const event of events) {
       const raw = event.payload.event as Record<string, unknown>, kind = alertFilter.kind(channel, event.type, raw, event.journaledAt.getTime());
       if (kind) await publishStudioAlert(channel, kind, raw, String(event._id), event.journaledAt.getTime(), 'twitch', true);
-      if (kind) await feedAlert(channel, String((event.payload as { subscription?: { type?: unknown } })?.subscription?.type ?? ''), raw, String(event._id), event.journaledAt.getTime()).catch(() => {});
+      // Custom widgets get the alerts of their SDK; it has no watch streaks or mod anniversaries yet.
+      if (kind && !isAddedAlertEvent(kind)) await feedAlert(channel, String((event.payload as { subscription?: { type?: unknown } })?.subscription?.type ?? ''), raw, String(event._id), event.journaledAt.getTime()).catch(() => {});
       cursor.after = event._id;
     }
   } finally { cursor.busy = false; }

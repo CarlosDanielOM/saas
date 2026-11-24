@@ -9,5 +9,7 @@
  * Bump a number in the release whose page change lets the API drop compatibility code, and list that code in
  * dimabot/src/overlays/compat.ts with `before` set to the new number. The admin site says when it can go.
  */
-export const OVERLAY_PROTOCOL = 1;
-export const STUDIO_WRITER = 2;
+/** 2 (2026-11-24): the page plays watch streak and mod anniversary alerts (ADDED_ALERT_EVENTS in model.ts). */
+export const OVERLAY_PROTOCOL = 2;
+/** 3 (2026-11-24): the editor knows watch streaks and mod anniversaries, so its alert layers' `events` are its full choice. */
+export const STUDIO_WRITER = 3;

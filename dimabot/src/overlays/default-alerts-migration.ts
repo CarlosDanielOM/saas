@@ -6,7 +6,9 @@ export function legacyStarterDesign(): AlertDesign {
   const design = makeDesign('starter', 'My alerts');
   design.events.bits.widgets[1].text = '$(user) sent $(cheer.amount) bits';
   design.events.raid.widgets[1].text = '$(raid.channel) arrived with $(raid.viewers) viewers';
-  return design;
+  // It had only the first four events (watch streaks and mod anniversaries came on 2026-11-24).
+  const { sub, bits, follow, raid } = design.events;
+  return { ...design, events: { sub, bits, follow, raid } as AlertDesign['events'] };
 }
 const canonical = (value: unknown) => JSON.stringify(value, (_key, v: unknown) => v && typeof v === 'object' && !Array.isArray(v)
   ? Object.fromEntries(Object.keys(v).sort().map(key => [key, (v as Record<string, unknown>)[key]])) : v);

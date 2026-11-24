@@ -7,7 +7,7 @@ import type { Server, Socket } from 'socket.io';
 import { registerStudioBridge } from '../bridge.js';
 import { deliveries, leases, releaseFile, sweepFiles, LEASE_MS } from '../delivery-store.js';
 import { publicState, OverlayError } from '../store.js';
-import { EVENT_KINDS, type AlertEvent, type EventKind, type OverlayScene } from '../model.js';
+import { EVENT_KINDS, alertEventProtocol, type AlertEvent, type EventKind, type OverlayScene } from '../model.js';
 import type { QueueCommand } from '../controls.js';
 import { resyncInteractions } from '../interactions.js';
 import { getDragonflyClient } from '../../utils/databases/dragonfly.database.js';
@@ -34,7 +34,8 @@ export async function restore() {
     for (const saved of await (await leases()).find({ expiresAt: { $gt: new Date(now) } }).toArray()) {
       try {
         const state = await publicState(saved.publicId);
-        peers.set(saved._id, { key: saved._id, channel: saved.channel, publicId: saved.publicId, state, since: saved.since, connectedAt: now, disconnectedAt: saved.expiresAt.getTime() - LEASE_MS, commands: saved.commands });
+        peers.set(saved._id, { key: saved._id, channel: saved.channel, publicId: saved.publicId, state, since: saved.since, connectedAt: now, disconnectedAt: saved.expiresAt.getTime() - LEASE_MS, commands: saved.commands,
+          ...(saved.version ? { version: clientVersion(saved.version) } : {}) });
         if (!channels.has(saved.channel)) channels.set(saved.channel, { after: Types.ObjectId.createFromTime(Math.floor((now - LEASE_MS) / 1000)), busy: false });
       } catch (error) { if (![403, 404].includes((error as {status?: number}).status ?? 0)) throw error; }
     }
@@ -48,10 +49,17 @@ export async function restore() {
 }
 export function savePeer(peer: Peer) {
   const saved = { _id: peer.key, channel: peer.channel, publicId: peer.publicId, since: peer.since,
-    expiresAt: new Date((peer.disconnectedAt ?? Date.now()) + LEASE_MS), commands: structuredClone(peer.commands) };
+    expiresAt: new Date((peer.disconnectedAt ?? Date.now()) + LEASE_MS), commands: structuredClone(peer.commands), ...(peer.version ? { version: peer.version } : {}) };
   return write(async () => (await leases()).replaceOne({ _id: saved._id }, saved, { upsert: true }));
 }
-export const accepts = (peer: Peer, kind: EventKind) => peer.state.snapshot.widgets.some(w => w.visible && (w.kind === kind && (kind !== 'trigger' || w.triggerIds === undefined || w.triggerIds.length > 0) || w.kind === 'alert' && w.events?.includes(kind as AlertEvent)));
+/**
+ * Whether this page plays this kind. Alert events newer than the page (watch streaks, mod anniversaries before protocol 2)
+ * never reach it: an older page would not queue them per alert box and could play them over another alert.
+ * A page restored from a lease without its version counts as protocol 0 until it reconnects.
+ */
+export const accepts = (peer: Peer, kind: EventKind) => (peer.version?.protocol ?? 0) >= alertEventProtocol(kind) && receivesKind(peer, kind);
+/** Whether the page's published layers play this kind, whatever its version. */
+export const receivesKind = (peer: Peer, kind: EventKind) => peer.state.snapshot.widgets.some(w => w.visible && (w.kind === kind && (kind !== 'trigger' || w.triggerIds === undefined || w.triggerIds.length > 0) || w.kind === 'alert' && w.events?.includes(kind as AlertEvent)));
 export function studioHasSource(channel: string, kind: EventKind): boolean { return [...peers.values()].some(p => p.channel === channel && (p.socket?.connected || reconnecting(p)) && accepts(p, kind)); }
 /** Owner-only diagnostics. Browser sources include OBS and ordinary browser tabs. */
 export function studioConnections(channel: string, scenes: OverlayScene[]) {
@@ -123,6 +131,11 @@ export function registerStudio(io: Server): void {
     await savePeer(peer);
     if (!socket.connected) { peer.socket = undefined; peer.disconnectedAt = Date.now(); await savePeer(peer); return; }
     if (!channels.has(peer.channel)) channels.set(peer.channel, { after: Types.ObjectId.createFromTime(Math.floor(Date.now() / 1000)), busy: false });
+    // An event newer than this page (a source that reloaded an older site bundle) is dropped for it as if it had played,
+    // so the page never gets it and nothing waits on it.
+    for (const item of [...pending.values()]) if (!item.event.tts && item.recipients.has(key) && version.protocol < alertEventProtocol(item.event.kind)) {
+      item.recipients.delete(key); if (!item.recipients.size) await discard(item.event.id); else await saveDelivery(item);
+    }
     const { interactions, widgetStates, serverTime, failedSources } = await publicWidgetStateFor(state);
     peer.stateFailed = failedSources.length > 0;
     peer.widgetStateVersion = JSON.stringify([widgetStates, failedSources]);

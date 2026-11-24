@@ -3,7 +3,7 @@ import { createPoll } from '../../functions/polls/index.js';
 import { createPrediction } from '../../functions/predictions/index.js';
 import { searchCategories } from '../../functions/search/index.js';
 import { sampleEvent } from '../../overlays/ast.js';
-import { bitsRuleFor, publishStudioAlert } from '../../overlays/live/index.js';
+import { bitsRuleFor, outdatedFor, publishStudioAlert, OUTDATED_SOURCE } from '../../overlays/live/index.js';
 import { ALERT_EVENTS, type AlertEvent } from '../../overlays/model.js';
 import { requireOverlayAccount } from '../../overlays/store.js';
 import { RedemptionRewardSchema } from '../../schemas/redemption_reward.schema.js';
@@ -57,14 +57,15 @@ export function testAlertEvent(input: TestAlertInput): Record<string, unknown> {
 }
 
 const ALERT_NAMES: Record<AlertEvent, { en: string; es: string }> = {
-    sub: { en: 'sub', es: 'sub' }, bits: { en: 'Bits', es: 'Bits' }, follow: { en: 'follow', es: 'follow' }, raid: { en: 'raid', es: 'raid' }
+    sub: { en: 'sub', es: 'sub' }, bits: { en: 'Bits', es: 'Bits' }, follow: { en: 'follow', es: 'follow' }, raid: { en: 'raid', es: 'raid' },
+    streak: { en: 'watch streak', es: 'racha de visualización' }, modiversary: { en: 'mod anniversary', es: 'aniversario de moderación' }
 };
 
 export const sendTestAlert: AgentTool<TestAlertInput> = {
     name: 'send_test_alert',
     kind: 'stream',
     permissions: STREAM_TOOL_PERMISSIONS.send_test_alert,
-    description: 'Play a test alert (Overlay Studio "Test" button) in the channel\'s published OBS browser sources that have that alert: kind sub, bits, follow or raid, with an optional sample viewer name (default Luna), amount (Bits, months or raid viewers; default 100) and sub tier. IT SHOWS ON STREAM to viewers right away and cannot be undone. Only the channel owner. A Bits rule with alerts off plays nothing for that amount.',
+    description: 'Play a test alert (Overlay Studio "Test" button) in the channel\'s published OBS browser sources that have that alert: kind sub, bits, follow, raid, streak (watch streak) or modiversary (mod anniversary), with an optional sample viewer name (default Luna), amount (Bits, sub months, raid viewers, streams in the watch streak or months as a moderator; default 100) and sub tier. IT SHOWS ON STREAM to viewers right away and cannot be undone. Only the channel owner. A Bits rule with alerts off plays nothing for that amount.',
     parameters: {
         type: 'object', additionalProperties: false, required: ['kind'],
         properties: {
@@ -93,7 +94,8 @@ export const sendTestAlert: AgentTool<TestAlertInput> = {
             area: 'stream',
             target: { type: 'overlay_alert', id: input.kind, label: tr(ctx.lang, 'Overlay alerts', 'Alertas del overlay') },
             before: null,
-            after: { alert: input.kind, viewer: raw.user_name, ...(input.kind === 'sub' ? { tier: raw.tier, months: raw.cumulative_months } : input.kind === 'bits' ? { bits: raw.bits } : input.kind === 'raid' ? { viewers: raw.viewers } : {}) },
+            after: { alert: input.kind, viewer: raw.user_name ?? raw.chatter_user_name, ...(input.kind === 'sub' ? { tier: raw.tier, months: raw.cumulative_months } : input.kind === 'bits' ? { bits: raw.bits } : input.kind === 'raid' ? { viewers: raw.viewers }
+                : input.kind === 'streak' ? { streams: input.amount ?? 100 } : input.kind === 'modiversary' ? { months: input.amount ?? 100 } : {}) },
             effects: [tr(ctx.lang, 'Plays an alert in every open OBS browser source with this alert, visible to viewers', 'Reproduce una alerta en cada fuente de navegador de OBS abierta con esta alerta, visible para los espectadores')],
             warnings: [LIVE(ctx.lang), NO_UNDO(ctx.lang)],
             permissions: [...STREAM_TOOL_PERMISSIONS.send_test_alert],
@@ -109,7 +111,7 @@ export const sendTestAlert: AgentTool<TestAlertInput> = {
         const rule = await bitsRuleFor(ctx.channelId, input.kind, raw);
         if (rule?.alert === false) throw new Error(`No alert plays for ${raw.bits} Bits: the "${rule.name || 'matching'}" Bits rule has alerts turned off`);
         const clients = await publishStudioAlert(ctx.channelId, input.kind, raw, undefined, undefined, 'other');
-        if (!clients) throw new Error('Open a published browser source with this alert enabled first');
+        if (!clients) throw new Error(outdatedFor(ctx.channelId, input.kind) ? OUTDATED_SOURCE : 'Open a published browser source with this alert enabled first');
         return { result: { sent: true, clients }, change: change(proposal, null) };
     }
 };

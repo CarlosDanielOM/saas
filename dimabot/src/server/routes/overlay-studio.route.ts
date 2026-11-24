@@ -9,9 +9,9 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import { authMiddleware } from '../../middleware/auth.middleware.js';
 import type { AuthRequest } from '../../middleware/types.js';
 import { change, load, publicState, validateState, object, string, token, OverlayError, requireOverlayAccount, type StudioState } from '../../overlays/store.js';
-import { bitsRuleFor, ensureWidgetModeration, eventFor, feedSignal, feedTestAlert, feedTestEvent, fileFor, publishStudioAlert, publishTest, studioConnections, queueStatus, controlStudio } from '../../overlays/live/index.js';
+import { bitsRuleFor, ensureWidgetModeration, eventFor, feedSignal, feedTestAlert, feedTestEvent, fileFor, publishStudioAlert, publishTest, studioConnections, queueStatus, controlStudio, outdatedFor, OUTDATED_SOURCE } from '../../overlays/live/index.js';
 import { renderTemplate, sampleEvent } from '../../overlays/ast.js';
-import { ALERT_EVENTS, EVENT_KINDS, type EventKind, type AlertEvent } from '../../overlays/model.js';
+import { ALERT_EVENTS, EVENT_KINDS, isAddedAlertEvent, type EventKind, type AlertEvent } from '../../overlays/model.js';
 import { AssetError, withAssetLibrary } from '../../assets/library.js';
 import { serveAsset } from '../../assets/http.js';
 import { snapshotAssets, validateAssets } from '../../overlays/assets.js';
@@ -33,8 +33,9 @@ const ok = (res: Response, data: unknown) => res.json({ error: false, status: 20
 overlayStudioRoute.use((_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('Referrer-Policy', 'no-referrer'); next(); });
 overlayStudioRoute.get('/public/:publicId', wrap(async (req, res) => { const state = await publicState(param(req, 'publicId')); return ok(res, { publicId: state.publicId, revision: state.revision, snapshot: state.snapshot, controls: state.controls, ...await publicWidgetStateFor(state) }); }));
 overlayStudioRoute.get('/public/:publicId/assets/:assetId', wrap(async (req, res) => {
+  // Studio assets have 24-hex ids. OBS pages older than a Dima library picture ask for it here (they don't know its id).
+  const id = param(req, 'assetId'); if (!/^[a-f0-9]{24}$/.test(id)) throw new OverlayError('Asset unavailable', 404);
   const state = await publicState(param(req, 'publicId'));
-  const id = param(req, 'assetId');
   if (!snapshotAssets(state.snapshot).some(w => w.assetId === id) && !await publishedMediaAsset(state.channel, state.snapshot.widgets, id)) throw new OverlayError('Asset unavailable', 404);
   return serveAsset(req, res, state.channel, id, true);
 }));
@@ -220,7 +221,8 @@ overlayStudioRoute.post('/:channelID/test', wrap(async (req, res) => {
     if (!scene?.published) throw new OverlayError('Publish this overlay before testing', 409);
     if (body.confirmed !== true) throw new OverlayError('Confirm playback on this overlay first');
     const snapshot = scene.published;
-    const customAlert = ALERT_EVENTS.includes(kind as AlertEvent) && snapshot.widgets.some(w => w.visible && w.kind === 'custom');
+    // Custom widgets get alert tests too, except watch streaks and mod anniversaries (not in their SDK yet).
+    const customAlert = ALERT_EVENTS.includes(kind as AlertEvent) && !isAddedAlertEvent(kind) && snapshot.widgets.some(w => w.visible && w.kind === 'custom');
     if (!customAlert && !snapshot.widgets.some(w => w.visible && (w.kind === kind || w.kind === 'alert' && w.events?.includes(kind as AlertEvent)))) throw new OverlayError('This overlay does not receive that event', 409);
     if (kind === 'trigger') {
       const widgets = snapshot.widgets.filter(w => w.visible && w.kind === 'trigger');
@@ -250,7 +252,7 @@ overlayStudioRoute.post('/:channelID/test-alert', wrap(async (req, res) => {
   const raw = testEvent(kind, object(req.body));
   await requireAlertPlays(param(req, 'channelID'), kind, raw);
   const count = await publishStudioAlert(param(req, 'channelID'), kind, raw, undefined, undefined, 'other');
-  if (!count) throw new OverlayError('Open a published browser source with this alert enabled first', 409);
+  if (!count) throw new OverlayError(outdatedFor(param(req, 'channelID'), kind) ? OUTDATED_SOURCE : 'Open a published browser source with this alert enabled first', 409);
   return ok(res, { sent: true, clients: count });
 }));
 overlayStudioRoute.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {

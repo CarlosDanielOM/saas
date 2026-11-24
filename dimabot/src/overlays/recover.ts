@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { change, load, object, string, validateState, OverlayError, type StudioState } from './store.js';
 import { validateAssets } from './assets.js';
+import { ALERT_EVENTS_VERSION } from './model.js';
 import { withAssetLibrary } from '../assets/library.js';
 
 /** Append copies only: neither existing drafts nor published snapshots are replaced. */
@@ -22,6 +23,12 @@ export async function recoverCopies(channel: string, input: unknown): Promise<St
       const scenes = local.scenes.map(s => ({ ...s, id: copyId('scene', s.id), name: `${s.name.slice(0, 65)} (recovered)`,
         widgets: s.widgets.map(w => ({ ...w, ...(w.designId ? { designId: copyId('design', w.designId) } : {}) })) }));
       const validated = validateState({ scenes: [...state.scenes, ...scenes], designs: [...state.designs, ...designs] }, state);
+      // The copies keep the alert events chosen in the recovering editor (validated above with its writer); the
+      // saved overlays are re-checked without one, so their own choices stay as they were.
+      if (typeof body.writer === 'number' && body.writer >= 3) {
+        const copies = new Set(scenes.map(s => s.id));
+        validated.scenes = validated.scenes.map(scene => copies.has(scene.id) ? { ...scene, widgets: scene.widgets.map(w => w.kind === 'alert' ? { ...w, eventsVersion: ALERT_EVENTS_VERSION } : w) } : scene);
+      }
       await validateAssets(channel, validated); Object.assign(state, validated);
     });
   });

@@ -40,5 +40,10 @@ export const COMPAT_ENTRIES: readonly CompatEntry[] = [
     id: 'studio-old-editor-sounds', client: 'studio', before: 2,
     summary: 'Saves without `writer` (Studio tabs opened before several sounds per alert) get their single `sound` edit merged into `sounds`.',
     code: ['dimabot/src/overlays/store.ts: the writer < 2 branch of alertLayout()']
+  },
+  {
+    id: 'studio-old-editor-alert-events', client: 'studio', before: 3,
+    summary: 'Saves from Studio tabs opened before watch streak and mod anniversary alerts keep those two events as they were on each alert layer (those tabs cannot show them).',
+    code: ['dimabot/src/overlays/store.ts: the writer < 3 branch for alert layer events in validateState() (oldEditorEvents)']
   }
 ];

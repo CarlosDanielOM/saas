@@ -234,11 +234,12 @@ export async function feedAlert(channel: string, subscriptionType: string, raw: 
   const alert = alertFromEventsub(subscriptionType, raw, id, at, test, rule ? { id: rule.id, name: rule.name ?? '' } : null);
   if (alert) feedWidgets(channel, 'alerts', 'alert', alert, only);
 }
-/** OBS tests from Studio: alert kinds map to their usual EventSub source. */
-const TEST_SOURCES: Record<AlertEvent, string> = { follow: 'channel.follow', sub: 'channel.subscribe', bits: 'channel.bits.use', raid: 'channel.raid' };
+/** OBS tests from Studio: alert kinds map to their usual EventSub source. Custom widgets have no watch streaks or mod anniversaries yet. */
+const TEST_SOURCES: Partial<Record<AlertEvent, string>> = { follow: 'channel.follow', sub: 'channel.subscribe', bits: 'channel.bits.use', raid: 'channel.raid' };
 export async function feedTestAlert(channel: string, publicId: string, kind: AlertEvent, raw: Record<string, unknown>): Promise<void> {
   // A gift sample (it carries the gift count) reaches custom widgets as a gift, like a real channel.subscription.gift.
   const source = kind === 'sub' && isGiftEvent(raw) ? 'channel.subscription.gift' : TEST_SOURCES[kind];
+  if (!source) return;
   const shaped = kind === 'raid' ? { from_broadcaster_user_name: raw.user_name, from_broadcaster_user_login: raw.user_login, from_broadcaster_user_id: raw.user_id, viewers: raw.viewers, ...raw } : raw;
   await feedAlert(channel, source, shaped, `test-${randomUUID()}`, Date.now(), true, peer => peer.publicId === publicId);
 }

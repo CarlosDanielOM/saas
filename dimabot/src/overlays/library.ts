@@ -7,7 +7,7 @@ import type { AlertDesign, AlertLayout, AlertSound, OverlayWidget } from './mode
  * Portable: copied to dimasite as `overlay-library.generated.ts` by `node scripts/sync-overlay-widget-contract.mjs`.
  */
 export interface LibraryItem { kind: 'image' | 'audio'; file: string }
-const EVENTS = ['follow', 'bits', 'sub', 'gift', 'raid'] as const;
+const EVENTS = ['follow', 'bits', 'sub', 'gift', 'raid', 'streak', 'modiversary'] as const;
 const PICTURES = ['badge', 'card', 'glow', 'ring', 'sparkle'] as const;
 const picture = (event: string, piece: string) => [`dima-${event}-${piece}`, { kind: 'image', file: `v1/${piece}-${event}.webp` }] as const;
 export const OVERLAY_LIBRARY: Readonly<Record<string, LibraryItem>> = Object.freeze(Object.fromEntries([

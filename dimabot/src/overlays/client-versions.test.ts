@@ -39,11 +39,11 @@ test('report: collecting until tracking is 14 days old, then needed while an old
 });
 
 test('report: each client kind is judged on its own pages; versions list marks outdated rows and live counts', async () => {
-  withRows([group('overlay', 1, 30, 0), group('studio', 0, 30, 1), group('studio', 2, 30, 0)]);
-  const report = await clientVersionReport(NOW, [{ protocol: 1, build: 'b1' }, { protocol: 1, build: 'b1' }]);
+  withRows([group('overlay', 2, 30, 0), group('studio', 0, 30, 1), group('studio', 3, 30, 0)]);
+  const report = await clientVersionReport(NOW, [{ protocol: 2, build: 'b2' }, { protocol: 2, build: 'b2' }]);
   assert.equal(report.entries.find(e => e.client === 'studio')!.state, 'needed');
   assert.ok(report.entries.filter(e => e.client === 'overlay').every(e => e.state === 'removable'));
-  assert.deepEqual(report.current, { overlay: 1, studio: 2 });
+  assert.deepEqual(report.current, { overlay: 2, studio: 3 });
   const studioOld = report.versions.find(v => v.client === 'studio' && v.protocol === 0)!, overlay = report.versions.find(v => v.client === 'overlay')!;
   assert.equal(studioOld.outdated, true); assert.equal(studioOld.connectedNow, null);
   assert.equal(overlay.outdated, false); assert.equal(overlay.connectedNow, 2);

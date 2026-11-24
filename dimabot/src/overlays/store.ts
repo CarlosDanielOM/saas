@@ -3,13 +3,13 @@ import { randomBytes } from 'node:crypto';
 import { Schema, model } from 'mongoose';
 import Users from '../schemas/users.schema.js';
 import { getMongoDBConnection } from '../utils/databases/mongodb.database.js';
-import { CLIP_DESIGN_VARIANTS, MAX_ALERT_SOUNDS, ALERT_TRANSITIONS, ALERT_LOOPS, ALERT_EVENTS, EVENT_KINDS, type AlertLayout, type AlertSound, type AlertVariant, type AlertDesign, type OverlayScene, type OverlayWidget, makeScene } from './model.js';
+import { CLIP_DESIGN_VARIANTS, MAX_ALERT_SOUNDS, ALERT_TRANSITIONS, ALERT_LOOPS, ALERT_EVENTS, ALERT_EVENTS_VERSION, EVENT_KINDS, VARIANT_ALERT_EVENTS, isAddedAlertEvent, withAddedAlertEvents, type AlertEvent, type AlertLayout, type AlertSound, type AlertVariant, type AlertDesign, type OverlayScene, type OverlayWidget, makeScene } from './model.js';
 import { initialQueueState, type QueueState } from './controls.js';
 import { parseTemplate } from './ast.js';
 import { parseWidgetModuleConfig } from './widget-contract.js';
 import { MAX_BITS_RULES, validRuleId } from '../bits_rules/model.js';
 import { designsWithLibraryUrls, isLibraryId, libraryUrl } from './library.js';
-import { makeDefaultDesign } from './default-alerts.js';
+import { makeDefaultDesign, withDefaultLayouts, type DefaultAlertLanguage } from './default-alerts.js';
 
 export class OverlayError extends Error { constructor(message: string, readonly status = 400) { super(message); } }
 export interface StudioState { schemaVersion: 1; revision: number; scenes: OverlayScene[]; designs: AlertDesign[] }
@@ -79,7 +79,8 @@ function widgets(value: unknown, nested: boolean, mode: LayoutMode = 'design'): 
       if (placement.mode !== 'fixed' && placement.mode !== 'random') throw new OverlayError('Invalid trigger placement');
       item.triggerPlacement = { mode: placement.mode, margin: number(placement.margin, 0, 500) };
     }
-    if (kind === 'alert') { item.designId = id(w.designId); item.events = list(w.events, 4).map(e => { if (!ALERT_EVENTS.includes(e as never)) throw new OverlayError('Invalid event'); return e as typeof ALERT_EVENTS[number]; }); }
+    // `eventsVersion` is never taken from the client: validateState() sets it from the editor version (writer).
+    if (kind === 'alert') { item.designId = id(w.designId); item.events = [...new Set(list(w.events, ALERT_EVENTS.length * 2).map(e => { if (!ALERT_EVENTS.includes(e as never)) throw new OverlayError('Invalid event'); return e as typeof ALERT_EVENTS[number]; }))]; }
     if (kind === 'custom' && !/^[a-f0-9]{24}$/.test(String(item.config?.['widgetId'] ?? ''))) throw new OverlayError('Choose a custom widget for this layer');
     if (kind === 'text') { item.text = typeof w.text === 'string' ? w.text : ''; if (nested) { try { parseTemplate(item.text); } catch (e) { throw new OverlayError((e as Error).message); } } }
     if (mode === 'trigger') {
@@ -163,6 +164,16 @@ export function alertLayout(raw: unknown, writer?: number, mode: LayoutMode = 'd
   }
   return result;
 }
+/**
+ * An alert layer saved by an editor from before watch streaks and mod anniversaries (writer < 3): that editor can't show
+ * them, so they stay as they were on the saved layer (or on the layer as loaded, see withAddedAlertEvents).
+ */
+function oldEditorEvents(item: OverlayWidget, previous: OverlayWidget | undefined): OverlayWidget {
+  // Nothing chosen for them yet (a layer saved before them): loading adds them (withAddedAlertEvents).
+  if (previous?.kind !== 'alert' || previous.eventsVersion === undefined) return item;
+  const events = [...(item.events ?? []).filter(e => !isAddedAlertEvent(e)), ...(previous.events ?? []).filter(e => isAddedAlertEvent(e))];
+  return { ...item, events, eventsVersion: previous.eventsVersion };
+}
 export function validateState(raw: unknown, previous: StudioState): Pick<StudioState, 'scenes' | 'designs'> {
   const body = object(raw);
   if (body.writer !== undefined && (typeof body.writer !== 'number' || !Number.isInteger(body.writer) || body.writer < 1)) throw new OverlayError('Invalid editor version');
@@ -170,11 +181,15 @@ export function validateState(raw: unknown, previous: StudioState): Pick<StudioS
   const designs = unique(list(body.designs, 50).map(raw => {
     const d = object(raw); const events = object(d.events); const old = previous.designs.find(x => x.id === d.id);
     const design: AlertDesign = { id: id(d.id), name: string(d.name, 80), ...canvas(d), revision: (old?.revision ?? 0) + 1, events: {} as AlertDesign['events'] };
-    for (const kind of ALERT_EVENTS) design.events[kind] = alertLayout(events[kind], writer);
+    // Events added later may be missing (an editor from before them): the saved layout stays, else the default look plays.
+    for (const kind of ALERT_EVENTS) {
+      if (events[kind] !== undefined || !isAddedAlertEvent(kind)) design.events[kind] = alertLayout(events[kind], writer);
+      else if (old?.events?.[kind]) design.events[kind] = old.events[kind];
+    }
     if (d.variants !== undefined) {
       const variants = object(d.variants); design.variants = {};
-      if (Object.keys(variants).some(key => !['sub', 'bits', 'raid'].includes(key))) throw new OverlayError('Invalid variant event');
-      for (const kind of ['sub', 'bits', 'raid'] as const) if (variants[kind] !== undefined) {
+      if (Object.keys(variants).some(key => !VARIANT_ALERT_EVENTS.includes(key as AlertEvent))) throw new OverlayError('Invalid variant event');
+      for (const kind of VARIANT_ALERT_EVENTS) if (variants[kind] !== undefined) {
         design.variants[kind] = unique(list(variants[kind], kind === 'bits' ? MAX_BITS_RULES : 10).map(raw => {
           const v = object(raw);
           const result: AlertVariant = { id: id(v.id), name: string(v.name, 80), enabled: boolean(v.enabled), layout: alertLayout(v.layout, writer) };
@@ -201,13 +216,22 @@ export function validateState(raw: unknown, previous: StudioState): Pick<StudioS
         if (kind === 'bits' && new Set(design.variants.bits!.map(v => v.ruleId)).size !== design.variants.bits!.length) throw new OverlayError('A Bits rule can only have one look per design');
       }
     }
+    // Editors from before the added events keep their looks (variants) as saved, whatever they send for them.
+    if ((writer ?? 0) < 3) for (const kind of VARIANT_ALERT_EVENTS) if (isAddedAlertEvent(kind) && old?.variants?.[kind] && !(design.variants?.[kind])) {
+      design.variants = { ...design.variants, [kind]: old.variants[kind] };
+    }
     return design;
   }));
   const scenes = unique(list(body.scenes, 25).map(raw => {
     const s = object(raw); const old = previous.scenes.find(x => x.id === s.id);
     const scene: OverlayScene = { id: id(s.id), name: string(s.name, 80), ...canvas(s), widgets: widgets(s.widgets, false),
-      waitFor: [...new Set(list(s.waitFor, 7).map(e => { if (!EVENT_KINDS.includes(e as never)) throw new OverlayError('Invalid wait category'); return e as typeof EVENT_KINDS[number]; }))],
+      waitFor: [...new Set(list(s.waitFor, EVENT_KINDS.length).map(e => { if (!EVENT_KINDS.includes(e as never)) throw new OverlayError('Invalid wait category'); return e as typeof EVENT_KINDS[number]; }))],
       publicId: old?.publicId ?? token(), revision: old?.revision ?? 0, ...(old?.published ? { published: old.published } : {}) };
+    // Older editors can't show the added events: "wait for" keeps them as saved.
+    if ((writer ?? 0) < 3 && old) scene.waitFor = [...scene.waitFor.filter(kind => !isAddedAlertEvent(kind)), ...old.waitFor.filter(kind => isAddedAlertEvent(kind))];
+    // The current editor (writer 3) sends each alert layer's full choice of events; older editors keep the added ones as they were.
+    scene.widgets = scene.widgets.map(w => w.kind !== 'alert' ? w : (writer ?? 0) >= 3 ? { ...w, eventsVersion: ALERT_EVENTS_VERSION }
+      : oldEditorEvents(w, old?.widgets.find(x => x.id === w.id)));
     if (scene.widgets.some(w => w.kind === 'alert' && !designs.some(d => d.id === w.designId))) throw new OverlayError('Alert design is missing');
     return scene;
   }));
@@ -215,18 +239,45 @@ export function validateState(raw: unknown, previous: StudioState): Pick<StudioS
   if (Buffer.byteLength(JSON.stringify({ scenes, designs })) > 4 * 1024 * 1024) throw new OverlayError('Overlay storage limit reached');
   return { scenes, designs };
 }
+const languages = new Map<string, { language: DefaultAlertLanguage; at: number }>();
+/** The owner's language for Dima's default alert text (es → Spanish, else English), cached for ten minutes. */
+async function ownerLanguage(channel: string): Promise<DefaultAlertLanguage> {
+  const cached = languages.get(channel);
+  if (cached && Date.now() - cached.at < 10 * 60_000) return cached.language;
+  const owner = await Users.findOne({ accounts: { $elemMatch: { type: 'twitch', id: channel } } }).select('language').lean();
+  const language = owner?.language === 'es' ? 'es' : 'en';
+  if (languages.size >= 2000) languages.clear();
+  languages.set(channel, { language, at: Date.now() });
+  return language;
+}
+/** Alert layers with the alert events added since they were saved (see withAddedAlertEvents). */
+const currentWidgets = (widgets: OverlayWidget[]): OverlayWidget[] =>
+  widgets.some(w => w.kind === 'alert' && (w.eventsVersion ?? 0) < ALERT_EVENTS_VERSION) ? widgets.map(withAddedAlertEvents) : widgets;
+/** Designs with a layout for every alert event: missing ones play Dima's default look (see withDefaultLayouts). */
+async function currentDesigns(designs: AlertDesign[], channel: string): Promise<AlertDesign[]> {
+  if (designs.every(d => ALERT_EVENTS.every(kind => d.events?.[kind]))) return designs;
+  const language = await ownerLanguage(channel);
+  return designs.map(design => withDefaultLayouts(design, language));
+}
+/**
+ * Saved overlays as the current editor and OBS pages read them, drafts and published copies alike (so the published
+ * status still compares like with like). Nothing is written here; the next save stores it.
+ */
+async function currentScene(scene: OverlayScene, channel: string): Promise<OverlayScene> {
+  return { ...scene, widgets: currentWidgets(scene.widgets),
+    ...(scene.published ? { published: { ...scene.published, widgets: currentWidgets(scene.published.widgets), designs: await currentDesigns(scene.published.designs, channel) } } : {}) };
+}
 export async function load(channel: string): Promise<StudioState> {
   await requireOverlayAccount(channel); let stored = await Studio.findById(channel).lean();
   if (!stored) {
     // New studios start with the Dima default alerts, written in the streamer's language.
-    const owner = await Users.findOne({ accounts: { $elemMatch: { type: 'twitch', id: channel } } }).select('language').lean();
-    const language = owner?.language === 'es' ? 'es' : 'en';
+    const language = await ownerLanguage(channel);
     const design = makeDefaultDesign('starter', language === 'es' ? 'Mis alertas' : 'My alerts', language);
     const scene = makeScene('main', 'My overlay', design.id); scene.publicId = token();
     try { await Studio.create({ _id: channel, schemaVersion: 1, revision: 0, scenes: [scene], designs: [design] }); } catch (e) { if ((e as { code?: number }).code !== 11000) throw e; }
     stored = await Studio.findById(channel).lean();
   }
-  return { schemaVersion: 1, revision: stored!.revision, scenes: stored!.scenes, designs: stored!.designs };
+  return { schemaVersion: 1, revision: stored!.revision, scenes: await Promise.all(stored!.scenes.map(scene => currentScene(scene, channel))), designs: await currentDesigns(stored!.designs, channel) };
 }
 export async function change(channel: string, revision: number, operation: (state: StudioState) => void | Promise<void>): Promise<StudioState> {
   const state = await load(channel); if (!Number.isInteger(revision) || revision !== state.revision) throw new OverlayError('The draft changed. Reload before saving.', 409);
@@ -241,9 +292,10 @@ export async function publicState(publicId: string) {
   const state = await Studio.findOne({ 'scenes.publicId': publicId }).lean();
   if (!state) throw new OverlayError('Overlay not found', 404);
   await requireOverlayAccount(state._id);
-  const scene = state.scenes.find(s => s.publicId === publicId)!;
-  if (!scene.published) throw new OverlayError('This overlay has not been published', 404);
+  const stored = state.scenes.find(s => s.publicId === publicId)!;
+  if (!stored.published) throw new OverlayError('This overlay has not been published', 404);
+  const scene = await currentScene(stored, state._id), published = scene.published!;
   // Library pictures and sounds also carry their file URL here, for OBS pages still on an older renderer.
-  const snapshot = { ...scene.published, designs: designsWithLibraryUrls(scene.published.designs) };
+  const snapshot = { ...published, designs: designsWithLibraryUrls(published.designs) };
   return { channel: state._id, publicId, revision: scene.revision, snapshot, controls: { ...initialQueueState(), ...state.controls } };
 }

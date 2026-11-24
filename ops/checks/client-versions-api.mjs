@@ -14,7 +14,7 @@ await getMongoDBConnection('client-versions-check'); const redis = await getDrag
 const { default: Users } = await import('/app/dist/schemas/users.schema.js');
 const { ClientVersion } = await import('/app/dist/overlays/client-versions.js');
 const { COMPAT_ENTRIES } = await import('/app/dist/overlays/compat.js');
-const { OVERLAY_PROTOCOL } = await import('/app/dist/overlays/protocol.js');
+const { OVERLAY_PROTOCOL, STUDIO_WRITER } = await import('/app/dist/overlays/protocol.js');
 const base = 'http://127.0.0.1:3000', owner = '533538623', DAY = 86_400_000;
 await Users.collection.insertOne({ accounts: [{ type: 'twitch', id: owner }], plan_tier: 'pro', language: 'en' });
 await Users.collection.insertOne({ accounts: [{ type: 'twitch', id: '700000077' }], plan_tier: 'free' });
@@ -46,18 +46,18 @@ assert.equal(sources.length, 2);
 assert.deepEqual(sources.map(s => [s.protocol, s.build, s.outdated]).sort(), [[0, 'before-protocol', true], [OVERLAY_PROTOCOL, 'main-CHECK1234', false]]);
 console.log('PASS OBS pages: old and current versions recorded once and shown per source (outdated flag) in the Studio diagnostics.');
 
-// Studio saves: the current editor (writer 2 + build) and an old tab without a writer.
+// Studio saves: the current editor (STUDIO_WRITER + build) and an old tab without a writer.
 studio = await call(`/overlay-studio/${owner}`);
-studio = await call(`/overlay-studio/${owner}`, { method: 'PUT', body: { ...studio, writer: 2, build: 'main-CHECK1234' } });
+studio = await call(`/overlay-studio/${owner}`, { method: 'PUT', body: { ...studio, writer: STUDIO_WRITER, build: 'main-CHECK1234' } });
 await call(`/overlay-studio/${owner}`, { method: 'PUT', body: { ...studio } });
 for (let i = 0; i < 60 && (await rows()).length < 4; i++) await new Promise(r => setTimeout(r, 100));
-assert.deepEqual((await rows()).filter(id => id.startsWith('studio|')), ['studio|0|before-protocol', 'studio|2|main-CHECK1234']);
+assert.deepEqual((await rows()).filter(id => id.startsWith('studio|')), ['studio|0|before-protocol', `studio|${STUDIO_WRITER}|main-CHECK1234`]);
 console.log('PASS Studio saves record the editor version (writer) and the site build.');
 
 // The report: owner only; everything "collecting" on the first day.
 await call('/admin-site/client-versions', { token: 'versions-other', status: 403 });
 let report = await call('/admin-site/client-versions');
-assert.deepEqual(report.current, { overlay: OVERLAY_PROTOCOL, studio: 2 });
+assert.deepEqual(report.current, { overlay: OVERLAY_PROTOCOL, studio: STUDIO_WRITER });
 assert.equal(report.quietDays, 14);
 assert.deepEqual(report.entries.map(e => e.id), COMPAT_ENTRIES.map(e => e.id));
 assert.ok(report.entries.every(e => e.state === 'collecting' && e.code.length && e.summary), JSON.stringify(report.entries.map(e => e.state)));

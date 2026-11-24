@@ -51,7 +51,11 @@ assert.equal(publishedClip(state.scenes[0].published).volume, 0.4);
 const frozen = structuredClone(state.scenes[0].published);
 { const next = structuredClone(state); clipOf(next).volume = 0.9; state = await request('PUT', root, next); }
 const live = await request('GET', `/overlay-studio/public/${publicId}`);
-assert.deepEqual(live.snapshot, frozen, 'the OBS copy keeps the published volume');
+// The OBS copy also carries file URLs for Dima library pictures and sounds (for older OBS pages; the default watch
+// streak and mod anniversary looks this pre-2026-11-24 design gets use them): compare without that mirror.
+const withoutLibraryUrls = copy => JSON.parse(JSON.stringify(copy, (key, value) => value && typeof value === 'object' && !Array.isArray(value) && value.library
+  ? Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'mediaUrl' && k !== 'url')) : value));
+assert.deepEqual(withoutLibraryUrls(live.snapshot), frozen, 'the OBS copy keeps the published volume');
 assert.equal(publishedClip(live.snapshot).volume, 0.4);
 state = await request('POST', `${root}/scenes/${sceneId}/publish`, { revision: state.revision });
 assert.equal(publishedClip((await request('GET', `/overlay-studio/public/${publicId}`)).snapshot).volume, 0.9);

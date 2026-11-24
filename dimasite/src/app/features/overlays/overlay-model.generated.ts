@@ -8,7 +8,15 @@ export type { WidgetKind } from './overlay-widget-contract.generated';
  */
 export const CLIP_DESIGN_VARIANTS = ['classic', 'third', 'tile', 'cinema', 'orbit', 'pill', 'hud', 'slash'] as const;
 export type ClipDesignVariant = typeof CLIP_DESIGN_VARIANTS[number];
-export type AlertEvent = 'sub' | 'bits' | 'follow' | 'raid';
+/**
+ * Alert events. The first four shipped with the Studio; each later one is listed in ADDED_ALERT_EVENTS with the
+ * ALERT_EVENTS_VERSION that added it. Adding one: this type, ALERT_EVENTS, ADDED_ALERT_EVENTS (+ ALERT_COUNTS when its
+ * looks match a number), its source in alert-events.ts, its sample in ast.ts, its default look in default-alerts.ts
+ * (art: marketing/alerts) and its names in the site's i18n. Layers and designs saved before it pick it up on load
+ * (withAddedAlertEvents here, withDefaultLayouts in default-alerts.ts); OBS pages older than the protocol that added it
+ * never receive it (connections.live.ts).
+ */
+export type AlertEvent = 'sub' | 'bits' | 'follow' | 'raid' | 'streak' | 'modiversary';
 export type EventKind = 'tts' | 'trigger' | 'clip' | AlertEvent;
 export const ALERT_TRANSITIONS = ['none', 'fade', 'slide-left', 'slide-right', 'slide-up', 'slide-down', 'zoom', 'bounce', 'flip', 'spin'] as const;
 export const ALERT_LOOPS = ['none', 'pulse', 'float', 'sway', 'spin'] as const;
@@ -36,6 +44,8 @@ export interface OverlayWidget {
   shadow?: { color: string; blur: number; x: number; y: number };
   mediaUrl?: string; assetId?: string; color?: string; fontSize?: number;
   triggerIds?: string[]; clipDesign?: ClipDesignVariant; designId?: string; events?: AlertEvent[]; text?: string;
+  /** Alert layers: the ALERT_EVENTS_VERSION the layer's `events` were chosen with. Absent = before added events (see withAddedAlertEvents). */
+  eventsVersion?: number;
   triggerPlacement?: { mode: 'fixed' | 'random'; margin: number };
   /**
    * Videos in alert layouts: present = the video plays its own sound at this volume (0–1, 0 = silent but timed).
@@ -96,8 +106,43 @@ export interface OverlayScene {
   widgets: OverlayWidget[]; waitFor: EventKind[]; publicId: string; revision: number;
   published?: { width: number; height: number; widgets: OverlayWidget[]; waitFor: EventKind[]; designs: AlertDesign[] };
 }
-export const ALERT_EVENTS: AlertEvent[] = ['sub', 'bits', 'follow', 'raid'];
+export const ALERT_EVENTS: AlertEvent[] = ['sub', 'bits', 'follow', 'raid', 'streak', 'modiversary'];
 export const EVENT_KINDS: EventKind[] = ['tts', 'trigger', 'clip', ...ALERT_EVENTS];
+/** Bumped by each release that adds alert events (see AlertEvent). */
+export const ALERT_EVENTS_VERSION = 1;
+/**
+ * Alert events added after the first four: the ALERT_EVENTS_VERSION that added them and the first OVERLAY_PROTOCOL whose
+ * OBS page plays them (older pages never receive them). Watch streaks and mod anniversaries are Twitch chat notices.
+ */
+export const ADDED_ALERT_EVENTS: readonly { kind: AlertEvent; version: number; protocol: number }[] = [{ kind: 'streak', version: 1, protocol: 2 }, { kind: 'modiversary', version: 1, protocol: 2 }];
+export const isAddedAlertEvent = (kind: unknown): boolean => ADDED_ALERT_EVENTS.some(added => added.kind === kind);
+/** The oldest OBS page protocol that plays this event (0 = every page). */
+export const alertEventProtocol = (kind: unknown): number => ADDED_ALERT_EVENTS.find(added => added.kind === kind)?.protocol ?? 0;
+const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+/** Events whose looks match a number (at least, exactly, from–to): raid viewers, watch streak streams, months as a moderator. */
+export const ALERT_COUNTS: Partial<Record<AlertEvent, (raw: Record<string, unknown>) => unknown>> = {
+  raid: raw => raw['viewers'], streak: raw => record(raw['watch_streak'])['streak_count'], modiversary: raw => record(raw['modiversary'])['months']
+};
+export const COUNT_ALERT_EVENTS = Object.keys(ALERT_COUNTS) as AlertEvent[];
+/** Events that can have looks (variants): sub tiers, Bits rules and counts. Follows have none. */
+export const VARIANT_ALERT_EVENTS: AlertEvent[] = ['sub', 'bits', ...COUNT_ALERT_EVENTS];
+/** The number an event's looks match, or undefined when it has none or the data is malformed. */
+export function alertCount(kind: AlertEvent, raw: Record<string, unknown>): number | undefined {
+  const value = ALERT_COUNTS[kind]?.(raw);
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+/**
+ * An alert layer with the events added since it was saved: a layer that plays follows (the general one) plays them too;
+ * other layers, such as one only for Bits, are unchanged. The result carries the current version, so a later save keeps the
+ * streamer's choice (an event they turned off stays off).
+ */
+export function withAddedAlertEvents(widget: OverlayWidget): OverlayWidget {
+  const version = widget.eventsVersion ?? 0;
+  if (widget.kind !== 'alert' || version >= ALERT_EVENTS_VERSION) return widget;
+  const events = widget.events ?? [];
+  const added = events.includes('follow') ? ADDED_ALERT_EVENTS.filter(e => e.version > version && !events.includes(e.kind)).map(e => e.kind) : [];
+  return { ...widget, events: [...events, ...added], eventsVersion: ALERT_EVENTS_VERSION };
+}
 export const STORAGE_KEY = 'domdimabot-overlay-editor-mock-v2';
 export const clone = <T>(value: T): T => structuredClone(value);
 export function makeDesign(id: string, name: string): AlertDesign {
@@ -106,7 +151,7 @@ export function makeDesign(id: string, name: string): AlertDesign {
     { id: `${event}-text`, kind: 'text', x: 190, y: 65, width: 530, height: 90, visible: true, locked: false, text: '$(user)' }
   ] });
   return { id, name, revision: 1, width: 800, height: 240,
-    events: { sub: layout('sub'), bits: layout('bits'), follow: layout('follow'), raid: layout('raid') } };
+    events: Object.fromEntries(ALERT_EVENTS.map(event => [event, layout(event)])) as AlertDesign['events'] };
 }
 export function makeScene(id: string, name: string, designId: string): OverlayScene {
   return { id, name, width: 1920, height: 1080, revision: 0, publicId: `mock-${id}`,
@@ -115,15 +160,16 @@ export function makeScene(id: string, name: string, designId: string): OverlaySc
       { id: 'trigger-1', kind: 'trigger', x: 75, y: 755, width: 510, height: 230, visible: true, locked: false },
       { id: 'clip-1', kind: 'clip', x: 1410, y: 775, width: 430, height: 250, visible: true, locked: false },
       { id: 'alert-1', kind: 'alert', x: 640, y: 450, width: 640, height: 192, visible: true, locked: false,
-        designId, events: [...ALERT_EVENTS] }
+        designId, events: [...ALERT_EVENTS], eventsVersion: ALERT_EVENTS_VERSION }
     ] };
 }
 
 /** A sub alert that is a gift: Twitch's channel.subscription.gift always carries the number of subs gifted (`total`), a sub never does. */
 export const isGiftEvent = (raw: Record<string, unknown>): boolean => typeof raw['total'] === 'number';
 /**
- * Sub/raid: ordered rules, the first enabled match wins. Bits: the shared Bits rule that matched the cheer
- * picks its look; no rule, or a rule without its own look, uses the default. Malformed data uses the default.
+ * Sub and counted events (raid, watch streak, mod anniversary): ordered rules, the first enabled match wins. Bits: the
+ * shared Bits rule that matched the cheer picks its look; no rule, or a rule without its own look, uses the default.
+ * Malformed data uses the default.
  */
 export function matchingVariant(design: AlertDesign, kind: AlertEvent, raw: Record<string, unknown>, bitsRule?: { id: string } | null): AlertVariant | undefined {
   if (kind === 'follow') return undefined;
@@ -133,9 +179,8 @@ export function matchingVariant(design: AlertDesign, kind: AlertEvent, raw: Reco
   return design.variants?.[kind]?.find(v => {
     if (!v.enabled) return false;
     if (kind === 'sub') return !v.gift && !!v.tier && raw['tier'] === v.tier;
-    const amount = raw['viewers'];
-    return typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0
-      && amount >= (v.min ?? 0) && (v.max === undefined || amount <= v.max);
+    const amount = alertCount(kind, raw);
+    return amount !== undefined && amount >= (v.min ?? 0) && (v.max === undefined || amount <= v.max);
   });
 }
 export function selectAlertLayout(design: AlertDesign, kind: AlertEvent, raw: Record<string, unknown>, bitsRule?: { id: string } | null): AlertLayout {

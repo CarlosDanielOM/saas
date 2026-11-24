@@ -6,9 +6,9 @@ import { randomUUID } from 'node:crypto';
 import { deliveries, retainFile, releaseFile, DELIVERY_TTL_MS, MAX_PENDING, MAX_CHANNEL_BYTES, type SavedDelivery } from '../delivery-store.js';
 import { publicState, load, Studio, OverlayError } from '../store.js';
 import { renderLayout } from '../ast.js';
-import { matchesTrigger, selectAlertLayout, type AlertEvent, type EventKind } from '../model.js';
+import { alertEventProtocol, matchesTrigger, selectAlertLayout, type AlertEvent, type EventKind } from '../model.js';
 import { OVERLAY_ACTIONS, OVERLAY_PLATFORMS, initialQueueState, platformMatches, type OverlayPlatform, type OverlayScope, type OverlayAction, type QueueCommand } from '../controls.js';
-import { peers, recipients, restore, savePeer, studioStatus, type Peer } from './connections.live.js';
+import { peers, receivesKind, recipients, restore, savePeer, studioStatus, type Peer } from './connections.live.js';
 import { correlated } from './tts.live.js';
 import { bitsRuleFor } from './alerts.live.js';
 
@@ -101,12 +101,19 @@ export async function publishStudioTrigger(channel: string, body: Record<string,
   await deliver({ channel, expiresAt: new Date(Date.now() + DELIVERY_TTL_MS), event: { id, platform, kind: 'trigger', triggerId, ...(look ? { hasLook: true as const } : {}), media: { type, url, title: String(body.name || ''), volume: Number.isFinite(volume) ? Math.max(0, Math.min(1, volume / 100)) : 1 } },
     ...(look && options.raw ? { raw: options.raw } : {}), recipients: new Set(selected.map(p => p.key)) }, selected);
 }
+export const OUTDATED_SOURCE = 'Refresh this browser source in OBS first: it runs an older overlay page that does not play this alert';
+/** An open OBS page (of one overlay, or any) that would get this alert after a refresh: it plays it, but runs a page older than the event. */
+export function outdatedFor(channel: string, kind: EventKind, publicId?: string): boolean {
+  const needed = alertEventProtocol(kind);
+  return needed > 0 && [...peers.values()].some(peer => peer.channel === channel && (!publicId || peer.publicId === publicId) && peer.socket?.connected
+    && (peer.version?.protocol ?? 0) < needed && receivesKind(peer, kind));
+}
 /** A test targets one published scene; it never enters the producers' live queues. */
 export async function publishTest(channel: string, publicId: string, kind: EventKind, prepared: { media?: LiveMedia; triggerId?: string; hasLook?: boolean; text?: string; file?: string; mime?: string }, raw?: Record<string, unknown>) {
   await restore();
   const selected = recipients(channel, kind).filter(peer => peer.publicId === publicId
     && (kind !== 'trigger' || peer.state.snapshot.widgets.some(w => w.visible && w.kind === 'trigger' && matchesTrigger(w, prepared.triggerId))));
-  if (!selected.length) throw new OverlayError('Open this published overlay in OBS before testing', 409);
+  if (!selected.length) throw new OverlayError(outdatedFor(channel, kind, publicId) ? OUTDATED_SOURCE : 'Open this published overlay in OBS before testing', 409);
   const retained = prepared.file ? await retainFile(prepared.file) : {};
   await deliver({ channel, event: { id: randomUUID(), kind, platform: 'other', media: prepared.media, triggerId: prepared.triggerId, ...(prepared.hasLook && prepared.triggerId ? { hasLook: true as const } : {}), text: prepared.text },
     ...retained, mime: prepared.mime, raw, expiresAt: new Date(Date.now() + DELIVERY_TTL_MS), recipients: new Set(selected.map(peer => peer.key)) }, selected);
