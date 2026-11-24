@@ -15,6 +15,8 @@ export interface CatalogEntry {
   category: string;
   examples?: string[];
   aliases?: string[];
+  /** Older names kept for stored commands: they resolve to this entry but are never searched or suggested. */
+  legacy?: string[];
   level: number;
   destructive?: boolean;
   plan?: 'free' | 'premium' | 'pro';
@@ -116,7 +118,7 @@ export const CATALOG: CatalogEntry[] = (catalogJson as { entries: CatalogEntry[]
 const BY_NAME = new Map<string, CatalogEntry>();
 for (const entry of CATALOG) {
   BY_NAME.set(entry.name, entry);
-  for (const alias of entry.aliases ?? []) BY_NAME.set(alias, entry);
+  for (const alias of [...(entry.aliases ?? []), ...(entry.legacy ?? [])]) BY_NAME.set(alias, entry);
 }
 
 export function catalogEntry(name: string): CatalogEntry | undefined {

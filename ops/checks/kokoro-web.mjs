@@ -9,7 +9,7 @@ const require=createRequire((process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldo
 const {chromium}=require('playwright');
 const {default:AxeBuilder}=require('@axe-core/playwright');
 const base=process.env.SAAS_PREVIEW_URL||'http://127.0.0.1:4216';
-const shots=process.env.SAAS_KOKORO_SHOTS||'/tmp/saas-kokoro-shots';fs.mkdirSync(shots,{recursive:true});
+const shots=process.env.SAAS_KOKORO_SHOTS||`/tmp/saas-standard-tts-shots-${process.getuid?.() ?? 'user'}`;fs.mkdirSync(shots,{recursive:true});
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const context=await browser.newContext();const page=await context.newPage();
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -65,6 +65,12 @@ await context.route('**/*',async route=>{
 });
 const tts=page.locator('app-tts-page');
 const effective=()=>page.locator('.lf-std__effective').innerText();
+// Zoneless rendering: poll after every interaction instead of reading right away.
+const expectEffective=async(pattern,label)=>{
+ const deadline=Date.now()+5000;let text='';
+ while(Date.now()<deadline){text=await effective();if(pattern.test(text))return;await page.waitForTimeout(50);}
+ assert.match(text,pattern,label);
+};
 const noEngineNames=async label=>{
  const text=await tts.innerText();
  assert.doesNotMatch(text,/Piper|Kokoro|Fish Audio|Dima Voice|DeepInfra|OpenRouter/,`${label}: no engine names on the page`);
@@ -72,11 +78,15 @@ const noEngineNames=async label=>{
 const layout=async label=>{
  for(const colorScheme of ['dark','light']){
   await page.emulateMedia({colorScheme});
+  // The site keeps its own theme (dark by default): apply it the way ThemeService does (html.dark + data-theme),
+  // without a reload so the unsaved edits stay.
+  await page.evaluate(theme=>{document.documentElement.classList.toggle('dark',theme==='dark');document.documentElement.setAttribute('data-theme',theme);},colorScheme);
+  await page.waitForTimeout(500); // past the 140 ms colour transitions
   for(const width of [320,390,1280]){
    await page.setViewportSize({width,height:900});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`${label} ${width} ${colorScheme}: no horizontal overflow`);
    const results=await new AxeBuilder({page}).include('app-tts-page').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
-   assert.deepEqual(results.violations.map(v=>({id:v.id,nodes:v.nodes.length})),[],`${label} ${width} ${colorScheme}: WCAG AA`);
+   assert.deepEqual(results.violations.map(v=>({id:v.id,nodes:v.nodes.length})),[],`${label} ${width} ${colorScheme}: WCAG AA ${JSON.stringify(results.violations.flatMap(v=>v.nodes.map(n=>[n.target.join(' '),n.any?.[0]?.message])))}`);
    const box=await page.locator('.lf-std__gender .lf-seg__opt').first().boundingBox();
    assert.ok(box.height>=44,'Female / Male are full-size touch targets');
    await page.screenshot({path:`${shots}/${label}-${width}-${colorScheme}.png`,fullPage:true});
@@ -98,7 +108,7 @@ try{
  const gender=page.locator('input[name="tts-gender"]');
  assert.deepEqual(await gender.evaluateAll(inputs=>inputs.map(input=>[input.value,input.checked])),[['female',false],['male',true]]);
  assert.match(await page.locator('.lf-std__gender').innerText(),/Female\s*Dora[\s\S]*Male\s*Alex/);
- assert.match(await effective(),/English messages:\s*Michael[\s\S]*Spanish messages:\s*Alex/);
+ await expectEffective(/English messages:\s*Michael[\s\S]*Spanish messages:\s*Alex/);
  assert.equal(await page.locator('.lf-std__other').getAttribute('open'),null,'the other voice is tucked away');
  // Preview: the voice the default language speaks with, by name; never an id on screen.
  const preview=page.locator('app-tts-voice-preview');
@@ -114,7 +124,7 @@ try{
  assert.equal(previewRequests.length,count,'replay never asks again');
  // Female: both languages follow.
  await page.locator('.lf-seg__opt', { hasText: 'Female' }).click();
- assert.match(await effective(),/English messages:\s*Heart[\s\S]*Spanish messages:\s*Dora/);
+ await expectEffective(/English messages:\s*Heart[\s\S]*Spanish messages:\s*Dora/);
  await preview.locator('audio').waitFor({state:'detached'});
  assert.equal(await page.evaluate(url=>window.revokedPreviewUrls.includes(url),firstUrl),true,'a voice change releases the old sample');
  await preview.getByRole('button').click();await preview.locator('audio').waitFor();
@@ -125,8 +135,8 @@ try{
  assert.match(await other.locator('option').first().innerText(),/None/);
  assert.ok((await other.locator('optgroup').evaluateAll(groups=>groups.map(group=>group.label))).includes('Spanish'));
  await other.selectOption('em_santa');
- assert.match(await effective(),/English messages:\s*Heart[\s\S]*Spanish messages:\s*Santa/);
- assert.match(await page.locator('.lf-std__other > summary').innerText(),/Santa \(male\)/);
+ await expectEffective(/English messages:\s*Heart[\s\S]*Spanish messages:\s*Santa/);
+ await page.waitForFunction(()=>/Santa \(male\)/.test(document.querySelector('.lf-std__other > summary')?.textContent||''));
  for(const code of ['insufficient_credits','preview_busy','synthesis_failed']){
   previewError=code;await preview.getByRole('button').click();await preview.getByRole('alert').waitFor();
   assert.equal(await preview.locator('audio').count(),0,'failure has no audio player');
@@ -147,7 +157,7 @@ try{
  // Back to None, then the default language: the preview follows the English voice.
  await page.locator('#tts-other-voice').selectOption('');
  await page.locator('.lf-std .lf-select').first().selectOption('en');
- assert.match(await effective(),/English messages:\s*Heart[\s\S]*Spanish messages:\s*Dora/);
+ await expectEffective(/English messages:\s*Heart[\s\S]*Spanish messages:\s*Dora/);
  await preview.getByRole('button').click();await preview.locator('audio').waitFor();
  assert.deepEqual(previewRequests.at(-1),{provider:'kokoro',voiceId:'af_heart',language:'en'});
  // AI Voices: its own voice picker, and the Standard voice becomes the backup.

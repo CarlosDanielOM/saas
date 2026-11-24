@@ -1,3 +1,4 @@
+import { FEATURED_STANDARD_VOICES, standardVoiceName } from '../../models/tts-settings.model';
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit, OnDestroy, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -27,10 +28,10 @@ interface AssetOption {
 type ItemKind = 'media' | 'tts';
 type MediaFilter = 'all' | 'audio' | 'video' | 'image';
 
-const PIPER_VOICE_OPTIONS: { value: string; label: string }[] = [
-  { value: 'en_US-ryan-medium', label: 'Ryan · US English' },
-  { value: 'es_MX-ald-medium', label: 'Ald · Mexican Spanish' }
-];
+/** Item voices: '' = the channel's Standard voice, or the female / male Standard voice of the item language. */
+const STANDARD_VOICE_CHOICES = ['female', 'male'] as const;
+/** Former voices an item may still store, kept as they are and shown by the Standard voice that replaced them. */
+const LEGACY_VOICE_NAMES: Record<string, string> = { 'en_us-ryan-medium': 'am_michael', 'es_mx-ald-medium': 'em_alex' };
 
 /** The extension panel filters and renders thumbnails by category, so it follows the media type. */
 function categoryForMedia(mediaType: string): DimafxCategory {
@@ -130,10 +131,14 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   });
 
   readonly ttsVoiceOptions = computed(() => {
+    const language = this.ttsLanguage();
+    const options: { value: string; label: string }[] = STANDARD_VOICE_CHOICES.map(gender => ({
+      value: gender, label: `${this.t(`modules.tts.standard.${gender}`)} · ${standardVoiceName(FEATURED_STANDARD_VOICES[language][gender])}`
+    }));
     const saved = this.ttsVoice();
-    const options = PIPER_VOICE_OPTIONS.map((option, index) => ({ ...option, label: this.t(index === 0 ? 'modules.voiceNames.ryan' : 'modules.voiceNames.ald') }));
     if (saved && !options.some((option) => option.value === saved)) {
-      options.push({ value: saved, label: saved });
+      // An item saved with a specific voice keeps it (an unrelated edit never changes how it sounds), shown by name.
+      options.push({ value: saved, label: standardVoiceName(LEGACY_VOICE_NAMES[saved.toLowerCase()] ?? saved) });
     }
     return options;
   });

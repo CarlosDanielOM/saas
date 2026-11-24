@@ -13,10 +13,15 @@ import {
   type ExpressiveTtsTag,
   type FishVoice,
   type FishVoiceFavorite,
+  type StandardGender,
   type TtsProvider,
   type TtsRole,
   type TtsSettings,
-  type TtsStatus
+  type TtsStatus,
+  DEFAULT_STANDARD_GENDER,
+  FEATURED_STANDARD_VOICES,
+  standardVoiceFor,
+  standardVoiceName
 } from '../../models/tts-settings.model';
 import { BotAccessService } from '../../services/bot-access.service';
 import { LanguageService } from '../../services/language.service';
@@ -42,14 +47,6 @@ interface VoiceOption {
 
 type TtsLanguage = 'en' | 'es';
 type TtsFilterKey = 'skipEmotes' | 'stripLinks' | 'normalizeWhitespace';
-
-const DEFAULT_PIPER_EN_VOICE = 'en_US-ryan-medium';
-const DEFAULT_PIPER_ES_VOICE = 'es_MX-ald-medium';
-
-const PIPER_VOICE_OPTIONS: Record<TtsLanguage, VoiceOption[]> = {
-  en: [{ value: DEFAULT_PIPER_EN_VOICE, label: 'Ryan - US English' }],
-  es: [{ value: DEFAULT_PIPER_ES_VOICE, label: 'Ald - Mexican Spanish' }]
-};
 
 const FISH_VOICE_OPTIONS: VoiceOption[] = [
   { value: 'carlos_bodoque', label: 'Carlos Bodoque' },
@@ -276,21 +273,27 @@ export class TtsPageComponent {
   });
 
 
-  readonly englishVoiceOptions = computed(() =>
-    mergeCurrentOption(
-      PIPER_VOICE_OPTIONS.en.map(option => ({ ...option, label: this.t('modules.voiceNames.ryan') })),
-      this.ttsSettings()?.voices.en,
-      this.t('modules.tts.fields.savedValueOption', { value: this.ttsSettings()?.voices.en ?? '' })
-    )
-  );
-  readonly spanishVoiceOptions = computed(() =>
-    mergeCurrentOption(
-      PIPER_VOICE_OPTIONS.es.map(option => ({ ...option, label: this.t('modules.voiceNames.ald') })),
-      this.ttsSettings()?.voices.es,
-      this.t('modules.tts.fields.savedValueOption', { value: this.ttsSettings()?.voices.es ?? '' })
-    )
-  );
+  /** Every Standard voice id (from the API) and the Female / Male pick per language. */
   readonly kokoroVoiceOptions = signal<string[]>([]);
+  readonly featuredVoices = signal(FEATURED_STANDARD_VOICES);
+  /** The Standard voice each language speaks with right now (also before saving). */
+  readonly standardVoices = computed(() => {
+    const settings = this.ttsSettings();
+    const gender = settings?.voices.gender ?? DEFAULT_STANDARD_GENDER;
+    const override = settings?.voices.override ?? null;
+    const language = settings?.defaultLanguage ?? 'es';
+    return {
+      en: standardVoiceFor('en', gender, override, language, this.featuredVoices()),
+      es: standardVoiceFor('es', gender, override, language, this.featuredVoices())
+    };
+  });
+  /** Female / Male choices with the voice each one is in the channel's default language. */
+  readonly genderOptions = computed(() => {
+    const language = this.ttsSettings()?.defaultLanguage ?? 'es';
+    return (['female', 'male'] as const).map(gender => ({
+      gender, label: this.t(`modules.tts.standard.${gender}`), voice: standardVoiceName(this.featuredVoices()[language][gender])
+    }));
+  });
   readonly showCloneSettings = computed(() => this.ttsSettings()?.provider === 'fish');
   readonly cloneDefaultVoiceOptions = computed(() => {
     const current = this.ttsSettings()?.voices.cloneDefault;
@@ -307,10 +310,10 @@ export class TtsPageComponent {
     const favorite = this.fishFavorites().find(item => item.id === voiceName || item.alias === voiceName);
     return found?.label ?? favorite?.name ?? this.discoveredVoiceNames()[voiceName] ?? voiceName;
   });
-  /** Kokoro IDs encode language + gender (e.g. ef_dora = Spanish, female); group them so streamers pick by language. */
+  /** Standard voice ids encode language + gender (e.g. ef_dora = Spanish, female); group them so streamers pick by language. */
   readonly kokoroVoiceGroups = computed(() => {
-    const current = this.ttsSettings()?.voices.kokoroDefault || 'ef_dora';
-    const ids = this.kokoroVoiceOptions().includes(current) ? this.kokoroVoiceOptions() : [current, ...this.kokoroVoiceOptions()];
+    const current = this.ttsSettings()?.voices.override;
+    const ids = !current || this.kokoroVoiceOptions().includes(current) ? this.kokoroVoiceOptions() : [current, ...this.kokoroVoiceOptions()];
     const preferred = this.ttsSettings()?.defaultLanguage === 'en' ? ['a', 'b', 'e'] : ['e', 'a', 'b'];
     const order = [...preferred, 'f', 'i', 'p', 'h', 'j', 'z'];
     const groups = new Map<string, { id: string; label: string }[]>();
@@ -322,11 +325,12 @@ export class TtsPageComponent {
       .sort(([a], [b]) => (order.indexOf(a) + 100) % 100 - (order.indexOf(b) + 100) % 100)
       .map(([code, voices]) => ({ code, label: this.t(`modules.tts.kokoro.languages.${code}`), voices }));
   });
-  readonly voiceSummary = computed(() => this.ttsSettings()?.provider === 'kokoro'
-    ? `${this.kokoroVoiceName(this.ttsSettings()?.voices.kokoroDefault || 'ef_dora')} · Kokoro`
-    : this.ttsSettings()?.provider === 'fish'
-    ? `${this.currentCloneDefaultVoiceLabel()} · Fish Audio`
-    : this.t('modules.tts.voice.piperSummary'));
+  readonly voiceSummary = computed(() => {
+    const settings = this.ttsSettings();
+    return settings?.provider === 'fish'
+      ? `${this.currentCloneDefaultVoiceLabel()} · ${this.t('modules.tts.tiers.ai')}`
+      : `${this.kokoroVoiceName(this.standardVoices()[settings?.defaultLanguage ?? 'es'])} · ${this.t('modules.tts.tiers.standard')}`;
+  });
   readonly tagGroupStats = computed(() => {
     const enabled = this.ttsSettings()?.filters.expressiveTags;
     return this.expressiveTagGroups.map(group => {
@@ -423,7 +427,7 @@ export class TtsPageComponent {
   }
 
   updateTtsDefaultLanguage(language: TtsLanguage): void {
-    this.patchTtsSettings((settings) => ({ ...settings, defaultLanguage: language }));
+    this.patchTtsSettings((settings) => this.withStandardVoices({ ...settings, defaultLanguage: language }));
   }
 
   updateTtsProvider(provider: TtsProvider): void {
@@ -432,8 +436,7 @@ export class TtsPageComponent {
   }
 
   kokoroVoiceName(id: string): string {
-    const name = id.includes('_') ? id.slice(id.indexOf('_') + 1) : id;
-    return name.charAt(0).toUpperCase() + name.slice(1);
+    return standardVoiceName(id);
   }
 
   kokoroVoiceLabel(id: string): string {
@@ -441,18 +444,21 @@ export class TtsPageComponent {
     return `${this.kokoroVoiceName(id)}${gender}`;
   }
 
-  updateTtsKokoroVoice(voice: string): void {
-    this.patchTtsSettings(settings => ({ ...settings, voices: { ...settings.voices, kokoroDefault: voice } }));
+  /** Female / Male covers both languages; the stored English and Spanish voices follow it. */
+  updateTtsGender(gender: StandardGender): void {
+    this.patchTtsSettings(settings => this.withStandardVoices({ ...settings, voices: { ...settings.voices, gender } }));
   }
 
-  updateTtsVoice(language: TtsLanguage, voiceValue: string): void {
-    this.patchTtsSettings((settings) => ({
-      ...settings,
-      voices: {
-        ...settings.voices,
-        [language]: voiceValue
-      }
-    }));
+  /** '' = no other voice (back to Female / Male). */
+  updateTtsOverride(voice: string): void {
+    this.patchTtsSettings(settings => this.withStandardVoices({ ...settings, voices: { ...settings.voices, override: voice || null } }));
+  }
+
+  private withStandardVoices(settings: TtsSettings): TtsSettings {
+    const { gender, override } = settings.voices;
+    return { ...settings, voices: { ...settings.voices,
+      en: standardVoiceFor('en', gender, override, settings.defaultLanguage, this.featuredVoices()),
+      es: standardVoiceFor('es', gender, override, settings.defaultLanguage, this.featuredVoices()) } };
   }
 
   chooseFishVoice(voice: FishVoice): void {
@@ -653,6 +659,7 @@ export class TtsPageComponent {
       const normalized = this.normalizeTtsSettings(response.settings);
       this.ttsRole.set(response.role);
       this.kokoroVoiceOptions.set(response.kokoroVoices ?? this.kokoroVoiceOptions());
+      if (response.featuredVoices) this.featuredVoices.set(response.featuredVoices);
       this.ttsSettings.set(normalized);
       this.initialTtsSettings.set(this.cloneTtsSettings(normalized));
 
@@ -681,6 +688,7 @@ export class TtsPageComponent {
       const response = await firstValueFrom(this.ttsSettingsApi.getSettings(channelID));
       this.ttsRole.set(response.role);
       this.kokoroVoiceOptions.set(response.kokoroVoices ?? this.kokoroVoiceOptions());
+      if (response.featuredVoices) this.featuredVoices.set(response.featuredVoices);
       const settings = this.normalizeTtsSettings(response.settings);
       this.ttsSettings.set(settings);
       this.initialTtsSettings.set(this.deepCloneSettings(settings));
@@ -727,18 +735,20 @@ export class TtsPageComponent {
 
   private normalizeTtsSettings(settings: TtsSettings): TtsSettings {
     const defaults = this.createDefaultTtsSettings(settings.channelID, settings.channel);
-    const provider: TtsProvider = settings.provider === 'fish' || settings.provider === 'kokoro' ? settings.provider : 'piper';
+    const provider: TtsProvider = settings.provider === 'fish' ? 'fish' : 'kokoro';
+    const gender: StandardGender = settings.voices.gender === 'female' || settings.voices.gender === 'male' ? settings.voices.gender : DEFAULT_STANDARD_GENDER;
 
-    return {
+    return this.withStandardVoices({
       ...defaults,
       ...settings,
       provider,
       defaultLanguage: settings.defaultLanguage === 'en' ? 'en' : 'es',
       voices: {
-        en: settings.voices.en?.trim() || defaults.voices.en,
-        es: settings.voices.es?.trim() || defaults.voices.es,
-        cloneDefault: settings.voices.cloneDefault ?? defaults.voices.cloneDefault ?? 'gojo',
-        kokoroDefault: settings.voices.kokoroDefault ?? 'ef_dora'
+        en: settings.voices.en,
+        es: settings.voices.es,
+        gender,
+        override: settings.voices.override || null,
+        cloneDefault: settings.voices.cloneDefault ?? defaults.voices.cloneDefault ?? 'gojo'
       },
       filters: {
         skipEmotes: settings.filters.skipEmotes ?? defaults.filters.skipEmotes,
@@ -754,7 +764,7 @@ export class TtsPageComponent {
       playback: {
         allOutputs: settings.playback?.allOutputs === true
       }
-    };
+    });
   }
 
   private createDefaultTtsSettings(channelID: string, channel: string): TtsSettings {
@@ -762,13 +772,14 @@ export class TtsPageComponent {
       channelID,
       channel,
       enabled: true,
-      provider: 'piper',
+      provider: 'kokoro',
       defaultLanguage: 'es',
       voices: {
-        en: DEFAULT_PIPER_EN_VOICE,
-        es: DEFAULT_PIPER_ES_VOICE,
-        cloneDefault: 'gojo',
-        kokoroDefault: 'ef_dora'
+        en: FEATURED_STANDARD_VOICES.en[DEFAULT_STANDARD_GENDER],
+        es: FEATURED_STANDARD_VOICES.es[DEFAULT_STANDARD_GENDER],
+        gender: DEFAULT_STANDARD_GENDER,
+        override: null,
+        cloneDefault: 'gojo'
       },
       filters: {
         skipEmotes: true,

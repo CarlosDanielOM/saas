@@ -1,23 +1,23 @@
 <div class="preview-controls">
   <button type="button" [disabled]="readOnly() || preparing()" (click)="testVoice()"
-    [attr.aria-label]="t('browser.testNamed', { name: voice() })">
+    [attr.aria-label]="t('browser.testNamed', { name: label() })">
     {{ t('browser.test') }}
   </button>
   @if (hint()) {
-    <span>{{ t(provider() === 'piper' ? 'preview.piperCost' : 'preview.kokoroCost') }}</span>
+    <span>{{ t('preview.standardCost') }}</span>
   }
 </div>
 @if (hint()) {
-  <p class="preview-hint">{{ t(provider() === 'piper' ? 'preview.piperHint' : 'preview.kokoroHint') }}</p>
+  <p class="preview-hint">{{ t('preview.standardHint') }}</p>
 }
 <div role="status" aria-live="polite">
-  @if (preparing()) { <p>{{ t('browser.preparing', { name: voice() }) }}</p> }
+  @if (preparing()) { <p>{{ t('browser.preparing', { name: label() }) }}</p> }
 </div>
 @if (error()) { <p role="alert" class="preview-error">{{ t('browser.errors.' + error()) }}</p> }
 @if (preview(); as sample) {
   <div class="preview-player">
-    <p aria-live="polite">{{ voice() }} · {{ t('browser.spent', { credits: sample.credits }) }}</p>
-    <audio #player controls [src]="audioUrl()" [attr.aria-label]="t('browser.audioLabel', { name: voice() })"></audio>
+    <p aria-live="polite">{{ label() }} · {{ t('browser.spent', { credits: sample.credits }) }}</p>
+    <audio #player controls [src]="audioUrl()" [attr.aria-label]="t('browser.audioLabel', { name: label() })"></audio>
     <details><summary>{{ t('browser.phrase') }}</summary><p>{{ sample.text }}</p></details>
     @if (playbackBlocked()) { <p>{{ t('browser.pressPlay') }}</p> }
   </div>

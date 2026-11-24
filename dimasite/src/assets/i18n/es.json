@@ -146,6 +146,15 @@
     "deleteWarning": "Solo se elimina la suscripción de este canal para esta dirección de raid. Se detiene el procesamiento futuro; el historial y el otro evento no cambian."
   },
   "pet": {
+    "otherHint": "Otra voz estándar en el idioma de respuesta reemplaza la voz femenina o masculina.",
+    "otherNone": "Ninguna (usar la voz femenina o masculina)",
+    "otherVoice": "Otra voz",
+    "male": "Masculina",
+    "female": "Femenina",
+    "comingSoon": "Próximamente",
+    "qualityHint": "Voces aún más naturales.",
+    "quality": "Calidad",
+    "standardTag": "1 crédito / 15 caracteres",
     "limitsTitle": "Cola y límites",
     "limitsSummary": "{{lane}} · {{queue}} en espera · pausa de {{pause}} s",
     "laneShortOwn": "Cola propia",
@@ -204,7 +213,7 @@
     "goodToKnow": "Bueno saber",
     "factImages": "Las mascotas de imágenes solo necesitan la fuente de navegador de OBS. Dima App es opcional.",
     "factLive2d": "Las mascotas Live2D necesitan Dima App y VTube Studio en la misma computadora. Captura VTube Studio en OBS como siempre.",
-    "factCredits": "Guardar nunca gasta créditos. Piper es gratis; Kokoro y Fish Audio usan créditos cuando tu mascota habla.",
+    "factCredits": "Guardar nunca gasta créditos. La voz estándar usa 1 crédito por cada 15 caracteres y sigue hablando en cero; las Voces IA usan 1.5 créditos por carácter.",
     "factTurns": "$(pet.talk) y $(pet.ask) funcionan en los comandos y eventos que escribes, no en respuestas de IA ni en timers.",
     "step": {
       "obs": "Agrega la fuente de navegador a OBS",
@@ -285,26 +294,24 @@
     "voiceHint": "Se usa cuando tu mascota habla por su cuenta. Los mensajes TTS mantienen tu voz TTS normal.",
     "name": "Nombre de la mascota",
     "speechEnabled": "Leer las respuestas en voz alta",
-    "provider": "Proveedor de voz",
-    "piper": "Piper",
-    "piperHint": "Voces estándar",
-    "kokoro": "Kokoro",
-    "kokoroHint": "Voces de IA naturales",
-    "fish": "Fish Audio",
+    "provider": "Nivel de voz",
+    "kokoro": "Estándar",
+    "kokoroHint": "Voz femenina o masculina. Sigue hablando aunque se acaben los créditos.",
+    "fish": "Voces IA",
     "fishHint": "Voces de personajes y tus favoritas",
-    "credits": "Usa tus créditos cada vez que tu mascota habla, igual que tus voces TTS.",
+    "credits": "Las Voces IA usan tus créditos cada vez que tu mascota habla, igual que tus voces TTS.",
     "language": "Idioma de respuesta",
     "voice": "Voz",
-    "currentFishVoice": "Voz de Fish actual (guardada o personalizada)",
+    "currentFishVoice": "Voz IA actual (guardada o personalizada)",
     "defaultVoices": "Voces predeterminadas",
     "favoriteVoices": "Favoritas",
-    "favoritesLoading": "Cargando tus voces de Fish guardadas… Tu voz seleccionada se mantiene.",
-    "favoritesError": "No se pudieron cargar tus voces de Fish guardadas. Tu voz seleccionada se mantiene. Inténtalo de nuevo.",
-    "favoritesEmpty": "Guarda voces de Fish como favoritas en TTS para elegirlas aquí para tu mascota.",
+    "favoritesLoading": "Cargando tus voces IA guardadas… Tu voz seleccionada se mantiene.",
+    "favoritesError": "No se pudieron cargar tus voces IA guardadas. Tu voz seleccionada se mantiene. Inténtalo de nuevo.",
+    "favoritesEmpty": "Guarda voces IA como favoritas en TTS para elegirlas aquí para tu mascota.",
     "manageFavorites": "Administrar favoritas en TTS",
-    "customVoice": "Voz de Fish personalizada",
+    "customVoice": "Voz IA personalizada",
     "voiceId": "ID de referencia de voz pública",
-    "voiceIdHint": "Pega un ID de referencia de Fish Audio de 32 caracteres. Su disponibilidad se comprobará al generar voz.",
+    "voiceIdHint": "Pega un ID de referencia de voz IA de 32 caracteres. Su disponibilidad se comprobará al generar voz.",
     "personalityTitle": "Personalidad",
     "personalityHint": "Cómo habla cuando responde con $(pet.ask).",
     "personalitySource": "Origen de la personalidad",
@@ -1079,7 +1086,7 @@
       "ttsTextPlaceholder": "¿Qué debe decirse cuando se active este elemento?",
       "ttsCustomHint": "Los espectadores escriben su propio mensaje en la extensión al canjear este elemento. Los mensajes personalizados se reproducen de inmediato y no se pueden guardar para después.",
       "ttsVoiceLabel": "Voz",
-      "ttsVoiceDefault": "Predeterminada del canal (configuración TTS)",
+      "ttsVoiceDefault": "Voz del canal (de Texto a voz)",
       "ttsLanguageLabel": "Idioma",
       "ttsLanguageEn": "Inglés",
       "ttsLanguageEs": "Español",
@@ -1153,6 +1160,25 @@
       }
     },
     "tts": {
+      "standard": {
+        "otherHint": "Una voz en inglés o español reemplaza la voz femenina o masculina en los mensajes de su idioma. Una voz en otro idioma lee los mensajes en tu idioma predeterminado.",
+        "otherNone": "Ninguna (usar la voz femenina o masculina)",
+        "otherLabel": "Usar otra voz estándar",
+        "otherTitle": "Otra voz",
+        "spanishMessages": "Mensajes en español:",
+        "englishMessages": "Mensajes en inglés:",
+        "male": "Masculina",
+        "female": "Femenina",
+        "voiceLabel": "Voz",
+        "backupHint": "Las Voces IA usan esta voz estándar cuando se acaban los créditos o una voz IA no puede hablar.",
+        "backupTitle": "Voz de respaldo",
+        "title": "Voz estándar"
+      },
+      "tiers": {
+        "ai": "Voces IA",
+        "quality": "Calidad",
+        "standard": "Estándar"
+      },
       "description": "Configura el texto a voz de tu canal. Habilita TTS, establece preferencias de voz y controla los filtros de mensajes.",
       "title": "Texto a voz",
       "subtitle": "Los mensajes del chat se leen en voz alta en tu stream. Elige una voz, pon límites y guarda.",
@@ -1192,13 +1218,13 @@
         "enabledLabel": "Habilitar TTS del canal",
         "enabledHint": "Cuando está deshabilitado, las solicitudes `!s` y `$(tts ...)` son rechazadas para este canal.",
         "defaultLanguageLabel": "Idioma por defecto",
-        "cloneVoiceLabel": "Voz de Fish",
+        "cloneVoiceLabel": "Voz IA",
         "languageSpanish": "Español",
         "languageEnglish": "Inglés",
         "maxLengthLabel": "Máximo de caracteres por mensaje",
         "queueMaxItemsLabel": "Máximo de mensajes en espera",
         "skipEmotesLabel": "Omitir emotes",
-        "skipEmotesHint": "Los tokens de emotes se eliminan antes de que el mensaje llegue a Piper.",
+        "skipEmotesHint": "Los tokens de emotes se eliminan antes de leer el mensaje.",
         "stripLinksLabel": "Enlaces como [link]",
         "stripLinksHint": "Las URLs se convierten en `[link]` para que el stream no tenga spam de enlaces.",
         "normalizeWhitespaceLabel": "Quitar espacios extra",
@@ -1208,8 +1234,9 @@
         "savedValueOption": "Guardado en servidor · {{value}}"
       },
       "expressive": {
+        "standardNote": "Las etiquetas solo funcionan con las Voces IA. La voz estándar las quita y lee el resto.",
         "title": "Etiquetas de voz",
-        "subtitle": "Etiquetas como [happy] o [whisper] cambian cómo suenan las voces de Fish. Las desactivadas se quitan antes de leer.",
+        "subtitle": "Etiquetas como [happy] o [whisper] cambian cómo suenan las Voces IA. Las desactivadas se quitan antes de leer.",
         "toggleHint": "Toca una etiqueta para activarla o desactivarla y guarda. [anger] usa la configuración de [angry].",
         "summary": "{{on}} de {{total}} activas",
         "categories": {
@@ -1218,7 +1245,6 @@
           "sounds": "Sonidos vocales",
           "effects": "Pausas y efectos"
         },
-        "piperNote": "Las etiquetas solo funcionan con Fish Audio. Piper y Kokoro las quitan y leen el resto.",
         "offList": "Apagadas: {{tags}}",
         "allOn": "Todas activas",
         "turnAllOn": "Activar todas",
@@ -1226,7 +1252,7 @@
         "freeform": {
           "label": "Permitir cualquier etiqueta",
           "badge": "Experimental",
-          "hint": "Fish también sigue etiquetas que no están en la lista, escritas como quieras, por ejemplo [triste con voz nerviosa].",
+          "hint": "Las Voces IA también siguen etiquetas que no están en la lista, escritas como quieras, por ejemplo [triste con voz nerviosa].",
           "warning": "Los espectadores podrían usar etiquetas libres para hacer ruidos no deseados (gemidos, eructos, gritos). Todavía no hay filtro para ellas, y apagar una etiqueta de arriba no evita que pidan el mismo sonido con otras palabras."
         }
       },
@@ -1256,12 +1282,11 @@
         "copiedMessage": "URL de API de voz copiada al portapapeles."
       },
       "preview": {
-        "piperCost": "1 crédito / 50 caracteres",
-        "kokoroCost": "1 crédito / 15 caracteres",
-        "piperHint": "Cada prueba usa los créditos de tu canal, redondeados hacia arriba. Piper sigue disponible con créditos en cero o negativos. Repetir el audio es gratis.",
-        "kokoroHint": "Cada prueba usa los créditos de IA de tu canal, redondeados hacia arriba. La frase corta usa tu idioma TTS por defecto. Repetir el audio es gratis."
+        "standardHint": "Cada prueba usa los créditos de tu canal, redondeados hacia arriba, y funciona aunque tengas cero créditos. La frase corta usa tu idioma predeterminado. Repetir el audio es gratis.",
+        "standardCost": "1 crédito / 15 caracteres"
       },
       "browser": {
+        "phrase": "Frase leída",
         "title": "Encuentra una voz",
         "subtitle": "Las muestras son gratis. Elige una voz y luego guarda la configuración de TTS.",
         "findVoice": "Buscar voz",
@@ -1278,9 +1303,9 @@
         "spanish": "Español",
         "licensed": "Con licencia",
         "licensedOnly": "Solo con licencia",
-        "licensedHint": "Con licencia: Fish indica que ha obtenido los derechos del propietario de la voz. Esto ofrece mayor confianza en su disponibilidad, pero no la garantiza de por vida.",
-        "unlicensedHint": "Sin licencia: Fish no indica una licencia para esta voz. Puede desaparecer en cualquier momento, sin garantía de disponibilidad.",
-        "unknownHint": "Fish no ha proporcionado información sobre la licencia de esta voz.",
+        "licensedHint": "Con licencia: La biblioteca de voces indica que ha obtenido los derechos del propietario de la voz. Esto ofrece mayor confianza en su disponibilidad, pero no la garantiza de por vida.",
+        "unlicensedHint": "Sin licencia: La biblioteca de voces no indica una licencia para esta voz. Puede desaparecer en cualquier momento, sin garantía de disponibilidad.",
+        "unknownHint": "La biblioteca de voces no ha proporcionado información sobre la licencia de esta voz.",
         "results": "Resultados de voces",
         "loading": "Buscando voces…",
         "loadingMore": "Cargando más voces…",
@@ -1328,8 +1353,8 @@
         }
       },
       "favorites": {
-        "title": "Voces favoritas de Fish",
-        "hint": "Marca voces con la estrella en Buscar voz para tenerlas aquí. Ponle un apodo para usarla en $(tts.fish apodo Hola chat) o $(set.voice apodo).",
+        "title": "Voces IA favoritas",
+        "hint": "Marca voces con la estrella en Buscar voz para tenerlas aquí. Ponle un apodo para usarla en $(tts.ai voice:apodo Hola chat) o $(set.voice apodo).",
         "empty": "Todavía no hay favoritas.",
         "edit": "Editar apodo",
         "editNamed": "Editar apodo de {{name}}",
@@ -1360,21 +1385,16 @@
         "off": "TTS apagado"
       },
       "voice": {
+        "qualityCopy": "Voces aún más naturales, alojadas por DomDimaBot.",
+        "standardCopy": "Voz femenina o masculina en inglés o español. Sigue hablando aunque se acaben los créditos.",
+        "standardTag": "1 crédito / 15 caracteres",
         "title": "Voz",
         "onHint": "El chat puede usar !s y $(tts …) ahora mismo.",
         "offHint": "Apagado: se rechazan las solicitudes de !s y $(tts …).",
-        "engineLabel": "Motor",
-        "kokoroTag": "1 crédito / 15 caracteres",
-        "kokoroCopy": "Voces predefinidas. Los créditos se redondean hacia arriba; Piper toma el relevo si se agotan o falla la síntesis.",
-        "kokoroVoiceLabel": "Voz de Kokoro",
-        "kokoroSyntax": "AST: $(tts.kokoro nombre_de_voz texto)",
-        "piperTag": "1 crédito / 50 caracteres",
-        "piperCopy": "Voz sencilla que sigue disponible con créditos en cero o negativos.",
+        "engineLabel": "Nivel de voz",
         "fishTag": "Usa créditos",
         "fishCopy": "Voces de personajes como Gojo, y miles más que puedes buscar.",
-        "piperSummary": "Piper",
-        "comingSoon": "Próximamente",
-        "dimaCopy": "Nuestras propias voces naturales, alojadas por DomDimaBot."
+        "comingSoon": "Próximamente"
       },
       "rules": {
         "title": "Límites de mensajes",
@@ -1390,19 +1410,19 @@
         "allSaved": "Todo guardado"
       },
       "cheats": {
+        "quality": "Voces de Calidad: próximamente. Todavía no se lee ni se cobra nada.",
+        "aiVoice": "Una voz IA específica o el apodo de una favorita.",
+        "ai": "Siempre Voces IA, con tu voz IA predeterminada.",
+        "standard": "La voz estándar (femenina o masculina). Pon primero un id de voz, como ef_dora, para elegir una.",
         "title": "Úsalo en comandos",
         "default": "Lee con la voz elegida arriba.",
-        "kokoro": "Una voz predefinida de Kokoro. Prueba ef_dora para español.",
-        "piper": "Siempre la voz de Piper, incluso después de agotar los créditos.",
-        "fish": "Una voz de Fish o el apodo de una favorita.",
-        "tags": "Los espectadores agregan etiquetas así para cambiar la entonación (solo Fish)."
+        "tags": "Los espectadores agregan etiquetas así para cambiar la entonación (solo Voces IA)."
       },
       "credits": {
+        "standard": "usa 1 crédito por cada 15 caracteres, redondeando hacia arriba (16–30 = 2 créditos). Sigue hablando al agotar los créditos y puede dejar tu saldo en negativo.",
         "title": "Créditos",
-        "kokoro": "usa 1 crédito por cada 15 caracteres, redondeando hacia arriba (16–30 = 2 créditos).",
-        "piper": "usa 1 crédito por cada 50 caracteres, redondeando hacia arriba. Sigue disponible al agotar los créditos y puede dejar tu saldo en negativo.",
         "fish": "usa 1,5 créditos por carácter, redondeando hacia arriba.",
-        "fallback": "¿Sin créditos o falla la síntesis? TTS cambia a Piper automáticamente. Tu voz seleccionada sigue guardada.",
+        "fallback": "¿Sin créditos o una voz IA no puede hablar? La voz estándar lee el mensaje. Tu voz seleccionada sigue guardada.",
         "usageLink": "Ver uso de créditos"
       },
       "kokoro": {
@@ -4884,7 +4904,7 @@
       "kicker": "Salida de voz",
       "title": "Texto a voz",
       "subtitle": "Ajusta la cola de TTS en vivo que mueve `!s` ahora y la voz disparada por AST después.",
-      "providerPill": "Piper en este VPS",
+      "providerPill": "Voz estándar",
       "readOnlyPill": "Solo lectura",
       "cards": {
         "behaviorKicker": "Reglas de voz",
@@ -4900,13 +4920,13 @@
         "languageEnglish": "Ingles",
         "maxLengthLabel": "Longitud maxima normalizada",
         "skipEmotesLabel": "Saltar emotes por default",
-        "skipEmotesHint": "Los tokens de emotes se quitan antes de mandar el mensaje a Piper.",
+        "skipEmotesHint": "Los tokens de emotes se quitan antes de leer el mensaje.",
         "stripLinksLabel": "Reemplazar links",
         "stripLinksHint": "Las URLs se convierten en `[link]` para evitar spam de links en stream.",
         "normalizeWhitespaceLabel": "Normalizar espacios",
         "normalizeWhitespaceHint": "Colapsa espacios repetidos y limpia input ruidoso.",
-        "englishVoiceLabel": "Voz Piper en ingles",
-        "spanishVoiceLabel": "Voz Piper en español"
+        "englishVoiceLabel": "Voz en inglés",
+        "spanishVoiceLabel": "Voz en español"
       },
       "future": {
         "title": "Reservado para tiers de voz premium",
@@ -8379,7 +8399,7 @@
     "testStreamer": "Streamer de prueba",
     "testSignIn": "Inicia sesión para probar tus clips y triggers guardados.",
     "signIn": "Iniciar sesión",
-    "realTestHint": "TTS genera una muestra fija de Piper sin gastar créditos. Los clips y triggers usan contenido del canal. Las vistas previas solo se reproducen aquí.",
+    "realTestHint": "TTS genera una muestra fija con tu voz estándar sin gastar créditos. Los clips y triggers usan contenido del canal. Las vistas previas solo se reproducen aquí.",
     "testAddSource": "Primero agrega o muestra una fuente de ese tipo en el lienzo.",
     "clipLoading": "Cargando un clip del streamer seleccionado…",
     "triggerLoading": "Cargando un trigger guardado al azar…",

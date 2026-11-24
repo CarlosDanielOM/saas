@@ -255,10 +255,10 @@ try {
     await page.getByRole('textbox', { name: 'Pet name' }).fill('Luna');
     await page.getByRole('switch', { name: 'Enable pet responses' }).check();
     // The Standard voice: Female / Male for the reply language; a language switch keeps the gender (Dora → Heart).
-    await page.locator('.pet-seg-field .lf-seg__opt', { hasText: 'Female' }).click();
-    await page.waitForFunction(() => document.querySelector('input[name="pet-gender"][value="female"]')?.checked && /Dora/.test(document.querySelector('.pet-seg-field')?.textContent || ''));
+    await page.locator('fieldset:has(input[name="pet-gender"]) .lf-seg__opt', { hasText: 'Female' }).click();
+    await page.waitForFunction(() => document.querySelector('input[name="pet-gender"][value="female"]')?.checked && /Dora/.test(document.querySelector('input[name="pet-gender"]')?.closest('fieldset')?.textContent || ''));
     await page.getByRole('combobox', { name: 'Reply language' }).selectOption('en');
-    await page.waitForFunction(() => document.querySelector('input[name="pet-gender"][value="female"]')?.checked && /Heart/.test(document.querySelector('.pet-seg-field')?.textContent || ''));
+    await page.waitForFunction(() => document.querySelector('input[name="pet-gender"][value="female"]')?.checked && /Heart/.test(document.querySelector('input[name="pet-gender"]')?.closest('fieldset')?.textContent || ''));
     await page.getByRole('radio', { name: 'Use an AI profile', exact: true }).check();
     await saveState(page, true);
     await page.getByRole('combobox', { name: 'AI personality profile', exact: true }).selectOption('p2');
@@ -288,7 +288,7 @@ try {
     assert.equal(await page.getByRole('textbox', { name: 'Pet name' }).inputValue(), 'Luna');
     // Provider changes, custom voices, and field validation.
     await page.getByRole('radio', { name: /AI Voices/ }).check();
-    await page.getByText('Custom Fish voice', { exact: true }).click();
+    await page.getByText('Custom AI voice', { exact: true }).click();
     const custom = page.getByRole('textbox', { name: 'Public voice reference ID' });
     await custom.fill('bad'); await saveState(page, true);
     await custom.fill('0123456789abcdef0123456789abcdef');
@@ -344,7 +344,7 @@ try {
     const { page, context } = await open({ language: 'es', width: 390 });
     await page.getByRole('heading', { name: 'Mascota', exact: true }).waitFor();
     await page.getByRole('textbox', { name: 'Nombre de la mascota' }).waitFor();
-    await page.locator('.pet-seg-field .lf-seg__opt', { hasText: 'Femenina' }).click();
+    await page.locator('fieldset:has(input[name="pet-gender"]) .lf-seg__opt', { hasText: 'Femenina' }).click();
     await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Guardar cambios' && !button.disabled));
     await axe(page, 'Spanish'); await context.close();
   }

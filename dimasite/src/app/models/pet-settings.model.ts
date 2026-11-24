@@ -1,5 +1,6 @@
 import type { PetMoods } from './pet-moods.model';
-export type PetProvider = 'piper' | 'kokoro' | 'fish';
+/** `kokoro` = Standard voice, `fish` = AI Voices (internal ids, never shown). */
+export type PetProvider = 'kokoro' | 'fish';
 /** Where $(pet.ask) waits: the shared TTS queue, or the pet's own queue. $(pet.talk) always uses the TTS queue. */
 export type PetAskLane = 'independent' | 'tts';
 
@@ -24,6 +25,6 @@ export interface PetConfiguration {
   updatedAt: string | null;
   settings: PetSettings;
   profiles: Array<{ id: string; name: string }>;
-  voices: Array<{ provider: PetProvider; id: string; name: string; language: string }>;
+  voices: Array<{ provider: PetProvider; id: string; name: string; language: string; gender?: 'female' | 'male' | null; featured?: boolean }>;
   runtime: { enabled: boolean; issues: string[]; playbackAvailable: boolean };
 }

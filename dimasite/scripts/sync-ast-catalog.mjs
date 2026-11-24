@@ -18,6 +18,8 @@ const entries = catalog.entries
       category: entry.category,
       examples: entry.examples.slice(0, 2),
       aliases: entry.aliases,
+      // Older names stored commands still use: they render as this block but are never searched or offered.
+      legacy: entry.legacyAliases,
       level: entry.minUserLevel,
       destructive: entry.destructive || undefined,
       plan: entry.planTier,

@@ -1,7 +1,9 @@
 import { ApiEnvelope } from './admin.model';
 
 export type TtsRole = 'owner' | 'manager' | 'admin' | 'none';
-export type TtsProvider = 'piper' | 'fish' | 'kokoro';
+/** Internal ids of the voice tiers: `kokoro` = Standard, `fish` = AI Voices (never shown to streamers). */
+export type TtsProvider = 'fish' | 'kokoro';
+export type StandardGender = 'female' | 'male';
 
 export const EXPRESSIVE_TTS_TAG_GROUPS = {
   emotions: [
@@ -39,10 +41,14 @@ export interface TtsSettings {
   provider: TtsProvider;
   defaultLanguage: 'en' | 'es';
   voices: {
+    /** Standard voice for English / Spanish messages: derived from `gender` and `override` (see `standardVoiceFor`). */
     en: string;
     es: string;
+    /** The streamer's Female / Male choice for the Standard voice. */
+    gender: StandardGender;
+    /** "Other voice": a Standard voice id that replaces the Female / Male voice, or null. */
+    override: string | null;
     cloneDefault?: string;
-    kokoroDefault?: string;
   };
   filters: {
     skipEmotes: boolean;
@@ -85,7 +91,9 @@ export interface TtsStatus {
 export interface TtsSettingsResponseData {
   role: TtsRole;
   settings: TtsSettings;
+  /** Every Standard voice id. */
   kokoroVoices?: string[];
+  featuredVoices?: Record<'en' | 'es', Record<StandardGender, string>>;
 }
 
 export type TtsSettingsResponse = ApiEnvelope<TtsSettingsResponseData>;
@@ -122,3 +130,35 @@ export interface VoicePreview {
 }
 
 export type FishPreview = VoicePreview;
+
+/** The Female / Male pick per language (mirrors the API's FEATURED_VOICES). */
+export const FEATURED_STANDARD_VOICES: Record<'en' | 'es', Record<StandardGender, string>> = {
+  en: { female: 'af_heart', male: 'am_michael' },
+  es: { female: 'ef_dora', male: 'em_alex' }
+};
+export const DEFAULT_STANDARD_GENDER: StandardGender = 'male';
+
+/** a/b voices speak English, e voices Spanish; the others (French, Hindi, …) neither. */
+export function standardVoiceLanguage(id: string): 'en' | 'es' | null {
+  return /^[ab]/.test(id) ? 'en' : id.startsWith('e') ? 'es' : null;
+}
+
+/**
+ * Which Standard voice a message in `language` uses (mirrors the API's `standardVoiceFor`): the other voice
+ * for its own language (a voice outside English and Spanish: the default language only), else the
+ * featured voice of the chosen gender.
+ */
+export function standardVoiceFor(language: 'en' | 'es', gender: StandardGender, override: string | null | undefined, defaultLanguage: 'en' | 'es',
+  featured = FEATURED_STANDARD_VOICES): string {
+  if (override) {
+    const own = standardVoiceLanguage(override);
+    if (own === language || (own === null && language === defaultLanguage)) return override;
+  }
+  return featured[language][gender];
+}
+
+/** "af_heart" → "Heart". */
+export function standardVoiceName(id: string): string {
+  const name = id.includes('_') ? id.slice(id.indexOf('_') + 1) : id;
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}

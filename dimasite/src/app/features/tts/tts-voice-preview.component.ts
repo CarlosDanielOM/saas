@@ -14,8 +14,11 @@ import { LinksService } from '../../services/links.service';
 })
 export class TtsVoicePreviewComponent {
   readonly channelID = input.required<string>();
-  readonly provider = input.required<'piper' | 'kokoro'>();
+  /** Only the Standard voice is previewed here (AI Voices have their own browser). */
+  readonly provider = input.required<'kokoro'>();
   readonly voice = input.required<string>();
+  /** What the streamer sees for the voice ("Michael"); the id stays internal. */
+  readonly voiceName = input<string>('');
   readonly language = input.required<'en' | 'es'>();
   readonly readOnly = input(false);
   /** Show the cost line and hint; off for a second preview in the same card. */
@@ -39,6 +42,10 @@ export class TtsVoicePreviewComponent {
       onCleanup(() => untracked(() => this.clear()));
     });
     inject(DestroyRef).onDestroy(() => this.clear());
+  }
+
+  label(): string {
+    return this.voiceName() || this.voice();
   }
 
   t(key: string, params?: Record<string, string | number>) {

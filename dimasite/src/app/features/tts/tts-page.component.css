@@ -482,6 +482,77 @@
   grid-column: 1 / -1;
 }
 
+/* Standard voice: Language + Female / Male, other voice tucked away */
+.lf-std {
+  display: grid;
+  gap: 0.7rem;
+  padding: 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--input-bg);
+}
+
+.lf-std__head { display: grid; gap: 0.2rem; }
+.lf-std__head .lf-h3 { margin: 0; }
+
+.lf-std__gender { min-width: 0; margin: 0; padding: 0; border: 0; }
+.lf-std__gender legend { margin-bottom: 0.45rem; }
+
+.lf-seg {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--tile);
+}
+
+.lf-seg__opt { position: relative; display: grid; min-width: 0; cursor: pointer; }
+.lf-seg__opt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+
+.lf-seg__opt span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.75rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 750;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.lf-seg__opt small { font-size: 0.74rem; font-weight: 600; }
+.lf-seg__opt input:checked + span { background: #7c3aed; color: #fff; }
+.lf-seg__opt input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lf-seg__opt input:disabled { cursor: not-allowed; }
+.lf-std__gender:disabled .lf-seg__opt { cursor: not-allowed; opacity: 0.7; }
+
+.lf-std__effective {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.lf-std__effective b { color: var(--fg); }
+
+.lf-std__other { display: grid; gap: 0.45rem; }
+.lf-std__other > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.lf-std__other[open] > summary { margin-bottom: 0.2rem; }
+
 /* Announced but not selectable yet */
 .lf-engine--soon {
   border-style: dashed;

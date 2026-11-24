@@ -146,6 +146,15 @@
     "deleteWarning": "This removes only this channel’s subscription for this raid direction. Future processing stops; recorded history remains and the other raid event is unchanged."
   },
   "pet": {
+    "otherHint": "Another Standard voice in the reply language replaces the female or male voice.",
+    "otherNone": "None (use the female or male voice)",
+    "otherVoice": "Other voice",
+    "male": "Male",
+    "female": "Female",
+    "comingSoon": "Coming soon",
+    "qualityHint": "Even more natural voices.",
+    "quality": "Quality",
+    "standardTag": "1 credit / 15 characters",
     "limitsTitle": "Queue and limits",
     "limitsSummary": "{{lane}} · {{queue}} waiting · {{pause}} s pause",
     "laneShortOwn": "Own queue",
@@ -204,7 +213,7 @@
     "goodToKnow": "Good to know",
     "factImages": "Image pets need only the OBS browser source. Dima App is optional.",
     "factLive2d": "Live2D pets need Dima App and VTube Studio on the same computer. Capture VTube Studio in OBS as usual.",
-    "factCredits": "Saving never spends credits. Piper is free; Kokoro and Fish Audio use credits when your pet speaks.",
+    "factCredits": "Saving never spends credits. The Standard voice uses 1 credit per 15 characters and keeps speaking at zero; AI Voices use 1.5 credits per character.",
     "factTurns": "$(pet.talk) and $(pet.ask) work in commands and events you write, not in AI replies or timers.",
     "step": {
       "obs": "Add the browser source to OBS",
@@ -285,26 +294,24 @@
     "voiceHint": "Used when your pet speaks on its own. TTS messages keep your normal TTS voice.",
     "name": "Pet name",
     "speechEnabled": "Speak replies aloud",
-    "provider": "Voice provider",
-    "piper": "Piper",
-    "piperHint": "Standard voices",
-    "kokoro": "Kokoro",
-    "kokoroHint": "Natural AI voices",
-    "fish": "Fish Audio",
+    "provider": "Voice tier",
+    "kokoro": "Standard",
+    "kokoroHint": "Female or male voice. Keeps speaking when credits run out.",
+    "fish": "AI Voices",
     "fishHint": "Character voices and your favorites",
-    "credits": "Uses your credits each time your pet speaks, the same way your TTS voices do.",
+    "credits": "AI Voices use your credits each time your pet speaks, the same way your TTS voices do.",
     "language": "Reply language",
     "voice": "Voice",
-    "currentFishVoice": "Current Fish voice (saved or custom)",
+    "currentFishVoice": "Current AI voice (saved or custom)",
     "defaultVoices": "Default voices",
     "favoriteVoices": "Favorites",
-    "favoritesLoading": "Loading your saved Fish voices… Your selected voice stays the same.",
-    "favoritesError": "Your saved Fish voices could not be loaded. Your selected voice is unchanged. Try again.",
-    "favoritesEmpty": "Save Fish voices as favorites in TTS to choose them for your pet here.",
+    "favoritesLoading": "Loading your saved AI voices… Your selected voice stays the same.",
+    "favoritesError": "Your saved AI voices could not be loaded. Your selected voice is unchanged. Try again.",
+    "favoritesEmpty": "Save AI voices as favorites in TTS to choose them for your pet here.",
     "manageFavorites": "Manage favorites in TTS",
-    "customVoice": "Custom Fish voice",
+    "customVoice": "Custom AI voice",
     "voiceId": "Public voice reference ID",
-    "voiceIdHint": "Paste a 32-character Fish Audio reference ID. Availability will be checked when speech is generated.",
+    "voiceIdHint": "Paste a 32-character AI voice reference ID. Availability will be checked when speech is generated.",
     "personalityTitle": "Personality",
     "personalityHint": "How it talks when it replies with $(pet.ask).",
     "personalitySource": "Personality source",
@@ -1079,7 +1086,7 @@
       "ttsTextPlaceholder": "What should be spoken when this item is triggered?",
       "ttsCustomHint": "Viewers type their own message in the extension when they redeem this item. Custom messages are spoken immediately and cannot be saved for later.",
       "ttsVoiceLabel": "Voice",
-      "ttsVoiceDefault": "Channel default (TTS settings)",
+      "ttsVoiceDefault": "Channel voice (from Text to Speech)",
       "ttsLanguageLabel": "Language",
       "ttsLanguageEn": "English",
       "ttsLanguageEs": "Spanish",
@@ -1153,6 +1160,25 @@
       }
     },
     "tts": {
+      "standard": {
+        "otherHint": "An English or Spanish voice replaces the female or male voice for messages in its language. A voice in another language reads messages in your default language.",
+        "otherNone": "None (use the female or male voice)",
+        "otherLabel": "Use another Standard voice",
+        "otherTitle": "Other voice",
+        "spanishMessages": "Spanish messages:",
+        "englishMessages": "English messages:",
+        "male": "Male",
+        "female": "Female",
+        "voiceLabel": "Voice",
+        "backupHint": "AI Voices use this Standard voice when credits run out or an AI voice can't speak.",
+        "backupTitle": "Backup voice",
+        "title": "Standard voice"
+      },
+      "tiers": {
+        "ai": "AI Voices",
+        "quality": "Quality",
+        "standard": "Standard"
+      },
       "description": "Configure text-to-speech settings for your channel. Enable TTS, set voice preferences, and control message filters.",
       "title": "Text to Speech",
       "subtitle": "Chat messages read aloud on stream. Pick a voice, set limits, and save.",
@@ -1192,13 +1218,13 @@
         "enabledLabel": "Enable channel TTS",
         "enabledHint": "When disabled, `!s` and `$(tts ...)` requests are rejected for this channel.",
         "defaultLanguageLabel": "Default language",
-        "cloneVoiceLabel": "Fish voice",
+        "cloneVoiceLabel": "AI voice",
         "languageSpanish": "Spanish",
         "languageEnglish": "English",
         "maxLengthLabel": "Maximum characters per message",
         "queueMaxItemsLabel": "Maximum messages waiting",
         "skipEmotesLabel": "Skip emotes",
-        "skipEmotesHint": "Emote tokens are removed before the message reaches Piper.",
+        "skipEmotesHint": "Emote tokens are removed before the message is read.",
         "stripLinksLabel": "Links become [link]",
         "stripLinksHint": "URLs become `[link]` so the stream does not get link spam.",
         "normalizeWhitespaceLabel": "Tidy extra spaces",
@@ -1208,8 +1234,9 @@
         "savedValueOption": "Saved on server · {{value}}"
       },
       "expressive": {
+        "standardNote": "Tags only work with AI Voices. The Standard voice removes them and reads the rest.",
         "title": "Voice tags",
-        "subtitle": "Tags like [happy] or [whisper] change how Fish voices sound. Turned-off tags are removed before reading.",
+        "subtitle": "Tags like [happy] or [whisper] change how AI voices sound. Turned-off tags are removed before reading.",
         "toggleHint": "Tap a tag to turn it on or off, then save. [anger] follows the [angry] setting.",
         "summary": "{{on}} of {{total}} on",
         "categories": {
@@ -1218,7 +1245,6 @@
           "sounds": "Vocal sounds",
           "effects": "Pauses & effects"
         },
-        "piperNote": "Tags only work with Fish Audio. Piper and Kokoro remove them and read the rest.",
         "offList": "Off: {{tags}}",
         "allOn": "All on",
         "turnAllOn": "Turn all on",
@@ -1226,7 +1252,7 @@
         "freeform": {
           "label": "Allow any tag",
           "badge": "Experimental",
-          "hint": "Fish also follows tags that aren't in the list, written any way, like [sad in a nervous voice].",
+          "hint": "AI Voices also follow tags that aren't in the list, written any way, like [sad in a nervous voice].",
           "warning": "Viewers may use free tags to make unwanted noises (moaning, burping, screaming). Nothing filters them yet, and turning off a tag above won't stop the same sound asked for in other words."
         }
       },
@@ -1256,12 +1282,11 @@
         "copiedMessage": "Speech API URL copied to clipboard."
       },
       "preview": {
-        "piperCost": "1 credit / 50 characters",
-        "kokoroCost": "1 credit / 15 characters",
-        "piperHint": "Each test uses your channel’s credits, rounded up. Piper remains available at zero or negative credits. Replaying is free.",
-        "kokoroHint": "Each test uses your channel’s AI credits, rounded up. The short phrase uses your default TTS language. Replaying the audio is free."
+        "standardHint": "Each test uses your channel's credits, rounded up, and still works at zero credits. The short phrase uses your default language. Replaying the audio is free.",
+        "standardCost": "1 credit / 15 characters"
       },
       "browser": {
+        "phrase": "Phrase read",
         "title": "Find a voice",
         "subtitle": "Samples are free to play. Pick a voice, then save your TTS settings.",
         "findVoice": "Find voice",
@@ -1278,9 +1303,9 @@
         "spanish": "Spanish",
         "licensed": "Licensed",
         "licensedOnly": "Licensed only",
-        "licensedHint": "Licensed: Fish reports that it has secured rights from the voice owner. This offers more confidence in continued availability, but is not a lifetime guarantee.",
-        "unlicensedHint": "Unlicensed: Fish does not report a license for this voice. It may disappear at any time, with no availability guarantee.",
-        "unknownHint": "Fish has not provided licensing information for this voice.",
+        "licensedHint": "Licensed: The voice library reports that it has secured rights from the voice owner. This offers more confidence in continued availability, but is not a lifetime guarantee.",
+        "unlicensedHint": "Unlicensed: The voice library does not report a license for this voice. It may disappear at any time, with no availability guarantee.",
+        "unknownHint": "The voice library has not provided licensing information for this voice.",
         "results": "Voice results",
         "loading": "Searching voices…",
         "loadingMore": "Loading more voices…",
@@ -1328,8 +1353,8 @@
         }
       },
       "favorites": {
-        "title": "Favorite Fish voices",
-        "hint": "Star voices in Find voice to keep them here. Give one a nickname to use it in $(tts.fish nickname Hello chat) or $(set.voice nickname).",
+        "title": "Favorite AI voices",
+        "hint": "Star voices in Find voice to keep them here. Give one a nickname to use it in $(tts.ai voice:nickname Hello chat) or $(set.voice nickname).",
         "empty": "No favorites yet.",
         "edit": "Edit nickname",
         "editNamed": "Edit nickname for {{name}}",
@@ -1360,21 +1385,16 @@
         "off": "TTS off"
       },
       "voice": {
+        "qualityCopy": "Even more natural voices, hosted by DomDimaBot.",
+        "standardCopy": "Female or male voice in English or Spanish. Keeps speaking when credits run out.",
+        "standardTag": "1 credit / 15 characters",
         "title": "Voice",
         "onHint": "Chat can use !s and $(tts …) right now.",
         "offHint": "Off: !s and $(tts …) requests are rejected.",
-        "engineLabel": "Engine",
-        "kokoroTag": "1 credit / 15 characters",
-        "kokoroCopy": "Preset voices. Credits round up; Piper takes over if credits run out or synthesis fails.",
-        "kokoroVoiceLabel": "Kokoro voice",
-        "kokoroSyntax": "AST: $(tts.kokoro voice_name text)",
-        "piperTag": "1 credit / 50 characters",
-        "piperCopy": "Simple voice that remains available at zero or negative credits.",
+        "engineLabel": "Voice tier",
         "fishTag": "Uses credits",
         "fishCopy": "Character voices like Gojo, plus thousands you can search.",
-        "piperSummary": "Piper",
-        "comingSoon": "Coming soon",
-        "dimaCopy": "Our own natural-sounding voices, hosted by DomDimaBot."
+        "comingSoon": "Coming soon"
       },
       "rules": {
         "title": "Message limits",
@@ -1390,19 +1410,19 @@
         "allSaved": "All changes saved"
       },
       "cheats": {
+        "quality": "Quality voices: coming soon. Nothing is read or charged yet.",
+        "aiVoice": "A specific AI voice or a favorite nickname.",
+        "ai": "Always AI Voices, with your default AI voice.",
+        "standard": "The Standard voice (female or male). Put a voice id first, like ef_dora, to pick one.",
         "title": "Use in commands",
         "default": "Reads with the voice chosen above.",
-        "kokoro": "A Kokoro preset voice. Try ef_dora for Spanish.",
-        "piper": "Always the Piper voice, including after credit exhaustion.",
-        "fish": "A Fish voice or a favorite nickname.",
-        "tags": "Viewers add tags like this to change the delivery (Fish only)."
+        "tags": "Viewers add tags like this to change the delivery (AI Voices only)."
       },
       "credits": {
+        "standard": "uses 1 credit per 15 characters, rounded up (16–30 = 2 credits). It keeps speaking when credits run out and can make your balance negative.",
         "title": "Credits",
-        "kokoro": "uses 1 credit per 15 characters, rounded up (16–30 = 2 credits).",
-        "piper": "uses 1 credit per 50 characters, rounded up. It remains available when credits run out and can make your balance negative.",
         "fish": "uses 1.5 credits per character, rounded up.",
-        "fallback": "Out of credits or synthesis unavailable? TTS switches to Piper automatically. Your selected voice stays saved.",
+        "fallback": "Out of credits, or an AI voice can't speak? The Standard voice reads the message instead. Your selected voice stays saved.",
         "usageLink": "See credit usage"
       },
       "kokoro": {
@@ -4884,7 +4904,7 @@
       "kicker": "Voice output",
       "title": "Text to speech",
       "subtitle": "Tune the live TTS queue that powers `!s` now and AST-driven speech later.",
-      "providerPill": "Piper on this VPS",
+      "providerPill": "Standard voice",
       "readOnlyPill": "Read only",
       "cards": {
         "behaviorKicker": "Speech rules",
@@ -4900,13 +4920,13 @@
         "languageEnglish": "English",
         "maxLengthLabel": "Max normalized length",
         "skipEmotesLabel": "Skip emotes by default",
-        "skipEmotesHint": "Emote tokens are removed before the message reaches Piper.",
+        "skipEmotesHint": "Emote tokens are removed before the message is read.",
         "stripLinksLabel": "Replace links",
         "stripLinksHint": "URLs become `[link]` so the stream does not get link spam.",
         "normalizeWhitespaceLabel": "Normalize whitespace",
         "normalizeWhitespaceHint": "Collapses repeated spaces and trims noisy input.",
-        "englishVoiceLabel": "English Piper voice",
-        "spanishVoiceLabel": "Spanish Piper voice"
+        "englishVoiceLabel": "English voice",
+        "spanishVoiceLabel": "Spanish voice"
       },
       "future": {
         "title": "Reserved for premium voice tiers",
@@ -8379,7 +8399,7 @@
     "testStreamer": "Test streamer",
     "testSignIn": "Sign in to test your clips and saved triggers.",
     "signIn": "Sign in",
-    "realTestHint": "TTS generates a fixed Piper sample without charging credits. Clips and triggers use channel media. Previews play only here.",
+    "realTestHint": "TTS generates a fixed sample with your Standard voice without charging credits. Clips and triggers use channel media. Previews play only here.",
     "testAddSource": "Add or show a matching source on the canvas first.",
     "clipLoading": "Loading a clip from the selected streamer…",
     "triggerLoading": "Loading a random saved trigger…",

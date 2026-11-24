@@ -291,15 +291,38 @@
                     <label class="lf-engine" [class.lf-engine--on]="draft().tts.provider === provider">
                       <input type="radio" name="pet-provider" [value]="provider" [checked]="draft().tts.provider === provider" (change)="chooseProvider(provider)">
                       <span class="lf-engine__body">
-                        <span class="lf-engine__name">{{ t(provider) }} <span class="lf-chip lf-chip--xs" [class.lf-chip--ok]="provider === 'piper'" [class.lf-chip--gold]="provider !== 'piper'">{{ t(provider === 'piper' ? 'freeTag' : 'creditsTag') }}</span></span>
+                        <span class="lf-engine__name">{{ t(provider) }} <span class="lf-chip lf-chip--xs" [class.lf-chip--ok]="provider === 'kokoro'" [class.lf-chip--gold]="provider !== 'kokoro'">{{ t(provider === 'kokoro' ? 'standardTag' : 'creditsTag') }}</span></span>
                         <span class="lf-engine__copy pet-provider__copy">{{ t(provider + 'Hint') }}</span>
                       </span>
                     </label>
+                    @if (provider === 'kokoro') {
+                      <!-- Not available yet: no input, so it can't be chosen or saved. -->
+                      <div class="lf-engine lf-engine--soon" aria-disabled="true">
+                        <span class="lf-engine__radio" aria-hidden="true"></span>
+                        <span class="lf-engine__body">
+                          <span class="lf-engine__name">{{ t('quality') }} <span class="lf-chip lf-chip--xs">{{ t('comingSoon') }}</span></span>
+                          <span class="lf-engine__copy pet-provider__copy">{{ t('qualityHint') }}</span>
+                        </span>
+                      </div>
+                    }
                   }
                 </fieldset>
-                @if (draft().tts.provider !== 'piper') { <p class="lf-note lf-note--gold"><app-lf-icon name="zap" [size]="14" />{{ t('credits') }}</p> }
+                @if (draft().tts.provider === 'fish') { <p class="lf-note lf-note--gold"><app-lf-icon name="zap" [size]="14" />{{ t('credits') }}</p> }
                 <div class="lf-form-grid lf-form-grid--2">
                   <label class="lf-field">{{ t('language') }}<select class="lf-input" formControlName="language" (change)="ensureVoice()"><option value="en">English</option><option value="es">Español</option></select></label>
+                  @if (draft().tts.provider === 'kokoro') {
+                    <fieldset class="pet-seg-field" [disabled]="saving()">
+                      <legend class="lf-label">{{ t('voice') }}</legend>
+                      <div class="lf-seg">
+                        @for (gender of petGenders; track gender) {
+                          <label class="lf-seg__opt">
+                            <input type="radio" name="pet-gender" [value]="gender" [checked]="petGender() === gender" (change)="choosePetGender(gender)">
+                            <span>{{ t(gender) }} @if (featuredPetVoices()[gender]; as voice) { <small>{{ voice.name }}</small> }</span>
+                          </label>
+                        }
+                      </div>
+                    </fieldset>
+                  } @else {
                   <label class="lf-field">{{ t('voice') }}<select class="lf-input" formControlName="voice">
                     @if (customFishVoice()) { <option [value]="draft().tts.voice">{{ t('currentFishVoice') }}</option> }
                     @if (draft().tts.provider === 'fish') {
@@ -311,11 +334,22 @@
                           @for (voice of favoriteVoiceOptions(); track voice.id) { <option [value]="voice.id">{{ voice.name }}</option> }
                         </optgroup>
                       }
-                    } @else {
-                      @for (voice of voices(); track voice.id) { <option [value]="voice.id">{{ voice.name }}</option> }
                     }
                   </select></label>
+                  }
                 </div>
+                @if (draft().tts.provider === 'kokoro' && otherPetVoices().length) {
+                  <details class="lf-more" [open]="petGender() === null">
+                    <summary>{{ t('otherVoice') }}</summary>
+                    <div class="lf-more__body">
+                      <label class="lf-field">{{ t('otherVoice') }}<select class="lf-input" [disabled]="saving()" (change)="chooseOtherPetVoice($any($event.target).value)">
+                        <option value="" [selected]="petGender() !== null">{{ t('otherNone') }}</option>
+                        @for (voice of otherPetVoices(); track voice.id) { <option [value]="voice.id" [selected]="voice.id === draft().tts.voice">{{ voice.name }} ({{ t(voice.gender === 'female' ? 'female' : 'male') }})</option> }
+                      </select></label>
+                      <p class="lf-note">{{ t('otherHint') }}</p>
+                    </div>
+                  </details>
+                }
                 @if (draft().tts.provider === 'fish') {
                   <div class="fish-favorites-help">
                     @if (favoritesLoading()) { <p class="lf-note" role="status">{{ t('favoritesLoading') }}</p> }

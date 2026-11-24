@@ -115,16 +115,18 @@ try {
     await page.getByText('Turn on “Speak on its own” for these to work.').waitFor();
     await page.locator('.pet-off').getByRole('button', { name: 'Turn on' }).click();
     await page.locator('#pet-voice').waitFor();
-    await page.locator('select[formcontrolname=voice]').waitFor();
-    // Provider cards show honest cost tags; Kokoro adds the credits note.
+    await page.locator('input[name="pet-gender"]').first().waitFor();
+    // Tier cards show honest cost tags; AI Voices add the credits note.
     assert.match(await page.locator('.pet-providers').innerText(), /Standard[\s\S]*1 credit \/ 15 characters[\s\S]*Quality[\s\S]*Coming soon[\s\S]*AI Voices[\s\S]*Uses credits/);
     assert.doesNotMatch(await page.locator('app-pet-page').innerText(), /Piper|Kokoro|Fish Audio/);
     // Female / Male for the reply language; another Standard voice in the tucked-away list; a language switch keeps the gender.
     assert.equal(await page.locator('input[name="pet-gender"][value="male"]').isChecked(), true);
-    await page.locator('.pet-seg-field .lf-seg__opt', { hasText: 'Female' }).click();
+    await page.locator('fieldset:has(input[name="pet-gender"]) .lf-seg__opt', { hasText: 'Female' }).click();
     await page.waitForFunction(() => document.querySelector('input[name="pet-gender"][value="female"]')?.checked);
     await page.getByRole('radio', { name: /AI Voices/ }).check();
     await page.locator('.lf-note--gold').getByText(/AI Voices use your credits each time/).waitFor();
+    await page.getByRole('radio', { name: /Standard/ }).check(); // back to the Standard voice for the rest
+    await page.locator('.lf-note--gold').getByText(/AI Voices use your credits each time/).waitFor({ state: 'detached' });
     // Copy buttons for the pet functions.
     await page.getByRole('button', { name: 'Copy $(pet.talk Hello chat!)' }).click();
     await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === '$(pet.talk Hello chat!)', 'function copied');

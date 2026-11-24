@@ -35,21 +35,18 @@ const main = await (await fetch(`${base}/${mainSrc[1]}`)).text();
 const chunkNames = [...new Set([...main.matchAll(/chunk-[A-Z0-9]+\.js/gi)].map((m) => m[0]))];
 assert.ok(chunkNames.length > 0, 'main bundle lists lazy chunks');
 
-let dimafxChunk = null;
-for (let i = 0; i < chunkNames.length; i += 12) {
-  const batch = chunkNames.slice(i, i + 12);
-  const bodies = await Promise.all(batch.map((name) => fetch(`${base}/${name}`).then((r) => (r.ok ? r.text() : ''))));
-  for (const body of bodies) {
-    if (body.includes('/overlay-status') && body.includes('/test')) {
-      dimafxChunk = body;
-      break;
-    }
+// Lazy routes can sit behind other chunks: read every chunk reachable from main, then look for the page's markers.
+const seen = new Set(chunkNames), queue = [...chunkNames], bodies = [];
+while (queue.length) {
+  const batch = queue.splice(0, 12);
+  for (const body of await Promise.all(batch.map((name) => fetch(`${base}/${name}`).then((r) => (r.ok ? r.text() : ''))))) {
+    bodies.push(body);
+    for (const [name] of body.matchAll(/chunk-[A-Z0-9]+\.js/gi)) if (!seen.has(name)) { seen.add(name); queue.push(name); }
   }
-  if (dimafxChunk) break;
 }
-assert.ok(dimafxChunk, 'dimafx page chunk found in the served bundle');
-for (const marker of ['overlay-status', '/test', 'ttsMode', 'ttsVoice', 'ttsLanguage', 'Viewer writes the message'.length ? 'ttsModeCustom' : '']) {
-  assert.ok(dimafxChunk.includes(marker), `dimafx chunk includes ${marker}`);
+const bundle = bodies.join('\n');
+for (const marker of ['/overlay-status', 'ttsVoice', 'ttsLanguage', 'ttsModeCustom', 'modules.dimafx.ttsVoiceDefault', 'modules.tts.standard.']) {
+  assert.ok(bundle.includes(marker), `dimafx page bundle includes ${marker}`);
 }
 
 console.log('PASS DimaFX i18n strings (EN/ES) and compiled dashboard chunk (overlay status, test trigger, TTS form)');

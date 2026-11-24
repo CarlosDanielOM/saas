@@ -6,7 +6,7 @@ const base = process.env.SAAS_PREVIEW_URL; assert(base);
 const axePath = process.env.AXE_PATH || '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js';
 // saas-ops deliberately filters the caller environment; keep exact-candidate
 // visual evidence in a runtime-only directory when no override is forwarded.
-const shots = process.env.SAAS_SCREENSHOT_DIR || '/tmp/dima-pet-site-final-shots';
+const shots = process.env.SAAS_SCREENSHOT_DIR || `/tmp/dima-pet-site-final-shots-${process.getuid?.() ?? 'user'}`;
 const user = { id: '991505', login: 'pet_owner', display_name: 'Pet Owner' };
 const seed = () => ({ schemaVersion: 2, revision: 0, updatedAt: null,
   settings: { enabled: false, name: 'Dima', appearance: { kind: 'png', idleAssetId: 'a'.repeat(24), talkingAssetId: 'b'.repeat(24) }, playback: { target: 'browser', desktopSessionId: null, vtsSessionId: null }, tts: { enabled: true, provider: 'kokoro', language: 'es', voice: 'em_alex' },
@@ -221,10 +221,10 @@ try {
     await page.getByRole('textbox', { name: 'Pet name' }).fill('Luna');
     await page.getByRole('switch', { name: 'Enable pet responses' }).check();
     // The Standard voice: Female / Male for the reply language; a language switch keeps the gender (Dora → Heart).
-    await page.locator('.pet-seg-field .lf-seg__opt', { hasText: 'Female' }).click();
-    await page.waitForFunction(() => document.querySelector('input[name="pet-gender"][value="female"]')?.checked && /Dora/.test(document.querySelector('.pet-seg-field')?.textContent || ''));
+    await page.locator('fieldset:has(input[name="pet-gender"]) .lf-seg__opt', { hasText: 'Female' }).click();
+    await page.waitForFunction(() => document.querySelector('input[name="pet-gender"][value="female"]')?.checked && /Dora/.test(document.querySelector('input[name="pet-gender"]')?.closest('fieldset')?.textContent || ''));
     await page.getByRole('combobox', { name: 'Reply language' }).selectOption('en');
-    await page.waitForFunction(() => document.querySelector('input[name="pet-gender"][value="female"]')?.checked && /Heart/.test(document.querySelector('.pet-seg-field')?.textContent || ''));
+    await page.waitForFunction(() => document.querySelector('input[name="pet-gender"][value="female"]')?.checked && /Heart/.test(document.querySelector('input[name="pet-gender"]')?.closest('fieldset')?.textContent || ''));
     await page.getByRole('radio', { name: 'Use an AI profile', exact: true }).check();
     await saveState(page, true);
     await page.getByRole('combobox', { name: 'AI personality profile', exact: true }).selectOption('p2');
@@ -254,7 +254,7 @@ try {
     assert.equal(await page.getByRole('textbox', { name: 'Pet name' }).inputValue(), 'Luna');
     // Provider changes, custom voices, and field validation.
     await page.getByRole('radio', { name: /AI Voices/ }).check();
-    await page.getByText('Custom Fish voice', { exact: true }).click();
+    await page.getByText('Custom AI voice', { exact: true }).click();
     const custom = page.getByRole('textbox', { name: 'Public voice reference ID' });
     await custom.fill('bad'); await saveState(page, true);
     await custom.fill('0123456789abcdef0123456789abcdef');
@@ -309,7 +309,7 @@ try {
     const { page, context } = await open({ language: 'es', width: 390 });
     await page.getByRole('heading', { name: 'Mascota', exact: true }).waitFor();
     await page.getByRole('textbox', { name: 'Nombre de la mascota' }).waitFor();
-    await page.locator('.pet-seg-field .lf-seg__opt', { hasText: 'Femenina' }).click();
+    await page.locator('fieldset:has(input[name="pet-gender"]) .lf-seg__opt', { hasText: 'Femenina' }).click();
     await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Guardar cambios' && !button.disabled));
     await axe(page, 'Spanish'); await context.close();
   }

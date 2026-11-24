@@ -67,96 +67,97 @@
 
             <fieldset class="lf-engines" data-assistant-anchor="tts.voice" [disabled]="ttsReadOnly() || ttsSaving()">
               <legend class="lf-label">{{ t('modules.tts.voice.engineLabel') }}</legend>
-              <label class="lf-engine" [class.lf-engine--on]="tts.provider === 'piper'">
-                <input type="radio" name="tts-provider" value="piper" [checked]="tts.provider === 'piper'" (change)="updateTtsProvider('piper')" />
-                <span class="lf-engine__body">
-                  <span class="lf-engine__name">Piper <span class="lf-chip lf-chip--xs lf-chip--ok">{{ t('modules.tts.voice.piperTag') }}</span></span>
-                  <span class="lf-engine__copy">{{ t('modules.tts.voice.piperCopy') }}</span>
-                </span>
-              </label>
               <label class="lf-engine" [class.lf-engine--on]="tts.provider === 'kokoro'">
                 <input type="radio" name="tts-provider" value="kokoro" [checked]="tts.provider === 'kokoro'" (change)="updateTtsProvider('kokoro')" />
                 <span class="lf-engine__body">
-                  <span class="lf-engine__name">Kokoro <span class="lf-chip lf-chip--xs lf-chip--accent">{{ t('modules.tts.voice.kokoroTag') }}</span></span>
-                  <span class="lf-engine__copy">{{ t('modules.tts.voice.kokoroCopy') }}</span>
+                  <span class="lf-engine__name">{{ t('modules.tts.tiers.standard') }} <span class="lf-chip lf-chip--xs lf-chip--ok">{{ t('modules.tts.voice.standardTag') }}</span></span>
+                  <span class="lf-engine__copy">{{ t('modules.tts.voice.standardCopy') }}</span>
                 </span>
               </label>
-              <!-- Self-hosted engine, not available yet: no input so it can't be chosen or saved. -->
+              <!-- Not available yet: no input so it can't be chosen or saved. -->
               <div class="lf-engine lf-engine--soon" aria-disabled="true">
                 <span class="lf-engine__radio" aria-hidden="true"></span>
                 <span class="lf-engine__body">
-                  <span class="lf-engine__name">Dima Voice <span class="lf-chip lf-chip--xs">{{ t('modules.tts.voice.comingSoon') }}</span></span>
-                  <span class="lf-engine__copy">{{ t('modules.tts.voice.dimaCopy') }}</span>
+                  <span class="lf-engine__name">{{ t('modules.tts.tiers.quality') }} <span class="lf-chip lf-chip--xs">{{ t('modules.tts.voice.comingSoon') }}</span></span>
+                  <span class="lf-engine__copy">{{ t('modules.tts.voice.qualityCopy') }}</span>
                 </span>
               </div>
               <label class="lf-engine" [class.lf-engine--on]="tts.provider === 'fish'">
                 <input type="radio" name="tts-provider" value="fish" [checked]="tts.provider === 'fish'" (change)="updateTtsProvider('fish')" />
                 <span class="lf-engine__body">
-                  <span class="lf-engine__name">Fish Audio <span class="lf-chip lf-chip--xs lf-chip--gold">{{ t('modules.tts.voice.fishTag') }}</span></span>
+                  <span class="lf-engine__name">{{ t('modules.tts.tiers.ai') }} <span class="lf-chip lf-chip--xs lf-chip--gold">{{ t('modules.tts.voice.fishTag') }}</span></span>
                   <span class="lf-engine__copy">{{ t('modules.tts.voice.fishCopy') }}</span>
                 </span>
               </label>
             </fieldset>
 
-            <div class="lf-form-grid lf-form-grid--2">
-              @if (tts.provider === 'kokoro') {
-                <div class="lf-field">
-                  <label class="lf-label" for="kokoro-default-voice">{{ t('modules.tts.voice.kokoroVoiceLabel') }}</label>
-                  <select id="kokoro-default-voice" class="lf-select" [disabled]="ttsReadOnly() || ttsSaving()"
-                    (change)="updateTtsKokoroVoice($any($event.target).value)">
-                    @for (group of kokoroVoiceGroups(); track group.code) {
-                      <optgroup [label]="group.label">
-                        @for (voice of group.voices; track voice.id) {
-                          <option [value]="voice.id" [selected]="voice.id === (tts.voices.kokoroDefault || 'ef_dora')">{{ voice.label }}</option>
-                        }
-                      </optgroup>
+            @if (showCloneSettings()) {
+              <div class="lf-voice-picker">
+                <label class="lf-label" for="fish-default-voice">{{ t('modules.tts.fields.cloneVoiceLabel') }}</label>
+                <div class="lf-voice-picker__controls">
+                  <select id="fish-default-voice" class="lf-select" [disabled]="ttsReadOnly() || ttsSaving()"
+                    (change)="updateTtsCloneDefault($any($event.target).value)">
+                    @for (voice of cloneDefaultVoiceOptions(); track voice.value) {
+                      <option [value]="voice.value" [selected]="voice.value === (tts.voices.cloneDefault || 'gojo')">{{ voice.label }}</option>
                     }
                   </select>
-                  <app-tts-voice-preview [channelID]="channelID()!" provider="kokoro"
-                    [voice]="tts.voices.kokoroDefault || 'ef_dora'" [language]="tts.defaultLanguage"
-                    [readOnly]="ttsReadOnly() || ttsSaving()" />
                 </div>
-              } @else if (showCloneSettings()) {
-                <div class="lf-voice-picker">
-                  <label class="lf-label" for="fish-default-voice">{{ t('modules.tts.fields.cloneVoiceLabel') }}</label>
-                  <div class="lf-voice-picker__controls">
-                    <select id="fish-default-voice" class="lf-select" [disabled]="ttsReadOnly() || ttsSaving()"
-                      (change)="updateTtsCloneDefault($any($event.target).value)">
-                      @for (voice of cloneDefaultVoiceOptions(); track voice.value) {
-                        <option [value]="voice.value" [selected]="voice.value === (tts.voices.cloneDefault || 'gojo')">{{ voice.label }}</option>
-                      }
-                    </select>
+              </div>
+            }
+
+            <!-- The Standard voice: Language + Female / Male (also the AI Voices backup). -->
+            <div class="lf-std" data-assistant-anchor="tts.standard-voice" data-testid="tts-standard-voice">
+              <div class="lf-std__head">
+                <h3 class="lf-h3">{{ tts.provider === 'fish' ? t('modules.tts.standard.backupTitle') : t('modules.tts.standard.title') }}</h3>
+                @if (tts.provider === 'fish') { <p class="lf-note lf-note--tight">{{ t('modules.tts.standard.backupHint') }}</p> }
+              </div>
+              <div class="lf-form-grid lf-form-grid--2">
+                <label class="lf-field">
+                  <span class="lf-label">{{ t('modules.tts.fields.defaultLanguageLabel') }}</span>
+                  <select class="lf-select" [disabled]="ttsReadOnly() || ttsSaving()" (change)="updateTtsDefaultLanguage($any($event.target).value)">
+                    <option value="es" [selected]="tts.defaultLanguage === 'es'">{{ t('modules.tts.fields.languageSpanish') }}</option>
+                    <option value="en" [selected]="tts.defaultLanguage === 'en'">{{ t('modules.tts.fields.languageEnglish') }}</option>
+                  </select>
+                </label>
+                <fieldset class="lf-field lf-std__gender" [disabled]="ttsReadOnly() || ttsSaving()">
+                  <legend class="lf-label">{{ t('modules.tts.standard.voiceLabel') }}</legend>
+                  <div class="lf-seg">
+                    @for (option of genderOptions(); track option.gender) {
+                      <label class="lf-seg__opt">
+                        <input type="radio" name="tts-gender" [value]="option.gender" [checked]="tts.voices.gender === option.gender"
+                          (change)="updateTtsGender(option.gender)" />
+                        <span>{{ option.label }} <small>{{ option.voice }}</small></span>
+                      </label>
+                    }
                   </div>
-                </div>
-              } @else {
-                <div class="lf-field">
-                  <label class="lf-label" for="piper-en-voice">{{ t('modules.tts.fields.englishVoiceLabel') }}</label>
-                  <select class="lf-select" [disabled]="ttsReadOnly() || ttsSaving()" id="piper-en-voice" (change)="updateTtsVoice('en', $any($event.target).value)">
-                    @for (voice of englishVoiceOptions(); track voice.value) {
-                      <option [value]="voice.value" [selected]="voice.value === tts.voices.en">{{ voice.label }}</option>
-                    }
-                  </select>
-                  <app-tts-voice-preview [channelID]="channelID()!" provider="piper" [voice]="tts.voices.en" language="en"
-                    [readOnly]="ttsReadOnly() || ttsSaving()" />
-                </div>
-                <div class="lf-field">
-                  <label class="lf-label" for="piper-es-voice">{{ t('modules.tts.fields.spanishVoiceLabel') }}</label>
-                  <select class="lf-select" [disabled]="ttsReadOnly() || ttsSaving()" id="piper-es-voice" (change)="updateTtsVoice('es', $any($event.target).value)">
-                    @for (voice of spanishVoiceOptions(); track voice.value) {
-                      <option [value]="voice.value" [selected]="voice.value === tts.voices.es">{{ voice.label }}</option>
-                    }
-                  </select>
-                  <app-tts-voice-preview [channelID]="channelID()!" provider="piper" [voice]="tts.voices.es" language="es"
-                    [readOnly]="ttsReadOnly() || ttsSaving()" [hint]="false" />
-                </div>
-              }
-              <label class="lf-field">
-                <span class="lf-label">{{ t('modules.tts.fields.defaultLanguageLabel') }}</span>
-                <select class="lf-select" [disabled]="ttsReadOnly() || ttsSaving()" (change)="updateTtsDefaultLanguage($any($event.target).value)">
-                  <option value="es" [selected]="tts.defaultLanguage === 'es'">{{ t('modules.tts.fields.languageSpanish') }}</option>
-                  <option value="en" [selected]="tts.defaultLanguage === 'en'">{{ t('modules.tts.fields.languageEnglish') }}</option>
+                </fieldset>
+              </div>
+              <p class="lf-std__effective" aria-live="polite">
+                <span>{{ t('modules.tts.standard.englishMessages') }} <b>{{ kokoroVoiceName(standardVoices().en) }}</b></span>
+                <span>{{ t('modules.tts.standard.spanishMessages') }} <b>{{ kokoroVoiceName(standardVoices().es) }}</b></span>
+              </p>
+              <app-tts-voice-preview [channelID]="channelID()!" provider="kokoro"
+                [voice]="standardVoices()[tts.defaultLanguage]" [voiceName]="kokoroVoiceName(standardVoices()[tts.defaultLanguage])"
+                [language]="tts.defaultLanguage" [readOnly]="ttsReadOnly() || ttsSaving()" />
+              <details class="lf-std__other" [open]="!!tts.voices.override">
+                <summary>
+                  {{ t('modules.tts.standard.otherTitle') }}
+                  @if (tts.voices.override) { <span class="lf-chip lf-chip--xs lf-chip--accent">{{ kokoroVoiceLabel(tts.voices.override) }}</span> }
+                </summary>
+                <label class="lf-label" for="tts-other-voice">{{ t('modules.tts.standard.otherLabel') }}</label>
+                <select id="tts-other-voice" class="lf-select" [disabled]="ttsReadOnly() || ttsSaving()"
+                  (change)="updateTtsOverride($any($event.target).value)">
+                  <option value="" [selected]="!tts.voices.override">{{ t('modules.tts.standard.otherNone') }}</option>
+                  @for (group of kokoroVoiceGroups(); track group.code) {
+                    <optgroup [label]="group.label">
+                      @for (voice of group.voices; track voice.id) {
+                        <option [value]="voice.id" [selected]="voice.id === tts.voices.override">{{ voice.label }}</option>
+                      }
+                    </optgroup>
+                  }
                 </select>
-              </label>
+                <p class="lf-note lf-note--tight">{{ t('modules.tts.standard.otherHint') }}</p>
+              </details>
             </div>
 
             <div id="fish-voice-favorites" class="lf-favorites" aria-live="polite" tabindex="-1">
@@ -265,7 +266,7 @@
               <span class="lf-chip" aria-live="polite">{{ t('modules.tts.expressive.summary', { on: expressiveTagsEnabledCount(), total: expressiveTags.length }) }}</span>
             </div>
             @if (tts.provider !== 'fish') {
-              <p class="lf-note lf-note--info">{{ t('modules.tts.expressive.piperNote') }}</p>
+              <p class="lf-note lf-note--info">{{ t('modules.tts.expressive.standardNote') }}</p>
             }
             <div class="lf-tag-groups">
               @for (group of tagGroupStats(); track group.key) {
@@ -381,9 +382,10 @@
             <h3 class="lf-h3 lf-cheats__title">{{ t('modules.tts.cheats.title') }}</h3>
             <dl class="lf-cheats">
               <div><dt><code>$(tts …)</code></dt><dd>{{ t('modules.tts.cheats.default') }}</dd></div>
-              <div><dt><code>$(tts.speak …)</code></dt><dd>{{ t('modules.tts.cheats.piper') }}</dd></div>
-              <div><dt><code>$(tts.kokoro af_heart …)</code></dt><dd>{{ t('modules.tts.cheats.kokoro') }}</dd></div>
-              <div><dt><code>$(tts.fish voice …)</code></dt><dd>{{ t('modules.tts.cheats.fish') }}</dd></div>
+              <div><dt><code>$(tts.standard …)</code></dt><dd>{{ t('modules.tts.cheats.standard') }}</dd></div>
+              <div><dt><code>$(tts.ai …)</code></dt><dd>{{ t('modules.tts.cheats.ai') }}</dd></div>
+              <div><dt><code>$(tts.ai voice:gojo …)</code></dt><dd>{{ t('modules.tts.cheats.aiVoice') }}</dd></div>
+              <div><dt><code>$(tts.quality …)</code></dt><dd>{{ t('modules.tts.cheats.quality') }}</dd></div>
               <div><dt><code>[whisper]</code></dt><dd>{{ t('modules.tts.cheats.tags') }}</dd></div>
             </dl>
           </section>
@@ -448,9 +450,8 @@
           <section class="lf-tile lf-card lf-credits" aria-labelledby="tts-credits-title">
             <h2 class="lf-h3" id="tts-credits-title"><app-lf-icon name="zap" [size]="15"></app-lf-icon> {{ t('modules.tts.credits.title') }}</h2>
             <ul class="lf-credits__list">
-              <li><strong>Kokoro</strong> {{ t('modules.tts.credits.kokoro') }}</li>
-              <li><strong>Piper</strong> {{ t('modules.tts.credits.piper') }}</li>
-              <li><strong>Fish Audio</strong> {{ t('modules.tts.credits.fish') }}</li>
+              <li><strong>{{ t('modules.tts.tiers.standard') }}</strong> {{ t('modules.tts.credits.standard') }}</li>
+              <li><strong>{{ t('modules.tts.tiers.ai') }}</strong> {{ t('modules.tts.credits.fish') }}</li>
             </ul>
             <p class="lf-note lf-note--tight">{{ t('modules.tts.credits.fallback') }}</p>
             @if (isOwnerView()) {
