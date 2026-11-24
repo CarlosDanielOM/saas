@@ -6,7 +6,8 @@ import type { AlertKeyframes, MotionEasing, MotionPhase, MotionProperty, MotionT
  * canvas of the old starter (the starter scene's alert box is 640×192, the same shape). Built only from objects the
  * Overlay Studio already plays (pictures, text, shapes, keyframes, sounds); pictures and sounds are items of Dima's
  * public overlay library (library.ts), so they use none of the streamer's storage.
- * The dimasite proposal page (/mocks/dev/default-alerts) plays a copy of this file: keep both in step.
+ * The site gets a generated copy (scripts/sync-overlay-widget-contract.mjs): the Overlay Studio's "New design" and the
+ * proposal page /mocks/dev/default-alerts use it.
  * Art and sounds: marketing/alerts (build-art.mjs, build-sounds.mjs).
  */
 export type DefaultAlertKind = 'follow' | 'bits' | 'sub' | 'gift' | 'raid';

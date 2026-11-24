@@ -10,7 +10,7 @@ import { LIBRARY_URLS } from '../../../overlays/overlay-library.generated';
 import {
   DEFAULT_ALERT_COPY, DEFAULT_ALERT_DURATION, DEFAULT_ALERT_KINDS, defaultAlertLayout, makeDefaultDesign,
   type DefaultAlertKind, type DefaultAlertLanguage
-} from './default-alerts.design';
+} from '../../../overlays/overlay-default-alerts.generated';
 
 type Scene = 'dark' | 'bright';
 const DESIGN_ID = 'dima-defaults';

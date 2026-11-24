@@ -19,6 +19,7 @@ import { OverlayVariantsComponent } from './overlay-variants.component';
 import { OverlayBitsLooksComponent } from './overlay-bits-looks.component';
 import { matchingVariant, selectAlertLayout, type AlertLayout, type AlertVariant } from './overlay-model.generated';
 import { withDesignSoundLists, withoutLegacyBitsLooks } from './overlay-editor-sounds';
+import { makeDefaultDesign } from './overlay-default-alerts.generated';
 import { STUDIO_WRITER } from './overlay-protocol.generated';
 import { siteBuild } from '../../shared/site-build';
 import { libraryUrl } from './overlay-library.generated';
@@ -63,7 +64,7 @@ import { OverlayDraftStorage, type DraftScene, type LocalOverlayDraft, type Over
 import { getRouteParam } from '../../shared/utils/route-param.util';
 import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { AlignCenterHorizontal, AlignCenterVertical, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, Check, ChevronDown, Clapperboard, Code2, Copy, CopyPlus, ExternalLink, Eye, EyeOff, FileUp, FlaskConical, Image, Keyboard, Languages, Link2, Moon, PanelsTopLeft, Scan, Sun, Undo2, Redo2, Layers3, LockKeyhole, LockOpen, Magnet, Monitor, Play, Plus, Puzzle, Radio, Settings2, Sparkles, Trash2, Type, Volume2, X, Zap, ZoomIn, ZoomOut, LucideAngularModule } from 'lucide-angular';
+import { AlignCenterHorizontal, AlignCenterVertical, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, Check, ChevronDown, Clapperboard, Code2, Copy, CopyPlus, Ellipsis, ExternalLink, Eye, EyeOff, FileUp, FlaskConical, Image, Keyboard, Languages, Link2, Moon, PanelsTopLeft, Scan, Sun, Undo2, Redo2, Layers3, LockKeyhole, LockOpen, Magnet, Monitor, Play, Plus, Puzzle, Radio, Settings2, Sparkles, Trash2, Type, Volume2, X, Zap, ZoomIn, ZoomOut, LucideAngularModule } from 'lucide-angular';
 import { LanguageService } from '../../services/language.service';
 import { ALERT_EVENTS, EVENT_KINDS, AlertDesign, AlertEvent, EventKind, OverlayScene, OverlayWidget, WidgetKind, clone, makeDesign, makeScene, matchesTrigger } from './overlay-model.generated';
 
@@ -71,6 +72,8 @@ type Dimension = 'x' | 'y' | 'width' | 'height';
 interface PointerSession { id: string; action: 'move' | 'resize'; startX: number; startY: number; original: OverlayWidget; canvas: DOMRect }
 interface MockEvent { look?: TriggerLook; serialized?: boolean; originalTargets?: string[]; text?: string; layouts?: Record<string, AlertLayout>; snapshot?: Snapshot; assets?: Map<string, PreparedAsset>; texts?: Record<string, string>; preparing?: boolean; id: number; kind: EventKind; channel?: TestChannel; targets?: string[]; media?: TestMedia; placements?: OverlayWidget[] }
 type StudioPop = 'scenes' | 'obs' | 'menu';
+/** The API keeps at most this many alert designs (validateState in dimabot/src/overlays/store.ts). */
+const MAX_ALERT_DESIGNS = 50;
 type MobileTab = 'layers' | 'add' | 'edit' | 'test' | 'more';
 type StudioPane = 'variants' | 'add' | 'layers' | 'designs' | 'timeline' | 'tester' | 'layer' | 'overlay';
 /** Smallest object on a canvas (thin lines, small sparkles); the API accepts the same minimum. */
@@ -188,6 +191,8 @@ export class OverlayEditorComponent {
   readonly customCodeOpen = signal(false);
   readonly customError = signal('');
   readonly customBusy = signal('');
+  /** The custom widget or alert design whose Manage panel is open, and whether its delete waits for the second tap. */
+  readonly manage = signal<{ kind: 'custom' | 'design'; id: string; confirm: boolean } | null>(null);
   /** The audio picker is open to add a sound or to replace the file of one sound (any id is valid, so the mode is explicit). */
   readonly soundPicker = signal<{ mode: 'add' } | { mode: 'replace'; id: string } | null>(null);
   readonly alertSounds = computed(() => this.editingLayout()?.sounds ?? NO_SOUNDS);
@@ -224,10 +229,13 @@ export class OverlayEditorComponent {
   private pointer: PointerSession | null = null;
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private nextId = Date.now();
-  readonly icons = { AlignCenterHorizontal, AlignCenterVertical, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, Check, ChevronDown, Clapperboard, Code2, Copy, CopyPlus, ExternalLink, Eye, EyeOff, FileUp, FlaskConical, Keyboard, Languages, Link2, Moon, PanelsTopLeft, Scan, Sun, Undo2, Redo2, Layers3, LockKeyhole, LockOpen, Magnet, Monitor, Play, Plus, Puzzle, Radio, Settings2, Sparkles, Trash2, Volume2, X, Zap, ZoomIn, ZoomOut };
+  readonly icons = { AlignCenterHorizontal, AlignCenterVertical, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, Check, ChevronDown, Clapperboard, Code2, Copy, CopyPlus, Ellipsis, ExternalLink, Eye, EyeOff, FileUp, FlaskConical, Keyboard, Languages, Link2, Moon, PanelsTopLeft, Scan, Sun, Undo2, Redo2, Layers3, LockKeyhole, LockOpen, Magnet, Monitor, Play, Plus, Puzzle, Radio, Settings2, Sparkles, Trash2, Volume2, X, Zap, ZoomIn, ZoomOut };
   readonly alertEvents = ALERT_EVENTS;
   readonly eventKinds = EVENT_KINDS;
   readonly designs = signal<AlertDesign[]>([]);
+  readonly maxDesigns = MAX_ALERT_DESIGNS;
+  /** At the cap, New design and Save as copy are off (the save would be refused) and the list says to delete one. */
+  readonly designsFull = computed(() => this.designs().length >= MAX_ALERT_DESIGNS);
   readonly scenes = signal<OverlayScene[]>([]);
   readonly sceneId = signal('gameplay');
   readonly scene = computed(() => this.scenes().find(s => s.id === this.sceneId())!);
@@ -434,6 +442,16 @@ export class OverlayEditorComponent {
     // The studio is full screen once it is open; loading, error and permission screens keep the site navbar.
     effect(() => this.layoutFocus.active.set(this.owner() && this.loaded() && !this.embedded()));
     inject(DestroyRef).onDestroy(() => this.layoutFocus.active.set(false));
+    // The Manage panel lives in the lists that a design hides; it never waits armed behind an open design.
+    effect(() => { if (this.designDraft()) untracked(() => this.closeManagePanel()); });
+    // A delete question ends as soon as the item can't go (used again, last design, deleted elsewhere); Undo later
+    // must not bring the question back armed.
+    effect(() => {
+      const open = this.manage(); if (!open?.confirm) return;
+      const source = open.kind === 'custom' ? this.customWidgets.widgets().find(w => w.id === open.id) : undefined;
+      const deletable = open.kind === 'design' ? this.canDeleteDesign(open.id) : !!source && !this.customInUse(source);
+      if (!deletable) untracked(() => this.manage.set({ ...open, confirm: false }));
+    });
     // Desktop hides the timeline while Test is open in a design. Playback that is running when that happens
     // (the Test button, or resizing back from the phone layout) stops instead of running out of sight.
     const hiddenPlayback = computed(() => !this.compact() && this.testOpen() && !!this.designDraft() && !!this.timeline()?.playing);
@@ -703,9 +721,10 @@ export class OverlayEditorComponent {
   private onStudioKey(event: KeyboardEvent): void {
     if (event.defaultPrevented || event.isComposing) return;
     if (event.key === 'Escape' && this.pop()) { event.preventDefault(); this.closePop(); return; }
+    if (event.key === 'Escape' && this.manage() && (event.target === document.body || (event.target instanceof Element && event.target.closest('.manage, [data-manage-toggle]')))) { event.preventDefault(); this.closeManage(); return; }
     const target = event.target instanceof Element ? event.target : null;
     // Modal dialogs (code editor, import…) own their keys: Delete or zoom there never acts on the canvas underneath.
-    if (!this.loaded() || !target?.closest('app-overlay-editor') || target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])') || this.inDialog(target, 'dialog, [role="dialog"]:not(.pop), [role="alertdialog"]')) return;
+    if (!this.loaded() || !target?.closest('app-overlay-editor') || target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .manage, [data-manage-toggle]') || this.inDialog(target, 'dialog, [role="dialog"]:not(.pop), [role="alertdialog"]')) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if ((event.key === 'Delete' || event.key === 'Backspace') && this.selected() && !this.busy()) { event.preventDefault(); this.deleteSelected(); }
     else if (event.key === '+' || event.key === '=') { event.preventDefault(); this.zoomIn(); }
@@ -733,7 +752,7 @@ export class OverlayEditorComponent {
   }
   selectVariant(id: string | null): void {
     this.resetSimulation(); this.stopPointer(); this.endHistoryGroup(); this.variantId.set(id);
-    this.selectedId.set(this.widgets()[1]?.id ?? this.widgets()[0]?.id ?? null);
+    this.selectedId.set(this.designStartLayer());
   }
   private updateVariants(update: (variants: AlertVariant[]) => AlertVariant[]): void {
     this.resetSimulation();
@@ -881,13 +900,77 @@ export class OverlayEditorComponent {
     const settings = groupFields(source.fields).reduce((sum, group) => sum + group.fields.length, 0), uses = this.customUses(source);
     return [this.n('customSettingsCount', settings), uses ? this.n('customLayerCount', uses) : ''].filter(Boolean).join(' · ');
   }
+  managing(kind: 'custom' | 'design', id: string): boolean { const open = this.manage(); return open?.kind === kind && open.id === id; }
+  toggleManage(kind: 'custom' | 'design', id: string): void { this.manage.set(this.managing(kind, id) ? null : { kind, id, confirm: false }); this.customError.set(''); }
+  /** The Manage panel belongs to the lists beside an overlay: it closes when a design opens or the overlay changes. */
+  private closeManagePanel(): void { if (this.manage()) this.manage.set(null); }
+  /** A delete asks again in place; focus goes to Cancel, the safe choice (and back to Delete when cancelled). */
+  askDelete(event?: Event): void { const open = this.manage(); if (open) { this.manage.set({ ...open, confirm: true }); this.focusManage('[data-manage-cancel]', event); } }
+  cancelDelete(event?: Event): void { const open = this.manage(); if (open) { this.manage.set({ ...open, confirm: false }); this.focusManage('[data-manage-delete]', event); } }
+  /** Escape closes the Manage panel and returns focus to its ⋯ button. */
+  closeManage(): void {
+    const open = this.manage(); if (!open) return;
+    this.manage.set(null);
+    (this.host.querySelector(`[aria-controls="${open.kind}-manage-${open.id}"]`) as HTMLElement | null)?.focus();
+  }
+  private focusManage(selector: string, event?: Event): void {
+    const open = this.manage();
+    this.focusAfterDelete(selector === '[data-manage-toggle]' && open ? `[aria-controls="${open.kind}-manage-${open.id}"]` : `.manage ${selector}`, event);
+  }
+  /**
+   * Moves focus (e.g. when the focused row or button went away). After a keyboard press it waits for the key to come up:
+   * Enter activates on keydown, and focus moved before its keyup lets the same press click the next button too.
+   */
+  private focusAfterDelete(selector: string, event?: Event): void {
+    const go = () => setTimeout(() => (this.host.querySelector(selector) as HTMLElement | null)?.focus({ preventScroll: true }), 0);
+    if (!(event instanceof MouseEvent) || event.detail !== 0) { go(); return; }
+    const done = () => { clearTimeout(timer); document.removeEventListener('keyup', done, true); go(); };
+    const timer = setTimeout(done, 400); document.addEventListener('keyup', done, true);
+  }
+  private customLayer(source: CustomWidgetView): (w: OverlayWidget) => boolean { return w => w.kind === 'custom' && w.config?.['widgetId'] === source.id; }
+  /**
+   * Overlays whose draft has the widget, and overlays where only the published version (what OBS shows) still has it.
+   * The server keeps the widget in the account until neither has it.
+   */
+  customUse(source: CustomWidgetView): { drafts: string[]; live: string[] } {
+    const uses = this.customLayer(source), local = this.scenes(), drafts = local.filter(scene => scene.widgets.some(uses));
+    // Not in this editor's draft, but still in the saved draft or the published version (what the server checks).
+    const stored = (scene: OverlayScene | undefined) => !!scene && (scene.widgets.some(uses) || !!scene.published?.widgets.some(uses));
+    const live = [...local.filter(scene => !drafts.includes(scene) && (stored(scene) || stored(this.serverScenes.get(scene.id)))),
+      ...[...this.serverScenes.values()].filter(scene => !local.some(s => s.id === scene.id) && stored(scene))];
+    return { drafts: drafts.map(scene => scene.name), live: live.map(scene => scene.name) };
+  }
+  customInUse(source: CustomWidgetView): boolean { const use = this.customUse(source); return use.drafts.length + use.live.length > 0; }
+  /** The overlay being edited has the widget in its draft. */
+  customHere(source: CustomWidgetView): boolean { return !this.designDraft() && this.widgets().some(this.customLayer(source)); }
+  /** "Remove from this overlay" takes its layers off this draft only (Undo and Save as for any layer); the widget stays in the account. */
+  removeCustomHere(source: CustomWidgetView, event?: Event): void {
+    const uses = this.customLayer(source);
+    this.updateWidgets(all => all.filter(w => !uses(w)));
+    if (!this.widgets().some(w => w.id === this.selectedId())) this.selectedId.set(this.widgets().at(-1)?.id ?? null);
+    this.notice.set('customRemovedHere');
+    // The button just went away with the layers: focus stays on this widget's ⋯.
+    this.focusAfterDelete(`[aria-controls="custom-manage-${source.id}"]`, event);
+  }
+  /** Deletes the widget from the account (second tap of "Delete from my account"); only offered once no overlay has it. */
   async deleteCustomWidget(source: CustomWidgetView): Promise<void> {
-    const scenes = this.scenes().filter(scene => scene.widgets.some(w => w.kind === 'custom' && w.config?.['widgetId'] === source.id));
-    if (scenes.length) { this.customError.set(this.t('customDeleteInUse', { name: source.name, overlays: scenes.map(scene => scene.name).join(', ') })); return; }
-    if (!window.confirm(this.t('customDeleteConfirm', { name: source.name }))) return;
+    if (this.customInUse(source) || this.customBusy()) return;
     this.customBusy.set(source.id); this.customError.set('');
-    try { await this.customWidgets.remove(source.id); }
-    catch (e) { this.customError.set(apiMessage(e) || this.t('customDeleteFailed')); }
+    try {
+      await this.customWidgets.remove(source.id);
+      // Gone for good: Undo must not bring back a layer the server would refuse to save (and neither may a layer
+      // that Undo restored while the request was on its way).
+      const gone = this.customLayer(source), keep = <T extends { widgets: OverlayWidget[] }>(scene: T): T => ({ ...scene, widgets: scene.widgets.filter(w => !gone(w)) });
+      this.history.rewrite(step => ({ ...step, document: { ...step.document, scenes: step.document.scenes.map(keep) } }));
+      if (this.scenes().some(scene => scene.widgets.some(gone))) this.scenes.update(all => all.map(keep));
+      this.notice.set('customDeleted');
+      if (this.managing('custom', source.id)) { this.manage.set(null); this.focusAfterDelete('[data-custom-import]'); }
+    }
+    catch (e) {
+      this.customError.set(apiMessage(e) || this.t('customDeleteFailed'));
+      // The refusal shows in this widget's panel, back on its first step.
+      if (this.managing('custom', source.id)) { this.manage.set({ kind: 'custom', id: source.id, confirm: false }); this.focusManage('[data-manage-toggle]'); }
+    }
     finally { this.customBusy.set(''); }
   }
   private sampleAlertToWidgets(kind: AlertEvent): void {
@@ -1072,7 +1155,7 @@ export class OverlayEditorComponent {
     if(index<0||next<0||next>=all.length) return;
     [all[index],all[next]]=[all[next],all[index]]; this.updateWidgets(()=>all);
   }
-  switchScene(id: string): void { if (id === this.sceneId()) return; this.layerGesture?.(); this.stopPointer(); this.endHistoryGroup(); this.confirmRotate.set(false); this.confirmDelete.set(false); this.resetSimulation(); this.sceneId.set(id); this.selectedId.set(this.widgets()[0]?.id ?? null); this.saved.set(false); }
+  switchScene(id: string): void { if (id === this.sceneId()) return; this.closeManagePanel(); this.layerGesture?.(); this.stopPointer(); this.endHistoryGroup(); this.confirmRotate.set(false); this.confirmDelete.set(false); this.resetSimulation(); this.sceneId.set(id); this.selectedId.set(this.widgets()[0]?.id ?? null); this.saved.set(false); }
   newScene(): void {
     const scene=makeScene(this.id('overlay'),this.t('newOverlay'),this.designs()[0].id); scene.widgets=[]; scene.publicId='';
     this.stopPointer(); this.edit(() => { this.scenes.update(all=>[...all,scene]); this.sceneId.set(scene.id); this.selectedId.set(null); this.resetSimulation(); }, null);
@@ -1080,15 +1163,19 @@ export class OverlayEditorComponent {
   openDesign(id?: string): void {
     if (this.designDraft() && this.dirty() && !window.confirm(this.t('discardDesign'))) return;
     this.stopPointer(); this.endHistoryGroup(); this.resetSimulation();
-    const design=this.designs().find(d=>d.id===id) ?? makeDesign(this.id('design'),this.t('newDesign'));
-    this.designDraft.set(clone(design)); this.variantId.set(null); this.designEvent.set('follow'); this.selectedId.set(this.widgets()[1]?.id ?? this.widgets()[0]?.id ?? null); this.saved.set(false);
+    // A new design starts from the Dima default alerts (the ones new accounts get), written in the Studio's language.
+    if (!id && this.designsFull()) return;
+    const design=this.designs().find(d=>d.id===id) ?? withDesignSoundLists(makeDefaultDesign(this.id('design'),this.t('newDesign'),this.language.currentLanguage()==='es'?'es':'en'));
+    this.designDraft.set(clone(design)); this.variantId.set(null); this.designEvent.set('follow'); this.selectedId.set(this.designStartLayer()); this.saved.set(false);
     // Opening a design is to edit it: show the object's settings (and, on phones, its timeline).
     this.rightTab.set('layer'); if (this.compact()) this.mobileTab.set('edit');
   }
   async closeDesign(): Promise<void> { if (!await this.saveDesign()) return; this.stopPointer(); this.endHistoryGroup(); this.resetSimulation(); this.designDraft.set(null); this.selectedId.set('alert-1'); this.previewDesign.set(false); this.saved.set(false); if (this.compact()) this.mobileTab.set('layers'); }
-  setDesignEvent(event: AlertEvent): void { this.resetSimulation(); this.stopPointer(); this.endHistoryGroup(); this.designEvent.set(event); this.variantId.set(null); this.selectedId.set(this.widgets()[1]?.id ?? this.widgets()[0]?.id ?? null); }
+  setDesignEvent(event: AlertEvent): void { this.resetSimulation(); this.stopPointer(); this.endHistoryGroup(); this.designEvent.set(event); this.variantId.set(null); this.selectedId.set(this.designStartLayer()); }
+  /** A design opens on its first text, what streamers change first (the old two-part starter had it second, after the art). */
+  private designStartLayer(): string | null { const all = this.widgets(); return (all.find(w => w.kind === 'text') ?? all[1] ?? all[0])?.id ?? null; }
   async saveDesign(asCopy=false): Promise<boolean> {
-    const draft=this.designDraft(); if(!draft) return false;
+    const draft=this.designDraft(); if(!draft || (asCopy && this.designsFull())) return false;
     const saved={...clone(draft),id:asCopy?this.id('design'):draft.id,name:asCopy?`${draft.name} · ${this.t('copy')}`:draft.name,revision:asCopy?1:draft.revision+1};
     const update = () => {
       this.designs.update(all=>all.some(d=>d.id===saved.id)?all.map(d=>d.id===saved.id?saved:d):[...all,saved]);
@@ -1096,6 +1183,21 @@ export class OverlayEditorComponent {
     };
     if (asCopy) this.edit(update, null); else update();
     if (!await this.persist()) return false; this.notice.set('designSaved'); return true;
+  }
+  /** Overlays whose draft has an Alerts layer on this design (the server refuses to save a layer without its design). */
+  designOverlays(id: string): string[] { return this.scenes().filter(scene => scene.widgets.some(w => w.designId === id)).map(scene => scene.name); }
+  /** Overlays whose draft no longer uses it but whose published version does: OBS keeps its own copy until the next publish. */
+  designLive(id: string): string[] { return this.scenes().filter(scene => !scene.widgets.some(w => w.designId === id) && !!scene.published?.widgets.some(w => w.designId === id)).map(scene => scene.name); }
+  canDeleteDesign(id: string): boolean { return this.designs().length > 1 && !this.designOverlays(id).length && this.designs().some(d => d.id === id); }
+  /**
+   * Second tap of "Delete design": an edit like any other (Save makes it final, Undo or Reload bring it back), so it
+   * never saves other unsaved changes along with it.
+   */
+  deleteDesign(id: string, event?: Event): void {
+    if (this.busy() || !this.canDeleteDesign(id)) return;
+    this.stopPointer(); this.endHistoryGroup();
+    this.edit(() => this.designs.update(all => all.filter(d => d.id !== id)), null);
+    this.manage.set(null); this.notice.set('designDeleted'); this.focusAfterDelete('[data-new-design]', event);
   }
   useDesign(id: string): void { this.edit(() => { this.addWidget('alert'); this.patchSelected({designId:id}); }, null); }
   designFor(widget: OverlayWidget): AlertDesign | undefined { return this.designs().find(d=>d.id===widget.designId); }

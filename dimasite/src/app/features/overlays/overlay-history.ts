@@ -52,6 +52,11 @@ export class OverlayHistory {
   /** Brings back steps set aside by `stash`. */
   restore(steps: { past: string[]; future: string[] }): void { this.past = steps.past; this.future = steps.future; this.endGroup(); this.sync(); }
   clear(): void { this.past = []; this.future = []; this.endGroup(); this.sync(); }
+  /** Changes every stored step, e.g. to drop layers of a custom widget deleted from the account (Undo must not bring them back). */
+  rewrite(change: (snapshot: OverlayEditSnapshot) => OverlayEditSnapshot): void {
+    const map = (entry: string) => JSON.stringify(change(JSON.parse(entry) as OverlayEditSnapshot));
+    this.past = this.past.map(map); this.future = this.future.map(map); this.endGroup(); this.sync();
+  }
 
   private sync(): void {
     let bytes = [...this.past, ...this.future].reduce((total, entry) => total + entry.length * 2, 0);

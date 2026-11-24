@@ -84,7 +84,8 @@ try {
   assert.equal(await editor.locator('.design-event-tabs').count(), 1);
   assert.equal(await blocksUnload(), true);
   await waitForBackup();
-  assert.equal((await backups())[0].value.designDraft.events.follow.widgets[1].text, 'Unsaved recovery fixture');
+  // A new design is the Dima default alerts and opens on its first text layer.
+  assert.equal((await backups())[0].value.designDraft.events.follow.widgets.find(w => w.kind === 'text').text, 'Unsaved recovery fixture');
   console.log('PASS failed reload preserves the unsaved design and browser recovery copy.');
 
   loadFailure = false;

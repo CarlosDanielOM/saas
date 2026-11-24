@@ -504,7 +504,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .design-row {
   display: grid;
-  grid-template-columns: 5.5rem minmax(0, 1fr);
+  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+  grid-template-areas: 'name name manage' 'thumb body body' 'actions actions actions';
   gap: 0.5rem 0.75rem;
   align-items: center;
   padding: 0.5rem;
@@ -512,11 +513,15 @@ button:disabled { opacity: 0.5; cursor: default; }
   border-radius: 1rem;
 }
 
-.design-thumbnail { display: grid; place-items: center; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 0.65rem; background: radial-gradient(ellipse at 20% 40%, #543788, transparent), #151824; }
+.design-thumbnail { grid-area: thumb; display: grid; place-items: center; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 0.65rem; background: radial-gradient(ellipse at 20% 40%, #543788, transparent), #151824; }
 .design-thumbnail .design-mini-canvas { width: 100%; }
-.design-row__body { display: grid; gap: 0.1rem; min-width: 0; }
-.design-row__body strong { overflow: hidden; font-size: 0.9rem; text-overflow: ellipsis; white-space: nowrap; }
-.design-row__actions { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; }
+.design-row__body { grid-area: body; display: grid; gap: 0.1rem; min-width: 0; }
+.design-row__name { grid-area: name; min-width: 0; overflow: hidden; padding-left: 0.2rem; font-size: 0.9rem; text-overflow: ellipsis; white-space: nowrap; }
+.design-row__actions { grid-area: actions; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; }
+/* Long labels ("Agregar al overlay") wrap inside narrow sidebars instead of running under the next button. */
+.design-row__actions .lf-btn { min-width: 0; padding-inline: 0.55rem; white-space: normal; line-height: 1.2; }
+.design-row .row-manage { grid-area: manage; }
+@media (min-width: 960px) and (pointer: fine) { .design-row .row-manage { width: 2.25rem; min-height: 2.25rem; } }
 
 .mock-disclaimer { padding: 0 0.3rem; font-size: 0.76rem; }
 
@@ -782,7 +787,14 @@ kbd { display: inline-grid; place-items: center; min-width: 1.6rem; height: 1.6r
 .widget-tests__label { flex: 0 0 100%; color: var(--muted); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
 .custom-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 0.4rem; }
 .custom-row .palette-item { min-width: 0; }
-.custom-row__delete { align-self: center; color: var(--danger); }
+.row-manage { align-self: center; color: var(--muted); }
+.row-manage[aria-expanded='true'] { color: var(--fg); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); }
+/* Manage panel under a custom widget or alert design: what uses it, then clearly worded actions (delete asks twice). */
+.manage { grid-column: 1 / -1; min-width: 0; display: grid; gap: 0.45rem; padding: 0.6rem 0.65rem; border: 1px solid var(--line); border-radius: 0.9rem; background: var(--input-bg); overflow-wrap: anywhere; }
+.manage .lf-note { margin: 0; font-size: 0.78rem; }
+.manage__ask { margin: 0; font-size: 0.84rem; font-weight: 700; line-height: 1.35; }
+.manage__actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.manage__actions .lf-btn { flex: 1 1 auto; white-space: normal; text-align: left; }
 .custom-import { justify-self: start; }
 .custom-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 :host-context(html.dark) :is(.palette-item__icon[data-kind='trigger'], .layer__icon[data-kind='trigger'], .selected-card[data-kind='trigger'] .selected-card__icon) { --k: #fbbf24; }
