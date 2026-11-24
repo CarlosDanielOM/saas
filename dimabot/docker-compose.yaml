@@ -18,7 +18,6 @@ services:
       - .env
       - .env.tts.local
     environment:
-      PIPER_HTTP_URL: http://piper-tts:5000
       # The Standard voice: our own Kokoro server (Smally2, private network); OpenRouter is its fallback.
       KOKORO_TTS_URL: http://10.10.0.30:8880
       PUBLIC_API_URL: https://api.domdimabot.com
@@ -68,21 +67,7 @@ services:
       - databases
 
   # =========================================
-  # SERVICE 4: PIPER HTTP TTS
-  # =========================================
-  piper-tts:
-    build:
-      context: .
-      dockerfile: dockerfile.piper
-    container_name: piper-tts
-    restart: always
-    networks:
-      - databases
-    volumes:
-      - piper-data:/voices
-
-  # =========================================
-  # SERVICE 5: LFM2.5 EMBEDDINGS (Self-Hosted GGUF)
+  # SERVICE 4: LFM2.5 EMBEDDINGS (Self-Hosted GGUF)
   # =========================================
   # OpenAI-compatible embedding server backed by Liquid AI's
   # LFM2.5-Embedding-350M-GGUF (Q8_0), served via sentence-transformers
@@ -135,5 +120,4 @@ networks:
     external: true
 
 volumes:
-  piper-data:
   lfm2-embeddings-data:
