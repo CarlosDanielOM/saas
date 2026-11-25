@@ -244,6 +244,14 @@
                   <span class="palette-item__text"><span class="palette-item__name">{{ t(kind + 'Name') }}</span><span class="palette-item__hint">{{ lt(designDraft() && (kind === 'image' || kind === 'video') ? (lookMode() ? 'lookMediaDescription' : 'eventMediaDescription') : kind + 'Description') }}</span></span>
                 </button>
               }
+              <!-- Alert designs and trigger looks: a sound is not a canvas layer, so it opens the sound picker instead of being dragged. -->
+              @if (group.id === 'media' && designDraft()) {
+                @let soundHint = soundsFull() ? t(lookMode() ? 'look_soundLimit' : 'soundLimit', { max: maxSounds }) : t(lookMode() ? 'look_soundDescription' : 'soundDescription');
+                <button type="button" class="palette-item" data-kind="sound" [disabled]="!channel || busy()" (click)="addSoundFromPalette()" [title]="soundHint">
+                  <span class="palette-item__icon" data-kind="sound"><lucide-icon [name]="icons.Volume2" [size]="16" aria-hidden="true" /></span>
+                  <span class="palette-item__text"><span class="palette-item__name">{{ t('soundName') }}</span><span class="palette-item__hint">{{ soundHint }}</span></span>
+                </button>
+              }
             </div>
           }
           @if (customWidgets.enabled() && !designDraft()) {
@@ -447,7 +455,7 @@
           (selected)="selectedId.set($event)" (edited)="editTimeline($event)" (editEnded)="endHistoryGroup()"
           (seek)="seekTimeline($event)" (toggle)="toggleTimeline()" (closed)="closeTimeline()" />
         <app-overlay-sounds [sounds]="alertSounds()" [hint]="lookMode() ? t('lookSoundHint') : ''" [look]="lookMode()" [duration]="editingLayout()!.duration" [layoutKey]="draft.id + ':' + designEvent() + ':' + variantId()" [disabled]="!channel || busy()"
-          (add)="lookMode() ? openLookPicker('sound', 'add') : soundPicker.set({ mode: 'add' })" (replace)="lookMode() ? openLookPicker('sound', $event) : soundPicker.set({ mode: 'replace', id: $event })" (changed)="setSound($event)" (removed)="removeSound($event)" />
+          (add)="lookMode() ? openLookPicker('sound', { mode: 'add' }) : soundPicker.set({ mode: 'add' })" (replace)="lookMode() ? openLookPicker('sound', { mode: 'replace', id: $event }) : soundPicker.set({ mode: 'replace', id: $event })" (changed)="setSound($event)" (removed)="removeSound($event)" />
         <label class="lf-field alert-length"><span>{{ lookMode() ? t('lookLength') : t('duration') }}</span><input type="number" min="1" max="120" [value]="editingLayout()!.duration" (input)="updateDuration($event)" /></label>
           </div>
         </div>
@@ -646,7 +654,7 @@
         @if ((item.kind === 'image' || item.kind === 'video') && lookMode()) {
           <div class="asset-pick look-file">
             @if (item.unavailable) { <p class="lf-note lf-note--warn" role="alert">{{ t('lookFileRemoved') }}</p> }
-            <button type="button" class="lf-btn look-pick" (click)="openLookPicker(lookObjectKind(), 'object')">{{ item.mediaId ? t('lookChangeFile') : t('lookPickFile_' + lookObjectKind()) }}</button>
+            <button type="button" class="lf-btn look-pick" (click)="openLookPicker(lookObjectKind(), { mode: 'object' })">{{ item.mediaId ? t('lookChangeFile') : t('lookPickFile_' + lookObjectKind()) }}</button>
             <p class="lf-note">{{ t('lookFileHint') }}</p>
           </div>
           @if (item.kind === 'video') { <app-overlay-video-playback [widget]="item" (changed)="patchSelected($event)" /> }

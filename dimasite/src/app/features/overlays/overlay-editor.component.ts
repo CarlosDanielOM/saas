@@ -76,6 +76,7 @@ type StudioPop = 'scenes' | 'obs' | 'menu';
 const MAX_ALERT_DESIGNS = 50;
 type MobileTab = 'layers' | 'add' | 'edit' | 'test' | 'more';
 type StudioPane = 'variants' | 'add' | 'layers' | 'designs' | 'timeline' | 'tester' | 'layer' | 'overlay';
+type LookPickTarget = { mode: 'object' } | { mode: 'add' } | { mode: 'replace'; id: string };
 /** Where a new amount look starts: 100 Bits, 10 raid viewers or streams in a row, a year as a moderator. */
 const FIRST_LOOK_AMOUNT: Partial<Record<AlertEvent, number>> = { bits: 100, raid: 10, streak: 10, modiversary: 12 };
 /** Smallest object on a canvas (thin lines, small sparkles); the API accepts the same minimum. */
@@ -198,6 +199,8 @@ export class OverlayEditorComponent {
   /** The audio picker is open to add a sound or to replace the file of one sound (any id is valid, so the mode is explicit). */
   readonly soundPicker = signal<{ mode: 'add' } | { mode: 'replace'; id: string } | null>(null);
   readonly alertSounds = computed(() => this.editingLayout()?.sounds ?? NO_SOUNDS);
+  readonly maxSounds = MAX_ALERT_SOUNDS;
+  readonly soundsFull = computed(() => this.alertSounds().length >= MAX_ALERT_SOUNDS);
   readonly assetKind = computed(() => this.selected()?.kind === 'video' ? 'video' as const : 'image' as const);
   private disposed = false;
   readonly language = inject(LanguageService);
@@ -483,7 +486,7 @@ export class OverlayEditorComponent {
     // and the save bar/tabs instead of underneath them.
     effect(onCleanup => {
       if (!this.compact() || !this.workspace() || typeof ResizeObserver === 'undefined') return;
-      const root = document.documentElement, canvas = this.host.querySelector('.studio__canvas'), bar = this.host.querySelector('.lf-save-bar');
+      const root = this.scrollRoot(), canvas = this.host.querySelector('.studio__canvas'), bar = this.host.querySelector('.lf-save-bar');
       if (!canvas || !bar) return;
       const apply = () => {
         root.style.scrollPaddingTop = Math.round(canvas.getBoundingClientRect().height + 8) + 'px';
@@ -619,9 +622,35 @@ export class OverlayEditorComponent {
   addFromPalette(kind: WidgetKind): void {
     this.addWidget(kind); this.rightTab.set('layer'); if (this.compact()) this.mobileTab.set('edit');
     // A new picture or video in a look needs a file from the trigger library: pick it right away.
-    if (this.lookSession() && (kind === 'image' || kind === 'video') && this.selected()?.kind === kind) this.openLookPicker(kind === 'video' ? 'video' : 'picture', 'object');
+    if (this.lookSession() && (kind === 'image' || kind === 'video') && this.selected()?.kind === kind) this.openLookPicker(kind === 'video' ? 'video' : 'picture', { mode: 'object' });
+  }
+  /** "Add a source → Sound" in an alert design or trigger look: the same picker as Add sound under the timeline. */
+  addSoundFromPalette(): void {
+    if (!this.designDraft() || !this.channel || this.busy()) return;
+    // Full: show the list and its "Up to 10 sounds" note (desktop hides palette hints, so a disabled button can't say why).
+    if (this.soundsFull()) { const last = this.alertSounds().at(-1)?.id; if (last) this.revealSound(last, true); return; }
+    if (this.lookSession()) this.openLookPicker('sound', { mode: 'add' }); else this.soundPicker.set({ mode: 'add' });
+  }
+  /** A sound that was just added (or, with `limit`, the list's limit note): its settings live under the timeline (the
+   * Edit tab on phones, below the object rows on narrow desktops, behind the Test drawer), so bring them into view
+   * and focus its row. On phones the scroll padding keeps it between the pinned canvas and the save bar. */
+  private revealSound(id: string, limit = false): void {
+    if (this.compact()) this.mobileTab.set('edit'); else if (this.testOpen()) this.testOpen.set(false);
+    afterNextRender(() => {
+      const row = this.host.querySelector<HTMLElement>(`.studio-timeline [data-sound-id="${CSS.escape(id)}"]`); if (!row) return;
+      const target = limit ? this.host.querySelector<HTMLElement>('.studio-timeline #sounds-full') ?? row : row;
+      target.scrollIntoView({ block: limit ? 'nearest' : 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      row.querySelector<HTMLElement>('.sound__main')?.focus({ preventScroll: true });
+    }, { injector: this.injector });
   }
   setMobileTab(tab: MobileTab): void { this.closePop(); this.mobileTab.set(tab); }
+  /** What scrolls the editor: the page, or (embedded, e.g. the Triggers page look dialog) the nearest scrolling ancestor. */
+  private scrollRoot(): HTMLElement {
+    if (this.embedded()) for (let el = this.host.parentElement; el && el !== document.body; el = el.parentElement) {
+      const overflow = getComputedStyle(el).overflowY; if (overflow === 'auto' || overflow === 'scroll') return el;
+    }
+    return document.documentElement;
+  }
   toggleTest(): void {
     if (this.lookSession()) { void this.testDesign(); return; }
     if (this.compact()) { this.setMobileTab('test'); return; }
@@ -741,7 +770,7 @@ export class OverlayEditorComponent {
     if (event.key === 'Escape' && this.manage() && (event.target === document.body || (event.target instanceof Element && event.target.closest('.manage, [data-manage-toggle]')))) { event.preventDefault(); this.closeManage(); return; }
     const target = event.target instanceof Element ? event.target : null;
     // Modal dialogs (code editor, import…) own their keys: Delete or zoom there never acts on the canvas underneath.
-    if (!this.loaded() || !target?.closest('app-overlay-editor') || target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .manage, [data-manage-toggle]') || this.inDialog(target, 'dialog, [role="dialog"]:not(.pop), [role="alertdialog"]')) return;
+    if (!this.loaded() || !target?.closest('app-overlay-editor') || target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .manage, [data-manage-toggle], app-overlay-sounds') || this.inDialog(target, 'dialog, [role="dialog"]:not(.pop), [role="alertdialog"]')) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if ((event.key === 'Delete' || event.key === 'Backspace') && this.selected() && !this.busy()) { event.preventDefault(); this.deleteSelected(); }
     else if (event.key === '+' || event.key === '=') { event.preventDefault(); this.zoomIn(); }
@@ -876,6 +905,7 @@ export class OverlayEditorComponent {
       const sounds = this.alertSounds(); if (sounds.length >= MAX_ALERT_SOUNDS) return;
       const ids = new Set(sounds.map(s => s.id)); let n = sounds.length + 1; while (ids.has('sound-' + n)) n++;
       this.changeSounds(all => [...all, { id: 'sound-' + n, assetId: asset.id, name: asset.name, volume: 1, delay: 0, fadeIn: 0, fadeOut: 0 }], null);
+      this.revealSound('sound-' + n);
     } else this.changeSounds(all => all.map(s => { if (s.id !== target.id) return s; const { library: _library, ...rest } = s; return { ...rest, assetId: asset.id, name: asset.name }; }), null);
   }
   /** One sound's settings from the panel; typing in one field (or dragging the volume) stays one undo step. */
@@ -1681,13 +1711,26 @@ export class OverlayEditorComponent {
     if (!this.canUndo()) return;
     this.stopPointer();
     const snapshot = this.history.undo(this.editSnapshot());
-    if (snapshot) this.restoreEdit(snapshot, 'undone');
+    if (snapshot) { this.keepHistoryFocus('redo'); this.restoreEdit(snapshot, 'undone'); }
   }
   redo(): void {
     if (!this.canRedo()) return;
     this.stopPointer();
     const snapshot = this.history.redo(this.editSnapshot());
-    if (snapshot) this.restoreEdit(snapshot, 'redone');
+    if (snapshot) { this.keepHistoryFocus('undo'); this.restoreEdit(snapshot, 'redone'); }
+  }
+  /** Undo/redo can remove the focused control (a sound or layer it just added): focus then moves to the toolbar's
+   * other history button, so the next Ctrl+Z / Ctrl+Y still reaches the editor. */
+  private keepHistoryFocus(next: 'undo' | 'redo'): void {
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLElement) || !this.host.contains(focused)) return;
+    afterNextRender(() => {
+      if (focused.isConnected && document.activeElement === focused) return;
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const [undo, redo] = this.host.querySelectorAll<HTMLButtonElement>('.history-toolbar button');
+      const target = next === 'redo' ? redo : undo;
+      (target && !target.disabled ? target : [undo, redo].find(b => b && !b.disabled))?.focus({ preventScroll: true });
+    }, { injector: this.injector });
   }
   private restoreEdit(snapshot: OverlayEditSnapshot, notice: string): void {
     this.resetSimulation(); this.previewDesign.set(false); this.assetPickerOpen.set(false); this.soundPicker.set(null); this.lookPicker.set(null);
@@ -1838,7 +1881,8 @@ export class OverlayEditorComponent {
   readonly lookLoadFailed = signal(false);
   readonly lookConflict = signal(false);
   /** What the trigger media picker is choosing: the selected object's file, a new sound ('add') or a sound's file (its id). */
-  readonly lookPicker = signal<{ kind: TriggerMediaKind; target: string } | null>(null);
+  /** The trigger media picker: a file for the selected object, a new sound, or a new file for one sound (any id is valid, so the mode is explicit). */
+  readonly lookPicker = signal<{ kind: TriggerMediaKind; target: LookPickTarget } | null>(null);
   readonly lookPrompt = signal<'close' | 'remove' | null>(null);
   private lookStash: { history: ReturnType<OverlayHistory['stash']>; selectedId: string | null; mobileTab: MobileTab; rightTab: 'layer' | 'overlay'; testOpen: boolean } | null = null;
   readonly lookDirty = computed(() => { const look = this.lookSession(); return !!look && look.fingerprint(this.designDraft()) !== look.baseline(); });
@@ -1953,7 +1997,7 @@ export class OverlayEditorComponent {
     if (this.busy()) return false;
     return !this.lookDirty() || window.confirm(this.t('lookLeaveUnsaved'));
   }
-  openLookPicker(kind: TriggerMediaKind, target: string): void { if (this.lookSession() && !this.busy()) this.lookPicker.set({ kind, target }); }
+  openLookPicker(kind: TriggerMediaKind, target: LookPickTarget): void { if (this.lookSession() && !this.busy()) this.lookPicker.set({ kind, target }); }
   /** The selected object's file in a look (picture/GIF or video). */
   lookObjectKind(): TriggerMediaKind { return this.selected()?.kind === 'video' ? 'video' : 'picture'; }
   /** A file picked from the trigger library: objects get `mediaId` + its playback URL, sounds `mediaId`, `url` and name. Never `assetId`. */
@@ -1961,7 +2005,7 @@ export class OverlayEditorComponent {
     const picker = this.lookPicker(); this.lookPicker.set(null);
     const asset = item.asset; if (!picker || !asset?.playbackUrl) return;
     const mediaType = asset.mediaType ?? item.mediaType, name = (item.localAlias || asset.displayName || '').slice(0, 120);
-    if (picker.target === 'object') {
+    if (picker.target.mode === 'object') {
       const widget = this.selected();
       if (!widget || (widget.kind === 'video') !== (mediaType === 'video') || mediaType === 'audio') return;
       const { assetId: _asset, unavailable: _gone, ...rest } = widget;
@@ -1970,11 +2014,12 @@ export class OverlayEditorComponent {
     }
     if (mediaType !== 'audio') return;
     const file = { mediaId: item._id, url: asset.playbackUrl, mediaType, name };
-    if (picker.target === 'add') {
+    if (picker.target.mode === 'add') {
       const sounds = this.alertSounds(); if (sounds.length >= MAX_ALERT_SOUNDS) return;
       const ids = new Set(sounds.map(s => s.id)); let n = sounds.length + 1; while (ids.has('sound-' + n)) n++;
       this.changeSounds(all => [...all, { id: 'sound-' + n, ...file, volume: 1, delay: 0, fadeIn: 0, fadeOut: 0 }], null);
-    } else this.changeSounds(all => all.map(s => { if (s.id !== picker.target) return s; const { assetId: _a, unavailable: _u, ...rest } = s; return { ...rest, ...file }; }), null);
+      this.revealSound('sound-' + n);
+    } else { const id = picker.target.id; this.changeSounds(all => all.map(s => { if (s.id !== id) return s; const { assetId: _a, unavailable: _u, ...rest } = s; return { ...rest, ...file }; }), null); }
   }
   /** A look's sound or object without a usable file (removed from the trigger library). */
   readonly lookMissing = computed(() => !!this.lookSession() && (this.widgets().some(w => w.unavailable) || this.alertSounds().some(s => s.unavailable)));

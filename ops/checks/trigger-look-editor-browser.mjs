@@ -263,13 +263,16 @@ try {
     await picker.getByRole('button', { name: 'Use Spark', exact: true }).click(); await picker.waitFor({ state: 'detached' });
     await until(() => page.locator('.layers .layer-row').count().then(n => n === 2), 'GIF object added');
     // Sounds: one from the library, one uploaded inside the picker (free plan: public only, said honestly).
-    await openStudio(page, 'timeline');
-    await page.locator('app-overlay-sounds .sounds__add').click(); await picker.locator('.tmp-row').first().waitFor();
+    // The first one through Add a source → Sound (the look wording), the second through the sounds panel.
+    await openStudio(page, 'add'); const soundSource = page.locator('.palette-item[data-kind=sound]');
+    assert.equal(await soundSource.locator('.palette-item__hint').innerText(), 'Plays with the look · from your trigger library');
+    await soundSource.click(); await picker.locator('.tmp-row').first().waitFor();
     assert.deepEqual(await picker.locator('.tmp-pick__name').allInnerTexts(), ['Chime', 'Drum'], 'sound picker lists sounds only');
     const play = picker.getByRole('button', { name: 'Play Chime', exact: true });
     await play.click(); await until(() => picker.locator('.tmp-thumb--sound').first().getAttribute('aria-pressed').then(v => v === 'true'), 'sound preview plays');
     await until(() => ctx.requests.some(r => r.includes('media.fixture.invalid/chime.wav')), 'sound preview fetched');
     await picker.getByRole('button', { name: 'Use Chime', exact: true }).click(); await picker.waitFor({ state: 'detached' });
+    await until(() => page.locator('app-overlay-sounds .sound .sound__main').first().evaluate(el => document.activeElement === el), 'look sound from Add a source: its row is focused');
     await page.locator('app-overlay-sounds .sounds__add').click(); await picker.locator('.tmp-upload').click();
     await picker.locator('.tmp-note--gold').waitFor();
     assert.equal(await picker.locator('input[type=radio]').count(), 0, 'free plan: no private choice');
@@ -357,6 +360,18 @@ try {
     await openStudio(page, 'timeline'); assert.equal(await page.locator('app-overlay-sounds .sound').count(), 1, 'audio seed: one sound');
     await lookSettings(page); assert.equal(Number(await lengthInput(page).inputValue()), await measured(page, 'https://media.fixture.invalid/chime.wav', 'audio'));
     await closeLook(page); await dialog(page).waitFor({ state: 'detached' }); assert.equal(ctx.puts.length, 1, 'untouched audio seed saves nothing');
+    // Add a source → Sonido in the embedded dialog on a phone: the new sound's settings land between the pinned canvas
+    // and the save bar of the dialog (it scrolls itself, not the page).
+    await openLook(page, 'Sound_Trigger'); await openStudio(page, 'add');
+    await page.locator('.palette-item[data-kind=sound]').click();
+    const lookPicker = page.locator('app-overlay-trigger-media-picker'); await lookPicker.locator('.tmp-row').first().waitFor();
+    await lookPicker.locator('.tmp-row').filter({ hasText: 'Drum' }).locator('.tmp-pick').click(); await lookPicker.waitFor({ state: 'detached' });
+    await until(() => page.locator('app-overlay-sounds .sound').count().then(n => n === 2), 'look sound added from Add a source (phone)');
+    const added = page.locator('app-overlay-sounds .sound').nth(1);
+    await until(() => added.locator('input[type=range]').evaluate(el => { const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.height > 0 && !!hit && (el === hit || el.contains(hit)); }), 'embedded phone: the new sound\'s volume is on screen, not under the canvas or save bar');
+    await shot(page, 'look-sound-source-phone-light-es');
+    await closeLook(page); await page.locator('app-overlay-look-prompt [data-action=discard]').click(); await dialog(page).waitFor({ state: 'detached' });
+    assert.equal(ctx.puts.length, 1, 'discarded: nothing saved');
     await shot(page, 'triggers-rows-phone-light-es');
     assert.equal(await overflow(page), false, 'no overflow on the Triggers page 390');
     assert.deepEqual(ctx.requests.filter(r => r.includes('/overlay-studio/')), []);

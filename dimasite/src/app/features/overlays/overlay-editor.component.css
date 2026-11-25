@@ -758,7 +758,7 @@ kbd { display: inline-grid; place-items: center; min-width: 1.6rem; height: 1.6r
   display: flex; align-items: center; gap: 0.6rem; min-width: 0; min-height: 3.25rem; padding: 0.45rem 0.6rem;
   border: 1px solid var(--line); border-radius: 0.9rem; color: var(--fg); background: var(--input-bg); text-align: left; cursor: grab;
 }
-.palette-item:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.palette-item:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .palette-item__text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .palette-item__name { font-size: 0.86rem; font-weight: 800; }
 .palette-item__hint { color: var(--muted); font-size: 0.74rem; font-weight: 600; line-height: 1.3; }
@@ -777,6 +777,10 @@ kbd { display: inline-grid; place-items: center; min-width: 1.6rem; height: 1.6r
 .palette-item__icon:is([data-kind='image'], [data-kind='video']), .layer__icon:is([data-kind='image'], [data-kind='video']), .selected-card:is([data-kind='image'], [data-kind='video']) .selected-card__icon { --k: #c2410c; }
 .palette-item__icon:is([data-kind='shape'], [data-kind='text'], [data-kind='animation']), .layer__icon:is([data-kind='shape'], [data-kind='text'], [data-kind='animation']), .selected-card:is([data-kind='shape'], [data-kind='text'], [data-kind='animation']) .selected-card__icon { --k: #475569; }
 .palette-item__icon[data-kind='custom'], .layer__icon[data-kind='custom'], .selected-card[data-kind='custom'] .selected-card__icon { --k: #9d174d; }
+/* Sound opens a picker (it is not dragged onto the canvas). */
+.palette-item[data-kind='sound'] { cursor: pointer; }
+.palette-item[data-kind='sound']:disabled { cursor: default; }
+.palette-item__icon[data-kind='sound'] { --k: #0f766e; }
 :host-context(html.dark) :is(.palette-item__icon, .layer__icon, .selected-card__icon) { --k: #a78bfa; }
 :host-context(html.dark) :is(.palette-item__icon[data-kind='custom'], .layer__icon[data-kind='custom'], .selected-card[data-kind='custom'] .selected-card__icon) { --k: #f9a8d4; }
 .custom-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
@@ -813,6 +817,7 @@ kbd { display: inline-grid; place-items: center; min-width: 1.6rem; height: 1.6r
 :host-context(html.dark) :is(.palette-item__icon[data-kind='prediction'], .layer__icon[data-kind='prediction'], .selected-card[data-kind='prediction'] .selected-card__icon) { --k: #60a5fa; }
 :host-context(html.dark) :is(.palette-item__icon:is([data-kind='image'], [data-kind='video']), .layer__icon:is([data-kind='image'], [data-kind='video']), .selected-card:is([data-kind='image'], [data-kind='video']) .selected-card__icon) { --k: #fb923c; }
 :host-context(html.dark) :is(.palette-item__icon:is([data-kind='shape'], [data-kind='text'], [data-kind='animation']), .layer__icon:is([data-kind='shape'], [data-kind='text'], [data-kind='animation']), .selected-card:is([data-kind='shape'], [data-kind='text'], [data-kind='animation']) .selected-card__icon) { --k: #cbd5e1; }
+:host-context(html.dark) .palette-item__icon[data-kind='sound'] { --k: #2dd4bf; }
 
 /* Layers */
 .layers__heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.2rem 0.75rem; }
