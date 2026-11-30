@@ -210,12 +210,24 @@ try {
 
     await page.locator('.fold').first().scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
-    await page.locator('.fold').first().screenshot({ path: `/tmp/dashboard-chart-${mode}.png` });
-    await page.screenshot({ path: `/tmp/dashboard-page-${mode}.png`, fullPage: false });
+    const shots = process.env.SAAS_SCREENSHOT_DIR || '/tmp';
+    await page.locator('.fold').first().screenshot({ path: `${shots}/dashboard-chart-${mode}.png` });
+    await page.screenshot({ path: `${shots}/dashboard-page-${mode}.png`, fullPage: false });
+    // Hovering the plot shows the axis tooltip (needs ECharts' tooltip + axis pointer parts).
+    const box = await page.locator('.chart canvas').first().boundingBox();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5);
+    const tooltip = await page.waitForFunction(() => {
+      const host = document.querySelector('.chart');
+      const tip = host && [...host.querySelectorAll('div')].find((div) => !div.querySelector('canvas') &&
+        getComputedStyle(div).position === 'absolute' && getComputedStyle(div).display !== 'none' &&
+        Number(getComputedStyle(div).opacity) > 0 && (div.textContent ?? '').trim().length > 0);
+      return tip ? tip.textContent.trim().slice(0, 80) : '';
+    }, null, { timeout: 5000 }).then((handle) => handle.jsonValue()).catch(() => '');
+    assert.ok(tooltip, `${mode}: hovering the chart must show its tooltip`);
     assert.deepEqual(errors, [], `${mode}: browser errors`);
     await context.close();
   }
-  console.log('PASS dashboard chart fits its tile, hides mobile axis names, and shows the axis color guide');
+  console.log('PASS dashboard chart fits its tile, hides mobile axis names, shows the axis color guide and its hover tooltip');
 } finally {
   await browser.close();
 }

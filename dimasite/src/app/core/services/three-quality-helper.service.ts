@@ -1,6 +1,17 @@
 import { Injectable, inject } from '@angular/core';
-import * as THREE from 'three';
+import type * as THREE from 'three';
 import { ThreeQualityService } from './three-quality.service';
+
+// Values of THREE.NoToneMapping / THREE.ACESFilmicToneMapping. Kept as literals so this
+// service never loads three.js; the `typeof` types make tsc flag any drift.
+const NO_TONE_MAPPING: typeof THREE.NoToneMapping = 0;
+const ACES_FILMIC_TONE_MAPPING: typeof THREE.ACESFilmicToneMapping = 4;
+
+// Same result as `material instanceof THREE.MeshStandardMaterial` (MeshPhysicalMaterial
+// included) without a value import of three.js.
+function isMeshStandardMaterial(material: THREE.Material): material is THREE.MeshStandardMaterial {
+  return (material as Partial<THREE.MeshStandardMaterial>).isMeshStandardMaterial === true;
+}
 
 @Injectable({
   providedIn: 'root'
@@ -17,7 +28,7 @@ export class ThreeQualityHelperService {
       renderer.shadowMap.type = profile.shadows;
     }
 
-    renderer.toneMapping = profile.postProcessing ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    renderer.toneMapping = profile.postProcessing ? ACES_FILMIC_TONE_MAPPING : NO_TONE_MAPPING;
     renderer.toneMappingExposure = profile.postProcessing ? 1 : 0.95;
   }
 
@@ -25,7 +36,7 @@ export class ThreeQualityHelperService {
     const profile = this.qualityService.getQualityProfile();
     const material = baseMaterial.clone() as T;
 
-    if (material instanceof THREE.MeshStandardMaterial) {
+    if (isMeshStandardMaterial(material)) {
       if (profile.shaderQuality === 'basic') {
         material.roughness = 1;
         material.metalness = 0;

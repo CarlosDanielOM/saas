@@ -31,6 +31,7 @@ import { BrandLogoComponent } from '../../shared/brand-logo/brand-logo.component
 import { LanguageService } from '../../services/language.service';
 import { SessionAuthService } from '../../services/session-auth.service';
 import { ThemeService } from '../../services/theme.service';
+import { twitchAvatarUrl } from '../../shared/utils/twitch-avatar.util';
 
 interface TipLeaderboardEntry {
   rank: number;
@@ -267,7 +268,8 @@ export class TipPageComponent {
 
       const imageUrl = data.profile_image_url?.trim();
       if (imageUrl) {
-        this.profileImageUrl.set(imageUrl);
+        // Drawn at 64 px: a 150×150 picture instead of Twitch's 300×300 original.
+        this.profileImageUrl.set(twitchAvatarUrl(imageUrl, 64));
       }
     } catch {
       // keep letter fallback

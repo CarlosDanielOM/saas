@@ -12,8 +12,9 @@ import {
   viewChild
 } from '@angular/core';
 import { LucideAngularModule, AlertCircle, CheckCircle2, Info, TriangleAlert, X } from 'lucide-angular';
-import * as THREE from 'three';
+import type * as THREE from 'three';
 
+import { loadThree, type ThreeModule } from '../../core/three/load-three';
 import { LanguageService } from '../../services/language.service';
 import { ToastItem, ToastTone } from '../../services/toast.service';
 
@@ -171,10 +172,32 @@ export class Toast3DCardComponent implements AfterViewInit, OnDestroy {
     if (!container || !window.WebGLRenderingContext) {
       return;
     }
+    // Reduced-motion and high-contrast styles hide the canvas: skip loading three.js.
+    if (getComputedStyle(canvas).display === 'none') {
+      return;
+    }
 
-    const config = TOAST_CONFIGS[this.toast().tone];
+    // Measured now, as before lazy loading, so the scene keeps the same size.
     const width = container.clientWidth;
     const height = container.clientHeight;
+
+    // three.js loads only now; the card shows without its 3D shape until the scene
+    // is ready. A card that is closing or gone by then gets no scene.
+    loadThree().then(
+      (three) => {
+        if (!this.isDestroyed && !this.isExiting()) {
+          this.startScene(three, canvas, width, height);
+        }
+      },
+      () => undefined
+    ).catch(() => {
+      // The scene failed to build (e.g. no WebGL context): drop what was made, keep the non-3D look.
+      this.disposeScene();
+    });
+  }
+
+  private startScene(THREE: ThreeModule, canvas: HTMLCanvasElement, width: number, height: number): void {
+    const config = TOAST_CONFIGS[this.toast().tone];
 
     // Scene setup
     this.scene = new THREE.Scene();
@@ -194,19 +217,19 @@ export class Toast3DCardComponent implements AfterViewInit, OnDestroy {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
     // Create type-specific 3D shape
-    this.createMainShape(config);
+    this.createMainShape(THREE, config);
 
     // Create particle system
-    this.createParticles(config);
+    this.createParticles(THREE, config);
 
     // Create glow effect
-    this.createGlow(config);
+    this.createGlow(THREE, config);
 
     // Start animation loop
     this.animate();
   }
 
-  private createMainShape(config: Toast3DConfig): void {
+  private createMainShape(THREE: ThreeModule, config: Toast3DConfig): void {
     if (!this.scene) return;
 
     const tone = this.toast().tone;
@@ -254,7 +277,7 @@ export class Toast3DCardComponent implements AfterViewInit, OnDestroy {
     this.mainShape.add(innerShape);
   }
 
-  private createParticles(config: Toast3DConfig): void {
+  private createParticles(THREE: ThreeModule, config: Toast3DConfig): void {
     if (!this.scene) return;
 
     const particleCount = 25;
@@ -294,7 +317,7 @@ export class Toast3DCardComponent implements AfterViewInit, OnDestroy {
     this.scene.add(this.particles);
   }
 
-  private createGlow(config: Toast3DConfig): void {
+  private createGlow(THREE: ThreeModule, config: Toast3DConfig): void {
     if (!this.scene) return;
 
     const geometry = new THREE.SphereGeometry(1.5, 32, 32);
@@ -416,6 +439,11 @@ export class Toast3DCardComponent implements AfterViewInit, OnDestroy {
       this.dismissTimerId = null;
     }
 
+    this.disposeScene();
+  }
+
+  /** Releases the 3D scene only (the toast's timers keep running). */
+  private disposeScene(): void {
     if (this.animationId !== null) {
       cancelAnimationFrame(this.animationId);
       this.animationId = null;

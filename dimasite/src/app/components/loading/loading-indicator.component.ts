@@ -61,7 +61,8 @@ import {
   signal,
   viewChild
 } from '@angular/core';
-import * as THREE from 'three';
+import type * as THREE from 'three';
+import { loadThree, type ThreeModule } from '../../core/three/load-three';
 import { DeviceCapabilityService } from '../../services/device-capability.service';
 import { LanguageService } from '../../services/language.service';
 import type { LoadingSize, LoadingVariant, ThreeAnimationType, LatticeNode, Crystal, FractalBranch } from './loading-indicator.types';
@@ -117,7 +118,7 @@ import type { LoadingSize, LoadingVariant, ThreeAnimationType, LatticeNode, Crys
 export class LoadingIndicatorComponent implements AfterViewInit, OnDestroy {
   private readonly deviceCapability = inject(DeviceCapabilityService);
   private readonly languageService = inject(LanguageService);
-  private readonly canvasRef = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
+  private readonly canvasRef = viewChild<ElementRef<HTMLCanvasElement>>('canvas');
 
   readonly loading = input.required<boolean>();
   readonly variant = input<LoadingVariant>('auto');
@@ -191,9 +192,17 @@ export class LoadingIndicatorComponent implements AfterViewInit, OnDestroy {
   private minimumDurationTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly MINIMUM_DURATION = 1000; // 1 second minimum
 
+  // three.js is loaded on demand. Every init request and every cleanup() bumps
+  // `threeLoadGeneration`, so only the latest request builds a scene and a load that
+  // resolves after cleanup or destroy builds nothing.
+  private threeLoadGeneration = 0;
+  private destroyed = false;
+
   constructor() {
     effect(() => {
-      if (this.loading() && this.effectiveVariant() === 'three' && !this.isThreeJsReady()) {
+      // Reads the canvas too, so a scene that bailed out because the canvas was not
+      // rendered yet is retried once it is.
+      if (this.loading() && this.effectiveVariant() === 'three' && !this.isThreeJsReady() && this.canvasRef()) {
         queueMicrotask(() => this.initThreeJS());
       }
     });
@@ -228,6 +237,7 @@ export class LoadingIndicatorComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     this.cleanup();
   }
 
@@ -237,9 +247,36 @@ export class LoadingIndicatorComponent implements AfterViewInit, OnDestroy {
   }
 
   private initThreeJS(): void {
-    if (this.isThreeJsReady() || this.shouldUseCSSFallback()) return;
+    if (this.destroyed || this.isThreeJsReady() || this.shouldUseCSSFallback()) return;
 
-    const canvas = this.canvasRef().nativeElement;
+    // three.js loads only now; the CSS fallback stays visible until isThreeJsReady().
+    const generation = ++this.threeLoadGeneration;
+    loadThree().then(
+      (three) => {
+        if (
+          generation !== this.threeLoadGeneration ||
+          this.destroyed ||
+          !this.loading() ||
+          this.effectiveVariant() !== 'three' ||
+          this.shouldUseCSSFallback() ||
+          this.isThreeJsReady()
+        ) {
+          return;
+        }
+        this.startScene(three);
+      },
+      () => undefined
+    ).catch(() => {
+      // The scene failed to build (e.g. no WebGL context): drop what was made, keep the non-3D look.
+      this.disposeScene();
+    });
+  }
+
+  private startScene(THREE: ThreeModule): void {
+    // Not rendered yet (loading just turned back on): the loading effect asks again.
+    const canvas = this.canvasRef()?.nativeElement;
+    if (!canvas) return;
+
     const tier = this.qualityTier();
     const size = this.containerSize();
 
@@ -268,18 +305,18 @@ export class LoadingIndicatorComponent implements AfterViewInit, OnDestroy {
     this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setClearColor(0x000000, 0);
 
-    this.setupLighting(tier);
+    this.setupLighting(THREE, tier);
 
     const animationType = this.currentAnimationType();
     switch (animationType) {
       case 'lattice':
-        this.createLattice(tier);
+        this.createLattice(THREE, tier);
         break;
       case 'crystals':
-        this.createCrystals(tier);
+        this.createCrystals(THREE, tier);
         break;
       case 'fractals':
-        this.createFractals(tier);
+        this.createFractals(THREE, tier);
         break;
     }
 
@@ -289,7 +326,7 @@ export class LoadingIndicatorComponent implements AfterViewInit, OnDestroy {
     this.setupResizeObserver();
   }
 
-  private setupLighting(tier: string): void {
+  private setupLighting(THREE: ThreeModule, tier: string): void {
     if (!this.scene) return;
 
     const ambient = new THREE.AmbientLight(0x404040, 0.4);
@@ -310,7 +347,7 @@ export class LoadingIndicatorComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  private createLattice(tier: string): void {
+  private createLattice(THREE: ThreeModule, tier: string): void {
     if (!this.scene) return;
 
     const nodeCount = tier === 'high' ? 45 : tier === 'medium' ? 25 : 15;
@@ -398,7 +435,7 @@ export class LoadingIndicatorComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  private createCrystals(tier: string): void {
+  private createCrystals(THREE: ThreeModule, tier: string): void {
     if (!this.scene) return;
 
     const crystalCount = tier === 'high' ? 8 : tier === 'medium' ? 5 : 3;
@@ -473,7 +510,7 @@ export class LoadingIndicatorComponent implements AfterViewInit, OnDestroy {
     this.scene.add(particles);
   }
 
-  private createFractals(tier: string): void {
+  private createFractals(THREE: ThreeModule, tier: string): void {
     if (!this.scene) return;
 
     const maxDepth = tier === 'high' ? 4 : tier === 'medium' ? 3 : 2;
@@ -647,12 +684,13 @@ export class LoadingIndicatorComponent implements AfterViewInit, OnDestroy {
   private setupResizeObserver(): void {
     if (typeof ResizeObserver === 'undefined') return;
 
+    const container = this.canvasRef()?.nativeElement.parentElement;
+    if (!container) return;
+
     this.resizeObserver = new ResizeObserver(() => {
       this.handleResize();
     });
-
-    const canvas = this.canvasRef().nativeElement;
-    this.resizeObserver.observe(canvas.parentElement!);
+    this.resizeObserver.observe(container);
   }
 
   private handleResize(): void {
@@ -665,11 +703,18 @@ export class LoadingIndicatorComponent implements AfterViewInit, OnDestroy {
   }
 
   private cleanup(): void {
+    this.threeLoadGeneration++;
+
     if (this.minimumDurationTimer) {
       clearTimeout(this.minimumDurationTimer);
       this.minimumDurationTimer = null;
     }
 
+    this.disposeScene();
+  }
+
+  /** Releases the 3D scene only; the CSS fallback shows again. */
+  private disposeScene(): void {
     if (this.animationFrameId) {
       cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = null;

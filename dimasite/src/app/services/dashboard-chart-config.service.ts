@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { EChartsOption } from 'echarts';
+import type { EChartsOption } from 'echarts';
 
 import { ThemeService } from './theme.service';
 

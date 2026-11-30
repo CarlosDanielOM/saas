@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 const dir = process.env.SITE_SPEED_CHECKS_DIR || '/root/saas/ops/checks';
-const checks = (process.env.SITE_SPEED_CHECKS || 'web.py,site-speed-startup,public-commands-web,error-pages-browser,login-return-browser,pet-privacy-browser,dashboard-activity-site,dashboard-insights-site').split(',');
+const checks = (process.env.SITE_SPEED_CHECKS || 'web.py,site-speed-startup,site-speed-b,public-commands-web,error-pages-browser,login-return-browser,pet-privacy-browser,dashboard-activity-site,dashboard-insights-site,dashboard-chart-labels').split(',');
 const run = (name) => new Promise((resolve) => {
   const started = Date.now();
   const [cmd, file] = name.endsWith('.py') ? ['python3', `${dir}/${name}`] : [process.execPath, `${dir}/${name}.mjs`];

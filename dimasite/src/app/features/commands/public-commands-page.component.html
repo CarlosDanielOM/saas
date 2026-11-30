@@ -38,7 +38,10 @@
       </div>
       @if (streamer()) {
         <div class="lf-head__chips">
-          @if (!showInitialLoading() && !showLoadError()) {
+          @if (showInitialLoading()) {
+            <!-- Holds the count chip's place so "Open chat" does not jump when the list arrives. -->
+            <span class="lf-chip lf-chip--ok lf-chip--placeholder" aria-hidden="true"><span class="lf-dot"></span>{{ t('commands.public.count', { count: 10 }) }}</span>
+          } @else if (!showLoadError()) {
             <span class="lf-chip lf-chip--ok"><span class="lf-dot" aria-hidden="true"></span>{{ t('commands.public.count', { count: commands().length }) }}</span>
           }
           <a class="lf-chip lf-chip--button" [href]="'https://www.twitch.tv/' + streamer()" target="_blank" rel="noopener noreferrer">
@@ -137,13 +140,17 @@
       }
     </section>
 
-    <section class="lf-tile lf-cta" aria-labelledby="public-cta-title">
-      <div>
-        <h2 class="lf-h3" id="public-cta-title">{{ t('commands.public.ctaTitle') }}</h2>
-        <p class="lf-note">{{ t('commands.public.ctaHint') }}</p>
-      </div>
-      <button type="button" class="lf-btn" (click)="loginWithTwitch()">{{ t('landing.hero.loginWith') }}</button>
-    </section>
+    <!-- Shown once the first load is done: below a list that grows from 4 placeholder
+         rows to every command, it would otherwise be pushed down the page (layout shift). -->
+    @if (!showInitialLoading()) {
+      <section class="lf-tile lf-cta" aria-labelledby="public-cta-title">
+        <div>
+          <h2 class="lf-h3" id="public-cta-title">{{ t('commands.public.ctaTitle') }}</h2>
+          <p class="lf-note">{{ t('commands.public.ctaHint') }}</p>
+        </div>
+        <button type="button" class="lf-btn" (click)="loginWithTwitch()">{{ t('landing.hero.loginWith') }}</button>
+      </section>
+    }
   </main>
 </div>
 

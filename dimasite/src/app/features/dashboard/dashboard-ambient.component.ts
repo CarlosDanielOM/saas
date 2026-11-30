@@ -7,10 +7,11 @@ import {
   inject,
   viewChild
 } from '@angular/core';
-import * as THREE from 'three';
+import type * as THREE from 'three';
 
 import { ThreeQualityHelperService } from '../../core/services/three-quality-helper.service';
 import { ThreeQualityService } from '../../core/services/three-quality.service';
+import { loadThree, type ThreeModule } from '../../core/three/load-three';
 
 @Component({
   selector: 'app-dashboard-ambient',
@@ -33,12 +34,25 @@ export class DashboardAmbientComponent implements AfterViewInit, OnDestroy {
   private violetCloud: THREE.Points | null = null;
   private frameId = 0;
   private resizeObserver: ResizeObserver | null = null;
+  private destroyed = false;
 
   ngAfterViewInit(): void {
     if (!this.qualityService.enabled() || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       return;
     }
 
+    // three.js loads only now; the canvas stays empty until the scene is ready.
+    loadThree().then(
+      (three) => {
+        if (!this.destroyed) {
+          this.startScene(three);
+        }
+      },
+      () => undefined
+    ).catch(() => undefined); // The scene failed to build: keep the non-3D look.
+  }
+
+  private startScene(THREE: ThreeModule): void {
     const canvas = this.canvasRef().nativeElement;
     const host = this.hostRef.nativeElement;
 
@@ -55,6 +69,7 @@ export class DashboardAmbientComponent implements AfterViewInit, OnDestroy {
     this.qualityHelper.applyQualityToRenderer(this.renderer);
 
     this.cyanCloud = this.createCloud(
+      THREE,
       this.qualityService.getMaxParticles(440),
       '#8b5cf6',
       0.042,
@@ -63,6 +78,7 @@ export class DashboardAmbientComponent implements AfterViewInit, OnDestroy {
       4.8
     );
     this.violetCloud = this.createCloud(
+      THREE,
       this.qualityService.getMaxParticles(280),
       '#7c3aed',
       0.03,
@@ -86,6 +102,7 @@ export class DashboardAmbientComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     if (this.frameId) {
       cancelAnimationFrame(this.frameId);
     }
@@ -124,6 +141,7 @@ export class DashboardAmbientComponent implements AfterViewInit, OnDestroy {
   };
 
   private createCloud(
+    THREE: ThreeModule,
     count: number,
     color: string,
     size: number,
@@ -165,7 +183,7 @@ export class DashboardAmbientComponent implements AfterViewInit, OnDestroy {
 
     points.geometry.dispose();
     const material = points.material;
-    if (material instanceof THREE.Material) {
+    if (!Array.isArray(material)) {
       material.dispose();
     }
   }

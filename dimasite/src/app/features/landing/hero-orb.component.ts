@@ -7,7 +7,9 @@ import {
   inject,
   viewChild
 } from '@angular/core';
-import * as THREE from 'three';
+import type * as THREE from 'three';
+
+import { loadThree, type ThreeModule } from '../../core/three/load-three';
 
 @Component({
   selector: 'app-hero-orb',
@@ -25,12 +27,25 @@ export class HeroOrbComponent implements AfterViewInit, OnDestroy {
   private particles: THREE.Points | null = null;
   private frameId = 0;
   private resizeObserver: ResizeObserver | null = null;
+  private destroyed = false;
 
   ngAfterViewInit(): void {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       return;
     }
 
+    // three.js loads only now; the canvas stays empty until the scene is ready.
+    loadThree().then(
+      (three) => {
+        if (!this.destroyed) {
+          this.startScene(three);
+        }
+      },
+      () => undefined
+    ).catch(() => undefined); // The scene failed to build: keep the non-3D look.
+  }
+
+  private startScene(THREE: ThreeModule): void {
     const canvas = this.canvasRef().nativeElement;
     const host = this.hostRef.nativeElement;
 
@@ -79,6 +94,7 @@ export class HeroOrbComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     if (this.frameId) {
       cancelAnimationFrame(this.frameId);
     }

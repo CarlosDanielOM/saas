@@ -277,6 +277,10 @@
   gap: 0.4rem;
 }
 
+.lf-chip--placeholder {
+  visibility: hidden;
+}
+
 .lf-chip {
   display: inline-flex;
   align-items: center;

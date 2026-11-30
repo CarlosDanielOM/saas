@@ -9,8 +9,9 @@ import {
   viewChild
 } from '@angular/core';
 import { LucideAngularModule, AlertCircle, Check, RefreshCw, Sparkles, X } from 'lucide-angular';
-import * as THREE from 'three';
+import type * as THREE from 'three';
 
+import { loadThree, type ThreeModule } from '../../core/three/load-three';
 import { LanguageService } from '../../services/language.service';
 import { DeviceCapabilityService } from '../../services/device-capability.service';
 import { UpgradeModalService } from '../../services/upgrade-modal.service';
@@ -37,6 +38,10 @@ export class UpgradeModalComponent {
   private particles: THREE.Points | null = null;
   private reducedMotionMediaQuery: MediaQueryList | null = null;
   private reducedMotionListener: ((event: MediaQueryListEvent) => void) | null = null;
+  // three.js is loaded on demand; cleanupThreeJS() bumps this so a load that
+  // resolves after the modal closed, was rebuilt or was destroyed builds nothing.
+  private threeLoadGeneration = 0;
+  private destroyed = false;
 
   readonly xIcon = X;
   readonly checkIcon = Check;
@@ -88,6 +93,7 @@ export class UpgradeModalComponent {
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     if (typeof document !== 'undefined') {
       document.body.style.overflow = '';
     }
@@ -185,7 +191,7 @@ export class UpgradeModalComponent {
   private initThreeJS(): void {
     const canvas = this.particleCanvas()?.nativeElement;
     const container = this.modalContainer()?.nativeElement;
-    if (!canvas || !container) {
+    if (this.destroyed || !canvas || !container) {
       return;
     }
 
@@ -195,7 +201,34 @@ export class UpgradeModalComponent {
 
     this.cleanupThreeJS();
 
+    // Measured now, as before lazy loading: the container is still in its opening
+    // transform, and the scene keeps exactly the size it had.
     const rect = container.getBoundingClientRect();
+
+    // three.js loads only now; the canvas stays empty until the scene is ready.
+    const generation = this.threeLoadGeneration;
+    loadThree().then(
+      (three) => {
+        if (
+          generation !== this.threeLoadGeneration ||
+          this.destroyed ||
+          !canvas.isConnected ||
+          this.prompt() === null ||
+          !this.useThreeJS() ||
+          this.reducedMotionMediaQuery?.matches
+        ) {
+          return;
+        }
+        this.startScene(three, canvas, rect);
+      },
+      () => undefined
+    ).catch(() => {
+      // The scene failed to build (e.g. no WebGL context): drop what was made, keep the non-3D look.
+      this.cleanupThreeJS();
+    });
+  }
+
+  private startScene(THREE: ThreeModule, canvas: HTMLCanvasElement, rect: DOMRect): void {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(75, rect.width / 240, 0.1, 1000);
     this.camera.position.z = 5;
@@ -264,6 +297,7 @@ export class UpgradeModalComponent {
   }
 
   private cleanupThreeJS(): void {
+    this.threeLoadGeneration++;
     if (this.animationId !== null) {
       cancelAnimationFrame(this.animationId);
       this.animationId = null;

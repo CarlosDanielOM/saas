@@ -1,5 +1,6 @@
 import { Component, ElementRef, OnInit, OnDestroy, viewChild, ChangeDetectionStrategy, inject } from '@angular/core';
-import * as THREE from 'three';
+import type * as THREE from 'three';
+import { loadThree, type ThreeModule } from '../../core/three/load-three';
 import { DeviceCapabilityService } from '../../services/device-capability.service';
 
 @Component({
@@ -40,18 +41,24 @@ export class ParticleFieldComponent implements OnInit, OnDestroy {
   private targetMouseX = 0;
   private targetMouseY = 0;
   private isTouchDevice = false;
+  private destroyed = false;
 
   ngOnInit(): void {
     this.isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-    this.initThreeJS();
-    this.createParticles();
-    this.animate();
-    if (!this.isTouchDevice) {
-      this.setupMouseTracking();
-    }
+
+    // three.js loads only now; the field stays empty until the scene is ready.
+    loadThree().then(
+      (three) => {
+        if (!this.destroyed) {
+          this.startScene(three);
+        }
+      },
+      () => undefined
+    ).catch(() => undefined); // The scene failed to build: keep the non-3D look.
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     if (this.animationId) {
       cancelAnimationFrame(this.animationId);
     }
@@ -62,9 +69,18 @@ export class ParticleFieldComponent implements OnInit, OnDestroy {
     window.removeEventListener('resize', this.onResize);
   }
 
-  private initThreeJS(): void {
+  private startScene(THREE: ThreeModule): void {
+    if (!this.initThreeJS(THREE)) return;
+    this.createParticles(THREE);
+    this.animate();
+    if (!this.isTouchDevice) {
+      this.setupMouseTracking();
+    }
+  }
+
+  private initThreeJS(THREE: ThreeModule): boolean {
     const container = this.container()?.nativeElement;
-    if (!container) return;
+    if (!container) return false;
 
     const width = container.clientWidth;
     const height = container.clientHeight;
@@ -89,9 +105,10 @@ export class ParticleFieldComponent implements OnInit, OnDestroy {
     container.appendChild(this.renderer.domElement);
 
     window.addEventListener('resize', this.onResize);
+    return true;
   }
 
-  private createParticles(): void {
+  private createParticles(THREE: ThreeModule): void {
     const isMobile = this.isTouchDevice || window.innerWidth < 768;
     const particleCount = isMobile ? 25 : 60;
     const geometry = new THREE.BufferGeometry();

@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, ElementRef, input, output, signal, viewChild } from '@angular/core';
-import * as THREE from 'three';
+import type * as THREE from 'three';
+
+import { loadThree, type ThreeModule } from '../../core/three/load-three';
 
 export interface ConfirmationModalData {
   title: string;
@@ -57,6 +59,11 @@ export class ConfirmationModalComponent {
   private camera: THREE.PerspectiveCamera | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
   private particles: THREE.Points | null = null;
+  // three.js is loaded on demand. Every init request and every cleanupThreeJS() bumps
+  // this, so only the latest request builds a scene and a load that resolves after
+  // the modal closed or was destroyed builds nothing.
+  private threeLoadGeneration = 0;
+  private destroyed = false;
 
   readonly isOpen = input.required<boolean>();
   readonly title = input.required<string>();
@@ -94,18 +101,41 @@ export class ConfirmationModalComponent {
   }
 
   ngOnDestroy() {
+    this.destroyed = true;
     this.cleanupThreeJS();
   }
 
   private initThreeJS() {
+    if (this.destroyed) return;
+
     const canvas = this.particleCanvas()?.nativeElement;
     if (!canvas) return;
 
     const container = this.modalContainer()?.nativeElement;
     if (!container) return;
 
+    // Measured now, as before lazy loading, so the scene keeps the same size.
     const rect = container.getBoundingClientRect();
 
+    // three.js loads only now; the canvas stays empty until the scene is ready.
+    const generation = ++this.threeLoadGeneration;
+    loadThree().then(
+      (three) => {
+        if (generation !== this.threeLoadGeneration || this.destroyed || !this.isOpen() || !canvas.isConnected) {
+          return;
+        }
+        // Replace a scene an earlier request may have started on this canvas.
+        this.cleanupThreeJS();
+        this.startScene(three, canvas, rect);
+      },
+      () => undefined
+    ).catch(() => {
+      // The scene failed to build (e.g. no WebGL context): drop what was made, keep the non-3D look.
+      this.cleanupThreeJS();
+    });
+  }
+
+  private startScene(THREE: ThreeModule, canvas: HTMLCanvasElement, rect: DOMRect) {
     // Scene
     this.scene = new THREE.Scene();
 
@@ -178,6 +208,7 @@ export class ConfirmationModalComponent {
   }
 
   private cleanupThreeJS() {
+    this.threeLoadGeneration++;
     if (this.animationId) {
       cancelAnimationFrame(this.animationId);
       this.animationId = null;

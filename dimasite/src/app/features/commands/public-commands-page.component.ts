@@ -25,6 +25,7 @@ import {
 } from './builtin-commands';
 import { BlocksViewerDialogComponent } from './blocks/blocks-viewer-dialog.component';
 import { commandBlocksRoot, commandReplyText, isBlockCommand } from './blocks/command-blocks.util';
+import { twitchAvatarUrl } from '../../shared/utils/twitch-avatar.util';
 
 /** Who a command is for, from the viewer's side. */
 export type Audience = 'anyone' | 'supporters' | 'mods';
@@ -77,7 +78,8 @@ export class PublicCommandsPageComponent {
   );
 
   readonly streamer = toSignal(this.streamerParam$, { initialValue: this.route.snapshot.paramMap.get('streamer') ?? '' });
-  readonly channelID = toSignal(this.channelID$, { initialValue: null });
+  // undefined = still looking the channel up; null = no such channel.
+  readonly channelID = toSignal<string | null | undefined>(this.channelID$, { initialValue: undefined });
 
   /** Display name and avatar; falls back to the login and a letter. */
   readonly profile = toSignal(
@@ -88,7 +90,8 @@ export class PublicCommandsPageComponent {
         .pipe(
           map((response): ChannelProfile => ({
             displayName: response.data?.display_name || streamer,
-            avatar: response.data?.profile_image_url?.trim() || null
+            // Drawn at 56–64 px: a 150×150 picture instead of Twitch's 300×300 original.
+            avatar: twitchAvatarUrl(response.data?.profile_image_url?.trim() || null, 64) ?? null
           })),
           catchError(() => of(null))
         ))
@@ -111,8 +114,11 @@ export class PublicCommandsPageComponent {
 
   readonly loading = computed(() => this.commandsApi.listLoading());
   readonly error = computed(() => this.commandsApi.listError());
-  readonly showInitialLoading = computed(() => this.loading() && this.commands().length === 0);
-  readonly streamerNotFound = computed(() => !this.loading() && !this.channelID() && !!this.streamer());
+  // The channel lookup counts as loading too: before it answers, the page must not
+  // claim the channel does not exist or show the sign-in card (it would then jump).
+  readonly showInitialLoading = computed(() =>
+    (this.loading() || (this.channelID() === undefined && !!this.streamer())) && this.commands().length === 0);
+  readonly streamerNotFound = computed(() => !this.loading() && this.channelID() === null && !!this.streamer());
   readonly showLoadError = computed(() => this.streamerNotFound() || (!!this.error() && this.commands().length === 0));
   readonly loadErrorMessage = computed(() =>
     this.streamerNotFound() ? this.t('commands.public.errors.streamerNotFound') : this.error() || this.t('commands.public.errors.loadFailed'));

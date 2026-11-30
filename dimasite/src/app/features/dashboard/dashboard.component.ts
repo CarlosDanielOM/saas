@@ -11,8 +11,12 @@ import {
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import * as echarts from 'echarts';
-import { EChartsOption } from 'echarts';
+import type { EChartsOption } from 'echarts';
+import { LineChart } from 'echarts/charts';
+import { AxisPointerComponent, GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
+import * as echarts from 'echarts/core';
+import { LegacyGridContainLabel } from 'echarts/features';
+import { CanvasRenderer } from 'echarts/renderers';
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import { distinctUntilChanged, map, of, shareReplay, Subscription, switchMap } from 'rxjs';
 
@@ -48,6 +52,16 @@ import { DashboardUsageCardComponent } from './components/dashboard-usage-card.c
 import { DashboardRaidCardComponent } from './components/dashboard-raid-card.component';
 
 import { DashboardInsightsCardComponent } from './components/dashboard-insights-card.component';
+
+echarts.use([
+  CanvasRenderer,
+  LineChart,
+  GridComponent,
+  TooltipComponent,
+  AxisPointerComponent,
+  LegendComponent,
+  LegacyGridContainLabel // Preserve the layout of grid.containLabel in ECharts 6.1.
+]);
 
 type TimeRange = '7d' | '15d' | '30d';
 type Topic = 'tips' | 'games' | 'days' | 'raids' | 'moderation' | 'commands' | 'emotes';

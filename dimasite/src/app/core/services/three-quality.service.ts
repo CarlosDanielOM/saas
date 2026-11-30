@@ -1,5 +1,10 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
-import * as THREE from 'three';
+import type * as THREE from 'three';
+
+// Values of THREE.PCFSoftShadowMap / THREE.VSMShadowMap. Kept as literals so this
+// service never loads three.js; the `typeof` types make tsc flag any drift.
+const PCF_SOFT_SHADOW_MAP: typeof THREE.PCFSoftShadowMap = 2;
+const VSM_SHADOW_MAP: typeof THREE.VSMShadowMap = 3;
 
 export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
 export type QualityMode = 'auto' | 'manual';
@@ -116,7 +121,7 @@ export class ThreeQualityService {
       level: 'medium',
       antialias: 'fxaa',
       pixelRatioLimit: 1.5,
-      shadows: THREE.PCFSoftShadowMap,
+      shadows: PCF_SOFT_SHADOW_MAP,
       maxParticles: 350,
       shaderQuality: 'standard',
       postProcessing: true,
@@ -127,7 +132,7 @@ export class ThreeQualityService {
       level: 'high',
       antialias: 'msaa4',
       pixelRatioLimit: 2,
-      shadows: THREE.PCFSoftShadowMap,
+      shadows: PCF_SOFT_SHADOW_MAP,
       maxParticles: 600,
       shaderQuality: 'advanced',
       postProcessing: true,
@@ -138,7 +143,7 @@ export class ThreeQualityService {
       level: 'ultra',
       antialias: 'msaa8',
       pixelRatioLimit: 3,
-      shadows: THREE.VSMShadowMap,
+      shadows: VSM_SHADOW_MAP,
       maxParticles: 1000,
       shaderQuality: 'advanced',
       postProcessing: true,

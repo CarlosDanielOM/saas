@@ -99,7 +99,7 @@ for (const [label, html] of [['client-rendered shell', csrHtml], ['prerendered l
   const code = (await Promise.all([...files].map(chunk))).join('\n');
   const bytes = Buffer.byteLength(code);
   assert.ok(bytes < 1_100_000, `${label}: startup JS is ${bytes} bytes, expected < 1.1 MB`);
-  for (const [marker, what] of [['__posthog', 'PostHog'], ['engine.io', 'socket.io'], ['app-blocks-editor', 'AST Blocks editor'], ['lucide-angular', 'lucide icons'], ['WebGLRenderer', 'three.js']]) {
+  for (const [marker, what] of [['__posthog', 'PostHog'], ['engine.io', 'socket.io'], ['app-blocks-editor', 'AST Blocks editor'], ['lucide-angular', 'lucide icons'], ['THREE.WebGLRenderer:', 'three.js']]) {
     assert.ok(!code.includes(marker), `${label}: ${what} must not be in the startup bundle`);
   }
   const leaked = spanishOnly.filter((text) => code.includes(JSON.stringify(text).slice(1, -1)));
@@ -109,7 +109,7 @@ for (const [label, html] of [['client-rendered shell', csrHtml], ['prerendered l
   const preloadedBytes = Buffer.byteLength((await Promise.all([...preloaded].map(chunk))).join('\n'));
   assert.ok(preloadedBytes < 1_500_000, `${label}: preloaded JS is ${preloadedBytes} bytes, expected < 1.5 MB`);
   const preloadedCode = (await Promise.all([...preloaded].map(chunk))).join('\n');
-  for (const marker of ['__posthog', 'engine.io', 'WebGLRenderer']) {
+  for (const marker of ['__posthog', 'engine.io', 'THREE.WebGLRenderer:']) {
     assert.ok(!preloadedCode.includes(marker), `${label}: ${marker} must not be preloaded`);
   }
   console.log(`startup bundle (${label}): shared ${files.size} files ${(bytes / 1024).toFixed(0)} KB; with preloads ${preloaded.size} files ${(preloadedBytes / 1024).toFixed(0)} KB unpacked`);
