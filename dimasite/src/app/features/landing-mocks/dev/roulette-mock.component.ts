@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { LanguageService } from '../../../services/language.service';
+import { usePageStyles } from '../../../shared/utils/page-styles';
+import { LandingMocksStylesComponent } from '../landing-mocks-styles.component';
 
 type Design = 'studio' | 'stage' | 'compact';
 type Pointer = 'top' | 'right' | 'bottom' | 'left';
@@ -28,6 +30,9 @@ const POINTER_ANGLE: Record<Pointer, number> = { top: 0, right: 90, bottom: 180,
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class RouletteMockComponent {
+  /** Rules from the former global stylesheet that only the mocks use. */
+  private readonly mockStyles = usePageStyles(LandingMocksStylesComponent);
+
   private readonly language = inject(LanguageService);
   private nextId = 5;
   private spinTimer: ReturnType<typeof setTimeout> | null = null;

@@ -8,6 +8,8 @@ import { ArrowLeft, Bell, Clapperboard, Copy, Eye, EyeOff, Grip, Image, Layers3,
 import { LanguageService } from '../../../services/language.service';
 import { ThemeService } from '../../../services/theme.service';
 import { ALERT_EVENTS, EVENT_KINDS, STORAGE_KEY, AlertDesign, AlertEvent, EventKind, OverlayScene, OverlayWidget, WidgetKind, clone, makeDesign, makeScene } from './overlay-mock.model';
+import { usePageStyles } from '../../../shared/utils/page-styles';
+import { LandingMocksStylesComponent } from '../landing-mocks-styles.component';
 
 type Dimension = 'x' | 'y' | 'width' | 'height';
 interface PointerSession { id: string; action: 'move' | 'resize'; startX: number; startY: number; original: OverlayWidget; canvas: DOMRect }
@@ -21,6 +23,9 @@ interface MediaJob { cancel?: () => void; timer?: ReturnType<typeof setTimeout>;
   host: { '(window:pointermove)': 'onPointerMove($event)', '(window:pointerup)': 'stopPointer()', '(window:pointercancel)': 'stopPointer()' }
 })
 export class OverlayEditorMockComponent {
+  /** Rules from the former global stylesheet that only the mocks use. */
+  private readonly mockStyles = usePageStyles(LandingMocksStylesComponent);
+
   readonly language = inject(LanguageService);
   private readonly theme = inject(ThemeService);
   readonly auth = inject(SessionAuthService);

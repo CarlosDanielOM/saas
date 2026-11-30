@@ -4,6 +4,8 @@ import { LucideAngularModule, Zap, Users, BarChart3, Mic2, ArrowRight, Check } f
 
 import { LandingAnalyticsService, LiveChannelBoardEntry } from './landing-analytics.service';
 import { CountUpDirective } from '../../shared/directives/count-up.directive';
+import { usePageStyles } from '../../shared/utils/page-styles';
+import { LandingMocksStylesComponent } from './landing-mocks-styles.component';
 
 @Component({
   selector: 'app-landing-mock-2',
@@ -13,6 +15,9 @@ import { CountUpDirective } from '../../shared/directives/count-up.directive';
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class LandingMock2Component {
+  /** Rules from the former global stylesheet that only the mocks use. */
+  private readonly mockStyles = usePageStyles(LandingMocksStylesComponent);
+
   private readonly router = inject(Router);
   private readonly analytics = inject(LandingAnalyticsService);
 

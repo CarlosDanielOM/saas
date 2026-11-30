@@ -4,6 +4,8 @@ import { LucideAngularModule, Terminal, Shield, LineChart, Volume2, ArrowRight }
 
 import { CountUpDirective } from '../../shared/directives/count-up.directive';
 import { LandingAnalyticsService } from './landing-analytics.service';
+import { usePageStyles } from '../../shared/utils/page-styles';
+import { LandingMocksStylesComponent } from './landing-mocks-styles.component';
 
 @Component({
   selector: 'app-landing-mock-11',
@@ -13,6 +15,9 @@ import { LandingAnalyticsService } from './landing-analytics.service';
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class LandingMock11Component {
+  /** Rules from the former global stylesheet that only the mocks use. */
+  private readonly mockStyles = usePageStyles(LandingMocksStylesComponent);
+
   private readonly router = inject(Router);
   private readonly analytics = inject(LandingAnalyticsService);
 

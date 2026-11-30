@@ -25,6 +25,8 @@ import {
   randomTicket,
   selectSlot,
 } from './roulette-draw';
+import { usePageStyles } from '../../../shared/utils/page-styles';
+import { LandingMocksStylesComponent } from '../landing-mocks-styles.component';
 
 type Concept = 'orbit' | 'ticket' | 'spotlight' | 'grid' | 'reel';
 interface Entry {
@@ -69,6 +71,9 @@ const PALETTES: Record<Concept, string[]> = {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RouletteAstraComponent {
+  /** Rules from the former global stylesheet that only the mocks use. */
+  private readonly mockStyles = usePageStyles(LandingMocksStylesComponent);
+
   readonly language = inject(LanguageService);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);

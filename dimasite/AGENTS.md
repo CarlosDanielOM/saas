@@ -65,6 +65,8 @@
 - Complex reusable components (modals, tables, dashboards, feature pages)
 - Any styling that would push `styles.css` beyond ~3–4k lines of core tokens
 
+Every page (including the landing page and OBS sources) downloads `styles.css`, so keep page-only rules out of it. Page rules that need global selectors (`.dark` ancestors, reaching into child components) go in a style-carrier component loaded with `usePageStyles()` (`src/app/shared/utils/page-styles.ts`; example: `features/landing-mocks/landing-mocks-styles.component.ts`). Since 2026-11-30 the global sheet holds only shared rules (about 1.9k lines). Delete rules whose pages are gone instead of leaving them there.
+
 ### Budget Awareness
 
 - Angular `anyComponentStyle` budget: 50 kB warning / 100 kB error.
