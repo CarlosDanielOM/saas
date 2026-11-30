@@ -19,6 +19,7 @@ import { BrandLogoComponent } from '../../shared/brand-logo/brand-logo.component
 import { ToastContainerComponent } from '../../shared/toast-container/toast-container.component';
 import { UpgradeModalComponent } from '../../shared/upgrade-modal/upgrade-modal.component';
 import { ThrottleClickDirective } from '../../shared/directives/throttle-click.directive';
+import { twitchAvatarUrl } from '../../shared/utils/twitch-avatar.util';
 
 @Component({
   selector: 'app-authenticated-layout',
@@ -102,7 +103,8 @@ export class AuthenticatedLayoutComponent {
 
     return ['/', ownerStreamer, 'dashboard'];
   });
-  readonly userAvatar = computed(() => this.session()?.twitchUser.profile_image_url ?? '');
+  // Drawn at 44 px: a 150×150 picture instead of Twitch's 300×300 original.
+  readonly userAvatar = computed(() => twitchAvatarUrl(this.session()?.twitchUser.profile_image_url ?? '', 44));
   readonly planTier = computed(() => this.sessionAuth.getPlanTierForStreamer(this.streamer()));
   readonly planBadgeClass = computed(
     () => `auth-navbar__plan-badge auth-navbar__plan-badge--${this.planTier()}`

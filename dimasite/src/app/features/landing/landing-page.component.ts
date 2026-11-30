@@ -23,6 +23,7 @@ import {
 
 import { BrandLogoComponent } from '../../shared/brand-logo/brand-logo.component';
 import { CountUpDirective } from '../../shared/directives/count-up.directive';
+import { twitchAvatarUrl } from '../../shared/utils/twitch-avatar.util';
 import { AnalyticsService } from '../../services/analytics.service';
 import { CheckoutIntentService } from '../../services/checkout-intent.service';
 import { LanguageService } from '../../services/language.service';
@@ -132,8 +133,16 @@ export class LandingPageComponent implements OnInit {
   readonly activePricingTier = signal<PlanKey>('premium');
   readonly showAllPricingRows = signal(false);
 
-  readonly featuredChannel = computed(() => this.liveChannels()[0] ?? null);
-  readonly otherChannels = computed(() => this.liveChannels().slice(1, 5));
+  // Avatars show at 72 px and 32 px; ask Twitch for a matching size, not the 300×300 original.
+  readonly featuredChannel = computed(() => {
+    const channel = this.liveChannels()[0];
+    return channel ? { ...channel, profileImageUrl: twitchAvatarUrl(channel.profileImageUrl, 72) } : null;
+  });
+  readonly otherChannels = computed(() =>
+    this.liveChannels()
+      .slice(1, 5)
+      .map((channel) => ({ ...channel, profileImageUrl: twitchAvatarUrl(channel.profileImageUrl, 32) }))
+  );
 
   readonly featureGuides = computed(() => {
     const prefix = this.languageService.currentLanguage() === 'es' ? '/es' : '';

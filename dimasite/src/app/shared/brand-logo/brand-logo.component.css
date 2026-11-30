@@ -43,26 +43,30 @@
   display: none;
 }
 
+/* The copy follows html.dark, which index.html sets before first paint, rather than
+   the ThemeService signal: the prerendered landing is rendered in the default dark
+   theme, so a light visitor would otherwise see (and download) the dark copy until
+   hydration. Hidden copies are lazy images and never download. */
 @media (min-width: 400px) {
-  .lf-brand-logo:not(.lf-brand-logo--compact):not(.lf-brand-logo--dark) .lf-brand-logo__word.lf-brand-logo__on-light {
+  :host-context(html:not(.dark)) .lf-brand-logo:not(.lf-brand-logo--compact) .lf-brand-logo__word.lf-brand-logo__on-light {
     display: block;
   }
 }
 
-.lf-brand-logo--dark .lf-brand-logo__on-light {
+:host-context(html.dark) .lf-brand-logo__on-light {
   display: none;
 }
 
-.lf-brand-logo--dark .lf-brand-logo__mark.lf-brand-logo__on-dark {
+:host-context(html.dark) .lf-brand-logo__mark.lf-brand-logo__on-dark {
   display: block;
 }
 
 @media (min-width: 400px) {
-  .lf-brand-logo--dark:not(.lf-brand-logo--compact) .lf-brand-logo__word.lf-brand-logo__on-light {
+  :host-context(html.dark) .lf-brand-logo:not(.lf-brand-logo--compact) .lf-brand-logo__word.lf-brand-logo__on-light {
     display: none;
   }
 
-  .lf-brand-logo--dark:not(.lf-brand-logo--compact) .lf-brand-logo__word.lf-brand-logo__on-dark {
+  :host-context(html.dark) .lf-brand-logo:not(.lf-brand-logo--compact) .lf-brand-logo__word.lf-brand-logo__on-dark {
     display: block;
   }
 }

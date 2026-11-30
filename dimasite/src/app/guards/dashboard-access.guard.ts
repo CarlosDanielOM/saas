@@ -1,14 +1,18 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { catchError, map, of, switchMap, tap } from 'rxjs';
 
-import { DashboardApiService } from '../services/dashboard-api.service';
+import type { DashboardAccessResponse } from '../models/dashboard.model';
+import { LinksService } from '../services/links.service';
 import { SessionAuthService } from '../services/session-auth.service';
 import { errorPageForRequest } from './error-route';
 
+// Calls the access endpoint directly instead of through DashboardApiService: the guard
+// runs before any dashboard page loads, and that service brings socket.io with it.
 export const dashboardAccessGuard: CanActivateFn = (route, state) => {
-  const dashboardApi = inject(DashboardApiService);
+  const http = inject(HttpClient);
+  const links = inject(LinksService);
   const router = inject(Router);
   const sessionAuth = inject(SessionAuthService);
   const streamer = route.paramMap.get('streamer');
@@ -27,7 +31,7 @@ export const dashboardAccessGuard: CanActivateFn = (route, state) => {
         return of(null);
       }
 
-      return dashboardApi.getAccess(channelID).pipe(
+      return http.get<DashboardAccessResponse>(`${links.getApiUrl()}/dashboard/${channelID}/access`).pipe(
         tap((response) => {
           if (!response.error && response.data?.allowed) {
             sessionAuth.setPlanTierForStreamer(streamer, channelID, response.data.planTier);

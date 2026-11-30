@@ -2,13 +2,16 @@ import { Routes } from '@angular/router';
 
 import { authenticatedGuard } from './guards/authenticated.guard';
 import { dashboardAccessGuard } from './guards/dashboard-access.guard';
-import { PublicCommandsPageComponent } from './features/commands/public-commands-page.component';
-import { ErrorPageComponent } from './features/errors/error-page.component';
 import { channelOwnerGuard, permissionGuard } from './guards/permission.guard';
 import { streamerRouteShapeGuard, validStreamerGuard } from './guards/streamer-route.guard';
 import { overlayDraftGuard } from './features/overlays/overlay-draft.guard';
 import { triggerLookLeaveGuard } from './features/triggers/trigger-look-leave.guard';
 import { petPlanGuard } from './features/pet/pet-plan.guard';
+
+// Error pages load on demand like every other page; keeping them out of the startup
+// bundle also keeps the icon library out of it.
+const loadErrorPage = () =>
+  import('./features/errors/error-page.component').then((m) => m.ErrorPageComponent);
 
 export const routes: Routes = [
   { path: 'download', loadComponent: () => import('./features/dima-app-downloads/dima-app-downloads.component').then(m => m.DimaAppDownloadsComponent), title: 'pageTitles.dimaApp' },
@@ -203,7 +206,8 @@ export const routes: Routes = [
   },
   {
     path: 'commands/:streamer',
-    component: PublicCommandsPageComponent,
+    loadComponent: () =>
+      import('./features/commands/public-commands-page.component').then((m) => m.PublicCommandsPageComponent),
     title: 'pageTitles.commands'
   },
   {
@@ -214,7 +218,7 @@ export const routes: Routes = [
   },
   ...(['401', '403', '404', '500', '503'] as const).map((code) => ({
     path: code,
-    component: ErrorPageComponent,
+    loadComponent: loadErrorPage,
     data: { code },
     title: `${code} | DomDimaBot`
   })),
@@ -878,7 +882,7 @@ export const routes: Routes = [
       },
       {
         path: '403',
-        component: ErrorPageComponent,
+        loadComponent: loadErrorPage,
         data: {
           code: '403',
           embeddedLayout: true

@@ -23,8 +23,8 @@ for (const lang of ['en', 'es']) {
 }
 
 // 3. The page code must be served and contain the new search UI (lf-search)
-//    wired to the search i18n key. The page is eagerly imported by app.routes,
-//    so it ships in the main chunk; fall back to lazy chunks for safety.
+//    wired to the search i18n key. The page is a lazy route (since 2026-11-30),
+//    so look in main and in the chunks main references.
 const mainMatch = html.match(/src="([^"]*main-[^"]+\.js)"/);
 assert.ok(mainMatch, 'main chunk must be referenced by the shell');
 const mainJs = await (await fetch(`${base}/${mainMatch[1].replace(/^\//, '')}`)).text();

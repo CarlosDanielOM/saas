@@ -668,6 +668,7 @@ export class LoginPageComponent implements OnInit {
       target_plan: pendingPlan,
       billing_scenario: context.data.scenario,
     });
+    await this.analytics.beforeLeaving();
     window.location.assign(checkout.data.checkoutUrl);
     return true;
   }

@@ -4,6 +4,7 @@ import { Injectable, PLATFORM_ID, computed, inject, signal } from '@angular/core
 import { catchError, forkJoin, map, Observable, of, switchMap, tap, throwError } from 'rxjs';
 
 import { environment } from '../../environments/environment';
+import { AnalyticsFlushService } from './analytics-flush.service';
 import { CheckoutIntentService } from './checkout-intent.service';
 import { LinksService } from './links.service';
 import { LanguageService, type SupportedLanguage } from './language.service';
@@ -102,6 +103,8 @@ export class SessionAuthService {
   private readonly checkoutIntent = inject(CheckoutIntentService);
   private readonly linksService = inject(LinksService);
   private readonly languageService = inject(LanguageService);
+  private readonly analyticsFlush = inject(AnalyticsFlushService);
+  private leaving = false;
   private readonly platformId = inject(PLATFORM_ID);
   private readonly isBrowser = isPlatformBrowser(this.platformId);
   private readonly storageKey = 'dimasite.session.v1';
@@ -191,9 +194,12 @@ export class SessionAuthService {
       return;
     }
 
+    if (this.leaving) {
+      return;
+    }
     const state = this.createOAuthState();
     localStorage.setItem(this.oauthStateKey, state);
-    window.location.href = this.linksService.getTwitchAuthUrl(state);
+    this.leaveFor(this.linksService.getTwitchAuthUrl(state));
   }
 
   /**
@@ -204,9 +210,25 @@ export class SessionAuthService {
       this.runMockLoginFlow(state);
       return;
     }
+    if (this.leaving) {
+      return;
+    }
 
     localStorage.setItem(this.oauthStateKey, state);
-    window.location.href = this.linksService.getTwitchAuthUrl(state);
+    this.leaveFor(this.linksService.getTwitchAuthUrl(state));
+  }
+
+  /**
+   * Lets analytics send sign-in events still queued from a cold page load (up to
+   * 0.8 s), then leaves. Clicks during that wait are ignored: a second click would
+   * store a new OAuth state while the first redirect still carries the old one.
+   */
+  private leaveFor(url: string): void {
+    this.leaving = true;
+    void this.analyticsFlush.beforeLeaving().then(() => {
+      this.leaving = false;
+      window.location.href = url;
+    });
   }
 
   mockLogin(token = environment.MOCK_LOGIN_TOKEN): Observable<MockLoginData> {

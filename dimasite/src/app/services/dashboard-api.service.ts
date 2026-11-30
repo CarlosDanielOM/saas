@@ -4,7 +4,6 @@ import { Injectable, inject, signal, OnDestroy } from '@angular/core';
 import { catchError, interval, of, startWith, Subject, switchMap, takeUntil, tap } from 'rxjs';
 
 import {
-  DashboardAccessResponse,
   DashboardBootstrapResponse,
   DashboardLiveStatusResponse,
   LiveSessionMetrics,
@@ -166,12 +165,6 @@ export class DashboardApiService implements OnDestroy {
   getLiveStatus(channelID: string) {
     return this.http.get<DashboardLiveStatusResponse>(
       `${this.linksService.getApiUrl()}/dashboard/${channelID}/live-status`
-    );
-  }
-
-  getAccess(channelID: string) {
-    return this.http.get<DashboardAccessResponse>(
-      `${this.linksService.getApiUrl()}/dashboard/${channelID}/access`
     );
   }
 

@@ -237,6 +237,7 @@ export class UpgradeService {
       });
 
       this.modalService.close();
+      await this.analytics.beforeLeaving();
       window.location.assign(checkout.data.checkoutUrl);
       resolve({ kind: 'redirected', tier });
     } catch (err) {
