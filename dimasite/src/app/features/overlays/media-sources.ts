@@ -245,6 +245,49 @@ export function alreadyStarted(element: { readyState?: number; paused?: boolean;
 }
 
 /**
+ * Whether a timed layer video's controller holds it paused at `clock` (seconds into the alert; null = no clock: the
+ * still editing canvas or a resting example, paused on frame 0): before its start time (`delay`), while the timeline
+ * is paused (or its tab hidden), and from its stop time on. It is not asking the video to play then, so `playing`
+ * cannot come; between its start and stop times it is.
+ */
+export function timedVideoHeld(clock: { time: number; playing: boolean } | null, delay: number, stop: number): boolean {
+  return !clock || !clock.playing || clock.time < delay || clock.time >= stop;
+}
+
+/**
+ * Whether a first frame (`loadeddata`, or readyState on arming) counts as a look layer's start: while the scene
+ * renderer holds the layer on frame 0 (its alert waits to be revealed), or while the layer's own timed-video controller
+ * holds it paused (timedVideoHeld). Once the controller is playing it, only `playing` counts.
+ */
+export function firstFrameHeld(state: { rendererHolds: boolean; timed: boolean; controllerHolds: boolean }): boolean {
+  return state.rendererHolds || state.timed && state.controllerHolds;
+}
+
+/**
+ * A timed layer video's refused sound (autoplay with sound needs a gesture outside OBS), owned by the element that was
+ * refused: a replacement copy starts with sound allowed again, and the prompt and gesture listeners end with it.
+ */
+export class SoundRefusal<E> {
+  private element: E | null = null;
+  /** Sound was refused for `element`; true when this is a new refusal (show the prompt, listen for a gesture). */
+  refuse(element: E): boolean {
+    if (this.element === element) return false;
+    this.element = element;
+    return true;
+  }
+  /** Whether `element` must stay muted (its own sound was refused). */
+  mutes(element: E): boolean { return this.element !== null && this.element === element; }
+  /** The shown element is `current`: a refusal of another (replaced) element ends; true when one ended. */
+  follow(current: E): boolean { return this.element !== null && this.element !== current && this.clear(); }
+  /** A gesture allowed sound, or the refused copy was replaced; true when there was a refusal to end. */
+  clear(): boolean {
+    const had = this.element !== null;
+    this.element = null;
+    return had;
+  }
+}
+
+/**
  * Whether a media event means the copy started: `playing` (video and audio) or `load` (pictures). `loadeddata`
  * counts only for an alert layer that the scene renderer holds paused on its first frame (`heldOnFirstFrame`).
  * Loading progress (`progress`, `loadstart`, `loadedmetadata`, `canplay`, …) never counts and never extends a deadline.

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { MIN_CANDIDATE_MS, ORIGINAL_RESERVE_MS, STALL_MS, START_BUDGET_MS, StallWatch, alreadyStarted, currentCandidate, markBlocked, stopMedia, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, startAttempt, startDeadline, startsPlayback, stepDown, withStartTime, type MediaSources, type PlaybackAttempt, type StallClock } from './media-sources';
+import { MIN_CANDIDATE_MS, ORIGINAL_RESERVE_MS, STALL_MS, START_BUDGET_MS, SoundRefusal, StallWatch, alreadyStarted, firstFrameHeld, timedVideoHeld, currentCandidate, markBlocked, stopMedia, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, startAttempt, startDeadline, startsPlayback, stepDown, withStartTime, type MediaSources, type PlaybackAttempt, type StallClock } from './media-sources';
 
 const API = 'https://api.example.test';
 const ID = '0123456789abcdef01234567';
@@ -368,6 +368,75 @@ describe('when a look layer counts as started', () => {
     expect(alreadyStarted({ complete: true, naturalWidth: 10 }, false)).toBe(true);
     expect(alreadyStarted({ complete: true, naturalWidth: 0 }, true)).toBe(false);
     expect(alreadyStarted(null, true)).toBe(false);
+  });
+});
+
+describe('a timed layer video (its own start time) counts as started', () => {
+  const FILE = { url: PLAIN };
+  /** Whether a first frame counts at `t` s into an alert, for a timed video starting at `delay` s and stopping at 10 s. */
+  const held = (t: number, delay: number) => firstFrameHeld({ rendererHolds: false, timed: true, controllerHolds: timedVideoHeld({ time: t, playing: true }, delay, 10) });
+  it('is held only while its controller keeps it paused', () => {
+    expect(timedVideoHeld(null, 5, 10)).toBe(true); // a resting example or the still canvas: frame 0
+    expect(timedVideoHeld({ time: 2, playing: true }, 5, 10)).toBe(true); // waits for its start time
+    expect(timedVideoHeld({ time: 6, playing: true }, 5, 10)).toBe(false); // being played
+    expect(timedVideoHeld({ time: 6, playing: false }, 5, 10)).toBe(true); // a paused timeline
+    expect(timedVideoHeld({ time: 10, playing: true }, 5, 10)).toBe(true); // past its stop time
+  });
+  it('counts a first frame only while it is really held, not for every timed layer', () => {
+    expect(firstFrameHeld({ rendererHolds: true, timed: true, controllerHolds: false })).toBe(true); // the alert waits to be revealed
+    expect(firstFrameHeld({ rendererHolds: false, timed: true, controllerHolds: true })).toBe(true);
+    expect(firstFrameHeld({ rendererHolds: false, timed: true, controllerHolds: false })).toBe(false); // the round-5 gap
+    expect(firstFrameHeld({ rendererHolds: false, timed: false, controllerHolds: true })).toBe(false); // untimed: no controller
+  });
+  it('is not stepped down before a 5 s start time once its first frame is in', () => {
+    const { clock, advance } = fakeClock();
+    let expired = 0;
+    const watch = new StallWatch(() => expired++, clock);
+    watch.begin(FILE); watch.watch(FILE, 0, 2, copy('hevc')); // deadline 3500
+    advance(1000);
+    expect(watch.event('loadeddata', held(1, 5))).toBe(true); // held on frame 0 until 5 s: started
+    advance(30_000);
+    expect(expired).toBe(0);
+  });
+  it('waits for playing once its start time has passed and it is being played', () => {
+    const { clock, advance } = fakeClock();
+    let expired = 0;
+    const watch = new StallWatch(() => expired++, clock);
+    watch.begin(FILE); watch.watch(FILE, 0, 2, copy('hevc'));
+    advance(3000);
+    expect(watch.event('loadeddata', held(3, 2))).toBe(false); // started at 2 s, so the controller is playing it
+    advance(499); expect(expired).toBe(0);
+    advance(1); expect(expired).toBe(1); // never played: the next copy
+    // The same late first frame followed by playing: started.
+    const second = new StallWatch(() => expired++, clock);
+    second.begin(FILE); second.watch(FILE, 0, 2, copy('hevc'));
+    advance(3000);
+    expect(second.event('loadeddata', held(3, 2))).toBe(false);
+    advance(200); expect(second.event('playing', held(3.2, 2))).toBe(true);
+    advance(30_000); expect(expired).toBe(1);
+  });
+});
+
+describe('a refused sound belongs to its copy', () => {
+  const first = { src: 'hevc' }, second = { src: 'h264' };
+  it('prompts once per copy and mutes only that copy', () => {
+    const refusal = new SoundRefusal<object>();
+    expect(refusal.refuse(first)).toBe(true); // prompt + gesture listeners
+    expect(refusal.refuse(first)).toBe(false); // the same copy again: no second prompt
+    expect(refusal.mutes(first)).toBe(true);
+    expect(refusal.mutes(second)).toBe(false); // a replacement tries sound again
+  });
+  it('ends with its copy (a step-down) or a gesture', () => {
+    const refusal = new SoundRefusal<object>();
+    refusal.refuse(first);
+    expect(refusal.follow(first)).toBe(false); // still shown: still refused
+    expect(refusal.follow(second)).toBe(true); // replaced: the prompt and listeners go
+    expect(refusal.mutes(first)).toBe(false);
+    expect(refusal.follow(second)).toBe(false);
+    expect(refusal.refuse(second)).toBe(true); // the replacement is refused on its own: its own prompt
+    expect(refusal.clear()).toBe(true); // "Enable sound" or any click
+    expect(refusal.mutes(second)).toBe(false);
+    expect(refusal.clear()).toBe(false);
   });
 });
 
