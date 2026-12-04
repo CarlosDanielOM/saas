@@ -52,9 +52,16 @@
       media.volume = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume / 100)) : 1;
       media.addEventListener('ended', done, { once: true });
     }
+    // How the showing went (media-sources.js onEnd), once when it ends: the copy that played, its start time, stalls
+    // and dropped frames; never a URL.
+    const onEnd = (summary) => {
+      const report = window.DimaMediaSources && window.DimaMediaSources.copyReport ? window.DimaMediaSources.copyReport(summary, { triggerID }) : null;
+      if (report && socket.connected) socket.emit('media-played', report);
+    };
     // Acknowledged only after a normal end or the last candidate's failure; an image's 5 s start when one loads.
     playback = playMedia(media, url, mediaType, {
       onFailed: done,
+      onEnd,
       onStarted: type === 'image' ? () => setTimeout(done, 5000) : undefined,
     });
     document.getElementById('dimafx-player').appendChild(media);

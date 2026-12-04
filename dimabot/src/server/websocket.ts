@@ -12,6 +12,7 @@ import { clipQueueHandler } from "../handlers/clip_queue.handler.js";
 import { ttsQueueHandler } from "../handlers/tts_queue.handler.js";
 import { applyOutputState, newOutputInfo } from "../handlers/tts_outputs.js";
 import { registerDimafxOverlay } from './services/dimafx-overlay.service.js';
+import { MEDIA_PLAYED_EVENT, createCopyReporter } from '../media_optimize/copy_reports.js';
 import { registerVoicePreview } from './services/tts/voice_preview.service.js';
 import { getCachedLiveStatus, getSiteAnalytics } from "../utils/siteanalytics.js";
 import { getLiveSessionMetrics } from "../utils/stream_analytics.js";
@@ -264,6 +265,9 @@ export const websocket = async (app: any): Promise<HttpServer | null> => {
             socket.on('ping', async () => {
                 await cacheClient!.set(`twitch:${channelID}:triggers:last_activity`, Date.now());
             });
+            // How the page played each trigger file: copy, start time, stalls, frames (media_optimize/copy_reports.ts).
+            // The channel is the namespace's, never the payload's.
+            socket.on(MEDIA_PLAYED_EVENT, createCopyReporter({ page: 'trigger', channelID, socketKey: socket.id }));
 
             socket.on('disconnect', () => {
                 console.log(`${account.name} (${channelID}) disconnected from triggers`);

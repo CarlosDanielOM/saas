@@ -1,5 +1,5 @@
 import { FeedItem, FeedKind, FeedOutcome } from '../../services/feed-api.service';
-import { formatCredits, formatDuration, formatNumber, formatUSD } from '../format';
+import { formatCredits, formatDuration, formatNumber, formatShare, formatUSD } from '../format';
 
 /**
  * How one feed row reads to the operator: a plain sentence, a secondary line, an icon and a tone.
@@ -374,12 +374,50 @@ export function feedLine(item: FeedItem): FeedLine {
       return { ...base, tone: 'gold', title: amount <= 0 ? `Credits added (${type})` : `Credits removed (${type})` };
     }
     case 'system': {
+      if (item.name === 'media_copy') return { ...base, ...copyLine(item) };
       if (item.name === 'eventsub.revoked') {
         return { ...base, icon: 'twitch', title: `Twitch stopped sending “${twitchEventLabel(text(data['type']) ?? '')}”${because(item)}` };
       }
       return { ...base, title: `${item.name.replace(/[._]/g, ' ')}${item.outcome === 'ok' ? '' : because(item)}` };
     }
   }
+}
+
+/** A trigger file's copy (dimabot/MEDIA_OPTIMIZE.md → What gets made) and the OBS page that played it. */
+const COPY_LABEL: Record<string, string> = { vp9: 'WebM', hevc: 'HEVC', h264: 'H.264', webp: 'WebP', original: 'original' };
+const COPY_PAGE: Record<string, string> = { trigger: 'Trigger page', dimafx: 'DimaFX', studio: 'Overlay Studio' };
+/** Same thresholds as the API's isLaggy (dimabot/src/media_optimize/copy_reports.ts). */
+const LAG_START_MS = 3000, LAG_DROPPED_SHARE = 0.05;
+const seconds = (ms: number): string => (ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : formatDuration(ms));
+
+/**
+ * One showing of a trigger file on an OBS page (dimabot/MEDIA_OPTIMIZE.md → Copy reports): "Moon_meme · WebM copy",
+ * then "started in 0.4 s · 2 stalls (1.3 s) · 3% frames dropped · Overlay Studio" (zero parts left out). A slow start,
+ * a stall or more than 5 % dropped frames marks the row as a warning: long starts and stalls point at the download,
+ * dropped frames and "hardware decode: no" at the streaming PC.
+ */
+function copyLine(item: FeedItem): Pick<FeedLine, 'icon' | 'tone' | 'title' | 'detail'> {
+  const data = item.data || {};
+  const file = text(data['file']) ?? 'A trigger file';
+  const kind = text(data['kind']);
+  const copy = kind === 'original' ? 'original' : kind ? `${COPY_LABEL[kind] ?? kind} copy` : null;
+  const page = COPY_PAGE[text(data['page']) ?? ''] ?? text(data['page']);
+  const startMs = num(data['startMs']), stalls = num(data['stalls']) ?? 0, stallMs = num(data['stallMs']) ?? 0;
+  const dropped = num(data['dropped']), frames = num(data['frames']), stepDowns = num(data['stepDowns']) ?? 0;
+  const icon = kind === 'webp' ? 'image' : 'play';
+  const gaveUp = stepDowns ? `${stepDowns} ${stepDowns === 1 ? 'copy' : 'copies'} failed first` : null;
+  const facts = join(
+    startMs !== null && startMs >= 50 ? `started in ${seconds(startMs)}` : null,
+    stalls ? `${stalls} ${stalls === 1 ? 'stall' : 'stalls'}${stallMs ? ` (${seconds(stallMs)})` : ''}` : null,
+    dropped && frames ? `${formatShare(dropped, frames)} frames dropped` : null,
+    data['hw'] === false ? 'hardware decode: no' : null,
+    gaveUp,
+  );
+  if (item.outcome === 'failed' && item.reason === 'no_start') return { icon, tone: 'danger', title: `${file} didn't play`, detail: join(gaveUp, page) };
+  if (item.outcome === 'failed') return { icon, tone: 'danger', title: join(file, copy, 'failed while playing')!, detail: join(facts, page) };
+  if (item.outcome === 'skipped') return { icon, tone: 'muted', title: `${file} stopped before it started`, detail: join(gaveUp, page) };
+  const laggy = stalls > 0 || (startMs ?? 0) > LAG_START_MS || !!frames && (dropped ?? 0) / frames > LAG_DROPPED_SHARE;
+  return { icon, tone: laggy ? 'warn' : 'ok', title: join(file, copy ?? 'copy unknown')!, detail: join(facts, page) };
 }
 
 /** Why an AI app's tool call was refused or failed, by the code the API returned. */
@@ -415,6 +453,8 @@ const DATA_LABEL: Record<string, string> = {
   heard: 'Someone heard it', pages: 'Speech pages it went to', movedBecause: 'Moved because the first page', everyPage: 'Played on every open page',
   endReason: 'Ended as',
   app: 'App', appId: 'App id', toolKind: 'Tool type', role: 'Acting as', changeId: 'Change', late: 'Late write',
+  kind: 'Copy', file: 'File', triggerID: 'Trigger', eventId: 'Event', stepDowns: 'Copies given up', startMs: 'Started in', stalls: 'Stalls',
+  stallMs: 'Stalled for', dropped: 'Dropped frames', frames: 'Frames shown', hw: 'Hardware decode',
 };
 
 /** Internal values the operator should read in plain words. */
@@ -430,7 +470,10 @@ const VALUE: Record<string, Record<string, string>> = {
   toolKind: { knowledge: 'Docs (free)', read: 'Read', write: 'Change' },
   role: { owner: 'Owner', admin: 'Admin' },
   late: { pending: 'Still finishing', applied: 'Landed later', failed: 'Never landed' },
+  kind: COPY_LABEL,
+  page: COPY_PAGE,
 };
+const ZERO_HIDDEN = new Set(['stepDowns', 'stalls', 'stallMs', 'dropped']);
 /** Keys the row's sentence already covers, or that only mean something to the code. */
 const HIDDEN = new Set(['message', 'verdict', 'ruleType', 'live', 'topCategory', 'category', 'event']);
 
@@ -440,13 +483,15 @@ export function feedFacts(item: FeedItem): Array<{ label: string; value: string;
   const data = item.data || {};
   for (const [key, value] of Object.entries(data)) {
     if (value === null || value === '' || HIDDEN.has(key)) continue;
+    // A media copy row's zero counts say nothing (no stall, nothing dropped, no copy given up).
+    if (value === 0 && ZERO_HIDDEN.has(key)) continue;
     // A finished review is the normal case; only an unusual status is worth a line.
     if (key === 'status' && (value === 'completed' || value === 'matched')) continue;
     if (key === 'actionSucceeded') continue;
     let shown: string;
     if (key === 'action') shown = `${VALUE['action'][String(value)] ?? value}${data['actionSucceeded'] === false ? ' (Twitch refused)' : ''}`;
     else if (key === 'topScore' && typeof value === 'number') shown = `${text(data['topCategory'])?.replace(/_/g, ' ') ?? 'Highest'} ${Math.round(value * 100)}%`;
-    else if (key === 'latencyMs' && typeof value === 'number') shown = formatDuration(value);
+    else if ((key === 'latencyMs' || key === 'startMs' || key === 'stallMs') && typeof value === 'number') shown = formatDuration(value);
     else if ((key === 'movedBecause' || key === 'endReason') && typeof value === 'string') shown = pageReason(value);
     else if (typeof value === 'boolean') shown = value ? 'Yes' : 'No';
     else if (typeof value === 'number') shown = formatNumber(value);
@@ -455,7 +500,7 @@ export function feedFacts(item: FeedItem): Array<{ label: string; value: string;
     const label = key === 'error' && item.kind === 'command' && item.reason === 'usage' ? 'Bot replied' : DATA_LABEL[key] ?? key;
     facts.push({ label, value: shown, mono: /Id$|^eventKey$/.test(key) });
   }
-  if (item.durationMs !== null) facts.push({ label: 'Took', value: formatDuration(item.durationMs), mono: false });
+  if (item.durationMs !== null) facts.push({ label: item.kind === 'system' && item.name === 'media_copy' ? 'Played for' : 'Took', value: formatDuration(item.durationMs), mono: false });
   if (item.credits !== null) facts.push({ label: 'Credits', value: item.credits === 0 ? 'None (free)' : `${item.credits < 0 ? '+' : ''}${formatCredits(Math.abs(item.credits))}`, mono: false });
   if (item.providerUSD !== null && item.providerUSD > 0) facts.push({ label: 'Provider cost', value: formatUSD(item.providerUSD), mono: false });
   return facts;

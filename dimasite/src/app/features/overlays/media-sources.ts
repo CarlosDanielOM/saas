@@ -12,6 +12,8 @@ export interface MediaSources { alpha: boolean; sources: MediaSource[] }
 /** Codecs this computer decodes in hardware (a preference only: the step-down protects playback). */
 export interface HardwareCodecs { vp9: boolean; hevc: boolean }
 export type PlayableKind = 'video' | 'image' | 'audio';
+/** One URL to try and the copy it is (null: the plain link, which redirects to a copy the page can't name). */
+export interface PlaybackSource { url: string; kind: MediaSourceKind | null }
 
 const NO_HARDWARE: HardwareCodecs = { vp9: false, hevc: false };
 const KINDS: ReadonlySet<string> = new Set(['vp9', 'hevc', 'h264', 'webp', 'original']);
@@ -32,6 +34,11 @@ export function mediaSourcesUrl(url: string, apiBase: string): string | null {
   const link = parse(url), api = parse(apiBase);
   if (!link || !api || link.username || link.password || link.origin !== api.origin || !MEDIA_PATH.test(link.pathname)) return null;
   return `${link.origin}${link.pathname}/sources${link.search}`;
+}
+
+/** The asset id (24 hex, lower case) of a plain trigger media link (see mediaSourcesUrl), else null. Never a URL. */
+export function mediaAssetId(url: string, apiBase: string): string | null {
+  return mediaSourcesUrl(url, apiBase) === null ? null : parse(url)!.pathname.split('/')[2].toLowerCase();
 }
 
 /** The URL with its media fragment set to start at `seconds` (resuming a copy that already played, never from zero). */
@@ -68,16 +75,21 @@ export function readMediaSources(body: unknown): MediaSources | null {
  * list that lacks the original (it redirects to the H.264/WebP copy or the original).
  */
 export function playbackCandidates(data: MediaSources | null, plainUrl: string, codecs: HardwareCodecs): string[] {
+  return playbackSources(data, plainUrl, codecs).map(source => source.url);
+}
+
+/** playbackCandidates with the copy each URL is (`kind` null for the plain link). */
+export function playbackSources(data: MediaSources | null, plainUrl: string, codecs: HardwareCodecs): PlaybackSource[] {
   const fragment = mediaFragment(plainUrl);
-  const urls: string[] = [];
+  const out: PlaybackSource[] = [];
   for (const source of data?.sources ?? []) {
     if (source.kind === 'vp9' && !codecs.vp9 && !data!.alpha) continue;
     if (source.kind === 'hevc' && !codecs.hevc) continue;
     const url = fragment && !source.url.includes('#') ? source.url + fragment : source.url;
-    if (!urls.includes(url)) urls.push(url);
+    if (!out.some(item => item.url === url)) out.push({ url, kind: source.kind });
   }
-  if (!data?.sources.some(source => source.kind === 'original') && !urls.includes(plainUrl)) urls.push(plainUrl);
-  return urls;
+  if (!data?.sources.some(source => source.kind === 'original') && !out.some(item => item.url === plainUrl)) out.push({ url: plainUrl, kind: null });
+  return out;
 }
 
 let capabilities: Promise<HardwareCodecs> | null = null;
@@ -116,10 +128,15 @@ export async function fetchMediaSources(url: string, signal: AbortSignal): Promi
 
 /** Every URL a player should try for `url`, best first. Audio and links that aren't trigger media play as they are. */
 export async function resolvePlaybackCandidates(url: string, kind: PlayableKind, apiBase: string, signal: AbortSignal): Promise<string[]> {
+  return (await resolvePlaybackSources(url, kind, apiBase, signal)).map(source => source.url);
+}
+
+/** resolvePlaybackCandidates with the copy each URL is: no lookup or no answer = the plain link, kind unknown (null). */
+export async function resolvePlaybackSources(url: string, kind: PlayableKind, apiBase: string, signal: AbortSignal): Promise<PlaybackSource[]> {
   const sources = kind === 'audio' ? null : mediaSourcesUrl(url, apiBase);
-  if (!sources) return [url];
+  if (!sources) return [{ url, kind: null }];
   const [codecs, data] = await Promise.all([kind === 'video' ? hardwareCodecs() : NO_HARDWARE, fetchMediaSources(sources, signal)]);
-  return playbackCandidates(data, url, codecs);
+  return playbackSources(data, url, codecs);
 }
 
 /**
@@ -137,6 +154,8 @@ export interface PlaybackAttempt {
   readonly budget: boolean;
   /** Autoplay refused for the current candidate (tap-to-play shown); every other candidate starts unblocked. */
   readonly blocked: boolean;
+  /** The copy each candidate is, by index (null = unknown); absent when the attempt was resolved from plain URLs. */
+  readonly kinds?: readonly (MediaSourceKind | null)[];
 }
 
 /** A new attempt: links that can't have copies play at once, without waiting for anything. */
@@ -149,9 +168,142 @@ export function startAttempt(url: string, kind: PlayableKind, apiBase: string): 
  * The attempt with its looked-up URLs (an empty list falls back to the plain link), `elapsedMs` into the start budget:
  * copies whose start window would be too short are skipped without loading.
  */
-export function resolvedAttempt(attempt: PlaybackAttempt, candidates: readonly string[], elapsedMs?: number): PlaybackAttempt {
-  const list = candidates.length ? [...candidates] : [attempt.url];
-  return { ...attempt, resolving: false, candidates: list, index: attempt.budget ? firstPlayable(list.length, 0, elapsedMs) : 0, blocked: false };
+export function resolvedAttempt(attempt: PlaybackAttempt, candidates: readonly (string | PlaybackSource)[], elapsedMs?: number): PlaybackAttempt {
+  const sources = candidates.map(item => typeof item === 'string' ? { url: item, kind: null } : item);
+  const list = sources.length ? sources.map(source => source.url) : [attempt.url];
+  const kinds = sources.length ? sources.map(source => source.kind) : [null];
+  return { ...attempt, resolving: false, candidates: list, kinds, index: attempt.budget ? firstPlayable(list.length, 0, elapsedMs) : 0, blocked: false };
+}
+
+/** Which copy the current candidate is; null while resolving, after failing, or when unknown (the plain link). */
+export function candidateKind(attempt: PlaybackAttempt): MediaSourceKind | null {
+  return currentCandidate(attempt) === null ? null : attempt.kinds?.[attempt.index] ?? null;
+}
+
+// Copy reports (dimabot/MEDIA_OPTIMIZE.md → Copy reports): how one showing of a trigger file went, sent once when it
+// ends. Same rules as the API's player script (createMeter in dimabot/src/server/routes/public/media-sources.js).
+
+/** One showing's measurements. */
+export interface ShowingSummary {
+  /** The copy that played; null when none started or the page can't name it (the plain link). */
+  kind: MediaSourceKind | null;
+  /** Copies given up: before one started, and after one failed while playing. */
+  stepDowns: number;
+  /** The last copy failed for good. */
+  failed: boolean;
+  /** From the play request (or the reveal of a held alert) to the first start; null when it never started. */
+  startMs: number | null;
+  /** `waiting` after the start (a second one before `playing` is the same stall), and their total time. */
+  stalls: number;
+  stallMs: number;
+  /** getVideoPlaybackQuality just before teardown; null for pictures or when unsupported. */
+  dropped: number | null;
+  frames: number | null;
+  /** Hardware decode of the played copy's format (hardwareDecode); null when unknown. */
+  hw: boolean | null;
+  /** From the start to the end; null when it never started. */
+  durationMs: number | null;
+}
+export interface QualitySample { dropped: number; frames: number }
+
+/**
+ * Measures one showing: the ask (the play request or the reveal: creation, or the first `ask()` for a later request),
+ * `started` (the first start; a start before the ask counts as 0 ms), `stepDown`, `waiting`/`playing` (stalls), `hardware`, and `finish` once at the end.
+ */
+export class ShowingMeter {
+  private readonly now: () => number;
+  private askedAt: number;
+  private startedAt: number | null = null;
+  private kind: MediaSourceKind | null = null;
+  private stepDowns = 0;
+  private stalls = 0;
+  private stallMs = 0;
+  private stalledAt: number | null = null;
+  private hw: boolean | null = null;
+  private done = false;
+  constructor(now: () => number = () => performance.now()) { this.now = now; this.askedAt = now(); }
+  private asked = false;
+  /** The play request comes later than the showing (a timed video at its start time): counted from the first one. */
+  ask(): void {
+    if (this.asked || this.startedAt !== null || this.done) return;
+    this.asked = true; this.askedAt = this.now();
+  }
+  /** Whether the summary was taken (the showing ended). */
+  get finished(): boolean { return this.done; }
+  /** The first start, by the copy `kind` (null = unknown); later starts change nothing. */
+  started(kind: MediaSourceKind | null): void {
+    if (this.startedAt !== null || this.done) return;
+    this.startedAt = Math.max(this.now(), this.askedAt); this.kind = kind;
+  }
+  get hasStarted(): boolean { return this.startedAt !== null; }
+  stepDown(): void { if (!this.done) this.stepDowns++; }
+  waiting(): void {
+    if (this.startedAt === null || this.stalledAt !== null || this.done) return;
+    this.stalls++; this.stalledAt = this.now();
+  }
+  playing(): void {
+    if (this.stalledAt === null || this.done) return;
+    this.stallMs += this.now() - this.stalledAt; this.stalledAt = null;
+  }
+  hardware(value: boolean | null): void { if (!this.done) this.hw = value === true || value === false ? value : null; }
+  /** The summary, once (null afterwards); an open stall counts until now. */
+  finish(failed: boolean, quality: QualitySample | null): ShowingSummary | null {
+    if (this.done) return null;
+    this.done = true;
+    const end = this.now(), whole = (value: number) => Math.max(0, Math.round(value));
+    if (this.stalledAt !== null) { this.stallMs += end - this.stalledAt; this.stalledAt = null; }
+    const frames = quality && Number.isFinite(quality.frames) ? whole(quality.frames) : null;
+    const dropped = quality && frames !== null && Number.isFinite(quality.dropped) ? Math.min(frames, whole(quality.dropped)) : null;
+    return {
+      kind: this.kind, stepDowns: this.stepDowns, failed,
+      startMs: this.startedAt === null ? null : whole(this.startedAt - this.askedAt),
+      stalls: this.stalls, stallMs: whole(this.stallMs), dropped, frames,
+      hw: this.kind === null ? null : this.hw,
+      durationMs: this.startedAt === null ? null : whole(end - this.startedAt)
+    };
+  }
+}
+
+/** `{ dropped, frames }` of a video element (getVideoPlaybackQuality), else null: pictures, unsupported, throws. */
+export function playbackQuality(element: unknown): QualitySample | null {
+  try {
+    const video = element as { getVideoPlaybackQuality?: () => { droppedVideoFrames: number; totalVideoFrames: number } } | null;
+    if (!video || typeof video.getVideoPlaybackQuality !== 'function') return null;
+    const quality = video.getVideoPlaybackQuality();
+    return quality ? { dropped: quality.droppedVideoFrames, frames: quality.totalVideoFrames } : null;
+  } catch { return null; }
+}
+
+const DECODE_TYPES: Partial<Record<MediaSourceKind, string>> = { vp9: VP9_TYPE, hevc: HEVC_TYPE, h264: 'video/mp4; codecs="avc1.640028"' };
+const decodeChecks = new Map<MediaSourceKind, Promise<boolean | null>>();
+
+/**
+ * What the browser says about hardware decode of a copy's format: true (supported and power efficient), false
+ * (unsupported or software), null (no check for this kind: WebP, the original; or no API, a rejection, over 300 ms).
+ * Checked once per page per kind; only for reports, never for choosing a copy.
+ */
+export function hardwareDecode(kind: MediaSourceKind | null): Promise<boolean | null> {
+  const contentType = kind ? DECODE_TYPES[kind] : undefined;
+  if (!kind || !contentType) return Promise.resolve(null);
+  let check = decodeChecks.get(kind);
+  if (!check) {
+    check = new Promise<boolean | null>(resolve => {
+      const api = typeof navigator === 'undefined' ? undefined : navigator.mediaCapabilities;
+      if (!api?.decodingInfo) { resolve(null); return; }
+      const timer = setTimeout(() => resolve(null), CAPABILITY_BUDGET_MS);
+      try {
+        void api.decodingInfo({ type: 'file', video: { contentType, width: 1920, height: 1080, bitrate: 4e6, framerate: 30 } })
+          .then(info => !!(info.supported && info.powerEfficient), () => null).then(value => { clearTimeout(timer); resolve(value); });
+      } catch { clearTimeout(timer); resolve(null); }
+    });
+    decodeChecks.set(kind, check);
+  }
+  return check;
+}
+
+/** The `media-played` socket payload (the API reads it in dimabot/src/media_optimize/copy_reports.ts); never a URL. */
+export function copyReportPayload(assetId: string, summary: ShowingSummary, playId: string, eventId: string | null): Record<string, unknown> {
+  return { assetId, playId, ...summary, ...(eventId && /^[A-Za-z0-9_:.-]{1,100}$/.test(eventId) ? { eventId } : {}) };
 }
 
 /** The URL playing now, or null while looking up copies or after the last one failed. */

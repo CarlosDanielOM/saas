@@ -48,14 +48,23 @@
                 socket.emit('dimafx-ended', { triggerID });
             };
 
+            // How the showing went (media-sources.js onEnd), once when it ends: the copy that played, its start time,
+            // stalls and dropped frames; never a URL.
+            const reportCopy = (summary) => {
+                const report = socket && window.DimaMediaSources && window.DimaMediaSources.copyReport
+                    ? window.DimaMediaSources.copyReport(summary, { triggerID })
+                    : null;
+                if (report && socket.connected) socket.emit('media-played', report);
+            };
+
             const triggerType = mediaType.split('/')[0];
             if (triggerType === 'image') {
-                triggerContainer.appendChild(createImagePlayer(url, mediaType, onDone));
+                triggerContainer.appendChild(createImagePlayer(url, mediaType, onDone, reportCopy));
                 return;
             }
 
             if (triggerType === 'video') {
-                triggerContainer.appendChild(createVideoPlayer(url, mediaType, volume, onDone));
+                triggerContainer.appendChild(createVideoPlayer(url, mediaType, volume, onDone, reportCopy));
                 return;
             }
 
@@ -65,6 +74,10 @@
         }
 
         function cleanupSocket() {
+            // Showings still running report what they measured before the socket goes (best effort).
+            if (window.DimaMediaSources && window.DimaMediaSources.flushReports) {
+                window.DimaMediaSources.flushReports();
+            }
             if (heartbeatIntervalId !== null) {
                 window.clearInterval(heartbeatIntervalId);
                 heartbeatIntervalId = null;
@@ -163,7 +176,7 @@
             return { cancel() {} };
         }
 
-        function createImagePlayer(url, mediaType, onDone) {
+        function createImagePlayer(url, mediaType, onDone, onEnd) {
             const imagePlayer = document.createElement('img');
             imagePlayer.style.position = 'fixed';
             imagePlayer.style.inset = '0';
@@ -174,6 +187,7 @@
 
             // The 5 s display starts when a candidate actually loads.
             const playback = playMedia(imagePlayer, url, mediaType, {
+                onEnd,
                 onStarted: () => {
                     window.setTimeout(() => {
                         playback.cancel();
@@ -192,7 +206,7 @@
             return imagePlayer;
         }
 
-        function createVideoPlayer(url, mediaType, volume, onDone) {
+        function createVideoPlayer(url, mediaType, volume, onDone, onEnd) {
             const videoPlayer = document.createElement('video');
             videoPlayer.style.position = 'fixed';
             videoPlayer.style.top = '0px';
@@ -212,6 +226,7 @@
             });
 
             playback = playMedia(videoPlayer, url, mediaType, {
+                onEnd,
                 onFailed: () => {
                     console.log('Error playing trigger video', { url, mediaType });
                     if (playback) playback.cancel();

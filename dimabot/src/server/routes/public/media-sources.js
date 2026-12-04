@@ -45,16 +45,24 @@
     return { sourcesUrl: sources.href, fragment: fragment };
   }
 
+  /** The asset id (24 hex, lower case) of an exact API `/media/<id>` link, else null. Never a URL. */
+  function assetIdOf(rawUrl) {
+    if (parseMediaUrl(rawUrl) === null) return null;
+    return new URL(rawUrl).pathname.split('/')[2].toLowerCase();
+  }
+
   /**
-   * Distinct candidate URLs, best first: VP9/HEVC only when hardware-decoded (an alpha asset keeps VP9), the original
-   * last. A list without the original ends with the plain link; an unusable list is just the plain link.
+   * Distinct candidates `{ url, kind }`, best first: VP9/HEVC only when hardware-decoded (an alpha asset keeps VP9), the
+   * original last. A list without the original ends with the plain link (kind null: it redirects to a copy the page
+   * can't name); an unusable list is just the plain link.
    */
-  function pickCandidates(payload, caps, plainUrl, fragment) {
+  function pickSources(payload, caps, plainUrl, fragment) {
     var data = payload && typeof payload === 'object' ? payload.data : null;
     var list = data && Array.isArray(data.sources) ? data.sources : [];
     var alpha = !!(data && data.alpha === true);
     var hardware = caps || NO_HARDWARE;
     var out = [];
+    var seen = [];
     var hasOriginal = false;
     for (var i = 0; i < list.length; i += 1) {
       var source = list[i];
@@ -68,12 +76,18 @@
         if (fragment && !url.hash) url.hash = fragment;
         href = url.href;
       } catch (e) { continue; }
-      if (out.indexOf(href) >= 0) continue;
-      out.push(href);
+      if (seen.indexOf(href) >= 0) continue;
+      seen.push(href);
+      out.push({ url: href, kind: source.kind });
       if (source.kind === 'original') hasOriginal = true;
     }
-    if (!hasOriginal && out.indexOf(plainUrl) < 0) out.push(plainUrl);
+    if (!hasOriginal && seen.indexOf(plainUrl) < 0) out.push({ url: plainUrl, kind: null });
     return out;
+  }
+
+  /** The URLs of pickSources, in the same order. */
+  function pickCandidates(payload, caps, plainUrl, fragment) {
+    return pickSources(payload, caps, plainUrl, fragment).map(function (source) { return source.url; });
   }
 
   var capabilityPromise = null;
@@ -143,13 +157,24 @@
     return parseMediaUrl(url) !== null;
   }
 
-  /** Candidate URLs for one playback. Never rejects; falls back to `[url]`. */
-  function resolveCandidates(url, mediaType) {
-    if (!usesSources(url, mediaType)) return Promise.resolve([url]);
+  /**
+   * Candidates `{ url, kind }` for one playback. Never rejects; falls back to `[{ url, kind: null }]` (no lookup, or it
+   * failed: the page can't tell which copy the plain link redirects to).
+   */
+  function resolveSources(url, mediaType) {
+    var plainOnly = [{ url: url, kind: null }];
+    if (!usesSources(url, mediaType)) return Promise.resolve(plainOnly);
     var target = parseMediaUrl(url);
     return Promise.all([capabilities(), fetchSources(target.sourcesUrl)]).then(function (results) {
-      return results[1] ? pickCandidates(results[1], results[0], url, target.fragment) : [url];
-    }, function () { return [url]; });
+      return results[1] ? pickSources(results[1], results[0], url, target.fragment) : plainOnly;
+    }, function () { return plainOnly; });
+  }
+
+  /** Candidate URLs for one playback. Never rejects; falls back to `[url]`. */
+  function resolveCandidates(url, mediaType) {
+    return resolveSources(url, mediaType).then(function (list) {
+      return list.map(function (source) { return source.url; });
+    });
   }
 
   function monotonicNow() {
@@ -189,24 +214,119 @@
   }
 
   /**
+   * The measurements of one showing (MEDIA_OPTIMIZE.md → Copy reports), same rules as dimasite's ShowingMeter:
+   * `startMs` from the ask (the play request) to the first start, `stepDowns` copies given up, `stalls` = `waiting` after
+   * the start (a second `waiting` before `playing` is the same stall), `stallMs` from each `waiting` to the next
+   * `playing` (an open stall counts until the end), `durationMs` from the start to the end. `finish` returns the summary
+   * once, then null.
+   */
+  function createMeter(now) {
+    var clock = typeof now === 'function' ? now : monotonicNow;
+    var askedAt = clock();
+    var startedAt = null;
+    var kind = null;
+    var stepDowns = 0;
+    var stalls = 0;
+    var stallMs = 0;
+    var stalledAt = null;
+    var hw = null;
+    var done = false;
+    var whole = function (value) { return Math.max(0, Math.round(value)); };
+    return {
+      ask: function () { if (startedAt === null) askedAt = clock(); },
+      stepDown: function () { if (!done) stepDowns += 1; },
+      started: function (startedKind) { if (startedAt !== null || done) return; startedAt = clock(); kind = startedKind || null; },
+      waiting: function () { if (startedAt === null || stalledAt !== null || done) return; stalls += 1; stalledAt = clock(); },
+      playing: function () { if (stalledAt === null || done) return; stallMs += clock() - stalledAt; stalledAt = null; },
+      hardware: function (value) { if (!done) hw = value === true || value === false ? value : null; },
+      finish: function (failed, quality) {
+        if (done) return null;
+        done = true;
+        var end = clock();
+        if (stalledAt !== null) { stallMs += end - stalledAt; stalledAt = null; }
+        var frames = quality && Number.isFinite(quality.frames) ? whole(quality.frames) : null;
+        var dropped = quality && frames !== null && Number.isFinite(quality.dropped) ? Math.min(frames, whole(quality.dropped)) : null;
+        return {
+          kind: kind, stepDowns: stepDowns, failed: failed === true,
+          startMs: startedAt === null ? null : whole(startedAt - askedAt),
+          stalls: stalls, stallMs: whole(stallMs), dropped: dropped, frames: frames,
+          hw: kind === null ? null : hw,
+          durationMs: startedAt === null ? null : whole(end - startedAt)
+        };
+      }
+    };
+  }
+
+  /** `{ dropped, frames }` from getVideoPlaybackQuality, or null (pictures, audio, unsupported, throws). */
+  function playbackQuality(element) {
+    try {
+      if (!element || typeof element.getVideoPlaybackQuality !== 'function' || element.tagName === 'AUDIO') return null;
+      var quality = element.getVideoPlaybackQuality();
+      return quality ? { dropped: quality.droppedVideoFrames, frames: quality.totalVideoFrames } : null;
+    } catch (e) { return null; }
+  }
+
+  var DECODE_TYPES = { vp9: CODECS.vp9, hevc: CODECS.hevc, h264: 'video/mp4; codecs="avc1.640028"' };
+  var decodeChecks = {};
+
+  /**
+   * What the browser says about hardware decode of a copy's format: true (supported and power efficient), false
+   * (unsupported, or decoded in software), null (no check for this kind: WebP, the original; or the API is missing,
+   * rejects or takes over 300 ms). Checked once per page per kind; only for reports, never for choosing a copy.
+   */
+  function hardwareDecode(kind) {
+    var contentType = DECODE_TYPES[kind];
+    if (!contentType) return Promise.resolve(null);
+    if (decodeChecks[kind]) return decodeChecks[kind];
+    var media = root.navigator && root.navigator.mediaCapabilities;
+    if (!media || typeof media.decodingInfo !== 'function') { decodeChecks[kind] = Promise.resolve(null); return decodeChecks[kind]; }
+    var check;
+    try {
+      check = Promise.resolve(media.decodingInfo({
+        type: 'file', video: { contentType: contentType, width: 1920, height: 1080, bitrate: 4e6, framerate: 30 }
+      })).then(function (info) { return info ? !!(info.supported && info.powerEfficient) : null; }, function () { return null; });
+    } catch (e) { check = Promise.resolve(null); }
+    var budget = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, CAPABILITY_BUDGET_MS); });
+    decodeChecks[kind] = Promise.race([check, budget]);
+    return decodeChecks[kind];
+  }
+
+  /** Finishers of the showings still running, flushed on page unload (best effort). */
+  var activeReports = [];
+  function flushReports() {
+    var pending = activeReports.slice();
+    for (var i = 0; i < pending.length; i += 1) {
+      try { pending[i](); } catch (e) { /* one report must not stop the others */ }
+    }
+  }
+
+  /**
    * Plays `url` in `element`, one attempt state per call. A candidate counts as started on `playing` (video/audio; the
-   * element must autoplay) or `load` (images), and `onStarted(url)` then runs once. Before that, an error or (only for a
+   * element must autoplay) or `load` (images), and `onStarted(url, copy)` then runs once; `copy` is `{ assetId, kind }`,
+   * kind null when the page can't tell which copy played (no /sources answer, or the plain link that closes a list
+   * without the original), assetId null for links that aren't trigger media. Before that, an error or (only for a
    * playback that asked /sources, see usesSources) the candidate's start deadline (see START_BUDGET_MS above) moves to
    * the next candidate; `onFailed` runs once, only after the last candidate errors or misses its deadline. Every give-up
    * stops the element first (stopElement), before the next candidate loads or `onFailed` runs. A started candidate is
    * never restarted from zero: a later error is the final failure. Returns `{ cancel() }` for teardown (call it when
    * playback ends or the element is removed): it clears the timer and stops the element too.
+   * `onEnd(summary)` runs once when the showing ends (cancel, final failure, or page unload via flushReports), before
+   * `onFailed` and before the element is stopped: `{ assetId, kind, stepDowns, failed, startMs, stalls, stallMs, dropped,
+   * frames, hw, durationMs }` (createMeter); copyReport turns it into the socket payload.
    */
   function play(element, url, options) {
     var opts = options || {};
     var isImage = typeof opts.mediaType === 'string' && opts.mediaType.toLowerCase().indexOf('image') === 0;
     var startedEvent = isImage ? 'load' : 'playing';
     var budgeted = usesSources(url, opts.mediaType);
+    var assetId = budgeted ? assetIdOf(url) : null;
     var lookupStartedAt = monotonicNow();
+    var meter = createMeter();
     var candidates = null;
     var index = -1;
     var started = false;
     var settled = false;
+    var reported = false;
     var deadlineTimer = null;
 
     function clearDeadline() {
@@ -216,11 +336,26 @@
       clearDeadline();
       element.removeEventListener('error', onError);
       element.removeEventListener(startedEvent, onStarted);
+      element.removeEventListener('waiting', onWaiting);
+      element.removeEventListener('playing', onPlaying);
     }
+    /** The showing's summary, once, read before the element is stopped. */
+    function report(failed) {
+      if (reported) return;
+      reported = true;
+      var at = activeReports.indexOf(finishOnUnload);
+      if (at >= 0) activeReports.splice(at, 1);
+      var summary = meter.finish(failed, isImage ? null : playbackQuality(element));
+      if (!summary || typeof opts.onEnd !== 'function') return;
+      summary.assetId = assetId;
+      try { opts.onEnd(summary); } catch (e) { /* a report must never break playback */ }
+    }
+    function finishOnUnload() { report(false); }
     function fail() {
       if (settled) return;
       settled = true;
       cleanup();
+      report(true);
       stopElement(element, false);
       if (typeof opts.onFailed === 'function') opts.onFailed();
     }
@@ -231,16 +366,18 @@
      */
     function next() {
       clearDeadline();
+      var gaveUp = index >= 0;
       index += 1;
       var count = candidates.length;
       if (index >= count) { fail(); return; }
+      if (gaveUp) meter.stepDown();
       if (index > 0) stopElement(element, true);
       if (budgeted) {
         var elapsed = monotonicNow() - lookupStartedAt;
         while (index < count - 1 && startDeadline(index, count, elapsed) < MIN_CANDIDATE_MS) index += 1;
         deadlineTimer = setTimeout(onDeadline, startDeadline(index, count, elapsed));
       }
-      element.src = candidates[index];
+      element.src = candidates[index].url;
     }
     function onDeadline() {
       deadlineTimer = null;
@@ -256,14 +393,24 @@
       if (settled || started || !candidates) return;
       started = true;
       clearDeadline();
-      if (typeof opts.onStarted === 'function') opts.onStarted(candidates[index]);
+      var source = candidates[index];
+      meter.started(source.kind);
+      if (source.kind) hardwareDecode(source.kind).then(function (value) { meter.hardware(value); });
+      if (typeof opts.onStarted === 'function') opts.onStarted(source.url, { assetId: assetId, kind: source.kind });
     }
+    function onWaiting() { if (started) meter.waiting(); }
+    function onPlaying() { meter.playing(); }
 
     element.addEventListener('error', onError);
     element.addEventListener(startedEvent, onStarted);
-    resolveCandidates(url, opts.mediaType).then(function (list) {
+    if (!isImage) {
+      element.addEventListener('waiting', onWaiting);
+      element.addEventListener('playing', onPlaying);
+    }
+    activeReports.push(finishOnUnload);
+    resolveSources(url, opts.mediaType).then(function (list) {
       if (settled) return;
-      candidates = list && list.length ? list : [url];
+      candidates = list && list.length ? list : [{ url: url, kind: null }];
       next();
     });
     return {
@@ -271,9 +418,43 @@
         if (settled) return;
         settled = true;
         cleanup();
+        report(false);
         stopElement(element, false);
       }
     };
+  }
+
+  var REPORT_ID = /^[A-Za-z0-9_:.-]{1,80}$/;
+  var REPORT_NUMBERS = ['stepDowns', 'startMs', 'stalls', 'stallMs', 'dropped', 'frames', 'durationMs'];
+
+  /**
+   * The `media-played` socket payload for one ended showing (MEDIA_OPTIMIZE.md → Copy reports), or null when there is
+   * nothing to report (not trigger media). Never carries a URL. `summary` is play()'s onEnd argument; `ids` may name the
+   * showing: `{ triggerID }` (trigger page, DimaFX) or `{ eventId }`; other values are dropped.
+   */
+  function copyReport(summary, ids) {
+    if (!summary || typeof summary.assetId !== 'string' || !/^[0-9a-f]{24}$/.test(summary.assetId)) return null;
+    var report = {
+      assetId: summary.assetId,
+      kind: KINDS.indexOf(summary.kind) >= 0 ? summary.kind : null,
+      playId: randomId(),
+      failed: summary.failed === true,
+      hw: summary.hw === true || summary.hw === false ? summary.hw : null
+    };
+    for (var i = 0; i < REPORT_NUMBERS.length; i += 1) {
+      var value = summary[REPORT_NUMBERS[i]];
+      report[REPORT_NUMBERS[i]] = typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
+    }
+    if (ids && typeof ids.triggerID === 'string' && REPORT_ID.test(ids.triggerID)) report.triggerID = ids.triggerID;
+    if (ids && typeof ids.eventId === 'string' && REPORT_ID.test(ids.eventId)) report.eventId = ids.eventId;
+    return report;
+  }
+
+  /** A random id for one showing (dedupes a repeated report of it). */
+  function randomId() {
+    var crypto = root.crypto;
+    if (crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
   }
 
   root.DimaMediaSources = {
@@ -286,10 +467,20 @@
     capabilities: capabilities,
     parseMediaUrl: parseMediaUrl,
     pickCandidates: pickCandidates,
+    pickSources: pickSources,
+    assetIdOf: assetIdOf,
+    copyReport: copyReport,
+    createMeter: createMeter,
+    playbackQuality: playbackQuality,
+    hardwareDecode: hardwareDecode,
+    flushReports: flushReports,
     resolveCandidates: resolveCandidates,
+    resolveSources: resolveSources,
     play: play
   };
 
   // Start the capability check at page load so the first play rarely waits for it.
   if (root.document) capabilities();
+  // A page closing mid-showing still sends what it measured (best effort; the socket may already be gone).
+  if (typeof root.addEventListener === 'function') root.addEventListener('pagehide', flushReports);
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -13,6 +13,7 @@ import { resyncInteractions } from '../interactions.js';
 import { getDragonflyClient } from '../../utils/databases/dragonfly.database.js';
 import { clientVersion, sawClient, type ClientVersionInfo } from '../client-versions.js';
 import { OVERLAY_PROTOCOL } from '../protocol.js';
+import { MEDIA_PLAYED_EVENT, createCopyReporter } from '../../media_optimize/copy_reports.js';
 import { discard, expirePending, pending, publishStudioMedia, publishStudioTrigger, saveDelivery, write } from './delivery.live.js';
 import { controlStudioTts, endStudioReadTts, onSpeechReports, publishStudioReadTts, studioTtsStatus } from './tts.live.js';
 import { channels, pollChannelAlerts } from './alerts.live.js';
@@ -166,6 +167,9 @@ export function registerStudio(io: Server): void {
       peer.health = { revision, issue: issue as RuntimeIssue | null, reportedAt: now, issueAt: issue === null ? null : peer.health && peer.health.issue === issue ? peer.health.issueAt : now };
     });
     onSpeechReports(socket, peer, key);
+    // How this OBS source played each trigger file (media_optimize/copy_reports.ts); channel from the overlay.
+    const reportCopy = createCopyReporter({ page: 'studio', channelID: peer.channel, socketKey: socket.id });
+    socket.on(MEDIA_PLAYED_EVENT, (raw: unknown) => { if (peers.get(key) === peer) void reportCopy(raw); });
     socket.on('overlay-ended', (id: unknown, ack?: () => void) => {
       if (peers.get(key) !== peer || typeof id !== 'string') return;
       const item = pending.get(id);

@@ -1,7 +1,8 @@
 import type { ClipMetadata } from '../clips/clips.model';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, afterRenderEffect, computed, effect, inject, input, linkedSignal, output, untracked, viewChild } from '@angular/core';
 import { LinksService } from '../../services/links.service';
-import { StallWatch, currentCandidate, markBlocked, resolvePlaybackCandidates, resolvedAttempt, startAttempt, stepDown, stopMedia, type DeadlineToken, type PlayableKind } from './media-sources';
+import { ShowingMeter, StallWatch, candidateKind, currentCandidate, hardwareDecode, markBlocked, mediaAssetId, playbackQuality, resolvePlaybackSources, resolvedAttempt, startAttempt, stepDown, stopMedia, type DeadlineToken, type PlayableKind } from './media-sources';
+import { MediaCopyReports } from './overlay-copy-reports';
 export interface TestMedia { triggerId?: string; clip?: ClipMetadata; url: string; type: 'video' | 'audio' | 'image'; title: string; volume: number; duration?: number }
 export interface OverlaySpeechPlayback { phase: 'loading' | 'playing' | 'progress' | 'recovering'; position: number }
 
@@ -21,7 +22,7 @@ export interface OverlaySpeechPlayback { phase: 'loading' | 'playing' | 'progres
         <img [src]="s" [style.object-fit]="fit()" alt="" (load)="imageLoaded(s)" (error)="sourceFailed(s)" />
       } @else {
         <video #player [src]="s" [style.object-fit]="fit()" playsinline preload="auto" [muted]="muted()" [volume]="muted() ? 0 : level()"
-          (canplay)="play()" (playing)="onPlaying(s)" (waiting)="recovering()" (stalled)="recovering()" (ended)="ended.emit()" (error)="sourceFailed(s)"></video>
+          (canplay)="play()" (playing)="onPlaying(s)" (waiting)="onWaiting()" (stalled)="recovering()" (ended)="onEnded()" (error)="sourceFailed(s)"></video>
       }
     } }
     @if (media().type !== 'image' && blocked()) { <button type="button" (pointerdown)="$event.stopPropagation()" (click)="$event.stopPropagation(); play()">{{ playLabel() }}</button> }
@@ -48,9 +49,15 @@ export class OverlayMediaComponent {
   readonly started = output<number | undefined>();
   readonly playbackBlocked = output<void>();
   readonly reportSpeech = input(false);
+  /** The event this file belongs to, named in the OBS page's copy report. */
+  readonly eventId = input<string | number | null>(null);
   readonly speechPlayback = output<OverlaySpeechPlayback>();
   private readonly player = viewChild<ElementRef<HTMLVideoElement>>('player');
   private readonly apiBase = inject(LinksService).getApiUrl();
+  /** Only on the OBS page (overlay-copy-reports.ts): how each showing of a trigger file went. */
+  private readonly copyReports = inject(MediaCopyReports, { optional: true });
+  /** The trigger file being measured (one showing per file; a clip player can be reused for several files). */
+  private showing: { request: object; assetId: string; meter: ShowingMeter; untrack: () => void } | null = null;
   /** Audio plays in a <video> too; only pictures use <img>. */
   private readonly request = computed<{ url: string; kind: PlayableKind }>(() => ({ url: this.media().url, kind: this.media().type }), { equal: (a, b) => a.url === b.url && a.kind === b.kind });
   /** One playback = one attempt: a new file starts a new one. */
@@ -82,8 +89,11 @@ export class OverlayMediaComponent {
       untracked(() => this.stall.watch(this.request(), attempt.index, attempt.candidates.length, url));
       cleanup(() => this.stall.stop());
     });
-    // Teardown stops the element for good too (a late file must never start once the player is gone).
-    inject(DestroyRef).onDestroy(() => { this.stall.stop(); stopMedia(this.mediaElement()); });
+    // Teardown stops the element for good too (a late file must never start once the player is gone); the showing's
+    // report is taken first, while the element still has its frame counts.
+    inject(DestroyRef).onDestroy(() => { this.stall.stop(); this.endShowing(false); stopMedia(this.mediaElement()); });
+    // The OBS page measures each showing of a trigger file from here (the play request) to its end.
+    if (this.copyReports) effect(() => { const request = this.request(); untracked(() => this.beginShowing(request)); });
     // Waiting for a tap is not a stall: the copy's window and the start budget stand still.
     effect(() => { if (this.blocked()) this.stall.pause(); else this.stall.resume(); });
     // Looks up the copies of a trigger file; teardown or a new file cancels the lookup.
@@ -94,7 +104,7 @@ export class OverlayMediaComponent {
       untracked(() => this.stall.begin(this.request()));
       const controller = new AbortController();
       onCleanup(() => controller.abort());
-      void resolvePlaybackCandidates(attempt.url, attempt.kind, this.apiBase, controller.signal).then(candidates => {
+      void resolvePlaybackSources(attempt.url, attempt.kind, this.apiBase, controller.signal).then(candidates => {
         if (!controller.signal.aborted && this.attempt() === attempt) this.attempt.set(resolvedAttempt(attempt, candidates, this.stall.elapsed()));
       });
     });
@@ -132,6 +142,7 @@ export class OverlayMediaComponent {
     const position = this.startedOnce && element instanceof HTMLVideoElement && Number.isFinite(element.currentTime) ? element.currentTime : undefined;
     const next = stepDown(this.attempt(), url, position, this.stall.skipElapsed());
     if (!next) return;
+    if (next.failed) this.endShowing(true); else this.showing?.meter.stepDown();
     stopMedia(element);
     // A copy that had played gets replaced with a fixed deadline of its own (StallWatch.restart).
     this.stall.restart();
@@ -145,16 +156,44 @@ export class OverlayMediaComponent {
     this.sourceFailed(token.url);
   }
   imageLoaded(url: string): void {
-    if (url === this.source()) this.stall.event('load');
+    if (url === this.source()) { this.stall.event('load'); this.copyStarted(); }
     if (this.startedOnce) return;
     this.startedFor = this.request(); this.started.emit(undefined);
   }
   onPlaying(url: string): void {
-    if (url === this.source()) this.stall.event('playing');
+    if (url === this.source()) { this.stall.event('playing'); this.copyStarted(); }
+    this.showing?.meter.playing();
     if (!this.startedOnce) { this.startedFor = this.request(); this.started.emit(this.player()?.nativeElement.duration); }
     this.setBlocked(url, false);
     this.telemetryPhase = 'progress'; this.report('playing');
     if (this.reportSpeech() && !this.telemetryTimer) this.telemetryTimer = setInterval(() => this.report(this.telemetryPhase), 250);
+  }
+  onWaiting(): void { this.showing?.meter.waiting(); this.recovering(); }
+  onEnded(): void { this.endShowing(false); this.ended.emit(); }
+  /** A new file (trigger media only): the previous showing ends, this one is measured from now. */
+  private beginShowing(request: { url: string; kind: PlayableKind }): void {
+    this.endShowing(false);
+    const assetId = request.kind === 'audio' ? null : mediaAssetId(request.url, this.apiBase);
+    if (!assetId || !this.copyReports) return;
+    const untrack = this.copyReports.track(() => this.endShowing(false));
+    this.showing = { request, assetId, meter: new ShowingMeter(), untrack };
+  }
+  /** The current copy of the measured file started: its kind, and the hardware decode check for that format. */
+  private copyStarted(): void {
+    const showing = this.showing;
+    if (!showing || showing.request !== untracked(this.request) || showing.meter.hasStarted) return;
+    const kind = candidateKind(untracked(this.attempt));
+    showing.meter.started(kind);
+    void hardwareDecode(kind).then(value => showing.meter.hardware(value));
+  }
+  /** The showing ended (played out, failed for good, replaced, torn down, page closing): its one report. */
+  private endShowing(failed: boolean): void {
+    const showing = this.showing;
+    if (!showing) return;
+    this.showing = null; showing.untrack();
+    const summary = showing.meter.finish(failed, playbackQuality(this.mediaElement()));
+    const eventId = untracked(this.eventId);
+    if (summary) this.copyReports?.report(showing.assetId, summary, eventId === null ? null : String(eventId));
   }
   recovering(): void { this.telemetryPhase = 'recovering'; this.report('recovering'); }
   private report(phase: OverlaySpeechPlayback['phase']): void {

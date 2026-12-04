@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { MIN_CANDIDATE_MS, ORIGINAL_RESERVE_MS, PlayWatch, STALL_MS, START_BUDGET_MS, SoundRefusal, StallWatch, alreadyStarted, askToPlay, callsPlay, controllerHolds, copyFailed, firstFrameHeld, playDeadline, playRejected, playTicket, replacementDeadline, ticketCurrent, timedVideoHeld, currentCandidate, markBlocked, stopMedia, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, startAttempt, startDeadline, startsPlayback, stepDown, withStartTime, type DeadlineToken, type MediaSources, type PlayCopy, type PlaybackAttempt, type StallClock } from './media-sources';
+import { MIN_CANDIDATE_MS, ORIGINAL_RESERVE_MS, PlayWatch, STALL_MS, START_BUDGET_MS, SoundRefusal, StallWatch, alreadyStarted, askToPlay, callsPlay, controllerHolds, copyFailed, firstFrameHeld, playDeadline, playRejected, playTicket, replacementDeadline, ticketCurrent, timedVideoHeld, currentCandidate, markBlocked, stopMedia, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, candidateKind, mediaAssetId, playbackSources, resolvePlaybackSources, ShowingMeter, copyReportPayload, hardwareDecode, playbackQuality, startAttempt, startDeadline, startsPlayback, stepDown, withStartTime, type DeadlineToken, type MediaSources, type PlayCopy, type PlaybackAttempt, type StallClock } from './media-sources';
 
 const API = 'https://api.example.test';
 const ID = '0123456789abcdef01234567';
@@ -739,5 +739,90 @@ describe('a given-up element is stopped for good', () => {
     stopMedia(element);
     expect(calls).toEqual(['remove src']);
     stopMedia(null);
+  });
+});
+
+describe('which copy started (copy reports)', () => {
+  it('names each candidate like playbackCandidates orders them; the plain link that closes a list has no kind', () => {
+    for (const codecs of [NONE, { vp9: true, hevc: true }]) expect(playbackSources(all(), PLAIN, codecs).map(item => item.url)).toEqual(playbackCandidates(all(), PLAIN, codecs));
+    expect(playbackSources(all(), PLAIN, { vp9: true, hevc: false })).toEqual([{ url: copy('vp9'), kind: 'vp9' }, { url: copy('h264'), kind: 'h264' }, { url: ORIGINAL, kind: 'original' }]);
+    expect(playbackSources({ alpha: false, sources: [{ kind: 'h264', url: copy('h264'), mimeType: 'video/mp4' }] }, PLAIN, NONE)).toEqual([{ url: copy('h264'), kind: 'h264' }, { url: PLAIN, kind: null }]);
+    expect(playbackSources(null, PLAIN, NONE)).toEqual([{ url: PLAIN, kind: null }]);
+  });
+  it('reads the asset id of trigger media links only', () => {
+    expect(mediaAssetId(`${API}/media/${ID.toUpperCase()}?k=sig#t=1`, API)).toBe(ID);
+    expect(mediaAssetId('https://cdn.example.test/original.mp4', API)).toBeNull();
+    expect(mediaAssetId(`https://other.example.test/media/${ID}`, API)).toBeNull();
+  });
+  it('the kind of the current candidate follows step-downs (VP9, then H.264, then the original resuming)', () => {
+    let attempt = resolvedAttempt(startAttempt(PLAIN, 'video', API), playbackSources(all(), PLAIN, { vp9: true, hevc: false }), 0);
+    expect(candidateKind(attempt)).toBe('vp9');
+    attempt = stepDown(attempt, copy('vp9'), undefined, 100)!;
+    expect(candidateKind(attempt)).toBe('h264');
+    // A copy that had played hands on its position: the next one's URL changes, its kind does not.
+    attempt = stepDown(attempt, copy('h264'), 4.5)!;
+    expect([currentCandidate(attempt), candidateKind(attempt)]).toEqual([ORIGINAL + '#t=4.5', 'original']);
+    expect(markBlocked(attempt, ORIGINAL + '#t=4.5', true)!.kinds).toEqual(attempt.kinds);
+  });
+  it('has no kind for the plain link alone, plain URL lists, while resolving or after failing', async () => {
+    expect(candidateKind(resolvedAttempt(startAttempt(PLAIN, 'video', API), [{ url: PLAIN, kind: null }], 0))).toBeNull();
+    expect(candidateKind(resolvedAttempt(startAttempt(PLAIN, 'video', API), [copy('h264'), ORIGINAL], 0))).toBeNull();
+    expect(candidateKind(startAttempt(PLAIN, 'video', API))).toBeNull();
+    const failed = stepDown(resolvedAttempt(startAttempt(PLAIN, 'video', API), [{ url: ORIGINAL, kind: 'original' }], 0), ORIGINAL)!;
+    expect([failed.failed, candidateKind(failed)]).toEqual([true, null]);
+    globalThis.fetch = (async () => { throw new Error('offline'); }) as typeof fetch;
+    expect(await resolvePlaybackSources(PLAIN, 'image', API, new AbortController().signal)).toEqual([{ url: PLAIN, kind: null }]);
+    expect(await resolvePlaybackSources(PLAIN, 'audio', API, new AbortController().signal)).toEqual([{ url: PLAIN, kind: null }]);
+  });
+});
+
+describe('measuring a showing (copy reports)', () => {
+  const clock = (start = 1000) => { let now = start; return { now: () => now, at: (ms: number) => { now = ms; } }; };
+  it('start time, step-downs, stalls with their time, duration and frames', () => {
+    const time = clock(), meter = new ShowingMeter(time.now);
+    meter.stepDown();
+    meter.waiting(); // before the start: not a stall
+    time.at(1400); meter.started('h264'); meter.started('original');
+    meter.hardware(true);
+    time.at(2000); meter.waiting(); time.at(2100); meter.waiting(); time.at(2500); meter.playing();
+    time.at(3000); meter.waiting(); time.at(3200); meter.playing(); meter.playing();
+    time.at(6400);
+    expect(meter.finish(false, { dropped: 30, frames: 150 })).toEqual({ kind: 'h264', stepDowns: 1, failed: false, startMs: 400, stalls: 2, stallMs: 700, dropped: 30, frames: 150, hw: true, durationMs: 5000 });
+    expect(meter.finish(true, null)).toBeNull();
+    meter.stepDown(); meter.waiting();
+  });
+  it('an open stall counts until the end; dropped never exceeds frames; junk quality is ignored', () => {
+    const time = clock(0), meter = new ShowingMeter(time.now);
+    time.at(100); meter.started('vp9'); time.at(500); meter.waiting(); time.at(1500);
+    expect(meter.finish(false, { dropped: 900, frames: 100 })).toMatchObject({ stalls: 1, stallMs: 1000, dropped: 100, frames: 100, hw: null });
+    const other = new ShowingMeter(time.now); other.started('webp');
+    expect(other.finish(false, { dropped: Number.NaN, frames: Number.NaN })).toMatchObject({ dropped: null, frames: null, startMs: 0 });
+  });
+  it('a showing that never started: no kind, no start, no duration; hardware is only kept for a named copy', () => {
+    const time = clock(), meter = new ShowingMeter(time.now);
+    meter.hardware(false); meter.stepDown(); meter.stepDown(); time.at(9000);
+    expect(meter.finish(true, null)).toEqual({ kind: null, stepDowns: 2, failed: true, startMs: null, stalls: 0, stallMs: 0, dropped: null, frames: null, hw: null, durationMs: null });
+  });
+  it('a timed video counts from its first play request; a start before the ask is 0 ms', () => {
+    const time = clock(0), meter = new ShowingMeter(time.now);
+    time.at(2000); meter.ask(); time.at(2300); meter.ask(); time.at(2600); meter.started('h264');
+    expect(meter.finish(false, null)?.startMs).toBe(600);
+  });
+  it('reads frame counts from a video and nothing from anything else', () => {
+    expect(playbackQuality({ getVideoPlaybackQuality: () => ({ droppedVideoFrames: 3, totalVideoFrames: 90 }) })).toEqual({ dropped: 3, frames: 90 });
+    expect(playbackQuality({ getVideoPlaybackQuality: () => { throw new Error('nope'); } })).toBeNull();
+    expect(playbackQuality({})).toBeNull();
+    expect(playbackQuality(null)).toBeNull();
+  });
+  it('hardware decode: only video copies are checked; no API means unknown', async () => {
+    expect(await hardwareDecode('webp')).toBeNull();
+    expect(await hardwareDecode('original')).toBeNull();
+    expect(await hardwareDecode(null)).toBeNull();
+    expect(await hardwareDecode('h264')).toBeNull(); // node has no navigator.mediaCapabilities
+  });
+  it('the payload carries the numbers, a play id and a short event id, never a URL', () => {
+    const summary = { kind: 'vp9' as const, stepDowns: 0, failed: false, startMs: 400, stalls: 0, stallMs: 0, dropped: 1, frames: 300, hw: true, durationMs: 9000 };
+    expect(copyReportPayload(ID, summary, 'p-1', 'ev-1')).toEqual({ assetId: ID, playId: 'p-1', eventId: 'ev-1', ...summary });
+    expect(copyReportPayload(ID, summary, 'p-1', PLAIN)).not.toHaveProperty('eventId');
   });
 });

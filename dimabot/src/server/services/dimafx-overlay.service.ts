@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Server } from 'socket.io';
 import { dimafxQueueHandler } from '../../handlers/dimafx_queue.handler.js';
+import { MEDIA_PLAYED_EVENT, createCopyReporter } from '../../media_optimize/copy_reports.js';
 
 function overlayToken(channelID: string): string {
   if (!process.env.SECRET_KEY) throw new Error('Overlay signing is unavailable');
@@ -33,6 +34,8 @@ export function registerDimafxOverlay(io: Server): void {
     const channelID = socket.nsp.name.split('/')[3];
     socket.data.dimafxReady = false;
     socket.on('dimafx-ready', () => { socket.data.dimafxReady = true; void poll(); });
+    // How the page played each item's file (media_optimize/copy_reports.ts); channel from the signed namespace.
+    socket.on(MEDIA_PLAYED_EVENT, createCopyReporter({ page: 'dimafx', channelID, socketKey: socket.id }));
     socket.on('dimafx-ended', (data: { triggerID?: unknown }) => {
       if (!socket.data.dimafxReady || typeof data?.triggerID !== 'string') return;
       void dimafxQueueHandler.handleTriggerEnded(channelID, data.triggerID).catch(error => console.error('DimaFX completion persistence failed', error));

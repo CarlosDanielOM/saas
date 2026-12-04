@@ -13,12 +13,12 @@ The internal admin console is an owner-only view across channels. The API is mou
 | `twitch_event` | Selected unjournaled Twitch notifications, redemption outcomes and handler errors. Journaled events come from the domain journal instead. |
 | `alert` | Chat alert sent, held, skipped or failed. Its sent text is on the bot message row. |
 | `voice` | Synthesis and fallback problems under the provider name; `request` for requests not queued; `playback` for how a synthesized message ended. |
-| `system` | EventSub revocations. |
+| `system` | EventSub revocations; `media_copy`: how an OBS page played a trigger file (copy, start time, stalls, dropped frames; see [MEDIA_OPTIMIZE.md → Copy reports](./MEDIA_OPTIMIZE.md#copy-reports)). |
 
 | Outcome | Meaning and current reasons |
 | --- | --- |
 | `ok` | It happened; reason is empty. |
-| `skipped` | Deliberately not done: `cooldown`, `disabled`, `chat_disabled`, `alert_disabled`, `follow_defense`, `empty_message`, `stale`, `song_unsupported`, `subscription_disabled`, `no_credits`, `credit_check_failed`, `empty_text_after_fallback`, `usage`, `empty_text`, `tts_disabled`, `text_rejected`, `queue_full`, `tts_skipped`, `tts_cleared`, `tts_refreshed`, `tts_stopped`, `stream_ended`, `pet_stopped`. |
+| `skipped` | Deliberately not done: `cooldown`, `disabled`, `chat_disabled`, `alert_disabled`, `follow_defense`, `empty_message`, `stale`, `song_unsupported`, `subscription_disabled`, `no_credits`, `credit_check_failed`, `empty_text_after_fallback`, `usage`, `empty_text`, `tts_disabled`, `text_rejected`, `queue_full`, `tts_skipped`, `tts_cleared`, `tts_refreshed`, `tts_stopped`, `stream_ended`, `pet_stopped`, `not_started`. |
 | `blocked` | Refused: `permission_denied`, `permission_invalid`, `held_for_moderation`. |
 | `failed` | An attempt failed: `error`, `handler_error`, `send_failed`, `twitch_rejected`, `no_token`, `exception`, `vip_failed`, `reward_failed`, `synthesis_failed`, `no_voice`, `no_speech_page`, `busy`, `streamer_not_found`, `play_error`, `media_error`, `download_error`, `stalled`, `no_start`, `playback_timeout`, `page_closed`, `page_closed_while_playing`, `not_played`, `queue_error`, `pet_failed`, `pet_expired`; playback can also use a normalized unknown reason. Command failures may also carry the command handler's result type. Revocations use Twitch's subscription status or `revoked`. |
 
