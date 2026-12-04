@@ -231,3 +231,23 @@ test('sustained severe host pressure aborts an in-flight encode and refunds its 
     assert.equal(state.finished?.status, 'pending');
     assert.equal(state.finished?.attempts, 0);
 });
+
+test('deletion sweep waits for the load gate and runs at most once per five minutes', async t => {
+    const { deps, stop } = await fixture(t);
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-04T00:00:00Z') });
+    const sweeps: number[] = [];
+    deps.sweepDeletions = async now => { sweeps.push(now.getTime()); return { events: 0, failed: false }; };
+    const pass = optimizePass(deps, stop.signal, 0);
+    deps.readPressure = async () => ({ ...ready, load: 9 });
+    await pass();
+    assert.equal(sweeps.length, 0);
+    deps.readPressure = async () => ready;
+    await pass();
+    t.mock.timers.tick(299_999);
+    await pass();
+    assert.equal(sweeps.length, 1);
+    t.mock.timers.tick(1);
+    await pass();
+    assert.equal(sweeps.length, 2);
+    assert.equal(sweeps[1] - sweeps[0], 300_000);
+});

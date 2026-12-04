@@ -5,10 +5,11 @@ import { access, link, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
+import { mediaChildEnvironment } from './child_env.js';
 import { classifyMedia } from './classify.js';
 import { encodeVariant } from './encode.js';
 import { runFfmpeg } from './ffmpeg.js';
-import { prepareWorkDirectory, stopOrphanEncoders } from './host.js';
+import { prepareWorkDirectory, stopOrphanMediaProcesses } from './host.js';
 import { MediaProbeError, probeMediaFile, probeWorkerFile } from './probe.js';
 import { ENCODE_MARKER, VARIANT_FILE } from './recipe.js';
 import type { MediaVariantKind } from './types.js';
@@ -27,11 +28,11 @@ const cases: Array<[string, string[]]> = [
     ['4k60.mp4', both], ['50fps.mp4', both], ['vfr.mp4', ['h264']], ['front.mp4', []],
     ['rotated.mov', ['h264:remux']], ['rotated-50fps.mov', both], ['hlg.mp4', ['hevc', 'h264']],
     ['anamorphic.mp4', ['h264']], ['odd.mp4', ['h264']], ['index-end.mp4', ['h264:remux']],
-    ['non-aac.mkv', ['h264']], ['silent.mp4', ['h264']], ['cover.mp4', []],
+    ['non-aac.mkv', ['h264']], ['one-second-audio.mkv', both], ['silent.mp4', ['h264']], ['cover.mp4', []],
     ['hevc.mp4', ['hevc:remux', 'h264']], ['hevc-front.mp4', ['h264']],
     ['alpha-vp8.webm', []], ['alpha-vp9.webm', []], ['alpha-vp8-over.webm', ['vp9']], ['alpha-vp9-over.webm', ['vp9']],
     ['alpha-prores.mov', ['vp9']], ['alpha-hlg.mov', ['vp9']], ['animated.gif', ['webp']], ['animated.png', ['webp']], ['alpha.png', ['webp']],
-    ['animated-compact.png', ['webp']], ['animated.webp', []], ['oversized.png', []],
+    ['animated-compact.png', ['webp']], ['animated.webp', []], ['oversized.png', []], ['opaque-rgba.png', ['webp']],
 ];
 
 for (const [file, expected] of cases) {
@@ -50,6 +51,8 @@ for (const [file, expected] of cases) {
         assert.deepEqual(plan.copies.map(copy => copy.remux ? `${copy.kind}:remux` : copy.kind), expected);
         if (file.startsWith('rotated')) assert.equal(original.rotation, 90);
         if (file === 'non-aac.mkv') assert.equal(original.acodec, 'dts');
+        if (file === 'one-second-audio.mkv') assert.deepEqual([original.durationSec, original.acodec], [1, 'pcm_s16le']);
+        if (file === 'opaque-rgba.png') assert.deepEqual([original.pixFmt, original.alpha], ['rgba', true]);
         if (file === 'cover.mp4') assert.equal(original.vcodec, 'h264');
         if (file === 'hlg.mp4' || file === 'alpha-hlg.mov') assert.equal(original.hdr, true);
         if (file === '4k60.mp4') assert(original.bitrateKbps! > 6000);
@@ -75,9 +78,14 @@ for (const [file, expected] of cases) {
             if (file === 'anamorphic.mp4') assert.deepEqual([final.width, final.height], [768, 576]);
             if (file === 'odd.mp4') assert.deepEqual([final.width, final.height], [852, 478]);
             if (file === 'non-aac.mkv') assert.deepEqual([final.acodec, final.aprofile, final.achannels], ['aac', 'LC', 2]);
+            if (file === 'one-second-audio.mkv') {
+                assert.equal(final.acodec, copy.kind === 'vp9' ? 'opus' : 'aac');
+                assert(Math.abs(final.durationSec! - 1) <= 0.15);
+            }
             if (file === 'silent.mp4') assert.equal(final.acodec, undefined);
             if (file === 'hlg.mp4' || file === 'alpha-hlg.mov') assert.deepEqual([final.colorPrimaries, final.colorTransfer, final.colorSpace], ['bt709', 'bt709', 'bt709']);
-            if (original.alpha) assert.equal(final.alpha, true);
+            if (original.alpha) assert.equal(final.alpha, file !== 'opaque-rgba.png');
+            if (file === 'opaque-rgba.png') assert.equal(encoded.alpha, false);
             if (original.animated) assert.deepEqual(final.frameDurationsMs, original.frameDurationsMs!.map(ms => Math.round(ms)));
             outputs.push({ copy: copy.remux ? `${copy.kind}:remux` : copy.kind, bytes: encoded.bytes, width: final.width, height: final.height,
                 fps: image ? undefined : final.fps, seconds: final.durationSec, frames: final.frames, encodeMs });
@@ -139,8 +147,29 @@ test('startup kills a leftover marked ffmpeg and removes job scratch', { skip: !
     t.after(() => child.kill('SIGKILL'));
     const done = once(child, 'close');
     await once(child, 'spawn');
-    await stopOrphanEncoders();
+    await stopOrphanMediaProcesses();
     assert.deepEqual(await done, [null, 'SIGKILL']);
     await prepareWorkDirectory(dir);
     await assert.rejects(stat(old), { code: 'ENOENT' });
+});
+
+test('startup kills a worker-marked ffprobe and leaves the unmarked probe running', { skip: !fixtures, timeout: 5000 }, async () => {
+    const args = ['-v', 'error', '-protocol_whitelist', 'pipe', '-f', 'matroska', '-i', 'pipe:0'];
+    // Both probes block waiting for the first byte on stdin, as a left-behind probe can block on I/O.
+    const worker = spawn('ffprobe', args, { env: mediaChildEnvironment(), stdio: ['pipe', 'ignore', 'ignore'] });
+    const api = spawn('ffprobe', args, { stdio: ['pipe', 'ignore', 'ignore'] });
+    const workerDone = once(worker, 'close', { signal: AbortSignal.timeout(4000) });
+    const apiDone = once(api, 'close');
+    try {
+        await Promise.all([once(worker, 'spawn'), once(api, 'spawn')]);
+        await stopOrphanMediaProcesses();
+        assert.deepEqual(await workerDone, [null, 'SIGKILL']);
+        assert.equal(api.signalCode, null);
+        assert.equal(api.exitCode, null);
+        assert.doesNotThrow(() => process.kill(api.pid!, 0));
+    } finally {
+        worker.kill('SIGKILL');
+        api.kill('SIGKILL');
+        await Promise.allSettled([workerDone, apiDone]);
+    }
 });

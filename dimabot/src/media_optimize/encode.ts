@@ -1,10 +1,10 @@
 import { open, stat } from 'node:fs/promises';
 import type { MediaOptimizePlan } from './classify.js';
 import { encodeTimeoutMs, MAX_OUTPUT_BYTES, runFfmpeg } from './ffmpeg.js';
-import { exceedsBox, MAX_VIDEO_KBPS, VIDEO_LONG_SIDE, VIDEO_SHORT_SIDE } from './geometry.js';
+import { exceedsBox, MAX_VIDEO_FPS, VIDEO_LONG_SIDE, VIDEO_SHORT_SIDE } from './geometry.js';
 import { readMediaHeaders } from './media_headers.js';
 import { probeWorkerFile } from './probe.js';
-import { ENCODE_MARKER, encodeArgs, ffmpegInput, VARIANT_FILE } from './recipe.js';
+import { AUDIO_BITRATE_KBPS, ENCODE_MARKER, encodeArgs, ffmpegInput, VARIANT_FILE, VIDEO_BITRATE_CAP_KBPS } from './recipe.js';
 import type { MediaProbe } from './types.js';
 import { webmCuesAtFront } from './webm.js';
 
@@ -60,18 +60,29 @@ async function hasTransparency(path: string, probe: MediaProbe, signal: AbortSig
     return transparent;
 }
 
-async function verifyVideo(path: string, source: MediaProbe, output: MediaProbe, kind: 'h264' | 'hevc' | 'vp9', signal: AbortSignal) {
+type VideoKind = keyof typeof VIDEO_BITRATE_CAP_KBPS;
+
+export function verifyVideoMetrics(source: MediaProbe, output: MediaProbe, kind: VideoKind): void {
+    // Unknown source fps uses passthrough with no fps filter, so the muxer may still report it as unknown.
+    if (output.fps === undefined ? source.fps !== undefined : output.fps > MAX_VIDEO_FPS) {
+        throw new Error('Encoded video failed frame rate validation');
+    }
+    const duration = output.durationSec;
+    if (duration === undefined || (source.durationSec !== undefined && Math.abs(duration - source.durationSec) > Math.max(0.15, source.durationSec * 0.02))) {
+        throw new Error(`Encoded video duration ${duration} differs from source duration ${source.durationSec}`);
+    }
+    // Use measured audio when available (AAC can be copied), and allow the video VBV to burst on short clips.
+    const audio = output.acodec ? output.audioBitrateKbps ?? AUDIO_BITRATE_KBPS[kind === 'vp9' ? 'opus' : 'aac'] : 0;
+    const cap = VIDEO_BITRATE_CAP_KBPS[kind] * (duration < 3 ? 1.5 : 1.1) + audio;
+    if (output.bitrateKbps === undefined || output.bitrateKbps > cap) throw new Error('Encoded video failed bitrate validation');
+}
+
+async function verifyVideo(path: string, source: MediaProbe, output: MediaProbe, kind: VideoKind, signal: AbortSignal) {
     if (!output.width || !output.height || exceedsBox(output.width, output.height, VIDEO_LONG_SIDE, VIDEO_SHORT_SIDE)) {
         throw new Error('Encoded video exceeds the display size limit');
     }
-    if (output.vcodec !== VARIANT_FILE[kind].codec || output.fps === undefined || output.fps > 30.5 ||
-        output.bitrateKbps === undefined || output.bitrateKbps > MAX_VIDEO_KBPS * 1.1) {
-        throw new Error('Encoded video failed codec, frame rate or bitrate validation');
-    }
-    const duration = output.durationSec;
-    if (duration === undefined || (source.durationSec !== undefined && Math.abs(duration - source.durationSec) > source.durationSec * 0.02)) {
-        throw new Error(`Encoded video duration ${duration} differs from source duration ${source.durationSec}`);
-    }
+    if (output.vcodec !== VARIANT_FILE[kind].codec) throw new Error('Encoded video failed codec validation');
+    verifyVideoMetrics(source, output, kind);
     const indexed = kind === 'vp9' ? output.container === 'webm' && await webmCuesAtFront(path) : output.container === 'mp4' && output.moovAtEnd === false;
     if (!indexed) throw new Error('Encoded video is missing its front index');
     if (output.hdr || output.hasDolbyVision) throw new Error('Encoded video still carries HDR metadata');
@@ -89,8 +100,11 @@ export async function encodeVariant(input: string, output: string, probe: MediaP
     if (copy.kind !== 'webp') return { bytes, ...await verifyVideo(output, probe, outputProbe, copy.kind, signal) };
 
     const { width, height, alpha } = outputProbe;
-    if (outputProbe.vcodec !== 'webp' || !width || !height || width > VIDEO_LONG_SIDE || height > VIDEO_SHORT_SIDE || (probe.alpha && !alpha)) {
-        throw new Error('Encoded WebP failed codec, geometry or alpha validation');
+    if (outputProbe.vcodec !== 'webp' || !width || !height || width > VIDEO_LONG_SIDE || height > VIDEO_SHORT_SIDE) {
+        throw new Error('Encoded WebP failed codec or geometry validation');
+    }
+    if (probe.alpha && !alpha && await hasTransparency(input, probe, signal)) {
+        throw new Error('Encoded WebP lost transparency');
     }
     if (probe.animated) {
         if (!outputProbe.animated || outputProbe.frames !== probe.frames) return null;

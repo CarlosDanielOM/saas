@@ -1,5 +1,6 @@
 import { mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { MEDIA_CHILD_MARKER } from './child_env.js';
 import { ENCODE_MARKER } from './recipe.js';
 
 const MIB = 1024 * 1024;
@@ -21,13 +22,22 @@ export function shouldStopEncode(pressure: HostPressure): boolean {
     return pressure.load > 16 || pressure.availableMiB < 4 * 1024;
 }
 
-/** Only the marked encoder's own argv is matched. Run inside the single worker's container PID namespace. */
-export async function stopOrphanEncoders(): Promise<void> {
+/** Run inside cron's PID namespace. API upload probes have no worker marker. */
+export async function stopOrphanMediaProcesses(): Promise<void> {
+    const uid = process.geteuid?.();
+    if (uid === undefined) return;
     for (const pid of await readdir('/proc')) {
         if (!/^\d+$/.test(pid)) continue;
         try {
-            const args = (await readFile(`/proc/${pid}/cmdline`, 'utf8')).split('\0');
-            if (basename(args[0]) === 'ffmpeg' && args.some((arg, index) => arg === '-metadata' && args[index + 1] === ENCODE_MARKER)) {
+            const directory = `/proc/${pid}`;
+            const args = (await readFile(`${directory}/cmdline`, 'utf8')).split('\0');
+            const command = basename(args[0]);
+            if (command !== 'ffmpeg' && command !== 'ffprobe' && command !== 'nice') continue;
+            const effectiveUid = /^Uid:\s+\d+\s+(\d+)/m.exec(await readFile(`${directory}/status`, 'utf8'))?.[1];
+            if (effectiveUid === undefined || Number(effectiveUid) !== uid) continue;
+            // Keep recognizing the argv marker for ffmpeg children started before the environment marker existed.
+            const legacyEncoder = command === 'ffmpeg' && args.some((arg, index) => arg === '-metadata' && args[index + 1] === ENCODE_MARKER);
+            if (legacyEncoder || (await readFile(`${directory}/environ`, 'utf8')).split('\0').includes(MEDIA_CHILD_MARKER)) {
                 process.kill(Number(pid), 'SIGKILL');
             }
         } catch (error) {

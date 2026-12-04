@@ -11,6 +11,9 @@ export const VARIANT_FILE = {
     webp: { ext: 'webp', mimeType: 'image/webp', codec: 'webp' },
 } satisfies Record<MediaVariantKind, { ext: string; mimeType: string; codec: string }>;
 
+export const VIDEO_BITRATE_CAP_KBPS = { h264: 5600, hevc: 3800, vp9: 3600 } as const;
+export const AUDIO_BITRATE_KBPS = { aac: 160, opus: 128 } as const;
+
 export function ffmpegInput(path: string, probe: MediaProbe): string[] {
     const args = ['-protocol_whitelist', 'file,pipe', '-format_whitelist', probe.formatName, '-threads', '4'];
     if (probe.formatName === MOV_FORMAT) args.push('-enable_drefs', '0');
@@ -21,9 +24,9 @@ export function ffmpegInput(path: string, probe: MediaProbe): string[] {
 }
 
 const codecs = {
-    h264: ['-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-maxrate', '5600k', '-bufsize', '11200k', '-profile:v', 'high'],
-    hevc: ['-c:v', 'libx265', '-preset', 'medium', '-crf', '24', '-x265-params', 'vbv-maxrate=3800:vbv-bufsize=7600:pools=6:frame-threads=2'],
-    vp9: ['-c:v', 'libvpx-vp9', '-deadline', 'good', '-cpu-used', '4', '-row-mt', '1', '-crf', '32', '-b:v', '3600k'],
+    h264: ['-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-maxrate', `${VIDEO_BITRATE_CAP_KBPS.h264}k`, '-bufsize', '11200k', '-profile:v', 'high'],
+    hevc: ['-c:v', 'libx265', '-preset', 'medium', '-crf', '24', '-x265-params', `vbv-maxrate=${VIDEO_BITRATE_CAP_KBPS.hevc}:vbv-bufsize=7600:pools=6:frame-threads=2`],
+    vp9: ['-c:v', 'libvpx-vp9', '-deadline', 'good', '-cpu-used', '4', '-row-mt', '1', '-crf', '32', '-b:v', `${VIDEO_BITRATE_CAP_KBPS.vp9}k`],
 };
 
 function hdrFilters(probe: MediaProbe): string[] {
@@ -87,9 +90,9 @@ export function encodeArgs(input: string, output: string, probe: MediaProbe, cop
     }
 
     if (!image && probe.acodec) {
-        if (kind === 'vp9') args.push('-c:a', 'libopus', '-b:a', '128k', '-ac', '2');
+        if (kind === 'vp9') args.push('-c:a', 'libopus', '-b:a', `${AUDIO_BITRATE_KBPS.opus}k`, '-ac', '2');
         else if (canCopyMp4Audio(probe)) args.push('-c:a', 'copy');
-        else args.push('-c:a', 'aac', '-b:a', '160k', '-ac', '2');
+        else args.push('-c:a', 'aac', '-b:a', `${AUDIO_BITRATE_KBPS.aac}k`, '-ac', '2');
     }
     if (kind === 'h264' || kind === 'hevc') args.push('-movflags', '+faststart');
     if (kind === 'hevc') args.push('-tag:v', 'hvc1');

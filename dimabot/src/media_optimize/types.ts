@@ -21,6 +21,7 @@ export interface MediaProbe {
     acodec?: string;
     aprofile?: string;
     achannels?: number;
+    audioBitrateKbps?: number;
     width?: number;               // display width
     height?: number;              // display height
     codedWidth?: number;

@@ -13,6 +13,7 @@ export const MAX_ATTEMPTS = 3;
 const HEARTBEAT_MS = 20_000;
 const PRESSURE_INTERVAL_MS = 5_000;
 const SUSTAINED_PRESSURE_MS = 15_000;
+const DELETION_SWEEP_INTERVAL_MS = 5 * 60_000;
 const RETRY_DELAY_MS = [10 * 60_000, 60 * 60_000];
 
 export type OptimizeQueue = 'fresh' | 'backfill' | 'exhausted';
@@ -49,6 +50,7 @@ export interface OptimizeDependencies {
     storage: OptimizeStorage;
     directory: string;
     readPressure(): Promise<HostPressure>;
+    sweepDeletions?(now: Date): Promise<{ events: number; failed: boolean }>;
     probe(path: string, job: ClaimedMedia, signal: AbortSignal): Promise<MediaProbe>;
     encode(input: string, output: string, probe: MediaProbe, copy: MediaOptimizePlan['copies'][number], signal: AbortSignal):
         Promise<Pick<MediaVariant, 'bytes' | 'width' | 'height' | 'alpha'> | null>;
@@ -242,8 +244,15 @@ export async function optimizeJob(job: ClaimedMedia, deps: OptimizeDependencies,
 export function optimizePass(deps: OptimizeDependencies, stopping: AbortSignal, backfillLimit: number) {
     let backfilled = 0;
     let preferBackfill = false;
+    let nextDeletionSweep = 0;
     return async () => {
         if (stopping.aborted || !canStartEncode(await deps.readPressure())) return { events: 0 };
+        const now = new Date();
+        if (!stopping.aborted && deps.sweepDeletions && now.getTime() >= nextDeletionSweep) {
+            nextDeletionSweep = now.getTime() + DELETION_SWEEP_INTERVAL_MS;
+            const swept = await deps.sweepDeletions(now);
+            if (swept.events || swept.failed) return swept;
+        }
         const claim = (queue: OptimizeQueue) => stopping.aborted ? Promise.resolve(null) :
             deps.store.claim(queue, randomBytes(16).toString('hex'), new Date());
         const expired = await claim('exhausted');

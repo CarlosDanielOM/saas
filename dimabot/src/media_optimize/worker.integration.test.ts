@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
@@ -52,6 +52,21 @@ async function isolatedMongo() {
     await collection.deleteMany({});
     await connection.db().collection('media_optimize_worker_state').deleteMany({});
     return { connection, collection };
+}
+
+function fixtureS3Endpoint(server: Server): string {
+    const endpoint = server.address();
+    assert(endpoint && typeof endpoint === 'object');
+    return `http://127.0.0.1:${endpoint.port}`;
+}
+
+function runWorkerOnce(endpoint: string) {
+    return exec(process.execPath, ['--import', 'tsx', 'src/workers/media_optimize.worker.ts', '--once'], {
+        timeout: 20_000,
+        env: { PATH: process.env.PATH, NODE_ENV: 'production', MONGO_URI: mongoUri!, S3_BUCKET: 'fixtures',
+            S3_ENDPOINT_URL: endpoint, S3_REGION: 'test', S3_ACCESS_KEY: 'test', S3_SECRET_KEY: 'test',
+            OTEL_SDK_DISABLED: 'true', MEDIA_OPTIMIZE_BACKFILL_LIMIT: '0' },
+    });
 }
 
 test('Mongo claims newest eligible jobs, heartbeats, and atomically rejects obsolete leases and s3Keys', { skip: !mongoUri }, async () => {
@@ -160,14 +175,7 @@ test('cron --once cleans crash-left S3 data and publishes through the production
             leaseUntil: new Date(0), pendingKeys: [orphan] }) }));
         s3.listen(0, '127.0.0.1');
         await once(s3, 'listening');
-        const endpoint = s3.address();
-        assert(endpoint && typeof endpoint === 'object');
-        const { stdout } = await exec(process.execPath, ['--import', 'tsx', 'src/workers/media_optimize.worker.ts', '--once'], {
-            timeout: 20_000,
-            env: { PATH: process.env.PATH, NODE_ENV: 'production', MONGO_URI: mongoUri!, S3_BUCKET: 'fixtures',
-                S3_ENDPOINT_URL: `http://127.0.0.1:${endpoint.port}`, S3_REGION: 'test', S3_ACCESS_KEY: 'test', S3_SECRET_KEY: 'test',
-                OTEL_SDK_DISABLED: 'true', MEDIA_OPTIMIZE_BACKFILL_LIMIT: '0' },
-        });
+        const { stdout } = await runWorkerOnce(fixtureS3Endpoint(s3));
         assert.match(stdout, /media-optimize: ready/);
         assert.deepEqual(errors, []);
         const live = await collection.findOne({ s3Key: original });
@@ -186,4 +194,111 @@ test('cron --once cleans crash-left S3 data and publishes through the production
         s3.close();
         await connection.close();
     }
+});
+
+test('a tracked PUT landing after tombstoning is removed by the cron deletion sweep', { skip: !mongoUri }, async () => {
+    const { connection, collection } = await isolatedMongo();
+    const original = 'private/tombstoned.mp4';
+    const thumbnail = 'library/thumbnails/example.jpg';
+    const lateKey = 'private/opt/late-h264.mp4';
+    const asset = row(original, { optimize: optimize('pending') });
+    const objects = new Set([original, thumbnail]);
+    const incoming = Promise.withResolvers<string>();
+    const finishPut = Promise.withResolvers<void>();
+    const s3 = createServer((request, response) => {
+        const key = decodeURIComponent(new URL(request.url!, 'http://127.0.0.1').pathname).replace(/^\/fixtures\//, '');
+        if (request.method === 'PUT') {
+            request.resume();
+            request.on('end', () => {
+                incoming.resolve(key);
+                void finishPut.promise.then(() => {
+                    objects.add(key);
+                    response.writeHead(200).end();
+                });
+            });
+        } else if (request.method === 'DELETE') {
+            objects.delete(key);
+            response.writeHead(204).end();
+        } else response.writeHead(405).end();
+    });
+    let upload: Promise<Response> | undefined;
+    try {
+        s3.listen(0, '127.0.0.1');
+        await once(s3, 'listening');
+        const endpoint = fixtureS3Endpoint(s3);
+        const store = await mongoOptimizeStore(connection.db(), collection.collectionName);
+        await collection.insertOne(asset);
+        const now = new Date();
+        const claimed = await store.claim('fresh', 'worker-claim', now);
+        assert(claimed);
+        assert.equal(await store.trackUpload(claimed, lateKey, now), true);
+        upload = fetch(`${endpoint}/fixtures/${lateKey}`, { method: 'PUT', body: 'late variant', signal: AbortSignal.timeout(10_000) });
+        assert.equal(await Promise.race([incoming.promise, upload.then(() => assert.fail('PUT completed before tombstoning'))]), lateKey);
+
+        // Simulate the API's atomic tombstone followed by its immediate S3 deletes.
+        const tombstone = await collection.findOneAndUpdate({ _id: asset._id, deletedAt: null }, [{ $set: {
+            deletedAt: now, deletion: { requestedAt: now, keys: { $concatArrays: [[original, thumbnail], '$optimize.pendingKeys'] } },
+            'optimize.claim': null, 'optimize.leaseUntil': null,
+        } }], { returnDocument: 'after' });
+        assert(tombstone?.deletion);
+        assert.deepEqual(tombstone.deletion.keys, [original, thumbnail, lateKey]);
+        for (const key of tombstone.deletion.keys) {
+            assert((await fetch(`${endpoint}/fixtures/${key}`, { method: 'DELETE' })).ok);
+        }
+        assert.equal(objects.size, 0);
+        assert.equal(await store.claim('fresh', 'new-job', now), null);
+        assert.equal(await store.trackUpload(claimed, 'another-key', now), false);
+        assert.equal(await store.finish(claimed, optimize('done')), false);
+
+        finishPut.resolve();
+        assert((await upload).ok);
+        assert.deepEqual([...objects], [lateKey]);
+        const early = await store.sweepDeletions(new Date(now.getTime() + 599_999), {
+            deleteKeys: async () => assert.fail('tombstone is still in the grace period'), log: () => {}, stopping: new AbortController().signal,
+        });
+        assert.deepEqual(early, { events: 0, failed: false });
+        await collection.updateOne({ _id: asset._id }, { $set: { 'deletion.requestedAt': new Date(now.getTime() - 600_000) } });
+
+        const { stdout } = await runWorkerOnce(endpoint);
+        assert.match(stdout, /media-optimize: ready/);
+        assert.equal(await collection.findOne({ _id: asset._id }), null);
+        assert.equal(objects.size, 0);
+    } finally {
+        finishPut.resolve();
+        if (upload) await Promise.allSettled([upload]);
+        s3.close();
+        await connection.close();
+    }
+});
+
+test('tombstone sweep uses all key sources, preserves a failed row, and ignores ordinary soft deletion', { skip: !mongoUri }, async () => {
+    const { connection, collection } = await isolatedMongo();
+    try {
+        const now = new Date();
+        const requestedAt = new Date(now.getTime() - 600_000);
+        const snapshotKey = 'opt/snapshot-only';
+        const pending = 'opt/pending';
+        const variant = { kind: 'h264', s3Key: 'opt/ready', bytes: 42, mimeType: 'video/mp4', remux: true,
+            version: 1, createdAt: requestedAt } as const;
+        const deleted = row('original', { deletedAt: requestedAt, deletion: { requestedAt, keys: ['thumbnail', snapshotKey] },
+            optimize: optimize('running', { pendingKeys: [snapshotKey, pending] }), variants: [variant] });
+        const softDeleted = row('legacy-deleted', { deletedAt: requestedAt });
+        await collection.insertMany([deleted, softDeleted]);
+        const store = await mongoOptimizeStore(connection.db(), collection.collectionName);
+        const logs: unknown[] = [];
+        const calls: string[][] = [];
+        let fail = true;
+        const sweep = () => store.sweepDeletions(now, {
+            deleteKeys: async keys => { calls.push(keys); return fail ? [pending] : []; },
+            log: (_message, details) => logs.push(details), stopping: new AbortController().signal,
+        });
+        assert.deepEqual(await sweep(), { events: 1, failed: true });
+        assert(await collection.findOne({ _id: deleted._id }));
+        assert.deepEqual(logs, [{ id: deleted._id.toHexString(), keys: [pending] }]);
+        fail = false;
+        assert.deepEqual(await sweep(), { events: 1, failed: false });
+        assert.deepEqual(calls, Array.from({ length: 2 }, () => ['original', 'thumbnail', snapshotKey, pending, variant.s3Key]));
+        assert.equal(await collection.findOne({ _id: deleted._id }), null);
+        assert(await collection.findOne({ _id: softDeleted._id }));
+    } finally { await connection.close(); }
 });

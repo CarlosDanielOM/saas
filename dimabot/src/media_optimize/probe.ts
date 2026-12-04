@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { mediaChildEnvironment } from './child_env.js';
 import { averageFps, displaySize, MAX_ANIMATION_FRAMES, MAX_ANIMATION_PIXELS, MAX_INPUT_IMAGE_SIDE } from './geometry.js';
 import { readMediaHeaders } from './media_headers.js';
 import { moovAtEnd } from './moov.js';
@@ -35,6 +36,7 @@ interface ProbeStream {
     height?: number;
     sample_aspect_ratio?: string;
     channels?: number;
+    bit_rate?: string;
     avg_frame_rate?: string;
     r_frame_rate?: string;
     duration?: string;
@@ -105,10 +107,10 @@ async function probe(path: string, options: ProbeOptions, protocols: string, job
             '-v', 'error', '-protocol_whitelist', protocols, '-format_whitelist', FORMATS.join(','),
             '-enable_drefs', '0', '-threads', '4', '-max_streams', '64', '-max_pixels', String(MAX_INPUT_IMAGE_SIDE ** 2),
             '-show_entries', 'format=format_name,duration,bit_rate,size:format_tags=major_brand:' +
-                'stream=codec_type,codec_name,profile,pix_fmt,width,height,sample_aspect_ratio,channels,avg_frame_rate,r_frame_rate,duration,nb_frames,color_transfer,color_primaries,color_space:' +
+                'stream=codec_type,codec_name,profile,pix_fmt,width,height,sample_aspect_ratio,channels,bit_rate,avg_frame_rate,r_frame_rate,duration,nb_frames,color_transfer,color_primaries,color_space:' +
                 'stream_disposition=attached_pic:stream_tags=rotate,alpha_mode:stream_side_data=rotation,side_data_type',
             '-of', 'json', '-i', input,
-        ], { signal, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024 });
+        ], { signal, env: jobSignal ? mediaChildEnvironment() : undefined, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024 });
         const { streams = [], format } = JSON.parse(stdout) as { streams?: ProbeStream[]; format?: ProbeFormat };
         const formatName = format?.format_name;
         if (!formatName || !FORMATS.includes(formatName)) throw new MediaProbeError('unsupported', 'Unsupported media container');
@@ -122,11 +124,13 @@ async function probe(path: string, options: ProbeOptions, protocols: string, job
         const size = codedWidth && codedHeight ? displaySize(codedWidth, codedHeight, video?.sample_aspect_ratio, rotation) : {};
         const durationSec = animationDuration ?? (formatName === 'apng' || headers.imageFormat ? undefined : positive(format?.duration) ?? positive(video?.duration));
         const transfer = video?.color_transfer;
+        const audioBitrate = positive(audio?.bit_rate);
         const hasDolbyVision = video?.side_data_list?.some(data => data.side_data_type?.includes('DOVI')) ?? false;
         return {
             formatName, container: containerFor(formatName, headers, format, options),
             vcodec: video?.codec_name, vprofile: video?.profile, pixFmt: video?.pix_fmt,
             acodec: audio?.codec_name, aprofile: audio?.profile, achannels: positive(audio?.channels),
+            audioBitrateKbps: audioBitrate === undefined ? undefined : audioBitrate / 1000,
             ...size, codedWidth, codedHeight, rotation,
             fps: averageFps(video?.avg_frame_rate, video?.r_frame_rate),
             bitrateKbps: (positive(format?.bit_rate) ?? (durationSec ? Number(format?.size) * 8 / durationSec : NaN)) / 1000 || undefined,

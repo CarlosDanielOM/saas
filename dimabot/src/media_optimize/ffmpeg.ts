@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { stat } from 'node:fs/promises';
+import { mediaChildEnvironment } from './child_env.js';
 
 export const MAX_OUTPUT_BYTES = 500_000_000;
 const STDERR_BYTES = 64 * 1024;
@@ -20,7 +21,9 @@ export async function runFfmpeg(args: string[], options: {
     signal.throwIfAborted();
     await new Promise<void>((resolve, reject) => {
         const child = spawn('nice', ['-n', '10', 'ffmpeg', '-nostdin', '-hide_banner', '-v', 'error',
-            '-filter_threads', '2', '-filter_complex_threads', '2', ...args], { stdio: ['ignore', readStdout ? 'pipe' : 'ignore', 'pipe'] });
+            '-filter_threads', '2', '-filter_complex_threads', '2', ...args], {
+            env: mediaChildEnvironment(), stdio: ['ignore', readStdout ? 'pipe' : 'ignore', 'pipe'],
+        });
         let error: unknown;
         let stderr: Buffer = Buffer.alloc(0);
         let closed = false;
