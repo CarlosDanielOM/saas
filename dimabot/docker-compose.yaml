@@ -61,6 +61,11 @@ services:
     command: node dist/workers/cron.index.js
     restart: always
     env_file: .env
+    environment:
+      # media-optimize backfill canary (dimabot/MEDIA_OPTIMIZE.md → Release order): only this many existing assets are
+      # converted until the limit is lifted (remove the line or raise it in a reviewed config change). New uploads are
+      # always converted.
+      MEDIA_OPTIMIZE_BACKFILL_LIMIT: "5"
     stop_grace_period: 30s
     networks:
       - web-proxy
