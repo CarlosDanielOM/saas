@@ -38,6 +38,8 @@ export interface IMediaAsset {
     probe?: MediaProbe | null;
     optimize?: MediaOptimizeState | null;
     variants?: MediaVariant[];
+    /** Set with deletedAt by the delete protocol; the media-optimize sweeper deletes `keys` again after 10 min, then the row. */
+    deletion?: { requestedAt: Date; keys: string[] } | null;
     deletedAt: Date | null;
     createdAt: Date;
     updatedAt: Date;
@@ -87,6 +89,7 @@ const mediaAssetSchema = new Schema<IMediaAsset>({
     probe: { type: Schema.Types.Mixed, default: undefined },
     optimize: { type: Schema.Types.Mixed, default: undefined },
     variants: { type: [Schema.Types.Mixed], default: undefined },
+    deletion: { type: Schema.Types.Mixed, default: undefined },
     deletedAt: { type: Date, default: null, index: true }
 }, {
     timestamps: { createdAt: 'createdAt', updatedAt: 'updatedAt' }
@@ -95,6 +98,8 @@ const mediaAssetSchema = new Schema<IMediaAsset>({
 mediaAssetSchema.index({ scope: 1, marketplaceStatus: 1, mediaType: 1, createdAt: -1 });
 // media-optimize claim query (MEDIA_OPTIMIZE.md → Worker).
 mediaAssetSchema.index({ 'optimize.status': 1, 'optimize.nextAttemptAt': 1, createdAt: -1 });
+// Delete sweeper (MEDIA_OPTIMIZE.md → Delete).
+mediaAssetSchema.index({ 'deletion.requestedAt': 1 }, { sparse: true });
 
 export type MediaAssetDocument = HydratedDocument<IMediaAsset>;
 
