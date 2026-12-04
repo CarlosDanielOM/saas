@@ -22,18 +22,24 @@ function collectNodes(node: ts.Node, predicate: (node: ts.Node) => boolean, foun
     return found;
 }
 
-const acceptableMimeTypesDeclaration = parsed.statements.find(
-    (node): node is ts.VariableStatement =>
-        ts.isVariableStatement(node)
-        && node.declarationList.declarations.some(declaration => ts.isIdentifier(declaration.name) && declaration.name.text === 'acceptableMimeTypes')
-)!;
+function topLevelDeclaration(name: string): ts.Statement {
+    const found = parsed.statements.find(node =>
+        (ts.isVariableStatement(node)
+            && node.declarationList.declarations.some(declaration => ts.isIdentifier(declaration.name) && declaration.name.text === name))
+        || (ts.isFunctionDeclaration(node) && node.name?.text === name));
+    assert.ok(found, `${name} declaration not found in trigger.route.ts`);
+    return found;
+}
+
+// The upload filter and everything it calls, taken from the real source.
+const filterDeclarations = ['acceptableMimeTypes', 'genericUploadMimeTypes', 'uploadMimeTypeByExtension', 'uploadFileExtension', 'resolveUploadMimeType']
+    .map(topLevelDeclaration);
 
 const uploadDeclaration = collectNodes(parsed, node =>
     ts.isVariableStatement(node)
     && node.declarationList.declarations.some(declaration => ts.isIdentifier(declaration.name) && declaration.name.text === 'upload')
 )[0] as ts.VariableStatement;
 
-assert.ok(acceptableMimeTypesDeclaration, 'acceptableMimeTypes declaration not found in trigger.route.ts');
 assert.ok(uploadDeclaration, 'multer upload declaration not found in trigger.route.ts');
 
 const holder: {
@@ -46,7 +52,7 @@ const sandbox = {};
 const script = [
     "const planTier = 'pro';",
     "const getPlanUploadLimitBytes = (tier) => (tier === 'pro' ? 100 : 5) * 1024 * 1024;",
-    acceptableMimeTypesDeclaration.getText(parsed),
+    ...filterDeclarations.map(declaration => declaration.getText(parsed)),
     uploadDeclaration.getText(parsed)
 ].join('\n');
 
@@ -70,12 +76,12 @@ runInNewContext(
     })
 );
 
-function accepts(mimetype: string): boolean {
+function accepts(mimetype: string, originalname?: string): boolean {
     const fileFilter = holder.options?.fileFilter;
     assert.ok(fileFilter, 'multer fileFilter was not configured');
 
     let accepted: boolean | undefined;
-    fileFilter({}, { mimetype }, (_error: unknown, ok: boolean) => {
+    fileFilter({}, { mimetype, originalname }, (_error: unknown, ok: boolean) => {
         accepted = ok;
     });
 
@@ -99,9 +105,36 @@ test('the previously accepted image and video MIME types are still accepted', ()
     }
 });
 
+test('iPhone MOV videos are accepted (video/quicktime and video/mov)', () => {
+    assert.equal(accepts('video/quicktime', 'IMG_0001.MOV'), true);
+    assert.equal(accepts('video/quicktime'), true);
+    assert.equal(accepts('video/mov', 'clip.mov'), true);
+});
+
+test('HEIC/HEIF photos stay refused, whatever MIME or name they carry', () => {
+    for (const mimetype of ['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence']) {
+        assert.equal(accepts(mimetype, 'IMG_0001.HEIC'), false, `${mimetype} should be rejected`);
+    }
+    assert.equal(accepts('application/octet-stream', 'IMG_0001.HEIC'), false);
+    assert.equal(accepts('', 'photo.heif'), false);
+});
+
+test('an empty or generic MIME passes the filter only with an allowed video/image extension (the probe confirms later)', () => {
+    for (const name of ['IMG_0001.MOV', 'clip.mp4', 'clip.webm', 'loop.gif', 'still.PNG', 'photo.jpeg', 'sticker.webp']) {
+        assert.equal(accepts('application/octet-stream', name), true, `octet-stream ${name}`);
+        assert.equal(accepts('', name), true, `empty MIME ${name}`);
+    }
+    for (const name of [undefined, 'noextension', 'song.mp3', 'vector.svg', 'tool.exe', 'archive.zip', 'clip.mov.exe', 'mov']) {
+        assert.equal(accepts('application/octet-stream', name), false, `octet-stream ${name}`);
+    }
+    // Only empty/generic MIMEs fall back to the extension.
+    assert.equal(accepts('text/plain', 'clip.mov'), false);
+    assert.equal(accepts('application/zip', 'clip.mp4'), false);
+});
+
 test('unsupported file types are still rejected', () => {
     for (const mimetype of ['application/pdf', 'text/plain', 'application/zip', 'application/octet-stream',
-        'application/x-msdownload', 'video/quicktime', 'image/svg+xml', 'font/woff2']) {
+        'application/x-msdownload', 'image/svg+xml', 'font/woff2']) {
         assert.equal(accepts(mimetype), false, `${mimetype} should be rejected`);
     }
 });

@@ -1,12 +1,67 @@
 import { MediaAssetSchema } from '../schemas/media_asset.schema.js';
 import { UserMediaLibraryItemSchema } from '../schemas/user_media_library_item.schema.js';
 import { TriggerSchema } from '../schemas/trigger.schema.js';
-import { deleteTriggerFileFromS3 } from './s3.js';
+import { deleteS3Keys } from './s3.js';
 import {
     DOMDIMABOT_SITE_OWNER_CHANNEL_ID,
     DOMDIMABOT_SITE_OWNER_CHANNEL_NAME,
     DOMDIMABOT_SITE_OWNER_USER_ID
 } from '../server/services/media_library.service.js';
+
+export interface DeletedMediaAsset {
+    assetID: string;
+    /** Storage keys that could not be deleted (already logged). */
+    failedKeys: string[];
+}
+
+/** Every storage key a MediaAsset row owns: the original, its optimized copies and keys a worker claim may have uploaded. */
+export function mediaAssetStorageKeys(asset: { s3Key?: unknown; variants?: unknown; optimize?: unknown }): string[] {
+    const keys: string[] = [];
+    if (typeof asset.s3Key === 'string') keys.push(asset.s3Key);
+    for (const variant of Array.isArray(asset.variants) ? asset.variants : []) {
+        if (variant && typeof variant === 'object' && typeof (variant as { s3Key?: unknown }).s3Key === 'string') {
+            keys.push((variant as { s3Key: string }).s3Key);
+        }
+    }
+    const pendingKeys = asset.optimize && typeof asset.optimize === 'object' ? (asset.optimize as { pendingKeys?: unknown }).pendingKeys : undefined;
+    for (const key of Array.isArray(pendingKeys) ? pendingKeys : []) {
+        if (typeof key === 'string') keys.push(key);
+    }
+    return keys.filter((key) => key.length > 0);
+}
+
+/**
+ * Deletes one MediaAsset row atomically (`findOneAndDelete`), then, from the row as it was deleted, the original,
+ * every optimized copy, every pending key of a media-optimize claim, and the thumbnail object + row
+ * (MEDIA_OPTIMIZE.md → Delete). Storage failures are logged with their keys and never thrown.
+ * Null when nothing matched the filter (already deleted, or changed meanwhile, e.g. promoted to public).
+ */
+export async function deleteMediaAssetWithCopies(filter: Record<string, unknown>): Promise<DeletedMediaAsset | null> {
+    const deleted = await MediaAssetSchema.findOneAndDelete(filter).lean();
+    if (!deleted) {
+        return null;
+    }
+
+    const assetID = String(deleted._id);
+    const keys = mediaAssetStorageKeys(deleted);
+    if (deleted.thumbnailAssetID) {
+        try {
+            const thumbnail = await MediaAssetSchema.findOneAndDelete({ _id: deleted.thumbnailAssetID, scope: 'system' }).lean();
+            if (thumbnail) {
+                keys.push(...mediaAssetStorageKeys(thumbnail));
+            }
+        } catch (err) {
+            console.error('media: thumbnail row delete failed', assetID, String(deleted.thumbnailAssetID),
+                err instanceof Error ? err.message : String(err));
+        }
+    }
+
+    const failedKeys = await deleteS3Keys(keys);
+    if (failedKeys.length > 0) {
+        console.error('media: storage delete failed', assetID, failedKeys);
+    }
+    return { assetID, failedKeys };
+}
 
 export interface CleanupChannelMediaOptions {
     channelID: string;
@@ -75,9 +130,9 @@ export async function cleanupChannelMediaOwnership(options: CleanupChannelMediaO
 
         if (asset.scope === 'private') {
             if (remainingLibraryCount === 0 && triggerReferenceCount === 0) {
-                await deleteTriggerFileFromS3(asset.ownerChannelID, asset.s3Key);
-                await MediaAssetSchema.deleteOne({ _id: asset._id });
-                privateAssetsDeleted += 1;
+                if (await deleteMediaAssetWithCopies({ _id: asset._id, scope: 'private' })) {
+                    privateAssetsDeleted += 1;
+                }
                 continue;
             }
 

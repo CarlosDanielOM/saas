@@ -1,7 +1,7 @@
 import express, { type Request, type Response } from 'express';
 import { Types } from 'mongoose';
 import { MediaAssetSchema } from '../../schemas/media_asset.schema.js';
-import { getS3PublicObjectUrl } from '../../utils/s3.js';
+import { hasAlpha, legacyTarget, orderedSources, type SelectableMediaAsset } from '../../media_optimize/select.js';
 import { isValidMediaLinkSignature, mediaLinkSignature } from '../services/media_library.service.js';
 
 const router = express.Router();
@@ -48,79 +48,116 @@ function warnUnsignedPrivateLink(assetID: string, req: Request): void {
     console.warn('media: unsigned private link', assetID, userAgentClass(req.get('user-agent')), refererHost(req.get('referer')));
 }
 
-router.get('/:mediaID', async (req: Request, res: Response) => {
+const NO_STORE = 'private, no-store';
+// Fields the redirect and the copy list need (of the probe, only its alpha flag).
+const ASSET_FIELDS = 's3Key storageUrl scope mimeType mediaType variants probe.alpha';
+
+type MediaLookup = { asset: SelectableMediaAsset & { _id: unknown } } | { status: number; message: string };
+
+/**
+ * One asset for `GET /media/:id` and `/media/:id/sources`: same id, deletion and signature rules for both.
+ * Public and system assets are served with or without a signature; private ones need a valid `k` (grace period below).
+ */
+async function findServableAsset(req: Request): Promise<MediaLookup> {
+    const { mediaID } = req.params;
+    const mediaIdStr = Array.isArray(mediaID) ? mediaID[0] : mediaID;
+
+    if (!mediaIdStr) {
+        return { status: 400, message: 'mediaID is required' };
+    }
+
+    if (!Types.ObjectId.isValid(mediaIdStr)) {
+        return { status: 404, message: 'Media not found' };
+    }
+
+    const asset = await MediaAssetSchema.findOne({
+        _id: mediaIdStr,
+        deletedAt: null
+    }).select(ASSET_FIELDS).lean();
+
+    if (!asset) {
+        return { status: 404, message: 'Media not found' };
+    }
+
+    if (asset.scope !== 'public' && asset.scope !== 'system') {
+        const assetID = String(asset._id);
+        const k = req.query.k;
+        // A process without SECRET_KEY cannot check signatures: every request counts as unsigned.
+        const canVerify = mediaLinkSignature(assetID) !== null;
+        if (k !== undefined && canVerify && !isValidMediaLinkSignature(assetID, k)) {
+            return { status: 404, message: 'Media not found' };
+        }
+        if (k === undefined || !canVerify) {
+            if (REFUSE_UNSIGNED_PRIVATE_MEDIA) {
+                return { status: 404, message: 'Media not found' };
+            }
+            warnUnsignedPrivateLink(assetID, req);
+        }
+    }
+
+    return { asset };
+}
+
+function sendError(res: Response, status: number, message: string): Response {
+    return res.status(status).json({ error: true, message, status });
+}
+
+function logRouteError(route: string, req: Request, error: unknown): void {
+    console.error(`Error in ${route}:`, {
+        mediaID: req.params.mediaID,
+        error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
+        timestamp: new Date().toISOString()
+    });
+}
+
+// Copies for players that choose (MEDIA_OPTIMIZE.md → Players): best first, the original always last.
+router.get('/:mediaID/sources', async (req: Request, res: Response) => {
+    // Never cached anywhere (errors included), so a deleted or rolled-back copy disappears at once.
+    res.setHeader('Cache-Control', NO_STORE);
     try {
-        const { mediaID } = req.params;
-        const mediaIdStr = Array.isArray(mediaID) ? mediaID[0] : mediaID;
-
-        if (!mediaIdStr) {
-            return res.status(400).json({
-                error: true,
-                message: 'mediaID is required',
-                status: 400
-            });
+        const lookup = await findServableAsset(req);
+        if (!('asset' in lookup)) {
+            return sendError(res, lookup.status, lookup.message);
         }
 
-        const notFound = () => res.status(404).json({
-            error: true,
-            message: 'Media not found',
-            status: 404
+        const sources = orderedSources(lookup.asset);
+        if (sources.length === 0) {
+            return sendError(res, 404, 'Media URL not found');
+        }
+
+        return res.status(200).json({
+            error: false,
+            status: 200,
+            data: {
+                alpha: hasAlpha(lookup.asset),
+                sources
+            }
         });
+    } catch (error) {
+        logRouteError('GET /media/:mediaID/sources', req, error);
+        return sendError(res, 500, 'Internal server error');
+    }
+});
 
-        if (!Types.ObjectId.isValid(mediaIdStr)) {
-            return notFound();
+// Plain link for every existing caller: the H.264 / WebP copy when one exists, else the original. Never VP9/HEVC.
+router.get('/:mediaID', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', NO_STORE);
+    try {
+        const lookup = await findServableAsset(req);
+        if (!('asset' in lookup)) {
+            return sendError(res, lookup.status, lookup.message);
         }
 
-        const asset = await MediaAssetSchema.findOne({
-            _id: mediaIdStr,
-            deletedAt: null
-        }).select('s3Key storageUrl scope').lean();
-
-        if (!asset) {
-            return notFound();
-        }
-
-        // Public and system assets are served with or without a signature.
-        if (asset.scope !== 'public' && asset.scope !== 'system') {
-            const assetID = String(asset._id);
-            const k = req.query.k;
-            // A process without SECRET_KEY cannot check signatures: every request counts as unsigned.
-            const canVerify = mediaLinkSignature(assetID) !== null;
-            if (k !== undefined && canVerify && !isValidMediaLinkSignature(assetID, k)) {
-                return notFound();
-            }
-            if (k === undefined || !canVerify) {
-                if (REFUSE_UNSIGNED_PRIVATE_MEDIA) {
-                    return notFound();
-                }
-                warnUnsignedPrivateLink(assetID, req);
-            }
-        }
-
-        const destinationUrl = asset.s3Key ? getS3PublicObjectUrl(asset.s3Key) : asset.storageUrl;
+        const destinationUrl = legacyTarget(lookup.asset);
         if (!destinationUrl) {
-            return res.status(404).json({
-                error: true,
-                message: 'Media URL not found',
-                status: 404
-            });
+            return sendError(res, 404, 'Media URL not found');
         }
 
-        res.setHeader('Cache-Control', 'private, no-store');
         return res.redirect(307, destinationUrl);
     } catch (error) {
-        console.error('Error in GET /media/:mediaID:', {
-            mediaID: req.params.mediaID,
-            error: error instanceof Error ? error.message : String(error),
-            stack: error instanceof Error ? error.stack : undefined,
-            timestamp: new Date().toISOString()
-        });
-
-        return res.status(500).json({
-            error: true,
-            message: 'Internal server error',
-            status: 500
-        });
+        logRouteError('GET /media/:mediaID', req, error);
+        return sendError(res, 500, 'Internal server error');
     }
 });
 

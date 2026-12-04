@@ -12,6 +12,12 @@ router.get('/overlays/dimafx-player.js', (_req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'dimafx-player.js'));
 });
 
+// Copy chooser shared by trigger.html and dimafx-player.js (MEDIA_OPTIMIZE.md → Players).
+router.get('/overlays/media-sources.js', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(path.join(__dirname, 'public', 'media-sources.js'));
+});
+
 router.get('/overlays/dimafx/:channelID', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');

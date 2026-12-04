@@ -12,6 +12,14 @@
     reconnection: true, reconnectionDelay: 1000, reconnectionDelayMax: 5000,
   });
   const acknowledge = triggerID => socket.emit('dimafx-ended', { triggerID });
+  // Copy chooser (media-sources.js): best copy first, steps down on errors. Without it, the plain link as before.
+  const playMedia = (media, url, mediaType, handlers) => {
+    if (window.DimaMediaSources) return window.DimaMediaSources.play(media, url, { mediaType, ...handlers });
+    media.addEventListener('error', handlers.onFailed, { once: true });
+    if (handlers.onStarted) media.addEventListener(mediaType.startsWith('image') ? 'load' : 'loadeddata', () => handlers.onStarted(url), { once: true });
+    media.src = url;
+    return { cancel() {} };
+  };
   socket.on('connect', () => { socket.emit('dimafx-ready'); });
   socket.on('dimafx-play', data => {
     const { triggerID, url, mediaType, volume } = data || {};
@@ -35,16 +43,17 @@
       media.remove();
       acknowledge(triggerID);
     };
-    media.addEventListener('error', done, { once: true });
-    if (type === 'image') {
-      media.addEventListener('load', () => setTimeout(done, 5000), { once: true });
-    } else {
+    if (type !== 'image') {
       media.autoplay = true;
       media.playsInline = true;
       media.volume = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume / 100)) : 1;
       media.addEventListener('ended', done, { once: true });
     }
-    media.src = url;
+    // Acknowledged only after a normal end or the last candidate's failure; an image's 5 s start when one loads.
+    playMedia(media, url, mediaType, {
+      onFailed: done,
+      onStarted: type === 'image' ? () => setTimeout(done, 5000) : undefined,
+    });
     document.getElementById('dimafx-player').appendChild(media);
   });
 })();

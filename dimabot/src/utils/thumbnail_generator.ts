@@ -7,7 +7,8 @@ import pLimit from 'p-limit';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { Types } from 'mongoose';
 import { MediaAssetSchema, type IMediaAsset } from '../schemas/media_asset.schema.js';
-import { BUCKET, getS3PublicObjectUrl, s3Client } from './s3.js';
+import { MEDIA_OPTIMIZE_VERSION } from '../media_optimize/types.js';
+import { BUCKET, deleteS3Keys, getS3PublicObjectUrl, s3Client } from './s3.js';
 
 const execFileP = (command: string, args: string[]): Promise<{ stdout: string; stderr: string }> =>
     new Promise((resolve, reject) => {
@@ -22,9 +23,29 @@ const execFileP = (command: string, args: string[]): Promise<{ stdout: string; s
         });
     });
 
+/** The ffmpeg runner (replaced in tests). Always `execFile`: no shell. */
+export const thumbnailRuntime = {
+    runFfmpeg: (args: string[]): Promise<{ stdout: string; stderr: string }> => execFileP('ffmpeg', args)
+};
+
 // Cap concurrent ffmpeg jobs per process so a burst of uploads does not
 // saturate CPU. ffmpeg is heavy (single-threaded per job, ~1 CPU each).
 const limit = pLimit(2);
+
+const MOV_MP4_MIME_TYPES = ['video/mp4', 'video/quicktime', 'video/mov', 'video/x-m4v'];
+const MOV_MP4_EXTENSIONS = ['mp4', 'mov', 'm4v'];
+
+/**
+ * Input options for an untrusted upload (MEDIA_OPTIMIZE.md → Untrusted input safety): local files only, and for
+ * MOV/MP4 no external data references. `-enable_drefs` is a MOV demuxer option, so it is only passed for those.
+ */
+export function safeThumbnailInputArgs(parent: Pick<IMediaAsset, 'mimeType' | 'extension'> & { probe?: { container?: string } | null }): string[] {
+    const container = parent.probe?.container;
+    const movOrMp4 = container === 'mp4' || container === 'mov'
+        || MOV_MP4_MIME_TYPES.includes(String(parent.mimeType || '').toLowerCase())
+        || MOV_MP4_EXTENSIONS.includes(String(parent.extension || '').toLowerCase());
+    return ['-protocol_whitelist', 'file,pipe', ...(movOrMp4 ? ['-enable_drefs', '0'] : [])];
+}
 
 const THUMB_WIDTH = 480;
 const THUMB_JPEG_QUALITY = 5; // ffmpeg -q:v scale (2=best, 31=worst; 5 ≈ q82)
@@ -66,6 +87,8 @@ export async function generateAndStoreThumbnail(parentAssetID: Types.ObjectId | 
             { $inc: { thumbnailAttempts: 1 }, $set: { thumbnailStatus: 'pending' } }
         );
 
+        let uploadedThumbKey: string | null = null;
+        let createdThumbID: Types.ObjectId | null = null;
         const tmpIn = path.join(os.tmpdir(), `dima-in-${crypto.randomBytes(6).toString('hex')}`);
         const tmpOut = path.join(os.tmpdir(), `dima-out-${crypto.randomBytes(6).toString('hex')}.jpg`);
 
@@ -86,10 +109,11 @@ export async function generateAndStoreThumbnail(parentAssetID: Types.ObjectId | 
             //    For videos, seek to 1s (skip black opening frames / channel intros).
             //    For images/gifs, just rescale the first frame.
             const isVideo = parent.mediaType === 'video';
+            const input = [...safeThumbnailInputArgs(parent), '-i', tmpIn];
             const args = isVideo
-                ? ['-y', '-ss', '00:00:01', '-i', tmpIn, '-vframes', '1', '-vf', `scale=${THUMB_WIDTH}:-1`, '-q:v', String(THUMB_JPEG_QUALITY), tmpOut]
-                : ['-y', '-i', tmpIn, '-vf', `scale=${THUMB_WIDTH}:-1`, '-q:v', String(THUMB_JPEG_QUALITY), tmpOut];
-            await execFileP('ffmpeg', args);
+                ? ['-y', '-nostdin', '-ss', '00:00:01', ...input, '-vframes', '1', '-vf', `scale=${THUMB_WIDTH}:-1`, '-q:v', String(THUMB_JPEG_QUALITY), tmpOut]
+                : ['-y', '-nostdin', ...input, '-vf', `scale=${THUMB_WIDTH}:-1`, '-q:v', String(THUMB_JPEG_QUALITY), tmpOut];
+            await thumbnailRuntime.runFfmpeg(args);
 
             // 3. Verify ffmpeg actually produced a non-empty file.
             const stat = await fs.stat(tmpOut);
@@ -100,6 +124,7 @@ export async function generateAndStoreThumbnail(parentAssetID: Types.ObjectId | 
 
             // 4. Upload to S3 and create a sibling MediaAsset row.
             const thumbKey = `library/thumbnails/${crypto.randomBytes(8).toString('hex')}.jpg`;
+            uploadedThumbKey = thumbKey;
             await s3Client.send(new PutObjectCommand({
                 Bucket: BUCKET,
                 Key: thumbKey,
@@ -132,11 +157,23 @@ export async function generateAndStoreThumbnail(parentAssetID: Types.ObjectId | 
                 triggerReferenceCount: 0,
                 alertReferenceCount: 0,
                 extensionReferenceCount: 0,
+                // Thumbnails never get optimized copies, so they never enter the media-optimize queue.
+                optimize: {
+                    status: 'skipped',
+                    version: MEDIA_OPTIMIZE_VERSION,
+                    reasons: ['unsupported'],
+                    attempts: 0,
+                    pendingKeys: [],
+                    failedKinds: [],
+                    updatedAt: new Date()
+                },
                 deletedAt: null
             });
+            createdThumbID = thumbAsset._id;
 
-            await MediaAssetSchema.updateOne(
-                { _id: parent._id },
+            // Published only while the parent is still live; a parent deleted meanwhile must not keep an orphan.
+            const published = await MediaAssetSchema.updateOne(
+                { _id: parent._id, deletedAt: null },
                 {
                     $set: {
                         thumbnailAssetID: thumbAsset._id,
@@ -145,6 +182,12 @@ export async function generateAndStoreThumbnail(parentAssetID: Types.ObjectId | 
                     }
                 }
             );
+            if (published.matchedCount === 0) {
+                await discardThumbnail(String(parent._id), createdThumbID, uploadedThumbKey);
+                return;
+            }
+            createdThumbID = null;
+            uploadedThumbKey = null;
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             console.error('[thumbnail_generator] failed for asset', String(parent._id), {
@@ -152,6 +195,10 @@ export async function generateAndStoreThumbnail(parentAssetID: Types.ObjectId | 
                 error: message,
                 timestamp: new Date().toISOString()
             });
+            // An object or row written before the failure is never referenced: remove it.
+            if (createdThumbID || uploadedThumbKey) {
+                await discardThumbnail(String(parent._id), createdThumbID, uploadedThumbKey);
+            }
             await MediaAssetSchema.updateOne(
                 { _id: parent._id },
                 { $set: { thumbnailStatus: 'failed', thumbnailLastError: message } }
@@ -161,6 +208,24 @@ export async function generateAndStoreThumbnail(parentAssetID: Types.ObjectId | 
             await fs.unlink(tmpOut).catch(() => undefined);
         }
     });
+}
+
+/** Removes a thumbnail that will never be referenced (row first, then its object). Never throws. */
+async function discardThumbnail(parentID: string, thumbID: Types.ObjectId | null, key: string | null): Promise<void> {
+    try {
+        if (thumbID) {
+            await MediaAssetSchema.deleteOne({ _id: thumbID });
+        }
+    } catch (err) {
+        console.error('[thumbnail_generator] could not remove unused thumbnail row', parentID, String(thumbID),
+            err instanceof Error ? err.message : String(err));
+    }
+    if (key) {
+        const failed = await deleteS3Keys([key]);
+        if (failed.length > 0) {
+            console.error('[thumbnail_generator] could not remove unused thumbnail object', parentID, failed);
+        }
+    }
 }
 
 /**

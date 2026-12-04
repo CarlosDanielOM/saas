@@ -9,7 +9,7 @@ import { kokoroTtsService } from '../server/services/tts/kokoro_tts.service.js';
 import { getChannelTtsSettings } from '../schemas/channel_tts_settings.schema.js';
 import { getChannelClips } from '../functions/clips/get_clips.clip.js';
 import { TriggerSchema } from '../schemas/trigger.schema.js';
-import { MediaAssetSchema } from '../schemas/media_asset.schema.js';
+import { resolveTriggerPlaybackAsset } from '../functions/triggers/resolve_trigger_file.trigger.js';
 import { getDragonflyClient } from '../utils/databases/dragonfly.database.js';
 import type { LiveMedia } from './live/index.js';
 import { MAX_MEDIA_BYTES } from './delivery-store.js';
@@ -33,8 +33,10 @@ export async function prepareTest(channel: string, kind: string, input: unknown)
     if (picked !== undefined && ids !== undefined && !ids.includes(picked)) throw new OverlayError('No matching trigger is available for this overlay', 404);
     const trigger = await TriggerSchema.findOne({ channelID: channel, ...(picked !== undefined ? { _id: picked } : ids ? { _id: { $in: ids } } : {}) }).lean();
     if (!trigger) throw new OverlayError('No matching trigger is available for this overlay', 404);
-    const asset = trigger.assetID ? await MediaAssetSchema.findOne({ _id: trigger.assetID, deletedAt: null }).lean() : null;
-    const url = asset?.storageUrl || trigger.file, mime = asset?.mimeType || trigger.mediaType;
+    // Same file as a real send (library item first, then the trigger's asset), as a signed /media link so players can
+    // pick an optimized copy (MEDIA_OPTIMIZE.md → Players). Legacy triggers without an asset keep their stored file.
+    const file = await resolveTriggerPlaybackAsset({ channelID: channel, assetID: trigger.assetID, libraryItemID: trigger.libraryItemID });
+    const url = file?.fileUrl || trigger.file, mime = file?.fileType || trigger.mediaType;
     const type = mime.startsWith('video') ? 'video' : mime.startsWith('audio') ? 'audio' : mime.startsWith('image') || mime === 'gif' ? 'image' : null;
     if (!type || !/^https?:\/\//i.test(url)) throw new OverlayError('Trigger media is unavailable', 404);
     // Previews get the resolved look; OBS tests carry the marker and resolve it like real sends. Both use a sample viewer.

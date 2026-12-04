@@ -4,6 +4,7 @@ import express, { type Request, type Response } from 'express';
 import fs from 'fs';
 import { promises as fsPromises } from 'fs';
 import multer from 'multer';
+import pLimit from 'p-limit';
 import os from 'os';
 import path from 'path';
 import UsersSchema from '../../schemas/users.schema.js';
@@ -12,7 +13,7 @@ import { RedemptionRewardSchema } from '../../schemas/redemption_reward.schema.j
 import { MediaAssetSchema, type IMediaAsset } from '../../schemas/media_asset.schema.js';
 import { UserMediaLibraryItemSchema, type IUserMediaLibraryItem } from '../../schemas/user_media_library_item.schema.js';
 import TwitchStreamers from '../../classes/twitch_streamers.class.js';
-import { uploadTriggerFileToS3, deleteTriggerFileFromS3 } from '../../utils/s3.js';
+import { uploadTriggerFileToS3 } from '../../utils/s3.js';
 import { scheduleThumbnailGeneration } from '../../utils/thumbnail_generator.js';
 import { getUrl } from '../../utils/dev.js';
 import { authMiddleware } from '../../middleware/auth.middleware.js';
@@ -40,6 +41,12 @@ import { OverlayError } from '../../overlays/store.js';
 import { renderTemplate } from '../../overlays/ast.js';
 import { LookError, MAX_LOOK_BYTES, checkLookMedia, editorLook, firedByEvent, lookBytes, lookRevisionFilter, lookRevisionOf, lookSummary, sampleViewer, validateLookLayout, withTriggerMediaLock, type ValidatedLook } from '../../overlays/trigger-look.js';
 import { resolveTriggerPlaybackAsset } from '../../functions/triggers/resolve_trigger_file.trigger.js';
+import { ChannelExtensionItemSchema } from '../../schemas/channel_extension_item.schema.js';
+import { classifyMedia } from '../../media_optimize/classify.js';
+import { MediaProbeError, probeMediaFile } from '../../media_optimize/probe.js';
+import { optimizeSummary } from '../../media_optimize/select.js';
+import { MEDIA_OPTIMIZE_VERSION, type MediaOptimizeReason, type MediaOptimizeState, type MediaProbe } from '../../media_optimize/types.js';
+import { deleteMediaAssetWithCopies } from '../../utils/media_cleanup.js';
 
 interface TriggerRequest extends Request {
     user?: {
@@ -88,11 +95,121 @@ const uploadTempDir = path.join(os.tmpdir(), 'dimabot-trigger-uploads');
 
 fs.mkdirSync(uploadTempDir, { recursive: true });
 
+// HEIC/HEIF photos stay refused (OBS can't show them); iPhone MOV videos are accepted and get an OBS copy.
 const acceptableMimeTypes = [
-    'video/mp4', 'video/mov', 'video/avi', 'video/flv', 'video/wmv', 'video/webm', 'video/mkv',
+    'video/mp4', 'video/mov', 'video/quicktime', 'video/avi', 'video/flv', 'video/wmv', 'video/webm', 'video/mkv',
     'image/gif', 'image/jpg', 'image/jpeg', 'image/png', 'image/bmp', 'image/tiff', 'image/svg', 'image/webp',
     'audio/mp3', 'audio/mpeg', 'audio/flac', 'audio/wav', 'audio/ogg', 'audio/aac', 'audio/wma', 'audio/m4a'
 ];
+
+// Browsers send an empty or generic MIME for some files (an iPhone .mov on Windows). Those are let through by
+// extension only and kept only when the upload probe confirms the type (MEDIA_OPTIMIZE.md → API surface).
+// Audio, SVG and HEIC/HEIF have no entry: the probe can't confirm them, so they stay refused without a real MIME.
+const genericUploadMimeTypes = ['', 'application/octet-stream'];
+const uploadMimeTypeByExtension: Record<string, string> = {
+    mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska',
+    avi: 'video/x-msvideo', flv: 'video/x-flv', wmv: 'video/x-ms-wmv',
+    gif: 'image/gif', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff',
+    webp: 'image/webp'
+};
+
+function uploadFileExtension(fileName: string | undefined): string {
+    const match = /\.([A-Za-z0-9]{1,8})$/.exec(fileName || '');
+    return match ? match[1].toLowerCase() : '';
+}
+
+/** The MIME an upload is stored with: its own when allowed, else (generic MIME only) the one its extension implies. */
+function resolveUploadMimeType(file: { mimetype?: string; originalname?: string }): string | null {
+    const mimetype = file.mimetype ?? '';
+    if (acceptableMimeTypes.includes(mimetype)) {
+        return mimetype;
+    }
+    if (!genericUploadMimeTypes.includes(mimetype)) {
+        return null;
+    }
+    const extension = uploadFileExtension(file.originalname);
+    return Object.hasOwn(uploadMimeTypeByExtension, extension) ? uploadMimeTypeByExtension[extension] : null;
+}
+
+// Upload probe (MEDIA_OPTIMIZE.md → Data model): bounded ffprobe of the multer temp file, at most two at once in this
+// process. A probe that can't start within 10 s of queueing counts as a timeout, so a burst never holds uploads long.
+const UPLOAD_PROBE_TIMEOUT_MS = 10_000;
+const UPLOAD_PROBE_QUEUE_WAIT_MS = 10_000;
+const uploadProbeLimit = pLimit(2);
+const VIDEO_PROBE_CONTAINERS: ReadonlyArray<MediaProbe['container']> = ['mp4', 'mov', 'webm', 'matroska', 'avi', 'flv', 'asf'];
+
+interface UploadInspection {
+    /** Stored on the asset: only with a successful classification. */
+    probe?: MediaProbe;
+    optimize: MediaOptimizeState;
+    /** What ffprobe saw, even if classification failed (identifies generic-MIME uploads). */
+    probed: MediaProbe | null;
+}
+
+function probeUploadFile(filePath: string, options: { mimeType: string; fileName: string }): Promise<MediaProbe> {
+    const startBy = Date.now() + UPLOAD_PROBE_QUEUE_WAIT_MS;
+    const job = uploadProbeLimit(() => Date.now() > startBy
+        ? Promise.reject(new MediaProbeError('timeout', 'Upload probe queue is busy'))
+        : probeMediaFile(filePath, { timeoutMs: UPLOAD_PROBE_TIMEOUT_MS, ...options }));
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new MediaProbeError('timeout', 'Upload probe took too long')),
+            UPLOAD_PROBE_QUEUE_WAIT_MS + UPLOAD_PROBE_TIMEOUT_MS + 1000);
+        timer.unref();
+    });
+    return Promise.race([job, deadline]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Probe + classification for a new upload. Never rejects: audio and SVG are skipped without probing; a probe or
+ * classification failure leaves `pending` without `probe`, and the media-optimize worker probes again.
+ */
+async function inspectUpload(
+    file: Express.Multer.File,
+    asset: { mimeType: string; mediaType: IMediaAsset['mediaType'] }
+): Promise<UploadInspection> {
+    const optimize = (status: 'pending' | 'skipped', reasons: MediaOptimizeReason[]): MediaOptimizeState => ({
+        status,
+        version: MEDIA_OPTIMIZE_VERSION,
+        reasons,
+        attempts: 0,
+        pendingKeys: [],
+        failedKinds: [],
+        updatedAt: new Date()
+    });
+
+    if (asset.mediaType === 'audio') {
+        return { optimize: optimize('skipped', ['audio']), probed: null };
+    }
+    if (asset.mimeType === 'image/svg' || asset.mimeType === 'image/svg+xml') {
+        return { optimize: optimize('skipped', ['unsupported']), probed: null };
+    }
+
+    let probe: MediaProbe;
+    try {
+        probe = await probeUploadFile(file.path, { mimeType: file.mimetype ?? '', fileName: file.originalname || '' });
+    } catch (err) {
+        console.warn('media: upload probe failed', err instanceof MediaProbeError ? err.code : 'error',
+            err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200));
+        return { optimize: optimize('pending', []), probed: null };
+    }
+
+    try {
+        const plan = classifyMedia(probe, asset);
+        return { probe, optimize: optimize(plan.status, plan.reasons), probed: probe };
+    } catch (err) {
+        console.warn('media: upload classification failed', err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200));
+        return { optimize: optimize('pending', []), probed: probe };
+    }
+}
+
+/** Whether the probe confirms what a generic-MIME upload's extension claims. */
+function probeMatchesMediaType(probe: MediaProbe, mediaType: IMediaAsset['mediaType']): boolean {
+    if (mediaType === 'video') return VIDEO_PROBE_CONTAINERS.includes(probe.container) && Boolean(probe.vcodec);
+    if (mediaType === 'gif') return probe.container === 'gif';
+    if (mediaType === 'image') return probe.container === 'image' || probe.container === 'apng';
+    return false;
+}
 
 function mapLibraryItemResponse(libraryItem: IUserMediaLibraryItem, asset: IMediaAsset | null): Record<string, unknown> {
     return {
@@ -121,9 +238,35 @@ function mapLibraryItemResponse(libraryItem: IUserMediaLibraryItem, asset: IMedi
             proxyPath: asset.proxyPath,
             scope: asset.scope,
             marketplaceStatus: asset.marketplaceStatus,
+            // OBS copy status and sizes only (MEDIA_OPTIMIZE.md → API surface); never keys, probe data or errors.
+            optimize: optimizeSummary(asset),
             createdAt: asset.createdAt,
             updatedAt: asset.updatedAt
         } : null
+    };
+}
+
+/** Public catalog rows: an explicit field list, so internal fields (probe, optimize, copies, keys) never leak. */
+const PUBLIC_ASSET_FIELDS = '_id ownerChannelID ownerChannelName displayName fileName extension mimeType mediaType bytes storageUrl proxyPath scope marketplaceStatus createdAt updatedAt';
+
+function mapPublicAssetResponse(asset: IMediaAsset): Record<string, unknown> {
+    return {
+        _id: asset._id,
+        ownerChannelID: asset.ownerChannelID,
+        ownerChannelName: asset.ownerChannelName,
+        displayName: asset.displayName,
+        fileName: asset.fileName,
+        extension: asset.extension,
+        mimeType: asset.mimeType,
+        mediaType: asset.mediaType,
+        bytes: asset.bytes,
+        storageUrl: asset.storageUrl,
+        playbackUrl: buildMediaPlaybackUrl(asset._id),
+        proxyPath: asset.proxyPath,
+        scope: asset.scope,
+        marketplaceStatus: asset.marketplaceStatus,
+        createdAt: asset.createdAt,
+        updatedAt: asset.updatedAt
     };
 }
 
@@ -382,6 +525,7 @@ router.get('/assets/public', authMiddleware as any, async (req: TriggerRequest, 
 
         const [assets, total] = await Promise.all([
             MediaAssetSchema.find(query)
+                .select(PUBLIC_ASSET_FIELDS)
                 .sort({ createdAt: -1, _id: -1 })
                 .skip(safeSkip)
                 .limit(safeLimit)
@@ -393,10 +537,7 @@ router.get('/assets/public', authMiddleware as any, async (req: TriggerRequest, 
             error: false,
             message: 'Public assets fetched successfully',
             status: 200,
-            data: assets.map((asset) => ({
-                ...asset,
-                playbackUrl: buildMediaPlaybackUrl(asset._id)
-            })),
+            data: assets.map((asset) => mapPublicAssetResponse(asset)),
             total
         });
     } catch (err) {
@@ -529,7 +670,7 @@ router.post('/library/:channelID/upload', authMiddleware as any, async (req: Mul
             }
         }),
         fileFilter: (_request, file, callback) => {
-            callback(null, acceptableMimeTypes.includes(file.mimetype));
+            callback(null, resolveUploadMimeType(file) !== null);
         },
         limits: {
             fileSize: getPlanUploadLimitBytes(planTier)
@@ -578,13 +719,28 @@ router.post('/library/:channelID/upload', authMiddleware as any, async (req: Mul
                 });
             }
 
-            const mediaType = inferMediaTypeFromMimeType(req.file.mimetype);
-            if (!mediaType) {
+            const mimeType = resolveUploadMimeType(req.file);
+            const mediaType = mimeType ? inferMediaTypeFromMimeType(mimeType) : null;
+            if (!mimeType || !mediaType) {
                 return res.status(400).json({
                     error: true,
                     message: 'Unsupported media type',
                     status: 400
                 });
+            }
+
+            // A generic MIME is only a claim by extension: the probe must recognize the file before anything is stored.
+            let inspection: Promise<UploadInspection> | null = null;
+            if (genericUploadMimeTypes.includes(req.file.mimetype ?? '')) {
+                const identified = await inspectUpload(req.file, { mimeType, mediaType });
+                if (!identified.probed || !probeMatchesMediaType(identified.probed, mediaType)) {
+                    return res.status(400).json({
+                        error: true,
+                        message: 'Unsupported media type',
+                        status: 400
+                    });
+                }
+                inspection = Promise.resolve(identified);
             }
 
             const scope = getDefaultMediaScope(planTier, req.body.scope);
@@ -604,10 +760,13 @@ router.post('/library/:channelID/upload', authMiddleware as any, async (req: Mul
                 });
             }
 
-            const extension = getFileExtension(req.file.originalname || req.file.filename, req.file.mimetype);
+            const extension = getFileExtension(req.file.originalname || req.file.filename, mimeType);
             const storedFileName = buildStoredMediaFileName(displayName, extension);
             const s3Key = buildMediaS3Key(scope, mediaType, channelIdStr, storedFileName);
-            const storageUrl = await uploadTriggerFileToS3(channelIdStr, fs.createReadStream(req.file.path), req.file.mimetype, s3Key);
+            // The probe reads the temp file while it uploads; it never rejects and never fails the upload.
+            inspection ??= inspectUpload(req.file, { mimeType, mediaType });
+            const storageUrl = await uploadTriggerFileToS3(channelIdStr, fs.createReadStream(req.file.path), mimeType, s3Key);
+            const { probe, optimize } = await inspection;
 
             const asset = await MediaAssetSchema.create({
                 legacyTriggerFileID: null,
@@ -619,7 +778,7 @@ router.post('/library/:channelID/upload', authMiddleware as any, async (req: Mul
                 displayName,
                 fileName: storedFileName,
                 extension,
-                mimeType: req.file.mimetype,
+                mimeType,
                 mediaType,
                 bytes: req.file.size,
                 bucket: process.env.S3_BUCKET || '',
@@ -635,6 +794,8 @@ router.post('/library/:channelID/upload', authMiddleware as any, async (req: Mul
                 thumbnailLastError: null,
                 libraryCount: 1,
                 triggerReferenceCount: 0,
+                ...(probe ? { probe } : {}),
+                optimize,
                 deletedAt: null
             });
 
@@ -1012,6 +1173,21 @@ router.delete('/library/:channelID/:libraryItemID', authMiddleware as any, async
                 });
             }
 
+            // A DimaFX item (enabled or not, until it is deleted) would lose its media; it has to go first.
+            const isInUseByDimafx = await ChannelExtensionItemSchema.exists({
+                channelID: channelIdStr,
+                assetID: libraryItem.assetID,
+                deletedAt: null
+            });
+
+            if (isInUseByDimafx) {
+                return res.status(400).json({
+                    error: true,
+                    message: 'Media is in use by one or more DimaFX items',
+                    status: 400
+                });
+            }
+
             libraryItem.isActive = false;
             libraryItem.deletedAt = new Date();
             await libraryItem.save();
@@ -1024,8 +1200,8 @@ router.delete('/library/:channelID/:libraryItemID', authMiddleware as any, async
                 });
 
                 if (asset.scope === 'private' && remainingLibraryCount === 0) {
-                    await deleteTriggerFileFromS3(asset.ownerChannelID, asset.s3Key);
-                    await MediaAssetSchema.deleteOne({ _id: asset._id });
+                    // Atomic: the row as deleted lists every copy and pending key, including ones published meanwhile.
+                    await deleteMediaAssetWithCopies({ _id: asset._id, scope: 'private' });
                 } else {
                     await MediaAssetSchema.updateOne({ _id: asset._id }, { $set: { libraryCount: remainingLibraryCount } });
                 }

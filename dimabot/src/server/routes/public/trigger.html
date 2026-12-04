@@ -18,6 +18,7 @@
     <div class="triggerContainer" id="triggerContainer"></div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.js"></script>
+    <script src="/overlays/media-sources.js"></script>
     <script>
         const channelID = window.location.pathname.split('/')[3];
         const searchParams = new URLSearchParams(window.location.search);
@@ -49,7 +50,7 @@
 
             const triggerType = mediaType.split('/')[0];
             if (triggerType === 'image') {
-                triggerContainer.appendChild(createImagePlayer(url, onDone));
+                triggerContainer.appendChild(createImagePlayer(url, mediaType, onDone));
                 return;
             }
 
@@ -148,7 +149,21 @@
             renderTrigger(event.data.payload);
         });
 
-        function createImagePlayer(url, onDone) {
+        // Copy chooser (media-sources.js): best copy first, steps down on errors, reports failure only after the
+        // last candidate. Without it, the plain link as before.
+        function playMedia(element, url, mediaType, handlers) {
+            if (window.DimaMediaSources) {
+                return window.DimaMediaSources.play(element, url, Object.assign({ mediaType }, handlers));
+            }
+            element.addEventListener('error', handlers.onFailed, { once: true });
+            if (handlers.onStarted) {
+                element.addEventListener(String(mediaType).startsWith('image') ? 'load' : 'loadeddata', () => handlers.onStarted(url), { once: true });
+            }
+            element.src = url;
+            return { cancel() {} };
+        }
+
+        function createImagePlayer(url, mediaType, onDone) {
             const imagePlayer = document.createElement('img');
             imagePlayer.style.position = 'fixed';
             imagePlayer.style.inset = '0';
@@ -157,18 +172,20 @@
             imagePlayer.style.objectFit = 'contain';
             imagePlayer.setAttribute('id', String(triggerCount));
 
-            imagePlayer.addEventListener('load', () => {
-                window.setTimeout(() => {
+            // The 5 s display starts when a candidate actually loads.
+            playMedia(imagePlayer, url, mediaType, {
+                onStarted: () => {
+                    window.setTimeout(() => {
+                        imagePlayer.remove();
+                        if (onDone) onDone();
+                    }, 5000);
+                },
+                onFailed: () => {
+                    console.log('Error playing trigger image', { url });
                     imagePlayer.remove();
                     if (onDone) onDone();
-                }, 5000);
+                }
             });
-            imagePlayer.addEventListener('error', () => {
-                console.log('Error playing trigger image', { url });
-                imagePlayer.remove();
-                if (onDone) onDone();
-            });
-            imagePlayer.src = url;
 
             return imagePlayer;
         }
@@ -183,7 +200,6 @@
             videoPlayer.setAttribute('playsinline', 'true');
             videoPlayer.setAttribute('id', String(triggerCount));
             videoPlayer.volume = Number.isFinite(volume) ? (volume / 100) : 1;
-            videoPlayer.src = url;
             videoPlayer.type = mediaType;
 
             videoPlayer.addEventListener('ended', () => {
@@ -191,10 +207,12 @@
                 if (onDone) onDone();
             });
 
-            videoPlayer.addEventListener('error', () => {
-                console.log('Error playing trigger video', { url, mediaType });
-                videoPlayer.remove();
-                if (onDone) onDone();
+            playMedia(videoPlayer, url, mediaType, {
+                onFailed: () => {
+                    console.log('Error playing trigger video', { url, mediaType });
+                    videoPlayer.remove();
+                    if (onDone) onDone();
+                }
             });
 
             return videoPlayer;
