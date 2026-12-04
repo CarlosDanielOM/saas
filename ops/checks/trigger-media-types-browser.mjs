@@ -29,6 +29,8 @@ const samples = [
   { type: 'video', mime: 'video/webm', ext: 'webm', body: readFileSync(`${repo}/ops/checks/clip-recommendations-fixtures/moment-1.webm`) }
 ];
 const triggerOverlay = readFileSync(`${repo}/dimabot/src/server/routes/public/trigger.html`, 'utf8');
+// trigger.html loads the API's copy chooser (MEDIA_OPTIMIZE.md → "Choosing a copy").
+const mediaSourcesScript = readFileSync(`${repo}/dimabot/src/server/routes/public/media-sources.js`, 'utf8');
 function libraryItem(sample, n) {
   const asset = { _id: id(n), displayName: `Sample_${sample.type}`, fileName: `sample.${sample.ext}`,
     extension: sample.ext, mimeType: sample.mime, mediaType: sample.type, bytes: sample.body.length,
@@ -63,6 +65,7 @@ async function open(browser, { theme = 'dark', width = 390, lang = 'en', permiss
     }
     if (url.hostname !== 'api.domdimabot.com') return route.abort();
     if (p.startsWith('/overlays/triggers/')) return route.fulfill({ body: triggerOverlay, contentType: 'text/html' });
+    if (p === '/overlays/media-sources.js') return route.fulfill({ body: mediaSourcesScript, contentType: 'text/javascript' });
     let data = [];
     if (p === '/auth/session') data = { twitch: user, app };
     else if (p.startsWith('/auth/access/')) {
