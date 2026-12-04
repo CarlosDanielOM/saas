@@ -66,7 +66,9 @@ export async function mongoOptimizeStore(database: mongo.Db, collectionName: str
     return {
         async sweepDeletions(now, { deleteKeys, log, stopping }) {
             const rows = await collection.find({ deletedAt: { $type: 'date' },
-                'deletion.requestedAt': { $lte: new Date(now.getTime() - DELETION_GRACE_MS) },
+                'deletion.requestedAt': { $type: 'date', $lte: new Date(now.getTime() - DELETION_GRACE_MS) },
+                // Exact shapes before the limit: arrays would match the dotted paths and could fill every batch.
+                $nor: [{ deletion: { $type: 'array' } }, { 'deletion.requestedAt': { $type: 'array' } }],
                 $or: [{ 'deletion.nextAttemptAt': null }, { 'deletion.nextAttemptAt': { $lte: now } }],
             }, {
                 ...MONGO_TIMEOUT, projection: DELETION_PROJECTION,

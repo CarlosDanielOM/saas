@@ -32,11 +32,13 @@ async function fixture(rows: Row[], backoffErrorKey?: string) {
         return Array.isArray(date) ? date[0] : date;
     };
     const collection = {
-        find(filter: { 'deletion.requestedAt': { $lte: Date }; $or?: Array<{ 'deletion.nextAttemptAt': null | { $lte: Date } }> },
+        find(filter: { 'deletion.requestedAt': { $lte: Date }; $or?: Array<{ 'deletion.nextAttemptAt': null | { $lte: Date } }>; $nor?: unknown[] },
             options: { limit: number }) {
             const cutoff = filter['deletion.requestedAt'].$lte;
             const due = filter.$or?.find(clause => clause['deletion.nextAttemptAt'] !== null)?.['deletion.nextAttemptAt']?.$lte;
-            return { toArray: async () => rows.filter(row => row.deletedAt && deletionDate(row)! <= cutoff &&
+            // `$nor` on the array shapes (as the store sends it) keeps array-shaped tombstones out before the limit.
+            const shaped = (row: Row) => !filter.$nor || (!Array.isArray(row.deletion) && !Array.isArray(row.deletion?.requestedAt));
+            return { toArray: async () => rows.filter(row => row.deletedAt && shaped(row) && deletionDate(row)! <= cutoff &&
                 (!due || !row.deletion?.nextAttemptAt || row.deletion.nextAttemptAt <= due))
                 .sort((a, b) => deletionDate(a)!.getTime() - deletionDate(b)!.getTime()).slice(0, options.limit) };
         },
@@ -132,7 +134,7 @@ test('a failed backoff write does not stop cleanup of the next row', async () =>
     ]);
 });
 
-test('sweep skips malformed deletion records and logs them once for the batch', async () => {
+test('array-shaped deletion records are filtered out by the query (before the batch limit) and never swept', async () => {
     const array = tombstone('array-tombstone');
     Object.assign(array, { deletion: [array.deletion] });
     const arrayDate = tombstone('array-requested-at');
@@ -142,7 +144,7 @@ test('sweep skips malformed deletion records and logs them once for the batch', 
     assert.deepEqual(await sweep(), { events: 1, failed: false });
     assert.deepEqual(removed, [valid.s3Key]);
     assert.deepEqual(batches, [[valid.s3Key]]);
-    assert.deepEqual(logs, [{ message: 'Skipping malformed media deletion records', details: { count: 2 } }]);
+    assert.deepEqual(logs, []);
 });
 
 test('another live parent protects the thumbnail row and its stored snapshot keys', async () => {
@@ -166,4 +168,17 @@ test('another live parent protects the thumbnail row and its stored snapshot key
     assert.deepEqual(await sweep(new Date(now.getTime() + 5 * 60_000)), { events: 1, failed: false });
     assert.deepEqual(batches, [[parent.s3Key], [thumb.s3Key, thumbnailVariant]]);
     assert.deepEqual(removed, [parent.s3Key, thumb.s3Key]);
+});
+
+test('twenty older array-shaped tombstones never fill the batch ahead of a valid one', async () => {
+    const malformed = Array.from({ length: 20 }, (_, index) => {
+        const row = tombstone(`array-${index}`);
+        Object.assign(row, { deletion: [row.deletion] });
+        return row;
+    });
+    const valid = tombstone('valid-after-malformed');
+    valid.deletion!.requestedAt = new Date(requestedAt.getTime() + 1000);
+    const { sweep, removed } = await fixture([...malformed, valid]);
+    assert.deepEqual(await sweep(), { events: 1, failed: false });
+    assert.deepEqual(removed, [valid.s3Key]);
 });

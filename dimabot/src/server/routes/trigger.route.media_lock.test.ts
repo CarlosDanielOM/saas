@@ -167,5 +167,9 @@ test('reassign: the new media is re-checked and written under the lock; edits wi
         const res = await harness.request('PATCH', `/${CHANNEL}/${triggerID}`, { volume: 40 });
         assert.equal(res.status, 200);
         assert.deepEqual(state.events, ['update']);
+        // An unrelated edit never writes back its snapshot of the media over a concurrent media change or delete.
+        const written = state.updates.at(-1)!;
+        for (const field of ['file', 'mediaType', 'assetID', 'libraryItemID']) assert.equal(field in written, false, field);
+        assert.equal(written.volume, 40);
     } finally { other.release(); await other.held; }
 });

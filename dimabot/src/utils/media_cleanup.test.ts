@@ -5,13 +5,15 @@ import test, { mock } from 'node:test';
 
 process.env.SECRET_KEY ??= 'a'.repeat(32);
 const deletedKeys: string[][] = [];
+/** The options of every immediate storage delete (they run under the media lock, so each must carry a deadline). */
+const deleteSignals: Array<AbortSignal | undefined> = [];
 mock.module('./s3.js', { namedExports: {
     s3Client: { send: async () => ({}) },
     BUCKET: 'bucket',
     getS3PublicObjectUrl: (key: string) => `https://s3.invalid/${key}`,
     uploadTriggerFileToS3: async () => '',
     deleteTriggerFileFromS3: async () => true,
-    deleteS3Keys: async (keys: string[]) => { deletedKeys.push([...keys]); return []; }
+    deleteS3Keys: async (keys: string[], options?: { signal?: AbortSignal }) => { deletedKeys.push([...keys]); deleteSignals.push(options?.signal); return []; }
 } });
 
 const { MediaAssetSchema } = await import('../schemas/media_asset.schema.js');
@@ -239,4 +241,9 @@ test('cleanupChannelMediaOwnership runs under the channel media lock (waits for 
         release();
         find.mock.restore();
     }
+});
+
+test('every immediate storage delete carries an abort deadline (it runs under the channel media lock)', () => {
+    assert.ok(deleteSignals.length > 0);
+    for (const signal of deleteSignals) assert.ok(signal instanceof AbortSignal);
 });

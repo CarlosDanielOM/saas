@@ -10,6 +10,9 @@ import {
     DOMDIMABOT_SITE_OWNER_USER_ID
 } from '../server/services/media_library.service.js';
 
+/** The immediate storage delete runs under the channel's media lock, so it is bounded; the sweeper retries the rest. */
+const IMMEDIATE_DELETE_TIMEOUT_MS = 10_000;
+
 export interface TombstonedMediaAsset {
     assetID: string;
     /** Every storage key the delete covered (the row's own keys plus its thumbnail's). */
@@ -138,7 +141,8 @@ export async function tombstoneMediaAsset(filter: Record<string, unknown>): Prom
         }
     }
 
-    const failedKeys = await deleteS3Keys(keys);
+    // Bounded: callers hold the channel's media lock. Keys not deleted in time stay in the tombstone for the sweeper.
+    const failedKeys = await deleteS3Keys(keys, { signal: AbortSignal.timeout(IMMEDIATE_DELETE_TIMEOUT_MS) });
     if (failedKeys.length > 0) {
         console.error('media: storage delete failed', assetID, failedKeys);
     }

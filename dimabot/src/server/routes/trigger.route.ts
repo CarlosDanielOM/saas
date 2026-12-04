@@ -1776,10 +1776,14 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
         try {
             const updateDoc: Partial<ITrigger> = {};
             updateDoc.name = nextName;
-            updateDoc.file = nextFile;
-            updateDoc.mediaType = nextMediaType;
-            updateDoc.assetID = nextAssetID || null;
-            updateDoc.libraryItemID = nextLibraryItemID || null;
+            // Media fields are written only when this request changes the media (under the lock below): an unrelated
+            // edit must never write back its earlier snapshot over a concurrent media change or delete.
+            if (mediaChanged) {
+                updateDoc.file = nextFile;
+                updateDoc.mediaType = nextMediaType;
+                updateDoc.assetID = nextAssetID || null;
+                updateDoc.libraryItemID = nextLibraryItemID || null;
+            }
             updateDoc.rewardID = trigger.rewardID || '';
             if (typeof volume === 'number') {
                 updateDoc.volume = volume;
