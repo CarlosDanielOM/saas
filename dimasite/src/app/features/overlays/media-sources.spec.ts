@@ -543,6 +543,22 @@ describe('a layer video after a frame-0 start: the play deadline', () => {
     play.request(hevc, { play: true, waiting: false });
     expect(play.watching).toBe(true);
   });
+  it('counts a video as playing now only by its own events, never by play() clearing `paused` (copy reports)', () => {
+    const { clock } = fakeClock();
+    const play = new PlayWatch(() => {}, clock);
+    const hevc: PlayCopy = { key: FILE, index: 0, count: 3, url: copy('hevc') };
+    play.request(hevc, { play: true, waiting: false }); // the reveal asked it to play: nothing has played yet
+    expect(play.playingNow(copy('hevc'))).toBe(false);
+    expect(play.playing(copy('hevc'), true)).toBe(false); // paused at once by a hold
+    expect(play.playingNow(copy('hevc'))).toBe(false);
+    play.playing(copy('hevc'));
+    expect(play.playingNow(copy('hevc'))).toBe(true);
+    expect(play.playingNow(copy('h264'))).toBe(false);
+    play.reset(); // a new showing while it still plays: still playing now
+    expect(play.playingNow(copy('hevc'))).toBe(true);
+    play.stopped(copy('hevc'));
+    expect(play.playingNow(copy('hevc'))).toBe(false);
+  });
   it('a copy carried into a new showing that the old controller then pauses must play again', () => {
     const { clock } = fakeClock();
     const play = new PlayWatch(() => {}, clock);

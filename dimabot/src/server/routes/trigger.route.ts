@@ -2334,7 +2334,7 @@ router.post('/:channelID/send', authMiddleware as any, async (req: TriggerReques
         try {
             namespace.emit('trigger', pageBody);
             // Each page that got this file may report once how it played (media_optimize/copy_reports.ts).
-            grantCopyReports('trigger', channelIdStr, pageBody?.url, pageBody?.triggerID, sockets.length);
+            grantCopyReports('trigger', channelIdStr, pageBody?.url, pageBody?.triggerID, sockets.map(socket => socket.id));
             await publishStudioTrigger(channelIdStr, studioBody, undefined, { hasLook, ...(firedBy ? { raw: firedBy } : {}) });
             // Custom widgets: which trigger was sent (never its media URL or other request fields).
             const mime = String(studioBody.mediaType || '');

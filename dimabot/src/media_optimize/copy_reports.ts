@@ -162,6 +162,8 @@ const lookupInMongo: AssetLookup = async (channelID, assetId) => {
     const asset = await MediaAssetSchema.findOne({ _id: assetId, deletedAt: null })
         .select('displayName ownerChannelID scope mediaType').maxTimeMS(2000).lean();
     if (!asset || asset.scope === 'system' || asset.mediaType === 'audio') return null;
+    // Another channel's private file is never reported: no second query, and its name is not kept.
+    if (asset.scope !== 'public' && asset.ownerChannelID !== channelID) return null;
     const item = await UserMediaLibraryItemSchema.findOne({ channelID, assetID: assetId, isActive: true, deletedAt: null })
         .select('localAlias').maxTimeMS(2000).lean();
     return {
@@ -183,9 +185,10 @@ export interface CopyReporterDeps {
 const DEFAULT_DEPS: CopyReporterDeps = { lookup: lookupInMongo, record: recordInLog, now: () => Date.now() };
 
 // ── Delivery ledger ──────────────────────────────────────────────────────────────────────────────────────────────────
-// A trigger-page (or DimaFX) report counts only when the API really sent that file to that channel's page: each
-// delivery leaves an allowance of one report per socket that received it, for DELIVERY_TTL_MS. In memory: the pages'
-// sockets live in this same API process, and an API restart only loses reports of showings in flight.
+// A trigger-page (or DimaFX) report counts only when the API really sent that file to that very socket: each delivery
+// leaves an allowance of one report for each socket that received it, for DELIVERY_TTL_MS, so another socket on the
+// same namespace can never use a real page's allowance. In memory: the pages' sockets live in this same API process,
+// and an API restart only loses reports of showings in flight.
 
 /** Pages whose reports must match a delivery. */
 export type DeliveredPage = 'trigger' | 'dimafx';
@@ -193,12 +196,16 @@ export const DELIVERY_TTL_MS = 15 * 60_000;
 export const DELIVERIES_PER_CHANNEL = 100;
 export const DELIVERIES_MAX = 5000;
 /** Sockets one delivery can cover (a channel never has this many OBS copies open). */
-const DELIVERY_SOCKETS_MAX = 50;
+export const DELIVERY_SOCKETS_MAX = 50;
+/** Reports one socket may still owe for one file (the same file sent again before it played). */
+const SOCKET_ALLOWANCE_MAX = 10;
 const DELIVERY_ID = /^[A-Za-z0-9_:.-]{1,80}$/;
+const SOCKET_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MEDIA_LINK_PATH = /^\/media\/([0-9a-fA-F]{24})$/;
 
-interface Delivery { left: number; granted: number; expires: number }
-/** `page:channel` → `assetId:triggerID` → allowance; both maps in insertion order (oldest grant first). */
+/** `left`: reports each socket may still send; `reached`: sockets a DimaFX item was ever delivered to. */
+interface Delivery { left: Map<string, number>; reached: Set<string>; expires: number }
+/** `page:channel` → `assetId:triggerID` → allowance; both maps least recently granted first. */
 const deliveries = new Map<string, Map<string, Delivery>>();
 let deliveryEntries = 0;
 
@@ -220,60 +227,71 @@ function pruneDeliveries(channelKey: string, list: Map<string, Delivery>, now: n
 }
 
 /**
- * Records that `url` was sent to `sockets` pages of the channel (at least 1). The trigger page adds an allowance per
- * send (the same file sent twice plays twice); DimaFX redelivers the same item every few seconds until it ends, so it
- * only tops up for sockets the earlier deliveries didn't reach. Links that aren't `/media/<id>` grant nothing.
+ * Records that `url` was sent to the sockets `recipients` (their ids) of the channel's page. The trigger page adds one
+ * report per socket per send (the same file sent twice plays twice); DimaFX redelivers the same item every few seconds
+ * until it ends, so only a socket the item reaches for the first time gets one (a page that reloaded mid-item has a new
+ * socket and gets its own). No recipients, or a link that isn't `/media/<id>`, grants nothing.
  */
-export function grantCopyReports(page: DeliveredPage, channelID: string, url: unknown, triggerID: unknown, sockets: number, now = Date.now()): void {
+export function grantCopyReports(page: DeliveredPage, channelID: string, url: unknown, triggerID: unknown, recipients: readonly string[], now = Date.now()): void {
     const assetId = deliveredAssetId(url);
-    if (!assetId || !channelID) return;
-    const count = Math.min(DELIVERY_SOCKETS_MAX, Math.max(1, Number.isFinite(sockets) ? Math.floor(sockets) : 1));
+    const sockets = [...new Set(recipients.filter(id => typeof id === 'string' && SOCKET_ID.test(id)))].slice(0, DELIVERY_SOCKETS_MAX);
+    if (!assetId || !channelID || !sockets.length) return;
     const channelKey = `${page}:${channelID}`;
     const key = `${assetId}:${deliveryRef(triggerID)}`;
     let list = deliveries.get(channelKey);
     if (list) pruneDeliveries(channelKey, list, now);
     list = deliveries.get(channelKey);
-    const existing = list?.get(key);
-    if (list && existing) {
-        const added = page === 'trigger' ? count : Math.max(0, count - existing.granted);
-        existing.granted = Math.min(DELIVERY_SOCKETS_MAX, existing.granted + added);
-        existing.left = Math.min(DELIVERY_SOCKETS_MAX, existing.left + added);
-        existing.expires = now + DELIVERY_TTL_MS;
-        list.delete(key);
-        list.set(key, existing);
-        return;
+    let entry = list?.get(key);
+    if (list && entry) list.delete(key);
+    else {
+        if (!list) list = new Map();
+        else if (list.size >= DELIVERIES_PER_CHANNEL) { list.delete(list.keys().next().value!); deliveryEntries -= 1; }
+        // Over the global bound: the least recently granted other channel loses its expired entries, then its oldest
+        // one; with no other channel left, this channel's own oldest entry goes. (This channel is re-added below.)
+        deliveries.delete(channelKey);
+        while (deliveryEntries >= DELIVERIES_MAX) {
+            const oldest = deliveries.entries().next().value;
+            if (!oldest) { list.delete(list.keys().next().value!); deliveryEntries -= 1; continue; }
+            const [oldKey, oldList] = oldest;
+            const before = deliveryEntries;
+            pruneDeliveries(oldKey, oldList, now);
+            if (deliveryEntries === before) dropDelivery(oldKey, oldList, oldList.keys().next().value!);
+        }
+        entry = { left: new Map(), reached: new Set(), expires: 0 };
+        deliveryEntries += 1;
     }
-    if (!list) { list = new Map(); deliveries.set(channelKey, list); }
-    if (list.size >= DELIVERIES_PER_CHANNEL) dropDelivery(channelKey, list, list.keys().next().value!);
-    // Over the global bound: the oldest channel loses its expired entries, then its oldest one, until there is room.
-    while (deliveryEntries >= DELIVERIES_MAX) {
-        const [oldKey, oldList] = deliveries.entries().next().value!;
-        if (!oldList.size) { deliveries.delete(oldKey); continue; }
-        const before = deliveryEntries;
-        pruneDeliveries(oldKey, oldList, now);
-        if (deliveryEntries === before && oldList.size) dropDelivery(oldKey, oldList, oldList.keys().next().value!);
+    for (const socket of sockets) {
+        if (page === 'trigger') entry.left.set(socket, Math.min(SOCKET_ALLOWANCE_MAX, (entry.left.get(socket) ?? 0) + 1));
+        else if (!entry.reached.has(socket) && entry.reached.size < DELIVERY_SOCKETS_MAX) { entry.reached.add(socket); entry.left.set(socket, 1); }
     }
-    if (!deliveries.has(channelKey)) deliveries.set(channelKey, list);
-    list.set(key, { left: count, granted: count, expires: now + DELIVERY_TTL_MS });
-    deliveryEntries += 1;
+    entry.expires = now + DELIVERY_TTL_MS;
+    list.set(key, entry);
+    // The channel moves to the back: the global bound evicts the channel granted to longest ago.
+    deliveries.delete(channelKey);
+    deliveries.set(channelKey, list);
 }
 
-/** Uses one allowance for this report; false when no live delivery matches. */
-function takeDelivery(page: DeliveredPage, channelID: string, assetId: string, triggerID: string | null, now: number): boolean {
+/** Uses this socket's allowance for this report; false when no live delivery reached the socket. */
+function takeDelivery(page: DeliveredPage, channelID: string, assetId: string, triggerID: string | null, socket: string, now: number): boolean {
     const channelKey = `${page}:${channelID}`;
     const list = deliveries.get(channelKey);
     const key = `${assetId}:${triggerID ?? ''}`;
     const entry = list?.get(key);
     if (!list || !entry) return false;
     if (entry.expires <= now) { dropDelivery(channelKey, list, key); return false; }
-    if (entry.left <= 0) return false;
-    entry.left -= 1;
+    const left = entry.left.get(socket) ?? 0;
+    if (left <= 0) return false;
+    if (left === 1) entry.left.delete(socket); else entry.left.set(socket, left - 1);
     return true;
 }
 
-/** Allowances left for a delivery (tests). */
-export function deliveriesLeft(page: DeliveredPage, channelID: string, assetId: string, triggerID: string | null = null): number {
-    return deliveries.get(`${page}:${channelID}`)?.get(`${assetId}:${triggerID ?? ''}`)?.left ?? 0;
+/** Allowances left for a delivery, for one socket or all (tests). */
+export function deliveriesLeft(page: DeliveredPage, channelID: string, assetId: string, triggerID: string | null = null, socket?: string): number {
+    const entry = deliveries.get(`${page}:${channelID}`)?.get(`${assetId}:${triggerID ?? ''}`);
+    if (!entry) return 0;
+    if (socket !== undefined) return entry.left.get(socket) ?? 0;
+    let total = 0; for (const value of entry.left.values()) total += value;
+    return total;
 }
 /** Allowance entries held in total (tests). */
 export function deliveryCount(): number { return deliveryEntries; }
@@ -385,7 +403,7 @@ export function createCopyReporter(options: CopyReporterOptions): (raw: unknown)
             const channelKey = `${channelID}:${page}`;
             const channel = channelWindows.get(channelKey) ?? [];
             if (!room(window, now, SOCKET_REPORTS_PER_MINUTE) || !room(channel, now, channelMax) || !room(globalWindow, now, GLOBAL_REPORTS_PER_MINUTE)) return;
-            if (page !== 'studio' && !takeDelivery(page, channelID, report.assetId, report.triggerID, now)) return;
+            if (page !== 'studio' && !takeDelivery(page, channelID, report.assetId, report.triggerID, options.socketKey, now)) return;
             if (!takeSlots(window, channelKey, channelMax, now)) return;
             if (!report.playId) unnamed += 1;
             seen.add(dedupeKey);

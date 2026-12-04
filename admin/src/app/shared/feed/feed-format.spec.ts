@@ -47,4 +47,10 @@ describe('media copy rows (how an OBS page played a trigger file)', () => {
       { label: 'Played for', value: '9.0 s', mono: false },
     ]);
   });
+  it('says one time when loading and starting took the same, and hides zero frames on a file that never started', () => {
+    expect(feedLine(copyRow({ ...smooth, kind: 'webp', loadMs: 420, startMs: 430, dropped: null, frames: null, hw: null })).detail)
+      .toBe('started in 0.4 s · Overlay Studio');
+    expect(feedFacts(copyRow({ ...smooth, kind: null, startMs: null, dropped: 0, frames: 0, hw: null }, 'failed', 'no_start', null))
+      .some(fact => /frames/i.test(fact.label))).toBe(false);
+  });
 });

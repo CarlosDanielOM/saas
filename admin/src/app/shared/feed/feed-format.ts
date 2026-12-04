@@ -409,7 +409,8 @@ function copyLine(item: FeedItem): Pick<FeedLine, 'icon' | 'tone' | 'title' | 'd
   // A switch happens when a copy fails to start in time or breaks while playing (the replacement resumes there).
   const gaveUp = stepDowns ? `switched copy ${stepDowns === 1 ? 'once' : `${stepDowns} times`}` : null;
   const facts = join(
-    loadMs !== null && loadMs >= 50 ? `loaded in ${seconds(loadMs)}` : null,
+    // A picture (and most unheld videos) loads and starts at once: one time is enough.
+    loadMs !== null && loadMs >= 50 && !(startMs !== null && startMs >= 50 && seconds(loadMs) === seconds(startMs)) ? `loaded in ${seconds(loadMs)}` : null,
     startMs !== null && startMs >= 50 ? `started in ${seconds(startMs)}` : null,
     stalls ? `${stalls} ${stalls === 1 ? 'stall' : 'stalls'} (${stallMs >= 50 ? seconds(stallMs) : '<0.1 s'})` : null,
     dropped && frames ? `${formatShare(dropped, frames)} frames dropped` : null,
@@ -476,7 +477,7 @@ const VALUE: Record<string, Record<string, string>> = {
   kind: COPY_LABEL,
   page: COPY_PAGE,
 };
-const ZERO_HIDDEN = new Set(['stepDowns', 'stalls', 'stallMs', 'dropped']);
+const ZERO_HIDDEN = new Set(['stepDowns', 'stalls', 'stallMs', 'dropped', 'frames']);
 /** Keys the row's sentence already covers, or that only mean something to the code. */
 const HIDDEN = new Set(['message', 'verdict', 'ruleType', 'live', 'topCategory', 'category', 'event']);
 

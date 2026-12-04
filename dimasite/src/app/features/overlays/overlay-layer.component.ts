@@ -182,12 +182,16 @@ export class OverlayLayerComponent {
     if (!untracked(this.videoTiming)) showing.meter.ask();
     this.checkStarted();
   }
-  /** Events that came before the showing or its reveal: a loaded picture or first frame (ready), a playing video (started). */
+  /**
+   * Events that came before the showing or its reveal: a loaded picture or first frame (ready), a playing video
+   * (started). A video counts only by its own events (PlayWatch): the reveal calls play() first, which clears `paused`
+   * before anything plays, so the element's state would count a copy that may never start.
+   */
   private checkStarted(): void {
     const showing = this.showing, element = this.mediaElement();
     if (!showing || !element || element.getAttribute('src') !== untracked(this.mediaSource)) return;
     if (element instanceof HTMLVideoElement ? element.readyState >= 2 /* HAVE_CURRENT_DATA */ : alreadyStarted(element, false)) showing.meter.ready();
-    if (alreadyStarted(element, false)) this.copyStarted();
+    if (element instanceof HTMLVideoElement ? this.playWatch.playingNow(element.getAttribute('src') ?? '') : alreadyStarted(element, false)) this.copyStarted();
   }
   /**
    * The current copy of the measured file started: its kind, and the hardware decode of that format (at once when the

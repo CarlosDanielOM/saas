@@ -333,7 +333,7 @@ export function hardwareDecode(kind: MediaSourceKind | null): Promise<boolean | 
       const timer = setTimeout(() => resolve(null), CAPABILITY_BUDGET_MS);
       try {
         void api.decodingInfo({ type: 'file', video: { contentType, width: 1920, height: 1080, bitrate: 4e6, framerate: 30 } })
-          .then(info => !!(info.supported && info.powerEfficient), () => null).then(value => { clearTimeout(timer); resolve(value); });
+          .then(info => info ? !!(info.supported && info.powerEfficient) : null, () => null).then(value => { clearTimeout(timer); resolve(value); });
       } catch { clearTimeout(timer); resolve(null); }
     });
     const kindChecked = kind;
@@ -732,6 +732,8 @@ export class PlayWatch {
     // Carried over but stopped (e.g. the previous controller paused it after the reset): it must play again here.
     if (this.carried && this.played === url) { this.played = null; this.carried = false; }
   }
+  /** Whether `url` is playing right now by its own events (a real `playing`, no pause, wait or end since). */
+  playingNow(url: string): boolean { return this.running === url; }
   /** Whether the copy `url` is in its play phase: asked to play, its `playing` not seen yet. */
   armedFor(url: string): boolean { return this.watch.current?.url === url && !this.watch.started && this.played !== url; }
   /** Play budget used (ms) for skipping copies on a step-down from the play phase (none with fixed deadlines). */

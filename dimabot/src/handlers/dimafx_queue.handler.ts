@@ -313,7 +313,7 @@ export class DimafxQueueHandler {
         const sockets = this.readySockets(channelID);
         for (const socket of sockets) socket.emit('dimafx-play', body);
         // Each page that got the item may report once how its file played (media_optimize/copy_reports.ts).
-        if (sockets.length) grantCopyReports('dimafx', channelID, body.url, body.triggerID, sockets.length);
+        grantCopyReports('dimafx', channelID, body.url, body.triggerID, sockets.map(socket => socket.id));
       };
       deliver();
       // Stable IDs let the OBS player reject duplicate deliveries, including

@@ -87,6 +87,23 @@ assert.deepEqual({ kind: first.data.kind, page: first.data.page, file: first.dat
 assert.deepEqual([third.data.kind, third.data.stepDowns, third.data.startMs], ['h264', 2, 5200]);
 console.log('PASS trigger page: one row per delivered showing (copy, load/start, stalls, frames, hw); undelivered, repeated, foreign, audio and malformed reports dropped');
 
+// A second socket on the same (tokenless) namespace gets its own allowance only: it cannot use up the real page's.
+const stranger = socket(`/overlays/triggers/${channel}`, {});
+await until(() => stranger.messages.some(m => m[0] === 'connected' || m[0] === '__connected'), 'second trigger socket connected');
+await sleep(200);
+await call('POST', `/triggers/${channel}/send`, { url: link(ids.video), mediaType: 'video/mp4', volume: 80 });
+await until(() => stranger.messages.some(m => m[0] === 'trigger'), 'second socket got the trigger');
+for (const playId of ['x1', 'x2', 'x3']) stranger.emit('media-played', report({ kind: 'original', playId }));
+await sleep(300);
+page.emit('media-played', report({ kind: 'webp', playId: 'real-page' }));
+await until(async () => (await rows()).length >= 4, 'stranger + real page rows');
+await sleep(1500);
+found = await rows();
+assert.equal(found.filter(r => r.data.kind === 'original').length, 1, 'the second socket reported once (its own allowance)');
+assert.equal(found.filter(r => r.data.kind === 'webp').length, 1, 'the real page still reported');
+stranger.ws.close();
+console.log('PASS a second socket on the namespace cannot use the real page\'s allowance');
+
 // 2. Overlay Studio OBS source (Moon's setup): channel from the overlay, no delivery needed, failed start = failed row.
 const studio = '/overlay-studio/' + channel;
 let state = (await call('GET', studio)).data;
@@ -97,10 +114,10 @@ peer.emit('media-played', report({ eventId: 'evt-1', kind: 'hevc', playId: 'stud
 peer.emit('media-played', report({ eventId: 'evt-1', kind: 'hevc', playId: 'studio-1' })); // the same showing twice
 peer.emit('media-played', report({ eventId: 'evt-2', kind: null, failed: true, startMs: null, stepDowns: 3, dropped: null, frames: null, hw: null, playId: 'studio-2' }));
 peer.emit('media-played', report({ assetId: ids.foreign, eventId: 'evt-3', playId: 'studio-3' }));
-await until(async () => (await rows()).length >= 4, 'two Studio rows');
+await until(async () => (await rows()).length >= 6, 'two Studio rows');
 await sleep(1500);
 found = await rows();
-assert.equal(found.length, 4, JSON.stringify(found.map(r => r.data)));
+assert.equal(found.length, 6, JSON.stringify(found.map(r => r.data)));
 const studioRows = found.filter(r => r.data.page === 'studio');
 assert.equal(studioRows.length, 2);
 const played = pick(studioRows, r => r.outcome === 'ok', 'Studio played'), failed = pick(studioRows, r => r.outcome === 'failed', 'Studio failed');

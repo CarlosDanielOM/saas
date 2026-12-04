@@ -57,8 +57,9 @@ function harness(options: HarnessOptions = {}) {
         }
     });
     /** A delivery of `assetId` to this channel's pages (what trigger.route.ts / the DimaFX queue record when they send). */
-    const deliver = (sockets = 1, triggerID?: string, assetId = ID) => {
-        if (page === 'trigger' || page === 'dimafx') grantCopyReports(page, channelID, link(assetId), triggerID, sockets, clock.now);
+    const socketKey = options.socketKey ?? 'sock-a';
+    const deliver = (recipients: string[] = [socketKey], triggerID?: string, assetId = ID) => {
+        if (page === 'trigger' || page === 'dimafx') grantCopyReports(page, channelID, link(assetId), triggerID, recipients, clock.now);
     };
     return { rows, lookups, report, deliver, clock, release: () => { for (const run of waiting.splice(0)) run(); }, advance: (ms: number) => { clock.now += ms; } };
 }
@@ -116,7 +117,7 @@ test('outcome: failed (no_start / media_error), skipped when removed before a st
 
 test('a play records one system/media_copy row for the socket channel: numbers in data (12 keys), duration, no URL', async () => {
     const h = harness({ page: 'dimafx', channelID: '533538623' });
-    h.deliver(1, 'job_1');
+    h.deliver(undefined, 'job_1');
     await h.report(played({ triggerID: 'job_1', channelID: '999', url: 'https://s3.invalid/x.mp4' }));
     assert.deepEqual(h.lookups, [['533538623', ID]], 'the channel comes from the socket, never the payload');
     assert.equal(h.rows.length, 1);
@@ -141,24 +142,32 @@ test('a failed play is a failed row; a removed one is skipped', async () => {
 
 // ── Delivery ledger ──
 
-test('delivery ledger: a trigger-page report needs a matching delivery; one per socket that got it; then nothing', async () => {
-    const h = harness({ page: 'trigger' });
+test('delivery ledger: a trigger-page report needs a delivery to that very socket; one each; then nothing', async () => {
+    const h = harness({ page: 'trigger', socketKey: 'obs' });
+    const stranger = harness({ page: 'trigger', socketKey: 'stranger' });
     await h.report(played({ playId: 'nothing-sent' }));
     assert.equal(h.rows.length, 0, 'no delivery, no row');
     assert.equal(h.lookups.length, 0, 'an unbound report does not even look the file up');
-    h.deliver(2);
-    assert.equal(deliveriesLeft('trigger', '111', ID), 2);
+    h.deliver(['obs']);
+    for (const playId of ['s1', 's2']) await stranger.report(played({ playId }));
+    assert.equal(stranger.rows.length, 0, 'a socket the file was not sent to cannot use the page\'s allowance');
+    assert.equal(deliveriesLeft('trigger', '111', ID, null, 'obs'), 1);
+    h.deliver(['obs', 'stranger']);
     for (const playId of ['a', 'b', 'c']) await h.report(played({ playId }));
-    assert.equal(h.rows.length, 2, 'two sockets got it: two reports');
+    assert.equal(h.rows.length, 2, 'two sends to this socket: two reports');
+    await stranger.report(played({ playId: 's3' }));
+    assert.equal(stranger.rows.length, 1, 'the other socket got it once');
     assert.equal(deliveriesLeft('trigger', '111', ID), 0);
-    h.deliver(1);
+    h.deliver(['obs']);
     await h.report(played({ playId: 'd' }));
     assert.equal(h.rows.length, 3, 'the same file sent again plays (and reports) again');
+    grantCopyReports('trigger', '111', link(OTHER), undefined, [], START);
+    assert.equal(deliveriesLeft('trigger', '111', OTHER), 0, 'no page connected (Studio only): nothing granted');
 });
 
 test('delivery ledger: the trigger id, the asset and the channel must all match', async () => {
     const h = harness({ page: 'trigger' });
-    h.deliver(1, 'job_1');
+    h.deliver(undefined, 'job_1');
     await h.report(played({ playId: 'a' }));
     await h.report(played({ playId: 'b', triggerID: 'job_2' }));
     await h.report(played({ playId: 'c', assetId: OTHER, triggerID: 'job_1' }));
@@ -173,49 +182,60 @@ test('delivery ledger: the trigger id, the asset and the channel must all match'
 
 test('delivery ledger: allowances expire after the TTL; links that are not /media/<id> grant nothing', async () => {
     const h = harness({ page: 'trigger' });
-    h.deliver(1);
+    h.deliver();
     h.advance(DELIVERY_TTL_MS);
     await h.report(played());
     assert.equal(h.rows.length, 0, 'expired');
     assert.equal(deliveryCount(), 0, 'the expired entry is gone');
-    for (const url of ['https://s3.invalid/c/clip.mp4', `https://api.domdimabot.com/media/${ID}/sources`, 'not a url', null, 42]) grantCopyReports('trigger', '111', url, undefined, 1, START);
+    for (const url of ['https://s3.invalid/c/clip.mp4', `https://api.domdimabot.com/media/${ID}/sources`, 'not a url', null, 42]) grantCopyReports('trigger', '111', url, undefined, ['s'], START);
     assert.equal(deliveryCount(), 0);
     assert.equal(deliveredAssetId(`https://api.domdimabot.com/media/${ID.toUpperCase()}?k=x#t=2`), ID);
 });
 
 test('delivery ledger: DimaFX redeliveries only top up for new sockets', async () => {
-    const h = harness({ page: 'dimafx' });
-    h.deliver(1, 'fx_9');
-    h.deliver(1, 'fx_9');
-    h.deliver(1, 'fx_9');
+    const h = harness({ page: 'dimafx', socketKey: 'a' });
+    h.deliver(['a'], 'fx_9');
+    h.deliver(['a'], 'fx_9');
+    h.deliver(['a'], 'fx_9');
     assert.equal(deliveriesLeft('dimafx', '111', ID, 'fx_9'), 1, 'the same socket redelivered to every 5 s');
-    h.deliver(2, 'fx_9');
+    h.deliver(['a', 'b'], 'fx_9');
     assert.equal(deliveriesLeft('dimafx', '111', ID, 'fx_9'), 2, 'a second page came online');
     await h.report(played({ playId: 'a', triggerID: 'fx_9' }));
-    h.deliver(2, 'fx_9');
+    h.deliver(['a', 'b'], 'fx_9');
     assert.equal(deliveriesLeft('dimafx', '111', ID, 'fx_9'), 1, 'a redelivery gives a used allowance no new one');
+    h.deliver(['c'], 'fx_9');
+    assert.equal(deliveriesLeft('dimafx', '111', ID, 'fx_9', 'c'), 1, 'a page that reloaded mid-item (new socket) gets its own');
 });
 
 test('delivery ledger: bounded per channel and in total (oldest first), expired entries pruned', () => {
     const asset = (i: number) => i.toString(16).padStart(24, '0');
-    for (let i = 0; i < DELIVERIES_PER_CHANNEL + 20; i += 1) grantCopyReports('trigger', '111', link(asset(i)), undefined, 1, START);
+    for (let i = 0; i < DELIVERIES_PER_CHANNEL + 20; i += 1) grantCopyReports('trigger', '111', link(asset(i)), undefined, ['s'], START);
     assert.equal(deliveryCount(), DELIVERIES_PER_CHANNEL);
     assert.equal(deliveriesLeft('trigger', '111', asset(0)), 0, 'the oldest went first');
     assert.equal(deliveriesLeft('trigger', '111', asset(DELIVERIES_PER_CHANNEL + 19)), 1);
     resetCopyReports();
     const channels = Math.ceil(DELIVERIES_MAX / 50) + 10;
-    for (let c = 0; c < channels; c += 1) for (let i = 0; i < 50; i += 1) grantCopyReports('trigger', `c${c}`, link(asset(i)), undefined, 1, START);
+    for (let c = 0; c < channels; c += 1) {
+        for (let i = 0; i < 50; i += 1) grantCopyReports('trigger', `c${c}`, link(asset(i)), undefined, ['s'], START);
+        // c0 keeps sending: it stays recent, so c1 (idle since) gives way first.
+        if (c > 0) grantCopyReports('trigger', 'c0', link(asset(49)), undefined, ['s'], START);
+    }
     assert.equal(deliveryCount(), DELIVERIES_MAX);
-    assert.equal(deliveriesLeft('trigger', 'c0', asset(0)), 0, 'the oldest channel gave way');
+    assert.equal(deliveriesLeft('trigger', 'c1', asset(0)), 0, 'the channel granted to longest ago gave way');
+    assert(deliveriesLeft('trigger', 'c0', asset(49)) > 0, 'an active channel is kept');
     assert.equal(deliveriesLeft('trigger', `c${channels - 1}`, asset(49)), 1);
     // A grant after the TTL prunes that channel's expired entries.
     resetCopyReports();
-    for (let i = 0; i < 10; i += 1) grantCopyReports('trigger', '111', link(asset(i)), undefined, 1, START);
-    grantCopyReports('trigger', '111', link(asset(99)), undefined, 1, START + DELIVERY_TTL_MS);
+    for (let i = 0; i < 10; i += 1) grantCopyReports('trigger', '111', link(asset(i)), undefined, ['s'], START);
+    grantCopyReports('trigger', '111', link(asset(99)), undefined, ['s'], START + DELIVERY_TTL_MS);
     assert.equal(deliveryCount(), 1);
-    // A huge socket count is capped.
-    grantCopyReports('trigger', '111', link(asset(98)), undefined, 1e9, START + DELIVERY_TTL_MS);
+    // A huge recipient list is capped, and so is one socket's backlog for one file.
+    grantCopyReports('trigger', '111', link(asset(98)), undefined, Array.from({ length: 1000 }, (_, i) => `s${i}`), START + DELIVERY_TTL_MS);
     assert.equal(deliveriesLeft('trigger', '111', asset(98)), 50);
+    for (let i = 0; i < 30; i += 1) grantCopyReports('trigger', '111', link(asset(97)), undefined, ['s'], START + DELIVERY_TTL_MS);
+    assert.equal(deliveriesLeft('trigger', '111', asset(97)), 10);
+    grantCopyReports('trigger', '111', link(asset(96)), undefined, ['a/b', 'x?y', '', 'https://x'], START + DELIVERY_TTL_MS);
+    assert.equal(deliveriesLeft('trigger', '111', asset(96)), 0, 'odd socket ids grant nothing');
 });
 
 test('Overlay Studio reports need no delivery (their namespace is the overlay\'s own)', async () => {
@@ -247,12 +267,12 @@ test('no row for another channel\'s private file, an unusable asset (system, aud
     assert.equal(studio.rows.length, 0);
     resetCopyReports();
     const trigger = harness({ page: 'trigger', facts: { [ID]: { owned: false, inLibrary: false, scope: 'public', name: 'Market' } } });
-    trigger.deliver(1);
+    trigger.deliver();
     await trigger.report(played());
     assert.equal(trigger.rows.length, 0);
     resetCopyReports();
     const library = harness({ page: 'trigger', facts: { [ID]: { owned: false, inLibrary: true, scope: 'public', name: 'Mine now' } } });
-    library.deliver(1);
+    library.deliver();
     await library.report(played());
     assert.deepEqual(library.rows.map(row => row.data?.file), ['Mine now']);
 });
@@ -333,11 +353,12 @@ test('a channel page is capped across sockets (20 a minute for the tokenless tri
     await other.report(played());
     assert.equal(other.rows.length, 1);
 
-    const triggerSockets = [harness({ page: 'trigger', socketKey: 't1', clock }), harness({ page: 'trigger', socketKey: 't2', clock })];
-    triggerSockets[0].deliver(50);
-    for (const socket of triggerSockets) for (let i = 0; i < 15; i += 1) await socket.report(played({ playId: `t${i}` }));
-    assert.equal(triggerSockets[0].rows.length + triggerSockets[1].rows.length, TRIGGER_CHANNEL_REPORTS_PER_MINUTE);
-    assert.equal(deliveriesLeft('trigger', '111', ID), 50 - TRIGGER_CHANNEL_REPORTS_PER_MINUTE, 'a capped report keeps its allowance');
+    const keys = ['t1', 't2', 't3'];
+    const triggerSockets = keys.map(socketKey => harness({ page: 'trigger', socketKey, clock }));
+    for (let i = 0; i < 10; i += 1) triggerSockets[0].deliver(keys);
+    for (const socket of triggerSockets) for (let i = 0; i < 10; i += 1) await socket.report(played({ playId: `t${i}` }));
+    assert.equal(triggerSockets.reduce((sum, socket) => sum + socket.rows.length, 0), TRIGGER_CHANNEL_REPORTS_PER_MINUTE);
+    assert.equal(deliveriesLeft('trigger', '111', ID), 30 - TRIGGER_CHANNEL_REPORTS_PER_MINUTE, 'a capped report keeps its allowance');
 });
 
 test('the whole process is capped per minute across channels and pages', async () => {
