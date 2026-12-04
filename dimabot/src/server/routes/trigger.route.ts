@@ -317,6 +317,8 @@ async function triggerMediaGone(channelID: string, libraryItemID: unknown, asset
 
 /** Reward fields the stored row keeps (RedemptionRewardSchema): an applied edit of these can be put back. */
 const REVERTIBLE_REWARD_FIELDS = ['title', 'prompt', 'cost', 'cooldown', 'isEnabled', 'message', 'costChange', 'returnToOriginalCost', 'duration', 'backgroundColor'] as const;
+/** The ones Twitch itself keeps (the others live only on our row, so their revert needs no Twitch call). */
+const TWITCH_REWARD_FIELDS = new Set<string>(['title', 'prompt', 'cost', 'cooldown', 'isEnabled', 'backgroundColor']);
 
 /**
  * The Twitch body and the row update that put an applied reward edit back; `applied` = the row values this request wrote
@@ -335,8 +337,10 @@ function rewardEditRevert(patch: Record<string, unknown>, stored: Record<string,
         const changed = field in patch || (field === 'backgroundColor' && 'background_color' in patch);
         const old = stored[field];
         if (!changed || old === undefined || old === null) continue;
-        twitch[field] = old;
         db[field] = old;
+        // Never send Twitch an empty colour: it would refuse the whole revert.
+        if (!TWITCH_REWARD_FIELDS.has(field) || (field === 'backgroundColor' && (typeof old !== 'string' || old === ''))) continue;
+        twitch[field] = old;
         if (field === 'backgroundColor') twitch.background_color = old;
     }
     return { twitch, db };
@@ -1847,7 +1851,7 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
                 if (rewardPatchBody.isEnabled !== undefined) rewardDbUpdate.isEnabled = rewardPatchBody.isEnabled;
                 if (rewardPatchBody.backgroundColor !== undefined) rewardDbUpdate.backgroundColor = rewardPatchBody.backgroundColor;
 
-                // Applied on Twitch from here on: the revert covers it even if the row update below throws.
+                // Applied on Twitch from here on: if the media turns out gone at the locked re-check, the revert puts it back.
                 appliedRewardEdit = { ...revert, applied: rewardDbUpdate };
                 if (Object.keys(rewardDbUpdate).length > 0) {
                     await RedemptionRewardSchema.findOneAndUpdate(
@@ -1909,7 +1913,9 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
                 // Nothing of the trigger changed: a reward created for it by this request is removed again, an edit of its
                 // existing reward is put back (best effort).
                 if (createdReward) {
-                    await cleanupRewardArtifacts(channelIdStr, createdReward.rewardID, createdReward.eventsubID, `trigger-route-update-cleanup-${Date.now()}`);
+                    // Consumed first, so the catch below can never clean it up a second time.
+                    const created = createdReward; createdReward = null;
+                    await cleanupRewardArtifacts(channelIdStr, created.rewardID, created.eventsubID, `trigger-route-update-cleanup-${Date.now()}`);
                 }
                 if (appliedRewardEdit && trigger.rewardID) {
                     await revertRewardEdit(channelIdStr, trigger.rewardID, appliedRewardEdit);
@@ -1922,9 +1928,10 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
             }
 
             if (!updateResult) {
-                // The trigger was deleted while this request ran: a reward created for it is removed again.
+                // The trigger was deleted while this request ran: a reward created for it is removed again (once).
                 if (createdReward) {
-                    await cleanupRewardArtifacts(channelIdStr, createdReward.rewardID, createdReward.eventsubID, `trigger-route-update-cleanup-${Date.now()}`);
+                    const created = createdReward; createdReward = null;
+                    await cleanupRewardArtifacts(channelIdStr, created.rewardID, created.eventsubID, `trigger-route-update-cleanup-${Date.now()}`);
                 }
                 return res.status(404).json({ error: true, message: 'Trigger not found', status: 404 });
             }

@@ -236,8 +236,8 @@ test('reassign: media gone at the locked re-check after the existing reward was 
     assert.deepEqual([res.status, res.body.message], [400, 'Library item not found']);
     assert.deepEqual(state.twitchPatches, [
         [{ title: 'Sun', cost: 500, background_color: '#ffffff', backgroundColor: '#ffffff', message: '$(trigger.send Sun_fx)' }, 'reward-9'],
-        [{ title: 'Moon', cost: 100, background_color: '#112233', backgroundColor: '#112233', message: '$(trigger.send Moon_fx)' }, 'reward-9']
-    ], 'the edit (renamed message included), then its revert with the stored values');
+        [{ title: 'Moon', cost: 100, background_color: '#112233', backgroundColor: '#112233' }, 'reward-9']
+    ], 'the edit (renamed message included), then its revert with the stored values (Twitch gets only the fields Twitch keeps)');
     const where = { channelID: CHANNEL, rewardID: 'reward-9' };
     const applied = { title: 'Sun', cost: 500, message: '$(trigger.send Sun_fx)', backgroundColor: '#ffffff' };
     assert.deepEqual(state.rewardDbUpdates, [
@@ -308,4 +308,23 @@ test('update: a trigger deleted while the request ran → 404 and the reward thi
     assert.equal(state.rewardsCreated, 1);
     assert.equal(state.cleanups.length, 1);
     assert.deepEqual(state.cleanups[0].slice(0, 3), [CHANNEL, 'reward-1', 'sub-1']);
+});
+
+test('reassign: a rename-only reward edit is reverted on the row without a Twitch call; an empty stored colour is never sent', async () => {
+    state.triggerRewardID = 'reward-9'; state.storedReward = storedReward();
+    state.onTwitchPatch = (n) => { if (n === 0) { state.itemLive = false; } };
+    let res = await harness.request('PATCH', `/${CHANNEL}/${triggerID}`, { libraryItemID: String(itemID), name: 'Sun_fx' });
+    assert.equal(res.status, 400);
+    assert.equal(state.twitchPatches.length, 1, 'the rename reached Twitch with the edit; its revert (message only) needs no Twitch call');
+    assert.deepEqual(state.rewardDbUpdates[1][1], { message: '$(trigger.send Moon_fx)' });
+
+    state.twitchPatches = []; state.rewardDbUpdates = []; state.itemLive = true; state.events = [];
+    state.storedReward = { ...storedReward(), backgroundColor: '' };
+    state.onTwitchPatch = (n) => { if (n === 0) { state.itemLive = false; } };
+    res = await harness.request('PATCH', `/${CHANNEL}/${triggerID}`, editBody());
+    assert.equal(res.status, 400);
+    const revert = state.twitchPatches[1][0];
+    assert.equal('background_color' in revert || 'backgroundColor' in revert, false, 'no empty colour to Twitch');
+    assert.deepEqual([revert.title, revert.cost], ['Moon', 100]);
+    assert.equal(state.rewardDbUpdates[1][1].backgroundColor, '', 'the row still gets its old (empty) colour back');
 });
