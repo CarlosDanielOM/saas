@@ -21,20 +21,31 @@ function tombstone(s3Key: string): Row {
     return { _id: new mongoose.mongo.ObjectId(), scope: 'private', s3Key, deletedAt: requestedAt, deletion: { requestedAt, keys: [] } };
 }
 
-async function fixture(rows: Row[]) {
+async function fixture(rows: Row[], backoffErrorKey?: string) {
     const removed: string[] = [];
     const batches: string[][] = [];
-    const logs: unknown[] = [];
+    const logs: Array<{ message: string; details?: unknown }> = [];
+    const deletionDate = (row: Row): Date | undefined => {
+        // A Mongo dotted query also matches a date through either of these array paths.
+        const deletion = Array.isArray(row.deletion) ? row.deletion[0] : row.deletion;
+        const date = deletion?.requestedAt;
+        return Array.isArray(date) ? date[0] : date;
+    };
     const collection = {
         find(filter: { 'deletion.requestedAt': { $lte: Date }; $or?: Array<{ 'deletion.nextAttemptAt': null | { $lte: Date } }> },
             options: { limit: number }) {
             const cutoff = filter['deletion.requestedAt'].$lte;
             const due = filter.$or?.find(clause => clause['deletion.nextAttemptAt'] !== null)?.['deletion.nextAttemptAt']?.$lte;
-            return { toArray: async () => rows.filter(row => row.deletedAt && row.deletion && row.deletion.requestedAt <= cutoff &&
-                (!due || !row.deletion.nextAttemptAt || row.deletion.nextAttemptAt <= due))
-                .sort((a, b) => a.deletion!.requestedAt.getTime() - b.deletion!.requestedAt.getTime()).slice(0, options.limit) };
+            return { toArray: async () => rows.filter(row => row.deletedAt && deletionDate(row)! <= cutoff &&
+                (!due || !row.deletion?.nextAttemptAt || row.deletion.nextAttemptAt <= due))
+                .sort((a, b) => deletionDate(a)!.getTime() - deletionDate(b)!.getTime()).slice(0, options.limit) };
         },
-        async findOne(filter: { _id: mongo.ObjectId; scope: Row['scope'] }) {
+        async findOne(filter: { _id: mongo.ObjectId; scope: Row['scope'] } |
+            { _id: { $ne: mongo.ObjectId }; thumbnailAssetID: mongo.ObjectId; deletedAt: null }) {
+            if ('thumbnailAssetID' in filter) {
+                return rows.find(row => !row._id.equals(filter._id.$ne) && row.deletedAt === filter.deletedAt &&
+                    row.thumbnailAssetID?.equals(filter.thumbnailAssetID)) ?? null;
+            }
             return rows.find(row => row._id.equals(filter._id) && row.scope === filter.scope) ?? null;
         },
         async deleteOne(filter: { _id: mongo.ObjectId }) {
@@ -44,14 +55,15 @@ async function fixture(rows: Row[]) {
         async updateOne(filter: { _id: mongo.ObjectId }, update: { $set: { 'deletion.attempts': number; 'deletion.nextAttemptAt': Date } }) {
             const row = rows.find(candidate => candidate._id.equals(filter._id));
             assert(row?.deletion);
+            if (row.s3Key === backoffErrorKey) throw new Error('simulated Mongo timeout');
             row.deletion.attempts = update.$set['deletion.attempts'];
             row.deletion.nextAttemptAt = update.$set['deletion.nextAttemptAt'];
         },
     };
     const store = await mongoOptimizeStore({ collection: () => collection } as unknown as mongo.Db, 'mediaassets');
-    return { removed, batches, logs, sweep: (time = now, fail = false) => store.sweepDeletions(time, {
-        async deleteKeys(keys) { batches.push(keys); return fail ? keys : []; },
-        log: (_message, details) => logs.push(details), stopping: new AbortController().signal,
+    return { removed, batches, logs, sweep: (time = now, fail: boolean | string = false) => store.sweepDeletions(time, {
+        async deleteKeys(keys) { batches.push(keys); return fail === true || (typeof fail === 'string' && keys.includes(fail)) ? keys : []; },
+        log: (message, details) => logs.push({ message, details }), stopping: new AbortController().signal,
     }) };
 }
 
@@ -106,4 +118,52 @@ test('deletion retries are capped at six hours', async () => {
     assert.deepEqual(await sweep(now, true), { events: 1, failed: true });
     assert.equal(row.deletion!.attempts, 13);
     assert.equal(row.deletion!.nextAttemptAt?.getTime(), now.getTime() + 6 * 60 * 60_000);
+});
+
+test('a failed backoff write does not stop cleanup of the next row', async () => {
+    const failing = tombstone('failed-storage');
+    const later = tombstone('later');
+    const { sweep, removed, logs } = await fixture([failing, later], failing.s3Key);
+    assert.deepEqual(await sweep(now, failing.s3Key), { events: 2, failed: true });
+    assert.deepEqual(removed, [later.s3Key]);
+    assert.equal(failing.deletion!.nextAttemptAt, undefined);
+    assert.deepEqual(logs.map(entry => entry.message), [
+        'Could not delete tombstoned media keys', 'Could not schedule tombstoned media retry',
+    ]);
+});
+
+test('sweep skips malformed deletion records and logs them once for the batch', async () => {
+    const array = tombstone('array-tombstone');
+    Object.assign(array, { deletion: [array.deletion] });
+    const arrayDate = tombstone('array-requested-at');
+    Object.assign(arrayDate.deletion!, { requestedAt: [requestedAt] });
+    const valid = tombstone('valid');
+    const { sweep, removed, batches, logs } = await fixture([array, arrayDate, valid]);
+    assert.deepEqual(await sweep(), { events: 1, failed: false });
+    assert.deepEqual(removed, [valid.s3Key]);
+    assert.deepEqual(batches, [[valid.s3Key]]);
+    assert.deepEqual(logs, [{ message: 'Skipping malformed media deletion records', details: { count: 2 } }]);
+});
+
+test('another live parent protects the thumbnail row and its stored snapshot keys', async () => {
+    const thumb: Row = { ...tombstone('shared.jpg'), scope: 'system' };
+    const thumbnailVariant = 'shared-variant.webp';
+    thumb.variants = [{ s3Key: thumbnailVariant }];
+    const parent = tombstone('deleted-parent');
+    parent.thumbnailAssetID = thumb._id;
+    parent.deletion!.keys = [thumb.s3Key, thumbnailVariant];
+    const liveParent: Row = { ...tombstone('live-parent'), thumbnailAssetID: thumb._id, deletedAt: null, deletion: undefined };
+    const rows = [parent, thumb, liveParent];
+    const { sweep, removed, batches } = await fixture(rows);
+
+    assert.deepEqual(await sweep(), { events: 2, failed: false });
+    assert.deepEqual(batches, [[parent.s3Key]]);
+    assert.deepEqual(removed, [parent.s3Key]);
+    assert.deepEqual(rows, [thumb, liveParent]);
+    assert.equal(thumb.deletion?.nextAttemptAt?.getTime(), now.getTime() + 5 * 60_000);
+
+    liveParent.deletedAt = now;
+    assert.deepEqual(await sweep(new Date(now.getTime() + 5 * 60_000)), { events: 1, failed: false });
+    assert.deepEqual(batches, [[parent.s3Key], [thumb.s3Key, thumbnailVariant]]);
+    assert.deepEqual(removed, [parent.s3Key, thumb.s3Key]);
 });

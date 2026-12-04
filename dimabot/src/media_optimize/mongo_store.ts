@@ -8,9 +8,17 @@ const DELETION_GRACE_MS = 10 * 60_000;
 const DELETION_BATCH_SIZE = 20;
 const DELETION_RETRY_MS = 5 * 60_000;
 const MAX_DELETION_RETRY_MS = 6 * 60 * 60_000;
-const DELETION_PROJECTION = { deletion: 1, 'optimize.pendingKeys': 1, 'variants.s3Key': 1, s3Key: 1, thumbnailAssetID: 1 } as const;
+const DELETION_PROJECTION = { deletion: 1, 'optimize.pendingKeys': 1, 'variants.s3Key': 1, s3Key: 1, scope: 1, thumbnailAssetID: 1 } as const;
 
 type StoredMediaAsset = IMediaAsset & { deletion?: { attempts?: number; nextAttemptAt?: Date | null } | null };
+
+function isDeletionRecord(value: unknown): value is NonNullable<StoredMediaAsset['deletion']> {
+    if (!value || typeof value !== 'object') return false;
+    const prototype = Object.getPrototypeOf(value);
+    const { requestedAt } = value as { requestedAt?: unknown };
+    return (prototype === Object.prototype || prototype === null) &&
+        requestedAt instanceof Date && Number.isFinite(requestedAt.getTime());
+}
 
 function deletionKeys(asset: Pick<StoredMediaAsset, 's3Key' | 'deletion' | 'optimize' | 'variants'>): string[] {
     const stored = asset.deletion?.keys;
@@ -49,6 +57,9 @@ function ownership(job: ClaimedMedia, now: Date): mongo.Filter<IMediaAsset> {
 
 export async function mongoOptimizeStore(database: mongo.Db, collectionName: string, backfillLimit = Infinity): Promise<OptimizeStore & DeletionSweep> {
     const collection = database.collection<StoredMediaAsset>(collectionName);
+    const hasOtherLiveThumbnailParent = async (thumbnailAssetID: mongo.ObjectId, parentID: mongo.ObjectId): Promise<boolean> =>
+        Boolean(await collection.findOne({ _id: { $ne: parentID }, thumbnailAssetID, deletedAt: null },
+            { ...MONGO_TIMEOUT, projection: { _id: 1 } }));
     const budget = Number.isFinite(backfillLimit) && backfillLimit > 0
         ? database.collection<BackfillCounter>('media_optimize_worker_state') : undefined;
     if (budget) await budget.updateOne({ _id: BACKFILL_COUNTER_ID }, { $setOnInsert: { used: 0 } }, { ...MONGO_TIMEOUT, upsert: true });
@@ -63,37 +74,57 @@ export async function mongoOptimizeStore(database: mongo.Db, collectionName: str
             }).toArray();
             let events = 0;
             let failed = false;
+            let malformed = 0;
             for (const row of rows) {
                 if (stopping.aborted) break;
-                const { _id, deletion, thumbnailAssetID } = row;
-                if (!deletion) continue;
+                const { _id, deletion, scope, thumbnailAssetID } = row;
+                if (!isDeletionRecord(deletion)) {
+                    malformed++;
+                    continue;
+                }
                 const tombstone: mongo.Filter<StoredMediaAsset> = { _id, deletedAt: { $type: 'date' }, 'deletion.requestedAt': deletion.requestedAt };
                 events++;
+                let sharedSystemAsset = false;
                 try {
-                    // The API tombstones thumbnails best-effort. A live system thumbnail can still belong to this tombstoned parent.
-                    const thumbnail = thumbnailAssetID instanceof mongoose.mongo.ObjectId && await collection.findOne({ _id: thumbnailAssetID, scope: 'system' },
-                        { ...MONGO_TIMEOUT, projection: DELETION_PROJECTION });
-                    const keys = new Set(deletionKeys(row));
-                    if (thumbnail) for (const key of deletionKeys(thumbnail)) keys.add(key);
-                    const failedKeys = await deleteKeys([...keys]);
-                    if (!failedKeys.length) {
-                        // Keep the parent as a retry record until the thumbnail row is gone.
-                        if (thumbnail) await collection.deleteOne({ _id: thumbnail._id, scope: 'system' }, MONGO_TIMEOUT);
-                        await collection.deleteOne(tombstone, MONGO_TIMEOUT);
-                        continue;
+                    // A thumbnail can also appear in the batch under its own tombstone.
+                    sharedSystemAsset = scope === 'system' && await hasOtherLiveThumbnailParent(_id, _id);
+                    if (!sharedSystemAsset) {
+                        const linked = thumbnailAssetID instanceof mongoose.mongo.ObjectId;
+                        const shared = linked && await hasOtherLiveThumbnailParent(thumbnailAssetID, _id);
+                        const thumbnail = linked && await collection.findOne({ _id: thumbnailAssetID, scope: 'system' },
+                            { ...MONGO_TIMEOUT, projection: DELETION_PROJECTION });
+                        const keys = new Set(deletionKeys(row));
+                        if (thumbnail) for (const key of deletionKeys(thumbnail)) {
+                            // Older parent tombstones can already include the thumbnail keys.
+                            if (shared) keys.delete(key);
+                            else keys.add(key);
+                        }
+                        const failedKeys = await deleteKeys([...keys]);
+                        if (!failedKeys.length) {
+                            // Keep the parent as a retry record until any unshared thumbnail row is gone.
+                            if (thumbnail && !shared) await collection.deleteOne({ _id: thumbnail._id, scope: 'system' }, MONGO_TIMEOUT);
+                            await collection.deleteOne(tombstone, MONGO_TIMEOUT);
+                            continue;
+                        }
+                        log('Could not delete tombstoned media keys', { id: _id.toHexString(), keys: failedKeys });
                     }
-                    log('Could not delete tombstoned media keys', { id: _id.toHexString(), keys: failedKeys });
                 } catch (error) {
                     log('Could not complete tombstoned media cleanup', { id: _id.toHexString(), error });
                 }
-                failed = true;
+                failed ||= !sharedSystemAsset;
                 const previous = deletion.attempts ?? 0;
                 const attempts = Number.isSafeInteger(previous) && previous > 0 ? previous : 0;
                 const delay = Math.min(DELETION_RETRY_MS * 2 ** attempts, MAX_DELETION_RETRY_MS);
-                await collection.updateOne(tombstone, { $set: {
-                    'deletion.attempts': attempts + 1, 'deletion.nextAttemptAt': new Date(now.getTime() + delay),
-                } }, MONGO_TIMEOUT);
+                try {
+                    await collection.updateOne(tombstone, { $set: {
+                        'deletion.attempts': attempts + 1, 'deletion.nextAttemptAt': new Date(now.getTime() + delay),
+                    } }, MONGO_TIMEOUT);
+                } catch (error) {
+                    failed = true;
+                    log('Could not schedule tombstoned media retry', { id: _id.toHexString(), error });
+                }
             }
+            if (malformed) log('Skipping malformed media deletion records', { count: malformed });
             return { events, failed };
         },
         async claim(queue, token, now) {
