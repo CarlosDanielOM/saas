@@ -61,6 +61,13 @@ const DIAGNOSTICS = [
   row(9, 'mcp', { name: 'list_commands', outcome: 'ok', reason: null, text: null, credits: 1, data: { app: 'Cursor', toolKind: 'read', role: 'owner' } }),
   row(10, 'mcp', { name: 'update_command', outcome: 'failed', reason: 'outcome_unknown', text: 'This change took too long.',
     data: { app: 'ChatGPT', toolKind: 'write', late: 'applied' } }),
+  // Copy reports (dimabot/MEDIA_OPTIMIZE.md → Copy reports): a laggy play, a file that never started, a fallback copy.
+  row(11, 'system', { name: 'media_copy', actor: null, durationMs: 6000, ref: { type: 'activity', id: 'm1' },
+    data: { kind: 'vp9', page: 'studio', file: 'Moon_meme', eventId: 'alert-1', stepDowns: 0, loadMs: 900, startMs: 400, stalls: 2, stallMs: 1300, dropped: 30, frames: 1000, hw: true } }),
+  row(12, 'system', { name: 'media_copy', actor: null, outcome: 'failed', reason: 'no_start',
+    data: { kind: null, page: 'studio', file: 'Moon_meme', eventId: 'alert-2', stepDowns: 2, loadMs: null, startMs: null, stalls: 0, stallMs: 0, dropped: 0, frames: 0, hw: null } }),
+  row(13, 'system', { name: 'media_copy', actor: null,
+    data: { kind: 'h264', page: 'trigger', file: 'Moon_meme', stepDowns: 1, loadMs: 0, startMs: 0, stalls: 0, stallMs: 0, dropped: 0, frames: 300, hw: false } }),
 ];
 const PAGE2 = [FIRST[5], ...Array.from({ length: 12 }, (_, i) => row(60 * 3 + i * 20, i % 2 ? 'command' : 'twitch_event', { name: i % 2 ? '!lurk' : 'channel.cheer', data: i % 2 ? {} : { amount: 100 } }))];
 const SUMMARY = {
@@ -400,11 +407,18 @@ try {
     'Claude: “create command” refused for Mossy_Fern: the command text could act on the stream',
     'Cursor used “list commands” for Mossy_Fern',
     'ChatGPT: “update command” failed for Mossy_Fern: it took too long, result unknown',
+    'Moon_meme · WebM copy',
+    "Moon_meme didn't play",
+    'Moon_meme · H.264 copy',
   ]);
   const details = await page.locator('[data-feed-row]').evaluateAll((els) => els.map((el) => el.querySelector('.feed-row__detail')?.textContent?.trim() ?? null));
   assert.equal(details[1], 'The bot replied how to use it');
   assert.equal(details[3], 'Speech overlay is not connected. Open the speech URL first and try again. · from a command');
   assert.equal(details[4], 'AI voice · rias · 42 characters · moved to another speech page (couldn\'t start the sound)');
+  // Copy reports: what played, how fast, stalls and dropped frames (download vs the streaming PC); never a link.
+  assert.equal(details[10], 'loaded in 0.9 s · started in 0.4 s · 2 stalls (1.3 s) · 3% frames dropped · Overlay Studio');
+  assert.equal(details[11], 'tried 3 copies · Overlay Studio');
+  assert.equal(details[12], 'no hardware decode (browser check) · switched copy once · Trigger page');
   const open = async (index) => {
     await rows.nth(index).locator('summary').click();
     const body = rows.nth(index).locator('[data-feed-body]');
@@ -420,7 +434,12 @@ try {
   assert.match(await open(5), /Ended as\s+couldn't start the sound/);
   // Tone: a failure is red, a setting at work (turned off, usage) is muted, a played message is ok.
   const tones = await rows.evaluateAll((els) => els.map((el) => el.dataset.tone));
-  assert.deepEqual(tones, ['danger', 'muted', 'muted', 'danger', 'ok', 'danger', 'muted', 'warn', 'accent', 'danger']);
+  assert.deepEqual(tones, ['danger', 'muted', 'muted', 'danger', 'ok', 'danger', 'muted', 'warn', 'accent', 'danger', 'warn', 'danger', 'ok']);
+  const copy = await open(10);
+  assert.match(copy, /Copy\s+WebM/);
+  assert.match(copy, /Page\s+Overlay Studio/);
+  assert.doesNotMatch(copy, /https?:|Frames shown\s+0\b/);
+  assert.doesNotMatch(await open(11), /Frames shown/, 'no frame count for a file that never started');
   assert.match(details[9] ?? '', /it landed later/);
   const app = await open(7);
   assert.match(app, /App\s+Claude/);

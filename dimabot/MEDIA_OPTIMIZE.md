@@ -203,6 +203,8 @@ Each OBS page tells the API how every showing of a trigger file went, so the own
 - `site`: site-785409b600dc. Passed: `trigger-media-types-browser`, `alert-timed-video-browser`, `demo-player`, `alert-keyframes-browser`, and the motion and renderer suites. The stacking, AST-readiness and image-readiness checks were run from copies with a scratch screenshot path, because root-owned `/tmp` leftovers break them. `trigger-look-editor-browser` failed twice with 4 extra Studio requests while a look was open, then passed 10 times in a row (cause unknown, not caught).
 - Open pages pick the copy chooser up only after one source refresh. Until then the plain link already redirects them to the H.264/WebP copy.
 
+Copy reports (2026-12-04, master ad11e2fc): `api` api-f4b5a21445f7 (overlay API suite 13/14, the known dima032 failure only; `copy-reports-api` included), `site` site-d4f5f577747d (`copy-reports-browser` 5/5 plus trigger-media-types, alert-timed-video, trigger-filters, runtime-quirks, picture-ready, keyframes, the renderer and motion suites, demo-player; the motion suite's known "raid range summary" timeout passed on rerun), `admin` admin-e5e4481ecaa3 (`admin-console-activity-browser` with copy-report rows). Reviews: Neon and Sol, three rounds each. Cloudflare kept the previous `/overlays/media-sources.js` cached (max-age about 20 h) at release: the old trigger page and DimaFX send reports only once that cache expires (or is purged); the Overlay Studio OBS page reports after one source refresh.
+
 ### Known gaps (set aside, not fixed)
 
 - A thumbnail PUT can land before its row on a worker crash, leaving an orphan thumbnail object.
