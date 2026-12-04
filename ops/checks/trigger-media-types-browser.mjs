@@ -121,7 +121,8 @@ function dropFile(el, file) {
   dt.items.add(new File([Uint8Array.from(atob(file.bytes), c => c.charCodeAt(0))], file.name, { type: file.type }));
   el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
 }
-const IPHONE_MESSAGE = /HEIC photos and MOV videos \(the iPhone’s default formats\) can’t be used in triggers\. Convert the file to JPG, PNG or MP4/;
+const IPHONE_MESSAGE = /HEIC photos \(the iPhone’s default photo format\) can’t be used in triggers\. Convert the photo to JPG or PNG/;
+const MOV_WARNING = /iPhone video \(MOV\)\.\s*OBS can’t play iPhone videos as they are\. We’ll convert this one, but it may still not work correctly\./;
 const UNSUPPORTED_MESSAGE = /This file type can’t be used in triggers\. Use a PNG, JPG, GIF or WebP image, an MP4 or WebM video, or MP3, WAV or OGG audio\./;
 
 const browser = await chromium.launch({ args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
@@ -189,7 +190,6 @@ try {
     const refused = [
       { name: 'IMG_0001.HEIC', type: 'image/heic', message: IPHONE_MESSAGE },
       { name: 'IMG_0002.heic', type: '', message: IPHONE_MESSAGE, drop: true }, // Windows/Android: no type
-      { name: 'IMG_0003.MOV', type: 'video/quicktime', message: IPHONE_MESSAGE },
       { name: 'IMG_0004.HEIF', type: 'image/heif', message: IPHONE_MESSAGE, drop: true },
       { name: 'logo.svg', type: 'image/svg+xml', message: UNSUPPORTED_MESSAGE, drop: true },
       { name: 'logo2.svg', type: 'image/svg+xml', message: UNSUPPORTED_MESSAGE },
@@ -207,6 +207,17 @@ try {
       assert.equal(await picker.locator('.lf-modal__footer .lf-btn--primary').isDisabled(), true, `${file.name}: upload stays disabled`);
     }
     assert.equal(state.uploads.length, uploadsBefore, 'refused files never reach the API');
+    // iPhone MOV videos are accepted after a warning (converted on the server), with or without a browser type.
+    for (const mov of [{ name: 'IMG_0003.MOV', type: 'video/quicktime' }, { name: 'IMG_0008.mov', type: '', drop: true }]) {
+      if (mov.drop) await picker.locator('.lf-drop').evaluate(dropFile, { name: mov.name, type: mov.type, bytes: png.toString('base64') });
+      else await picker.locator('input[type=file]').setInputFiles({ name: mov.name, mimeType: mov.type, buffer: png });
+      await picker.locator('#upload-mov-warning').filter({ hasText: MOV_WARNING }).waitFor();
+      assert.equal(await picker.getByRole('alert').count(), 0, `${mov.name}: a warning, not a refusal`);
+      const uploadAnyway = picker.locator('.lf-modal__footer .lf-btn--primary');
+      assert.equal((await uploadAnyway.innerText()).trim(), 'Upload anyway', `${mov.name}: confirm button`);
+      assert.equal(await uploadAnyway.isDisabled(), false, `${mov.name}: can upload`);
+    }
+    assert.equal(state.uploads.length, uploadsBefore, 'picking a MOV alone uploads nothing');
     // A supported file clears the message and uploads normally.
     await picker.locator('input[type=file]').setInputFiles({ name: 'After_refusal.png', mimeType: 'image/png', buffer: png });
     await picker.getByRole('alert').waitFor({ state: 'detached' });
@@ -223,7 +234,7 @@ try {
     await root.locator('.lf-head__actions').getByRole('button', { name: 'Upload media', exact: true }).click();
     assert.equal(await page.getByRole('dialog').getByRole('alert').count(), 0, 'message cleared on reopen');
     await closeDialog(page);
-    console.log('PASS iPhone HEIC/HEIF/MOV, SVG, TIFF and AVI files refused with clear messages before upload.');
+    console.log('PASS iPhone HEIC/HEIF, SVG, TIFF and AVI files refused with clear messages before upload; MOV warned with Upload anyway.');
     assert.deepEqual(errors, []);
     await context.close();
     console.log('PASS uploads and trigger playback for all four media types, plus upload failure handling.');
@@ -273,7 +284,9 @@ try {
     await page.locator('.lf-head__actions .lf-btn').first().click();
     assert.match(await page.getByRole('dialog').innerText(), /Imagen, GIF, audio o video/);
     await page.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'IMG_0007.MOV', mimeType: 'video/quicktime', buffer: png });
-    await page.getByRole('dialog').getByRole('alert').filter({ hasText: /Las fotos HEIC y los videos MOV \(los formatos predeterminados del iPhone\) no se pueden usar en triggers/ }).waitFor();
+    await page.getByRole('dialog').locator('#upload-mov-warning').filter({ hasText: /Video de iPhone \(MOV\)\.\s*OBS no puede reproducir los videos de iPhone tal como vienen/ }).waitFor();
+    await page.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'IMG_0009.HEIC', mimeType: 'image/heic', buffer: png });
+    await page.getByRole('dialog').getByRole('alert').filter({ hasText: /Las fotos HEIC \(el formato de fotos del iPhone\) no se pueden usar en triggers/ }).waitFor();
     await page.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'logo.svg', mimeType: 'image/svg+xml', buffer: png });
     await page.getByRole('dialog').getByRole('alert').filter({ hasText: /Este tipo de archivo no se puede usar en triggers\. Usa una imagen PNG, JPG, GIF o WebP/ }).waitFor();
     await context.close();
