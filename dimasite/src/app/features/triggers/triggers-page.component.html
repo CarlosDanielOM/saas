@@ -238,6 +238,17 @@
                       @if (item.assetScope === 'public') {
                         · {{ item.asset?.ownerChannelName === streamer() ? t('triggers.scope.public') : t('triggers.page.byCreator', { name: item.asset?.ownerChannelName || '' }) }}
                       }
+                      @if (optimizeBadgeFor(item); as badge) {
+                        <span class="lf-opt" [attr.data-state]="badge.state">
+                          @if (badge.state === 'saved') {
+                            <lucide-icon class="lf-icon" [name]="checkIcon" aria-hidden="true"></lucide-icon>
+                            {{ t('triggers.optimize.saved', { size: formatBytes(badge.savedBytes) }) }}
+                          } @else {
+                            <span class="lf-opt__dot" aria-hidden="true"></span>
+                            {{ t('triggers.optimize.working') }}
+                          }
+                        </span>
+                      }
                     </span>
                   </div>
                   @if (!canAttachItem(item)) {
@@ -517,7 +528,7 @@
           (drop)="handleUploadDrop($event)"
         >
           <input #uploadFileInput type="file" class="lf-drop__input" accept="image/*,video/*,audio/*"
-            [attr.aria-describedby]="uploadFileIssue() ? 'upload-file-issue' : null" (change)="onUploadFileChange($event)" />
+            [attr.aria-describedby]="uploadFileIssue() ? 'upload-file-issue' : uploadIsMov() ? 'upload-mov-warning' : null" (change)="onUploadFileChange($event)" />
           <lucide-icon class="lf-icon lf-drop__icon" [name]="uploadIcon" aria-hidden="true"></lucide-icon>
           <strong>{{ uploadForm().file?.name || t('triggers.upload.pickFile') }}</strong>
           <span>
@@ -532,7 +543,19 @@
         </label>
         @if (uploadFileIssue(); as issue) {
           <p class="lf-error" id="upload-file-issue" role="alert">
-            {{ t(issue === 'iphone' ? 'triggers.upload.iphoneFormat' : 'triggers.upload.unsupportedFormat') }}
+            {{ t(issue === 'heic' ? 'triggers.upload.heicFormat' : 'triggers.upload.unsupportedFormat') }}
+          </p>
+        }
+        @if (uploadIsMov()) {
+          <p class="lf-upload-notice lf-upload-notice--warn" id="upload-mov-warning" role="alert">
+            <lucide-icon class="lf-icon" [name]="warnIcon" aria-hidden="true"></lucide-icon>
+            <span><strong>{{ t('triggers.upload.movTitle') }}</strong> {{ t('triggers.upload.movWarning') }}</span>
+          </p>
+        }
+        @if (uploadHeavyVideo()) {
+          <p class="lf-upload-notice" role="status">
+            <lucide-icon class="lf-icon" [name]="infoIcon" aria-hidden="true"></lucide-icon>
+            <span>{{ t('triggers.upload.heavyVideo') }}</span>
           </p>
         }
 
@@ -561,8 +584,8 @@
 
       <footer class="lf-modal__footer">
         <button type="button" class="lf-btn" (click)="closeUploadModal()">{{ t('common.cancel') }}</button>
-        <button type="button" class="lf-btn lf-btn--primary" [disabled]="isUploadingMedia() || !uploadForm().file" (click)="submitUpload()">
-          {{ isUploadingMedia() ? t('triggers.upload.uploading') : t('triggers.upload.submit') }}
+        <button type="button" class="lf-btn lf-btn--primary" [disabled]="isUploadingMedia() || !uploadForm().file" (appThrottleClick)="submitUpload()">
+          {{ isUploadingMedia() ? t('triggers.upload.uploading') : uploadIsMov() ? t('triggers.upload.movConfirm') : t('triggers.upload.submit') }}
         </button>
       </footer>
     </section>

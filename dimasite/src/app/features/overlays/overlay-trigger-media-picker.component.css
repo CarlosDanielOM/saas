@@ -2,14 +2,14 @@
 :host {
   --tmp-bg: #ffffff; --tmp-fg: #14151a; --tmp-muted: #596273; --tmp-line: rgba(15,17,21,.1); --tmp-btn: #eef0f5;
   --tmp-input: #f8f9fc; --tmp-accent: #7c3aed; --tmp-focus: #7c3aed; --tmp-danger: #b91c1c; --tmp-gold: #92400e; --tmp-gold-soft: rgba(180,83,9,.12);
-  --tmp-accent-soft: rgba(124,58,237,.12);
+  --tmp-accent-soft: rgba(124,58,237,.12); --tmp-warn: #92400e;
   position: fixed; inset: 0; z-index: 1300; display: grid; place-items: end center;
   font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif; color: var(--tmp-fg);
 }
 :host-context(html.dark) {
   --tmp-bg: #171a21; --tmp-fg: #f5f7fb; --tmp-muted: #a7b0c2; --tmp-line: rgba(255,255,255,.1); --tmp-btn: #1d2230;
   --tmp-input: #12151b; --tmp-focus: #c4b5fd; --tmp-danger: #fca5a5; --tmp-gold: #fbbf24; --tmp-gold-soft: rgba(251,191,36,.14);
-  --tmp-accent-soft: rgba(139,92,246,.18);
+  --tmp-accent-soft: rgba(139,92,246,.18); --tmp-warn: #fbbf24;
 }
 .tmp-backdrop { position: absolute; inset: 0; background: rgba(10,10,14,.6); backdrop-filter: blur(4px) }
 .tmp-panel {
@@ -60,6 +60,11 @@
 .tmp-drop.is-error { border-color: var(--tmp-danger) }
 .tmp-drop__input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer }
 .tmp-error { margin: 0; color: var(--tmp-danger); font-size: .85rem; font-weight: 700 }
+/* Upload notices: an iPhone video (MOV) needs "Upload anyway"; a too-heavy video gets a 1080p/30 copy. */
+.tmp-notice { display: flex; align-items: flex-start; gap: .55rem; margin: 0; padding: .65rem .8rem; border: 1px solid var(--tmp-line); border-radius: .85rem; color: var(--tmp-fg); background: var(--tmp-input); font-size: .84rem; line-height: 1.5 }
+.tmp-notice lucide-icon { display: flex; flex: none; margin-top: .15rem; color: var(--tmp-accent) }
+.tmp-notice--warn { border-color: color-mix(in srgb, var(--tmp-warn) 35%, transparent); background: color-mix(in srgb, var(--tmp-warn) 10%, transparent) }
+.tmp-notice--warn lucide-icon { color: var(--tmp-warn) }
 .tmp-field { display: grid; gap: .35rem }
 .tmp-label { color: var(--tmp-fg); font-size: .85rem; font-weight: 800 }
 .tmp-field input { box-sizing: border-box; width: 100%; min-height: 44px; padding: .55rem .75rem; border: 1px solid var(--tmp-line); border-radius: .8rem; color: var(--tmp-fg); background: var(--tmp-input); font: inherit; font-size: 16px }

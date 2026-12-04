@@ -1520,3 +1520,54 @@ button.lf-thumb:not(:disabled):hover {
   .lf-trigger__look-label { display: inline; }
   .lf-trigger__look-short { display: none; }
 }
+
+/* Upload notices: an iPhone video (MOV) needs "Upload anyway"; a too-heavy video gets a 1080p/30 copy. */
+.lf-upload-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  color: var(--fg);
+  background: var(--input-bg);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+.lf-upload-notice .lf-icon { margin-top: 0.2rem; color: var(--accent); }
+.lf-upload-notice--warn {
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+.lf-upload-notice--warn .lf-icon { color: var(--warn); }
+
+/* Library badge: OBS copies on their way, or how much the OBS copy saves. */
+.lf-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-left: 0.2rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--btn);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.lf-opt[data-state='saved'] { color: var(--ok); background: var(--ok-soft); }
+.lf-opt__dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  animation: lf-opt-pulse 1.4s ease-in-out infinite;
+}
+@keyframes lf-opt-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .lf-opt__dot { animation: none; }
+}

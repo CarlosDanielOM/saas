@@ -145,6 +145,17 @@
                       <span class="lf-tag lf-tag--muted">{{ t('modules.library.row.unused') }}</span>
                     }
                   }
+                  @if (optimizeBadgeFor(item); as badge) {
+                    <span class="lf-tag lf-tag--opt" [attr.data-state]="badge.state">
+                      @if (badge.state === 'saved') {
+                        <lucide-icon class="lf-icon" [name]="checkIcon" aria-hidden="true"></lucide-icon>
+                        {{ t('triggers.optimize.saved', { size: formatBytes(badge.savedBytes) }) }}
+                      } @else {
+                        <span class="lf-tag__dot" aria-hidden="true"></span>
+                        {{ t('triggers.optimize.working') }}
+                      }
+                    </span>
+                  }
                 </span>
 
                 <div class="lf-lib-row__actions">
@@ -223,7 +234,7 @@
           (drop)="handleUploadDrop($event)"
         >
           <input #uploadFileInput type="file" class="lf-drop__input" accept="video/*,audio/*,image/*"
-            [attr.aria-describedby]="uploadFileError() ? 'library-upload-file-error' : null"
+            [attr.aria-describedby]="uploadFileError() ? 'library-upload-file-error' : uploadIsMov() ? 'library-upload-mov-warning' : null"
             (change)="onUploadFileChange($event)" />
           @if (uploadForm().file) {
             <span class="lf-thumb lf-drop__preview" [attr.data-type]="uploadFileType() || 'video'" aria-hidden="true">
@@ -253,6 +264,19 @@
         </label>
         @if (uploadFileError(); as err) {
           <p class="lf-error" id="library-upload-file-error" role="alert">{{ err }}</p>
+        } @else {
+          @if (uploadIsMov()) {
+            <p class="lf-upload-notice lf-upload-notice--warn" id="library-upload-mov-warning" role="alert">
+              <lucide-icon class="lf-icon" [name]="warnIcon" aria-hidden="true"></lucide-icon>
+              <span><strong>{{ t('triggers.upload.movTitle') }}</strong> {{ t('triggers.upload.movWarning') }}</span>
+            </p>
+          }
+          @if (uploadHeavyVideo()) {
+            <p class="lf-upload-notice" role="status">
+              <lucide-icon class="lf-icon" [name]="infoIcon" aria-hidden="true"></lucide-icon>
+              <span>{{ t('triggers.upload.heavyVideo') }}</span>
+            </p>
+          }
         }
 
         <label class="lf-field">
@@ -297,8 +321,8 @@
 
       <footer class="lf-modal__footer">
         <button type="button" class="lf-btn" [disabled]="isUploadingMedia()" (click)="closeUploadModal()">{{ t('common.cancel') }}</button>
-        <button type="button" class="lf-btn lf-btn--primary" [disabled]="isUploadingMedia()" (click)="submitUpload()">
-          {{ isUploadingMedia() ? t('modules.library.upload.uploading') : t('modules.library.upload.submit') }}
+        <button type="button" class="lf-btn lf-btn--primary" [disabled]="isUploadingMedia()" (appThrottleClick)="submitUpload()">
+          {{ isUploadingMedia() ? t('modules.library.upload.uploading') : uploadIsMov() && !uploadFileError() ? t('triggers.upload.movConfirm') : t('modules.library.upload.submit') }}
         </button>
       </footer>
     </section>

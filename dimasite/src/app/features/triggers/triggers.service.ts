@@ -18,7 +18,8 @@ import {
   TriggerRecord,
   TriggerTestPayload,
   UpdateTriggerRequest,
-  UploadMediaRequest
+  UploadMediaRequest,
+  readOptimizeSummary
 } from './triggers.model';
 
 @Injectable({
@@ -215,14 +216,18 @@ export class TriggersService {
   }
 
   private normalizeAsset(asset: MediaAsset): MediaAsset {
+    // `optimize` comes with library and upload responses from API versions that make OBS copies.
+    const { optimize, ...rest } = asset;
+    const summary = readOptimizeSummary(optimize);
     return {
-      ...asset,
+      ...rest,
       _id: String(asset._id),
       ownerChannelID: String(asset.ownerChannelID),
       bytes: Number(asset.bytes || 0),
       createdAt: asset.createdAt || new Date().toISOString(),
       updatedAt: asset.updatedAt || new Date().toISOString(),
-      playbackUrl: asset.playbackUrl || asset.storageUrl
+      playbackUrl: asset.playbackUrl || asset.storageUrl,
+      ...(summary ? { optimize: summary } : {})
     };
   }
 

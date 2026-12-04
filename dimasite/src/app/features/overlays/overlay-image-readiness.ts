@@ -3,6 +3,8 @@
  * Pictures must be loaded and decoded; videos must have their first frame (HAVE_CURRENT_DATA).
  * Resolves once every item is ready (true) or some have failed (false), or at `timeoutMs`.
  * A failed item never ends the wait for healthy ones; a removed root no longer counts.
+ * A layer marked `data-overlay-retrying` (looking up the copies of a trigger file, or replacing a failed copy with the
+ * next one) is neither ready nor failed: the wait goes on, within the same overall `timeoutMs`, for the copy that plays.
  */
 export function waitForOverlayMedia(root: HTMLElement, signal: AbortSignal, timeoutMs = 8000): Promise<boolean> {
   return new Promise(resolve => {
@@ -16,6 +18,7 @@ export function waitForOverlayMedia(root: HTMLElement, signal: AbortSignal, time
     };
     const abort = () => finish(false);
     const snapshot = () => [...root.querySelectorAll<HTMLElement>('[data-overlay-image],[data-overlay-video]')].map(layer => {
+      if (layer.hasAttribute?.('data-overlay-retrying')) return { element: null as Element | null, img: null, failed: false, ready: false };
       // A layer that reported failure may have replaced its element with a message.
       const marked = !!layer.hasAttribute?.('data-overlay-failed');
       if (layer.hasAttribute?.('data-overlay-video')) {

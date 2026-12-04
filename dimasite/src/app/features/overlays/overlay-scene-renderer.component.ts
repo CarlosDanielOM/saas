@@ -12,6 +12,7 @@ import { layoutSounds, type AlertSound, type OverlayWidget } from './overlay-mod
 import type { PreparedAsset } from './overlay-asset-cache';
 import { ALERT_READY_LIMIT_MS, eventLook, lookFit, placementLayout, sceneScale, waitsForPictures, type PlacementLayout, type OverlayPlacementReport, type OverlayPlaybackId, type OverlayRenderJob } from './overlay-playback';
 import { waitForOverlayMedia } from './overlay-image-readiness';
+import { hardwareCodecs } from './media-sources';
 import { LanguageService } from '../../services/language.service';
 import { LucideAngularModule, Volume2, Zap } from 'lucide-angular';
 
@@ -101,6 +102,9 @@ export class OverlaySceneRendererComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   constructor() {
     const host = this.host, destroy = inject(DestroyRef);
+    // Which video copies this computer decodes in hardware is checked once per page, from the start, so the first
+    // trigger file (OBS or a Studio preview) doesn't wait for it.
+    void hardwareCodecs();
     afterNextRender(() => {
       const observer = new ResizeObserver(([entry]) => this.measured.set({ width:entry.contentRect.width,height:entry.contentRect.height }));
       observer.observe(host); destroy.onDestroy(() => observer.disconnect());

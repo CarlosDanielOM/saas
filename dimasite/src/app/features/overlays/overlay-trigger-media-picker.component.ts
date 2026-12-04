@@ -1,11 +1,13 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, inject, input, output, signal, viewChild } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { Check, LucideAngularModule, Music, Pause, Play, Search, Upload, X } from 'lucide-angular';
+import { Check, Info, LucideAngularModule, Music, Pause, Play, Search, TriangleAlert, Upload, X } from 'lucide-angular';
 import { LanguageService } from '../../services/language.service';
 import { SessionAuthService } from '../../services/session-auth.service';
 import { TriggersService } from '../triggers/triggers.service';
 import { LazyVideoFrameDirective } from '../triggers/lazy-video-frame.directive';
-import { getTriggerUploadIssue, safeMediaName, triggerUploadLimitBytes, type MediaLibraryItem, type MediaScope, type MediaType, type PlanTier } from '../triggers/triggers.model';
+import { ThrottleClickDirective } from '../../shared/directives/throttle-click.directive';
+import { needsObsVideoCopy } from '../triggers/video-upload-check';
+import { getTriggerUploadIssue, isMovUpload, safeMediaName, triggerUploadLimitBytes, triggerUploadMediaType, type MediaLibraryItem, type MediaScope, type MediaType, type PlanTier } from '../triggers/triggers.model';
 
 export type TriggerMediaKind = 'picture' | 'video' | 'sound';
 const KIND_TYPES: Record<TriggerMediaKind, readonly MediaType[]> = { picture: ['image', 'gif'], video: ['video'], sound: ['audio'] };
@@ -18,7 +20,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
  */
 @Component({
   selector: 'app-overlay-trigger-media-picker',
-  imports: [LucideAngularModule, LazyVideoFrameDirective],
+  imports: [LucideAngularModule, LazyVideoFrameDirective, ThrottleClickDirective],
   templateUrl: './overlay-trigger-media-picker.component.html',
   styleUrl: './overlay-trigger-media-picker.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -30,7 +32,7 @@ export class OverlayTriggerMediaPickerComponent {
   readonly picked = output<MediaLibraryItem>();
   readonly closed = output<void>();
 
-  readonly icons = { Check, Music, Pause, Play, Search, Upload, X };
+  readonly icons = { Check, Info, Music, Pause, Play, Search, TriangleAlert, Upload, X };
   private readonly triggers = inject(TriggersService);
   private readonly auth = inject(SessionAuthService);
   readonly language = inject(LanguageService);
@@ -55,6 +57,11 @@ export class OverlayTriggerMediaPickerComponent {
   readonly uploading = signal(false);
   readonly uploadError = signal('');
   readonly submitted = signal(false);
+  /** An iPhone video: it uploads after the streamer reads the warning and presses "Upload anyway". */
+  readonly isMov = computed(() => { const file = this.file(); return !!file && isMovUpload(file); });
+  /** The picked video is bigger than OBS plays reliably (unknown = false): we'll make a 1080p/30 copy. */
+  readonly heavyVideo = signal(false);
+  private videoCheck = 0;
 
   readonly matching = computed(() => {
     const types = KIND_TYPES[this.kind()];
@@ -113,6 +120,7 @@ export class OverlayTriggerMediaPickerComponent {
 
   openUpload(): void {
     this.stopSound(); this.view.set('upload'); this.file.set(null); this.fileIssue.set(''); this.name.set(''); this.uploadError.set(''); this.submitted.set(false);
+    this.videoCheck++; this.heavyVideo.set(false);
     this.scope.set(this.planTier() === 'free' ? 'public' : 'private');
     setTimeout(() => (this.host.querySelector('.tmp-drop') as HTMLElement | null)?.focus(), 0);
   }
@@ -128,19 +136,26 @@ export class OverlayTriggerMediaPickerComponent {
   onDrop(event: DragEvent): void { event.preventDefault(); this.dragging.set(false); const file = event.dataTransfer?.files?.[0]; if (file) this.useFile(file); }
   private useFile(file: File | null): void {
     this.uploadError.set('');
-    // Same rules as the Triggers page upload: iPhone formats, SVG and types OBS can't play are refused before uploading.
+    this.videoCheck++; this.heavyVideo.set(false);
+    // Same rules as the Triggers page upload: HEIC photos, SVG and types OBS can't play are refused before uploading;
+    // iPhone videos (MOV) upload after their warning.
     const issue = file ? getTriggerUploadIssue(file) : null;
-    const wrongKind = file && !issue && !this.fileFits(file);
-    const tooLarge = file && !issue && !wrongKind && file.size > triggerUploadLimitBytes(this.planTier());
-    this.fileIssue.set(issue === 'iphone' ? this.tr('triggers.upload.iphoneFormat') : issue ? this.tr('triggers.upload.unsupportedFormat')
+    const refused = issue === 'heic' || issue === 'unsupported';
+    const wrongKind = file && !refused && !this.fileFits(file);
+    const tooLarge = file && !refused && !wrongKind && file.size > triggerUploadLimitBytes(this.planTier());
+    this.fileIssue.set(issue === 'heic' ? this.tr('triggers.upload.heicFormat') : refused ? this.tr('triggers.upload.unsupportedFormat')
       : wrongKind ? this.t('lookPickerWrongKind_' + this.kind()) : tooLarge ? this.t('lookPickerTooLarge', { size: this.limitLabel() }) : '');
     if (!file || this.fileIssue()) { this.file.set(null); const input = this.fileInput()?.nativeElement; if (input) input.value = ''; return; }
     this.file.set(file);
     if (!this.name()) this.name.set(safeMediaName(file.name.replace(/\.[^.]+$/, '')));
+    if (triggerUploadMediaType(file) === 'video') {
+      const check = this.videoCheck;
+      void needsObsVideoCopy(file).then(heavy => { if (check === this.videoCheck && this.file() === file) this.heavyVideo.set(heavy); });
+    }
   }
   private fileFits(file: File): boolean {
-    const type = file.type.toLowerCase();
-    return this.kind() === 'picture' ? type.startsWith('image/') : this.kind() === 'video' ? type.startsWith('video/') : type.startsWith('audio/');
+    const type = triggerUploadMediaType(file);
+    return this.kind() === 'picture' ? type === 'image' || type === 'gif' : this.kind() === 'video' ? type === 'video' : type === 'audio';
   }
   setName(event: Event): void { const input = event.target as HTMLInputElement, name = safeMediaName(input.value); this.name.set(name); if (input.value !== name) input.value = name; }
   setScope(scope: MediaScope): void { if (this.planTier() !== 'free') this.scope.set(scope); }

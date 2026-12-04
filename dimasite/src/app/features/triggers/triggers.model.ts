@@ -5,22 +5,119 @@ export const SUPPORTED_TRIGGER_MEDIA_TYPES: ReadonlySet<MediaType> = new Set(['v
 
 // File types browsers report that both pass the API upload filter
 // (dimabot trigger.route.ts `acceptableMimeTypes`) and play in OBS.
-// iPhone HEIC/MOV and SVG are refused on purpose. Keep in sync with the API list.
+// iPhone MOV videos upload after a warning (the API makes copies OBS can play); HEIC photos and SVG are refused on
+// purpose. Keep in sync with the API list.
 export const TRIGGER_UPLOAD_MIME_TYPES: ReadonlySet<string> = new Set([
   'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp',
   'video/mp4', 'video/webm',
   'audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg', 'audio/flac', 'audio/aac'
 ]);
-const IPHONE_UPLOAD_MIME_TYPES = new Set(['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence', 'video/quicktime']);
+const HEIC_UPLOAD_MIME_TYPES = new Set(['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence']);
 // Windows and Android often report HEIC files with an empty type, so the extension counts too.
-const IPHONE_UPLOAD_EXTENSION = /\.(heic|heif|mov)$/i;
+const HEIC_UPLOAD_EXTENSION = /\.(heic|heif)$/i;
+const MOV_UPLOAD_MIME_TYPES = new Set(['video/quicktime', 'video/mov']);
+const MOV_UPLOAD_EXTENSION = /\.mov$/i;
+/** What browsers report for a file type they don't know (the API then goes by the extension). */
+const UNKNOWN_UPLOAD_MIME_TYPES = new Set(['', 'application/octet-stream']);
 
-export type TriggerUploadIssue = 'iphone' | 'unsupported';
+/** `heic` and `unsupported` are refused; `mov` (an iPhone video) uploads once the streamer accepts a warning. */
+export type TriggerUploadIssue = 'heic' | 'mov' | 'unsupported';
+export type TriggerUploadRefusal = Exclude<TriggerUploadIssue, 'mov'>;
+
+/** An iPhone/QuickTime video: by its type, or by its `.mov` name when the browser doesn't know the type. */
+export function isMovUpload(file: Pick<File, 'name' | 'type'>): boolean {
+  const type = file.type.toLowerCase();
+  return MOV_UPLOAD_MIME_TYPES.has(type) || UNKNOWN_UPLOAD_MIME_TYPES.has(type) && MOV_UPLOAD_EXTENSION.test(file.name);
+}
 
 export function getTriggerUploadIssue(file: Pick<File, 'name' | 'type'>): TriggerUploadIssue | null {
   const type = file.type.toLowerCase();
-  if (IPHONE_UPLOAD_MIME_TYPES.has(type) || IPHONE_UPLOAD_EXTENSION.test(file.name)) return 'iphone';
+  if (HEIC_UPLOAD_MIME_TYPES.has(type) || HEIC_UPLOAD_EXTENSION.test(file.name)) return 'heic';
+  if (isMovUpload(file)) return 'mov';
   return TRIGGER_UPLOAD_MIME_TYPES.has(type) ? null : 'unsupported';
+}
+
+/** The library type a picked file becomes (a `.mov` without a type counts as video); null when unknown. */
+export function triggerUploadMediaType(file: Pick<File, 'name' | 'type'>): MediaType | null {
+  const type = file.type.toLowerCase();
+  if (type === 'image/gif') return 'gif';
+  if (type.startsWith('image/')) return 'image';
+  if (type.startsWith('video/') || isMovUpload(file)) return 'video';
+  if (type.startsWith('audio/')) return 'audio';
+  return null;
+}
+
+/** A video's display size and length, as the browser reads them before uploading. */
+export interface VideoFacts { width: number; height: number; duration: number }
+/** What OBS plays reliably (dimabot/MEDIA_OPTIMIZE.md "Owner rules"); bigger videos get a 1080p/30 copy. */
+export const OBS_VIDEO_LIMITS = { longSide: 1920, shortSide: 1080, bitsPerSecond: 6_000_000 } as const;
+
+/** Bigger than 1920×1080 in either orientation, or more than 6 Mbps on average (size × 8 / length). */
+export function exceedsObsVideoLimits(facts: VideoFacts, bytes: number): boolean {
+  const long = Math.max(facts.width, facts.height), short = Math.min(facts.width, facts.height);
+  if (long > OBS_VIDEO_LIMITS.longSide || short > OBS_VIDEO_LIMITS.shortSide) return true;
+  return Number.isFinite(facts.duration) && facts.duration > 0 && Number.isFinite(bytes)
+    && bytes * 8 / facts.duration > OBS_VIDEO_LIMITS.bitsPerSecond;
+}
+
+export type MediaOptimizeStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped' | 'unknown';
+const OPTIMIZE_STATUSES: ReadonlySet<string> = new Set(['pending', 'running', 'done', 'failed', 'skipped', 'unknown']);
+/** How the API is making OBS copies of a library file (`asset.optimize`; absent on older API versions). */
+export interface MediaOptimizeSummary {
+  status: MediaOptimizeStatus;
+  reasons: string[];
+  originalBytes: number;
+  /** The copy OBS plays, only when it exists and is smaller than the original. */
+  optimizedBytes?: number;
+}
+/** A library row's badge: copies on their way, or a copy that saves at least 1 MB. */
+export type OptimizeBadge = { state: 'working' } | { state: 'saved'; savedBytes: number };
+export const OPTIMIZE_MIN_SAVING_BYTES = 1024 * 1024;
+/** Library lists refresh this often while a shown file is still being optimized. */
+export const OPTIMIZE_POLL_MS = 15_000;
+
+/** `asset.optimize` from an API response, or undefined when absent or unreadable (shows nothing). */
+export function readOptimizeSummary(value: unknown): MediaOptimizeSummary | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const status = typeof raw['status'] === 'string' && OPTIMIZE_STATUSES.has(raw['status']) ? raw['status'] as MediaOptimizeStatus : 'unknown';
+  const originalBytes = Number(raw['originalBytes']), optimizedBytes = raw['optimizedBytes'] == null ? NaN : Number(raw['optimizedBytes']);
+  return {
+    status,
+    reasons: Array.isArray(raw['reasons']) ? raw['reasons'].filter((reason): reason is string => typeof reason === 'string') : [],
+    originalBytes: Number.isFinite(originalBytes) && originalBytes > 0 ? originalBytes : 0,
+    ...(Number.isFinite(optimizedBytes) && optimizedBytes >= 0 ? { optimizedBytes } : {})
+  };
+}
+
+/** Pending/running: "Optimizing for OBS…"; done and ≥ 1 MB smaller: "Optimized · saved …"; anything else: no badge. */
+export function optimizeBadge(summary: MediaOptimizeSummary | null | undefined): OptimizeBadge | null {
+  if (!summary) return null;
+  if (summary.status === 'pending' || summary.status === 'running') return { state: 'working' };
+  if (summary.status !== 'done' || summary.optimizedBytes === undefined) return null;
+  const savedBytes = summary.originalBytes - summary.optimizedBytes;
+  return savedBytes >= OPTIMIZE_MIN_SAVING_BYTES ? { state: 'saved', savedBytes } : null;
+}
+
+export function isOptimizing(item: { asset: { optimize?: MediaOptimizeSummary } | null }): boolean {
+  return optimizeBadge(item.asset?.optimize)?.state === 'working';
+}
+
+/**
+ * A polled library list's optimize states merged into the list on screen (by item id); null when nothing changed.
+ * Nothing else changes, so a poll that crosses an upload, a delete or an added file never brings back or drops a row.
+ */
+export function mergeOptimizeStates(items: readonly MediaLibraryItem[], polled: readonly MediaLibraryItem[]): MediaLibraryItem[] | null {
+  const fresh = new Map(polled.map(item => [item._id, item.asset?.optimize]));
+  let changed = false;
+  const merged = items.map(item => {
+    if (!item.asset || !fresh.has(item._id)) return item;
+    const optimize = fresh.get(item._id);
+    if (JSON.stringify(optimize) === JSON.stringify(item.asset.optimize)) return item;
+    changed = true;
+    return { ...item, asset: { ...item.asset, optimize } };
+  });
+  return changed ? merged : null;
 }
 export type TriggersTab = 'library' | 'marketplace';
 
@@ -148,6 +245,8 @@ export interface MediaAsset {
   marketplaceStatus: 'not_listed' | 'published' | 'pending_review' | 'hidden' | 'removed';
   createdAt: string;
   updatedAt: string;
+  /** Library and upload responses only. */
+  optimize?: MediaOptimizeSummary;
 }
 
 export interface MediaLibraryItem {

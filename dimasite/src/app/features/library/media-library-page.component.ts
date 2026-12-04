@@ -17,6 +17,7 @@ import {
   Check,
   Globe,
   ImageIcon,
+  Info,
   Lock,
   LucideAngularModule,
   LucideIconData,
@@ -28,6 +29,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  TriangleAlert,
   Upload,
   X
 } from 'lucide-angular';
@@ -37,11 +39,13 @@ import { LanguageService } from '../../services/language.service';
 import { SessionAuthService } from '../../services/session-auth.service';
 import { ToastService } from '../../services/toast.service';
 import { LfIconComponent } from '../../shared/lf-icon/lf-icon.component';
+import { ThrottleClickDirective } from '../../shared/directives/throttle-click.directive';
 import { getRouteParam } from '../../shared/utils/route-param.util';
 import { ChannelExtensionItem } from '../dimafx/dimafx.model';
 import { DimafxService } from '../dimafx/dimafx.service';
 import { PublicLibraryModalComponent } from '../triggers/components/public-library-modal.component';
 import { LazyVideoFrameDirective } from '../triggers/lazy-video-frame.directive';
+import { needsObsVideoCopy } from '../triggers/video-upload-check';
 import {
   MediaAsset,
   MediaLibraryItem,
@@ -49,8 +53,16 @@ import {
   MediaLibraryMutationResult,
   MediaScope,
   MediaType,
+  OPTIMIZE_POLL_MS,
   PlanTier,
-  TriggerRecord
+  TriggerRecord,
+  getTriggerUploadIssue,
+  isMovUpload,
+  isOptimizing,
+  mergeOptimizeStates,
+  optimizeBadge,
+  triggerUploadMediaType,
+  type OptimizeBadge
 } from '../triggers/triggers.model';
 import { TriggersService } from '../triggers/triggers.service';
 
@@ -87,7 +99,8 @@ const NO_USAGE: ItemUsage = { triggers: [], fx: [] };
     LucideAngularModule,
     LfIconComponent,
     LazyVideoFrameDirective,
-    PublicLibraryModalComponent
+    PublicLibraryModalComponent,
+    ThrottleClickDirective
   ],
   templateUrl: './media-library-page.component.html',
   styleUrl: './media-library-page.component.css',
@@ -116,6 +129,8 @@ export class MediaLibraryPageComponent implements OnDestroy {
   readonly lockIcon = Lock;
   readonly checkIcon = Check;
   readonly plusIcon = Plus;
+  readonly warnIcon = TriangleAlert;
+  readonly infoIcon = Info;
 
   readonly typeFilters: TypeFilter[] = ['all', 'video', 'audio', 'image', 'gif'];
   readonly scopeFilters: ScopeFilter[] = ['all', 'private', 'public'];
@@ -143,6 +158,14 @@ export class MediaLibraryPageComponent implements OnDestroy {
   readonly uploadSubmitAttempted = signal(false);
   readonly uploadForm = signal<UploadFormState>({ name: '', scope: 'private', file: null });
   readonly uploadPreviewUrl = signal<string | null>(null);
+  /** An iPhone video: it uploads after the streamer reads the warning and presses "Upload anyway". */
+  readonly uploadIsMov = computed(() => {
+    const file = this.uploadForm().file;
+    return !!file && isMovUpload(file);
+  });
+  /** The picked video is bigger than OBS plays reliably (unknown = false): we'll make a 1080p/30 copy. */
+  readonly uploadHeavyVideo = signal(false);
+  private uploadCheck = 0;
 
   readonly renameTarget = signal<MediaLibraryItem | null>(null);
   readonly renameDraft = signal('');
@@ -269,6 +292,10 @@ export class MediaLibraryPageComponent implements OnDestroy {
   readonly uploadFileError = computed<string | null>(() => {
     const form = this.uploadForm();
     if (!form.file) return this.uploadSubmitAttempted() ? this.t('modules.library.upload.fileRequired') : null;
+    // Same rules as the Triggers page: HEIC photos, SVG and types OBS can't play never upload.
+    const issue = getTriggerUploadIssue(form.file);
+    if (issue === 'heic') return this.t('triggers.upload.heicFormat');
+    if (issue === 'unsupported') return this.t('triggers.upload.unsupportedFormat');
     const limit = this.uploadLimitBytes();
     if (form.file.size > limit) {
       return this.t('modules.library.upload.fileTooLarge', { size: this.formatBytes(limit) });
@@ -286,13 +313,12 @@ export class MediaLibraryPageComponent implements OnDestroy {
 
   readonly uploadFileType = computed<MediaType | null>(() => {
     const file = this.uploadForm().file;
-    if (!file) return null;
-    if (file.type === 'image/gif') return 'gif';
-    if (file.type.startsWith('image/')) return 'image';
-    if (file.type.startsWith('video/')) return 'video';
-    if (file.type.startsWith('audio/')) return 'audio';
-    return null;
+    return file ? triggerUploadMediaType(file) : null;
   });
+
+  /** Shown library files whose OBS copies are still being made: the list refreshes until they're done. */
+  private readonly optimizingShown = computed(() => this.filteredItems().some((item) => isOptimizing(item)));
+  private optimizePollBusy = false;
 
   readonly renameError = computed<string | null>(() => {
     const name = this.finalName(this.renameDraft());
@@ -367,6 +393,32 @@ export class MediaLibraryPageComponent implements OnDestroy {
       if (channelId) {
         this.loadAll(channelId);
       }
+    });
+    // Stops once every shown file is done, on a channel change and when the page closes.
+    effect((onCleanup) => {
+      const channelId = this.channelID();
+      if (!channelId || !this.optimizingShown()) return;
+      const timer = window.setInterval(() => this.refreshOptimizeStates(channelId), OPTIMIZE_POLL_MS);
+      onCleanup(() => window.clearInterval(timer));
+    });
+  }
+
+  optimizeBadgeFor(item: MediaLibraryItem): OptimizeBadge | null {
+    return optimizeBadge(item.asset?.optimize);
+  }
+
+  /** Quietly re-reads the library for optimize states only (a failed refresh waits for the next one). */
+  private refreshOptimizeStates(channelId: string): void {
+    if (this.optimizePollBusy || document.hidden) return;
+    this.optimizePollBusy = true;
+    this.triggersService.getLibrary(channelId).subscribe({
+      next: (response) => {
+        this.optimizePollBusy = false;
+        if (this.channelID() !== channelId) return;
+        const merged = mergeOptimizeStates(this.items(), response.items);
+        if (merged) this.items.set(merged);
+      },
+      error: () => { this.optimizePollBusy = false; }
     });
   }
 
@@ -754,6 +806,8 @@ export class MediaLibraryPageComponent implements OnDestroy {
   private resetUploadForm(): void {
     this.isDraggingUpload.set(false);
     this.uploadSubmitAttempted.set(false);
+    this.uploadCheck++;
+    this.uploadHeavyVideo.set(false);
     this.uploadForm.set({ name: '', scope: this.canKeepPrivate() ? 'private' : 'public', file: null });
     this.setUploadPreview(null);
     const input = this.fileInput()?.nativeElement;
@@ -761,12 +815,23 @@ export class MediaLibraryPageComponent implements OnDestroy {
   }
 
   private applyUploadFile(file: File | null): void {
+    const issue = file ? getTriggerUploadIssue(file) : null;
+    const refused = issue === 'heic' || issue === 'unsupported';
     this.uploadForm.update((state) => ({
       ...state,
       file,
-      name: state.name || (file ? this.sanitizeSafeName(file.name.replace(/\.[^.]+$/, '')) : '')
+      name: state.name || (file && !refused ? this.sanitizeSafeName(file.name.replace(/\.[^.]+$/, '')) : state.name)
     }));
-    this.setUploadPreview(file && /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null);
+    // A refused file shows its reason, not a broken preview.
+    this.setUploadPreview(file && !refused && /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null);
+    this.uploadCheck++;
+    this.uploadHeavyVideo.set(false);
+    if (file && !refused && triggerUploadMediaType(file) === 'video') {
+      const check = this.uploadCheck;
+      void needsObsVideoCopy(file).then((heavy) => {
+        if (check === this.uploadCheck && this.uploadForm().file === file) this.uploadHeavyVideo.set(heavy);
+      });
+    }
   }
 
   private setUploadPreview(url: string | null): void {

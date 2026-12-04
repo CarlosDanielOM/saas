@@ -5894,8 +5894,12 @@
       "pickFile": "Elige o suelta un archivo",
       "dropNow": "Suelta el archivo aquí",
       "fileHint": "Imagen, GIF, audio o video · hasta {{size}}",
-      "iphoneFormat": "Las fotos HEIC y los videos MOV (los formatos predeterminados del iPhone) no se pueden usar en triggers. Convierte el archivo a JPG, PNG o MP4 y vuelve a subirlo.",
+      "heicFormat": "Las fotos HEIC (el formato de fotos del iPhone) no se pueden usar en triggers. Convierte la foto a JPG o PNG y vuelve a subirla.",
       "unsupportedFormat": "Este tipo de archivo no se puede usar en triggers. Usa una imagen PNG, JPG, GIF o WebP, un video MP4 o WebM, o audio MP3, WAV u OGG.",
+      "movTitle": "Video de iPhone (MOV).",
+      "movWarning": "OBS no puede reproducir los videos de iPhone tal como vienen. Vamos a convertir este, pero es posible que aun así no funcione bien.",
+      "movConfirm": "Subir de todos modos",
+      "heavyVideo": "Este video tiene más calidad de la que OBS reproduce sin problemas. Haremos una copia en 1080p/30.",
       "submit": "Subir",
       "uploading": "Subiendo...",
       "successTitle": "Media subido",
@@ -5906,6 +5910,10 @@
       "visibility": "Quién puede usarlo",
       "privateHint": "Solo tu canal. Cuenta para tu almacenamiento.",
       "publicHint": "Compartido en la biblioteca pública. No usa tu almacenamiento."
+    },
+    "optimize": {
+      "working": "Optimizando para OBS…",
+      "saved": "Optimizado · {{size}} menos"
     },
     "marketplace": {
       "description": "Imágenes, GIFs, sonidos y videos gratis compartidos por otros streamers. Agregarlos no usa tu almacenamiento.",

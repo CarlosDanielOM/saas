@@ -62,7 +62,7 @@
     <div class="tmp-body tmp-form">
       <label class="tmp-drop" tabindex="0" [class.is-dragging]="dragging()" [class.is-filled]="!!file()" [class.is-error]="!!fileIssue()"
         (dragover)="onDragOver($event)" (dragleave)="onDragLeave($event)" (drop)="onDrop($event)" (keydown.enter)="fileInput.click()" (keydown.space)="$event.preventDefault(); fileInput.click()">
-        <input #fileInput type="file" class="tmp-drop__input" tabindex="-1" [accept]="accept()" [attr.aria-describedby]="fileIssue() ? 'tmp-file-issue' : null" [attr.aria-label]="tr('triggers.upload.pickFile')" (change)="onFile($event)" />
+        <input #fileInput type="file" class="tmp-drop__input" tabindex="-1" [accept]="accept()" [attr.aria-describedby]="fileIssue() ? 'tmp-file-issue' : isMov() ? 'tmp-mov-warning' : null" [attr.aria-label]="tr('triggers.upload.pickFile')" (change)="onFile($event)" />
         <lucide-icon [img]="icons.Upload" [size]="22" aria-hidden="true" />
         <strong>{{ file()?.name || tr('triggers.upload.pickFile') }}</strong>
         <span>
@@ -72,6 +72,13 @@
         </span>
       </label>
       @if (fileIssue()) { <p class="tmp-error" id="tmp-file-issue" role="alert">{{ fileIssue() }}</p> }
+      @if (isMov()) {
+        <p class="tmp-notice tmp-notice--warn" id="tmp-mov-warning" role="alert"><lucide-icon [img]="icons.TriangleAlert" [size]="16" aria-hidden="true" />
+          <span><strong>{{ tr('triggers.upload.movTitle') }}</strong> {{ tr('triggers.upload.movWarning') }}</span></p>
+      }
+      @if (heavyVideo()) {
+        <p class="tmp-notice" role="status"><lucide-icon [img]="icons.Info" [size]="16" aria-hidden="true" /><span>{{ tr('triggers.upload.heavyVideo') }}</span></p>
+      }
 
       <label class="tmp-field">
         <span class="tmp-label">{{ tr('triggers.upload.nameLabel') }}</span>
@@ -97,8 +104,8 @@
       @if (uploadError()) { <p class="tmp-error" role="alert">{{ uploadError() }}</p> }
     </div>
     <footer class="tmp-foot tmp-foot--split">
-      <button type="button" class="tmp-btn" [disabled]="uploading()" (click)="backToList()">{{ t('lookPickerBack') }}</button>
-      <button type="button" class="tmp-btn tmp-btn--primary tmp-submit" [disabled]="uploading() || !file()" (click)="upload()">{{ uploading() ? tr('triggers.upload.uploading') : t('lookPickerUploadUse') }}</button>
+      <button type="button" class="tmp-btn" [disabled]="uploading()" (click)="backToList()">{{ isMov() ? tr('common.cancel') : t('lookPickerBack') }}</button>
+      <button type="button" class="tmp-btn tmp-btn--primary tmp-submit" [disabled]="uploading() || !file()" (appThrottleClick)="upload()">{{ uploading() ? tr('triggers.upload.uploading') : isMov() ? tr('triggers.upload.movConfirm') : t('lookPickerUploadUse') }}</button>
     </footer>
   }
 </section>

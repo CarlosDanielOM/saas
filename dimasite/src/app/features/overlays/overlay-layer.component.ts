@@ -1,5 +1,5 @@
 import { OverlayKeyframePhaseComponent } from './overlay-keyframe-phase.component';
-import { Component, ChangeDetectionStrategy, DestroyRef, ElementRef, afterNextRender, afterRenderEffect, computed, inject, input, output, signal, untracked, viewChild } from '@angular/core';
+import { Component, ChangeDetectionStrategy, DestroyRef, ElementRef, afterNextRender, afterRenderEffect, computed, effect, inject, input, linkedSignal, output, signal, untracked, viewChild } from '@angular/core';
 import { defaultMotion, playObjectMotion } from './overlay-object-motion';
 import { motionStop } from './overlay-motion-timing';
 import { isTimedVideo, type OverlayWidget } from './overlay-model.generated';
@@ -8,14 +8,15 @@ import { LanguageService } from '../../services/language.service';
 import { AssetPreviewComponent } from '../../shared/asset-library/asset-preview.component';
 import { LinksService } from '../../services/links.service';
 import { libraryUrl } from './overlay-library.generated';
+import { currentCandidate, resolvePlaybackCandidates, resolvedAttempt, startAttempt, stepDown, type PlayableKind } from './media-sources';
 @Component({
   selector: 'app-overlay-layer', imports: [AssetPreviewComponent, OverlayKeyframePhaseComponent], changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '[attr.data-overlay-image]': "layer().kind === 'image' && (layer().assetId || pictureUrl()) ? '' : null", '[attr.data-overlay-video]': "layer().kind === 'video' && (layer().assetId || layer().mediaUrl) ? '' : null", '[attr.data-overlay-failed]': "broken() ? '' : null", '[attr.data-timed-video]': "videoTiming() ? '' : null" },
   template: `<div #entrance class="motion-shell"><app-overlay-keyframe-phase phase="enter" [keyframes]="animationKeyframes()" [motion]="resolvedMotion()" [duration]="duration()" [playbackKey]="playbackKey()" [seekTime]="seekTime()"><div #exit class="motion-shell"><app-overlay-keyframe-phase phase="exit" [keyframes]="animationKeyframes()" [motion]="resolvedMotion()" [duration]="duration()" [playbackKey]="playbackKey()" [seekTime]="seekTime()"><div #loop class="motion-shell"><app-overlay-keyframe-phase phase="loop" [keyframes]="animationKeyframes()" [motion]="resolvedMotion()" [duration]="duration()" [playbackKey]="playbackKey()" [seekTime]="seekTime()"><div class="layer-content" [style.width.px]="layer().width" [style.height.px]="layer().height" [style.transform]="scale()" [style.opacity]="layer().opacity ?? 1" [style.filter]="shadow()">@switch (layer().kind) {
     @case ('text') { <span #textElement [style.color]="layer().color || '#ffffff'" [style.font-family]="font()" [style.font-weight]="layer().fontWeight ?? 400" [style.font-style]="layer().italic ? 'italic' : 'normal'" [style.text-align]="layer().textAlign ?? 'center'">{{ text() ?? layer().text }}</span> }
     @case ('shape') { <div class="shape" [style.background]="layer().color ?? '#7c3aed'" [style.border-color]="layer().borderColor ?? '#ffffff'" [style.border-width.px]="layer().borderWidth ?? 0" [style.border-radius]="layer().shape === 'ellipse' ? '50%' : (layer().radius ?? 0) + 'px'"></div> }
-    @case ('image') { @if (preparedSource(); as source) { <img [src]="source" alt="" loading="eager" (error)="fail()" /> } @else if (layer().assetId; as id) { <app-asset-preview [assetId]="id" [owner]="owner()" [accessUrl]="publicAssetUrl()" [eager]="!!publicId() || !!owner()" (failed)="fail()" /> } @else if (pictureUrl(); as url) { <img [src]="url" alt="" (error)="fail()" /> } }
-    @case ('video') { @if (layer().assetId; as id) { <app-asset-preview [assetId]="id" [owner]="owner()" [accessUrl]="preparedSource() || publicAssetUrl()" kind="video" [managed]="!!videoTiming()" [silent]="designObject()" [seekTime]="videoTiming() ? null : seekTime()" (failed)="fail()" /> } @else if (layer().mediaUrl) { @if (videoTiming()) { <video [src]="layer().mediaUrl" muted playsinline preload="auto" (error)="fail()"></video> } @else { <video [src]="layer().mediaUrl" [autoplay]="seekTime() === null" muted [muted]="designObject()" loop playsinline (loadedmetadata)="seekVideo()" (error)="fail()"></video> } } }
+    @case ('image') { @if (preparedSource(); as source) { <img [src]="source" alt="" loading="eager" (error)="fail()" /> } @else if (layer().assetId; as id) { <app-asset-preview [assetId]="id" [owner]="owner()" [accessUrl]="publicAssetUrl()" [eager]="!!publicId() || !!owner()" (failed)="fail()" /> } @else if (mediaSource(); as url) { @for (s of [url]; track s) { <img [src]="s" alt="" (error)="sourceFailed(s)" /> } } }
+    @case ('video') { @if (layer().assetId; as id) { <app-asset-preview [assetId]="id" [owner]="owner()" [accessUrl]="preparedSource() || publicAssetUrl()" kind="video" [managed]="!!videoTiming()" [silent]="designObject()" [seekTime]="videoTiming() ? null : seekTime()" (failed)="fail()" /> } @else if (mediaSource(); as url) { @for (s of [url]; track s) { @if (videoTiming()) { <video [src]="s" muted playsinline preload="auto" (error)="sourceFailed(s)"></video> } @else { <video [src]="s" [autoplay]="seekTime() === null" muted [muted]="designObject()" loop playsinline (loadedmetadata)="seekVideo()" (error)="sourceFailed(s)"></video> } } } }
     @case ('animation') { <span class="spark" [class.spark--custom]="!!layer().motion || !!layer().keyframes" [style.color]="layer().color || '#a78bfa'">✦</span> }
   }</div></app-overlay-keyframe-phase></div></app-overlay-keyframe-phase></div></app-overlay-keyframe-phase></div>@if (blocked()) { <button type="button" class="enable-sound" (click)="enableSound()">{{ language.translate('overlayStudio.enableSound') }}</button> }`,
   styles: `:host { position:relative; display:block; width:100%; height:100%; overflow:visible } .motion-shell { width:100%; height:100%; transform-origin:center } .spark.spark--custom { animation:none } .layer-content { position:absolute; top:0; left:0; display:flex; align-items:center; justify-content:center; transform-origin:top left; overflow:visible } img,video { width:100%; height:100%; object-fit:contain } span { width:100%; max-width:100%; white-space:pre-wrap; overflow-wrap:anywhere; text-align:center; font-family:inherit; font-weight:400; line-height:1.2 } .shape { width:100%; height:100%; box-sizing:border-box; border-style:solid } .spark { font-size:100px; animation:pulse 1s ease-in-out infinite alternate } @keyframes pulse { to { transform:scale(.7) rotate(20deg); opacity:.5 } } @media(prefers-reduced-motion:reduce){ .spark { animation:none } } .enable-sound { position:absolute; top:0; left:0; z-index:2; min-height:44px; padding:.6rem 1rem; border:1px solid #7c3aed; border-radius:1rem; background:#7c3aed; color:white; font:inherit; cursor:pointer; pointer-events:auto } .enable-sound:focus-visible { outline:3px solid #c4b5fd; outline-offset:2px }`
@@ -70,6 +71,29 @@ export class OverlayLayerComponent {
   private readonly sourceKey = computed(() => [this.layer().assetId, this.pictureUrl(), this.preparedSource()].join('|'));
   readonly broken = computed(() => this.failedSource() === this.sourceKey());
   fail(): void { this.failedSource.set(this.sourceKey()); this.failed.emit(); }
+  /** The trigger file a picture or video plays (Studio assets and prepared bytes have no copies): '' when none. */
+  private readonly mediaRequest = computed<{ url: string; kind: PlayableKind }>(() => {
+    const layer = this.layer();
+    if (layer.assetId || layer.kind !== 'image' && layer.kind !== 'video') return { url: '', kind: 'image' };
+    return layer.kind === 'image' ? { url: this.preparedSource() ? '' : this.pictureUrl() || '', kind: 'image' } : { url: layer.mediaUrl || '', kind: 'video' };
+  }, { equal: (a, b) => a.url === b.url && a.kind === b.kind });
+  /** One showing of a file = one attempt over its copies (best first); a new file starts a new one. */
+  private readonly attempt = linkedSignal(() => startAttempt(this.mediaRequest().url, this.mediaRequest().kind, this.base));
+  /** The copy shown now: null while its copies are looked up, or after the last one failed. */
+  readonly mediaSource = computed(() => currentCandidate(this.attempt()));
+  /**
+   * A copy failed: show the next one in a new element (an untimed video resumes where it was), or report the
+   * failure after the last. The host is marked retrying at once, before alert readiness can count the failed element.
+   */
+  sourceFailed(url: string): void {
+    const video = this.host.nativeElement.querySelector('.layer-content > video');
+    const resume = video instanceof HTMLVideoElement && !this.videoTiming() && untracked(this.seekTime) === null && video.currentTime > 0 ? video.currentTime : undefined;
+    const next = stepDown(this.attempt(), url, resume);
+    if (!next) return;
+    if (!next.failed) this.host.nativeElement.setAttribute('data-overlay-retrying', '');
+    this.attempt.set(next);
+    if (next.failed) this.fail();
+  }
   private readonly textElement = viewChild<ElementRef<HTMLSpanElement>>('textElement');
   private readonly size = signal({ width: 0, height: 0 });
   readonly scale = computed(() => `scale(${this.size().width / this.layer().width}, ${this.size().height / this.layer().height})`);
@@ -109,6 +133,19 @@ export class OverlayLayerComponent {
       }
       this.legacySeek = time !== null; this.seekVideo();
     });
+    // Looks up the copies of a trigger file; teardown or a new file cancels the lookup.
+    effect(onCleanup => {
+      const attempt = this.attempt();
+      if (!attempt.resolving) return;
+      const controller = new AbortController();
+      onCleanup(() => controller.abort());
+      void resolvePlaybackCandidates(attempt.url, attempt.kind, this.base, controller.signal).then(candidates => {
+        if (!controller.signal.aborted && untracked(this.attempt) === attempt) this.attempt.set(resolvedAttempt(attempt, candidates));
+      });
+    });
+    // Alert readiness counts this layer as neither ready nor failed while its copies are looked up or a failed copy is
+    // being replaced; once the next element is in place, that element's own state counts.
+    afterRenderEffect(() => { host.toggleAttribute('data-overlay-retrying', this.attempt().resolving); });
     afterRenderEffect(cleanup => this.timedVideo(cleanup));
     // The timeline clock moves every frame; only the sync runs then, not a new controller.
     afterRenderEffect(() => { this.transport(); untracked(() => this.resyncVideo?.()); });
@@ -187,6 +224,8 @@ export class OverlayLayerComponent {
       void element.play().then(() => { pending.delete(element); if (disposed) { element.pause(); return; } if (sound && !element.muted) this.soundStarted.emit(); }).catch(error => {
         pending.delete(element); if (disposed) return;
         if (error?.name === 'NotAllowedError' && !element.muted) block(element);
+        // Same failure as the element's error event; the shared handler moves one copy at most.
+        else if (error?.name === 'NotSupportedError') this.sourceFailed(element.getAttribute('src') ?? '');
       });
     };
     /** Seeks to where the video is at `t` seconds into the alert; false when a video played once has nothing left. */

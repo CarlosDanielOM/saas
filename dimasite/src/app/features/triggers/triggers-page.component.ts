@@ -21,6 +21,7 @@ import {
   Gift,
   Globe,
   Image as ImageIcon,
+  Info,
   LucideAngularModule,
   MonitorPlay,
   Music,
@@ -30,6 +31,7 @@ import {
   RefreshCw,
   Sparkles,
   Trash2,
+  TriangleAlert,
   Upload,
   Volume2,
   X,
@@ -42,6 +44,7 @@ import { SafeUrlPipe } from '../../pipes/safe-url.pipe';
 import { DisplayNamePipe } from '../../pipes/display-name.pipe';
 import { ConfirmationModalComponent } from '../../shared/confirmation-modal/confirmation-modal.component';
 import { RewardLimitNoteComponent } from '../../shared/reward-limit-note/reward-limit-note.component';
+import { ThrottleClickDirective } from '../../shared/directives/throttle-click.directive';
 import { getRouteParam } from '../../shared/utils/route-param.util';
 import { TWITCH_REWARD_ERROR_TOAST_MS, TWITCH_REWARD_LIMIT, twitchRewardErrorKind } from '../../shared/utils/twitch-reward-error.util';
 import { BotAccessService } from '../../services/bot-access.service';
@@ -53,6 +56,7 @@ import { RedemptionsService } from '../redemptions/redemptions.service';
 import { PublicLibraryModalComponent } from './components/public-library-modal.component';
 import { LazyVideoFrameDirective } from './lazy-video-frame.directive';
 import { TriggerLookDialogComponent } from './trigger-look-dialog.component';
+import { needsObsVideoCopy } from './video-upload-check';
 import {
   CreateTriggerRequest,
   TriggerRewardDraft,
@@ -66,10 +70,17 @@ import {
   SUPPORTED_TRIGGER_MEDIA_TYPES,
   TriggerRecord,
   TriggerTestPayload,
-  TriggerUploadIssue,
+  TriggerUploadRefusal,
   UpdateTriggerRequest,
+  OPTIMIZE_POLL_MS,
   getTriggerUploadIssue,
+  isMovUpload,
+  isOptimizing,
   lookTargetFor,
+  mergeOptimizeStates,
+  optimizeBadge,
+  triggerUploadMediaType,
+  type OptimizeBadge,
   type TriggerLookClosed,
   type TriggerLookTarget
 } from './triggers.model';
@@ -134,6 +145,7 @@ const SAFE_NAME_MAX_LENGTH = 60;
     LazyVideoFrameDirective,
     NgTemplateOutlet,
     RewardLimitNoteComponent,
+    ThrottleClickDirective,
     TriggerLookDialogComponent
   ],
   styleUrl: './triggers-page.component.css',
@@ -212,12 +224,20 @@ export class TriggersPageComponent implements OnInit, OnDestroy {
 
   readonly isUploadModalOpen = signal(false);
   readonly isDraggingUpload = signal(false);
-  readonly uploadFileIssue = signal<TriggerUploadIssue | null>(null);
+  readonly uploadFileIssue = signal<TriggerUploadRefusal | null>(null);
   readonly uploadForm = signal<UploadFormState>({
     name: '',
     scope: 'private',
     file: null
   });
+  /** An iPhone video: it uploads after the streamer reads the warning and presses "Upload anyway". */
+  readonly uploadIsMov = computed(() => {
+    const file = this.uploadForm().file;
+    return !!file && isMovUpload(file);
+  });
+  /** The picked video is bigger than OBS plays reliably (unknown = false): we'll make a 1080p/30 copy. */
+  readonly uploadHeavyVideo = signal(false);
+  private uploadCheck = 0;
 
   readonly isTestModalOpen = signal(false);
   readonly testingTrigger = signal<TriggerRecord | null>(null);
@@ -305,6 +325,15 @@ export class TriggersPageComponent implements OnInit, OnDestroy {
       rewardDuration: rewardOn && (!Number.isFinite(form.reward.duration) || form.reward.duration < 0),
       rewardCostChange: rewardOn && !Number.isFinite(form.reward.costChange)
     };
+  });
+  /** Shown library files whose OBS copies are still being made: the list refreshes until they're done. */
+  private readonly optimizingShown = computed(() => this.displayedLibraryItems().some((item) => isOptimizing(item)));
+  private optimizePollBusy = false;
+  private readonly optimizePoll = effect((onCleanup) => {
+    const channelId = this.channelID();
+    if (!channelId || !this.optimizingShown()) return;
+    const timer = window.setInterval(() => this.refreshOptimizeStates(channelId), OPTIMIZE_POLL_MS);
+    onCleanup(() => window.clearInterval(timer));
   });
   readonly uploadLimitLabel = computed(() => this.formatBytes(this.getUploadLimitBytes(this.planTier())));
   readonly isDeleteModalOpen = computed(() => this.pendingDelete() !== null);
@@ -883,6 +912,7 @@ export class TriggersPageComponent implements OnInit, OnDestroy {
     if (!this.canUpload()) return;
     this.isDraggingUpload.set(false);
     this.uploadFileIssue.set(null);
+    this.resetUploadCheck();
     this.uploadForm.set({
       name: '',
       scope: this.planTier() === 'free' ? 'public' : 'private',
@@ -900,6 +930,7 @@ export class TriggersPageComponent implements OnInit, OnDestroy {
     this.isUploadModalOpen.set(false);
     this.isDraggingUpload.set(false);
     this.uploadFileIssue.set(null);
+    this.resetUploadCheck();
     this.uploadForm.set({
       name: '',
       scope: this.planTier() === 'free' ? 'public' : 'private',
@@ -944,10 +975,13 @@ export class TriggersPageComponent implements OnInit, OnDestroy {
   }
 
   private applyUploadFile(file: File | null): void {
-    // Refuse iPhone formats, SVG and other types OBS can't play before uploading anything.
+    // Refuse HEIC photos, SVG and other types OBS can't play before uploading anything; iPhone videos (MOV) are kept
+    // and upload after their warning.
     const issue = file ? getTriggerUploadIssue(file) : null;
-    this.uploadFileIssue.set(issue);
-    if (issue) {
+    const refusal = issue === 'mov' ? null : issue;
+    this.uploadFileIssue.set(refusal);
+    this.resetUploadCheck();
+    if (refusal) {
       this.resetFileInput();
       this.uploadForm.update((state) => ({ ...state, file: null }));
       return;
@@ -958,6 +992,37 @@ export class TriggersPageComponent implements OnInit, OnDestroy {
       file,
       name: state.name || (file ? this.sanitizeSafeName(file.name.replace(/\.[^.]+$/, '')) : '')
     }));
+    if (file && triggerUploadMediaType(file) === 'video') {
+      const check = this.uploadCheck;
+      void needsObsVideoCopy(file).then((heavy) => {
+        if (check === this.uploadCheck && this.uploadForm().file === file) this.uploadHeavyVideo.set(heavy);
+      });
+    }
+  }
+
+  /** Forgets the last picked video's size check (a late answer for an older file is ignored). */
+  private resetUploadCheck(): void {
+    this.uploadCheck++;
+    this.uploadHeavyVideo.set(false);
+  }
+
+  optimizeBadgeFor(item: MediaLibraryItem): OptimizeBadge | null {
+    return optimizeBadge(item.asset?.optimize);
+  }
+
+  /** Quietly re-reads the library for optimize states only (a failed refresh waits for the next one). */
+  private refreshOptimizeStates(channelId: string): void {
+    if (this.optimizePollBusy || document.hidden) return;
+    this.optimizePollBusy = true;
+    this.triggersService.getLibrary(channelId).subscribe({
+      next: (response) => {
+        this.optimizePollBusy = false;
+        if (this.channelID() !== channelId) return;
+        const merged = mergeOptimizeStates(this.libraryItems(), response.items);
+        if (merged) this.libraryItems.set(merged);
+      },
+      error: () => { this.optimizePollBusy = false; }
+    });
   }
 
   updateUploadName(event: Event): void {
@@ -1156,6 +1221,8 @@ export class TriggersPageComponent implements OnInit, OnDestroy {
   readonly trashIcon = Trash2;
   readonly uploadIcon = Upload;
   readonly volumeIcon = Volume2;
+  readonly warnIcon = TriangleAlert;
+  readonly infoIcon = Info;
   readonly lookIcon = Sparkles;
 
   private readonly mediaIcons: Record<string, LucideIconData> = {
