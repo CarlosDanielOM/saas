@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { MIN_CANDIDATE_MS, ORIGINAL_RESERVE_MS, STALL_MS, START_BUDGET_MS, SoundRefusal, StallWatch, alreadyStarted, firstFrameHeld, timedVideoHeld, currentCandidate, markBlocked, stopMedia, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, startAttempt, startDeadline, startsPlayback, stepDown, withStartTime, type MediaSources, type PlaybackAttempt, type StallClock } from './media-sources';
+import { MIN_CANDIDATE_MS, ORIGINAL_RESERVE_MS, PlayWatch, STALL_MS, START_BUDGET_MS, SoundRefusal, StallWatch, alreadyStarted, controllerHolds, firstFrameHeld, playDeadline, timedVideoHeld, currentCandidate, markBlocked, stopMedia, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, startAttempt, startDeadline, startsPlayback, stepDown, withStartTime, type DeadlineToken, type MediaSources, type PlaybackAttempt, type StallClock } from './media-sources';
 
 const API = 'https://api.example.test';
 const ID = '0123456789abcdef01234567';
@@ -414,6 +414,144 @@ describe('a timed layer video (its own start time) counts as started', () => {
     expect(second.event('loadeddata', held(3, 2))).toBe(false);
     advance(200); expect(second.event('playing', held(3.2, 2))).toBe(true);
     advance(30_000); expect(expired).toBe(1);
+  });
+});
+
+describe('a timed video the controller has not ruled on yet', () => {
+  const firstFrame = { readyState: 2, paused: true }; // a cached copy, mounted with its first frame
+  const counts = (decision: boolean | undefined, t: number) =>
+    alreadyStarted(firstFrame, firstFrameHeld({ rendererHolds: false, timed: true, controllerHolds: controllerHolds(decision, { time: t, playing: true }, 5, 10) }));
+  it('goes by the alert clock, not simply held', () => {
+    expect(controllerHolds(undefined, { time: 6, playing: true }, 5, 10)).toBe(false); // mounted after its start time
+    expect(controllerHolds(undefined, { time: 2, playing: true }, 5, 10)).toBe(true);
+    expect(controllerHolds(undefined, null, 5, 10)).toBe(true); // a resting example
+    expect(controllerHolds(true, { time: 2, playing: true }, 5, 10)).toBe(false); // its own word wins
+    expect(controllerHolds(false, { time: 6, playing: true }, 5, 10)).toBe(true);
+  });
+  it('does not count a cached copy\'s first frame as its start once it should be playing', () => {
+    expect(counts(undefined, 6)).toBe(false); // waits for playing
+    expect(counts(undefined, 2)).toBe(true); // before its start time: the first frame counts
+  });
+});
+
+describe('a timed video after a frame-0 start: the play deadline', () => {
+  const FILE = { url: PLAIN };
+  const COPIES = [copy('hevc'), copy('h264'), ORIGINAL];
+  /**
+   * The layer's glue on a fake clock: the start watch (frame 0 while held), the play watch once the controller asks the
+   * copy shown to play (`ask`), and a step-down on either deadline (token-checked, the play budget for skipping).
+   */
+  function timedLayer() {
+    const { clock, advance } = fakeClock();
+    let attempt = resolvedAttempt(startAttempt(PLAIN, 'video', API), COPIES, 0), failures = 0;
+    const expired = (token: DeadlineToken) => {
+      if (token.index !== attempt.index || token.url !== currentCandidate(attempt)) return;
+      const next = stepDown(attempt, token.url, undefined, start.started ? play.elapsed() : start.elapsed());
+      if (!next) return;
+      start.drop(); play.drop(); attempt = next;
+      if (next.failed) failures++;
+    };
+    const start = new StallWatch(expired, clock), play = new PlayWatch(expired, clock);
+    start.begin(FILE); start.watch(FILE, attempt.index, COPIES.length, currentCandidate(attempt)!);
+    /** The controller asks the copy shown to play (or holds it); `waiting` for a gesture, `playing` already. */
+    const ask = (playNow: boolean, state: { waiting?: boolean; playing?: boolean } = {}) => {
+      const url = currentCandidate(attempt); if (!url) return;
+      if (!start.started) { start.hold(!!state.waiting); return; }
+      play.request({ key: FILE, index: attempt.index, count: attempt.candidates.length, url }, { play: playNow, waiting: !!state.waiting, playing: !!state.playing });
+    };
+    /** The controller's 40 ms ticks for `ms`, asking or holding. */
+    const tick = (ms: number, playNow: boolean, state: { waiting?: boolean } = {}) => { for (let at = 0; at < ms; at += 40) { ask(playNow, state); advance(Math.min(40, ms - at)); } };
+    return { advance, ask, tick, start, play, shown: () => currentCandidate(attempt), failures: () => failures };
+  }
+
+  it('gives a copy its start share and the original ORIGINAL_RESERVE_MS', () => {
+    expect(playDeadline(0, 3, 0)).toBe(2750); // min(3500, 5500 / 2)
+    expect(playDeadline(0, 2, 0)).toBe(STALL_MS);
+    expect(playDeadline(1, 3, 5000)).toBe(500);
+    expect(playDeadline(2, 3, 0)).toBe(ORIGINAL_RESERVE_MS);
+    expect(playDeadline(0, 1, 9000)).toBe(ORIGINAL_RESERVE_MS);
+  });
+  it('steps down a copy that showed frame 0 while held but never plays once asked, on the same play budget', () => {
+    const layer = timedLayer();
+    layer.tick(1000, false);
+    expect(layer.start.event('loadeddata', true)).toBe(true); // frame 0 while held: started
+    layer.tick(4000, false); // waiting for its 5 s start time
+    expect(layer.shown()).toBe(copy('hevc'));
+    expect(layer.play.current).toBeNull();
+    layer.ask(true); // its start time: play() asked, no `playing`
+    layer.advance(2749); expect(layer.shown()).toBe(copy('hevc'));
+    layer.advance(1); expect(layer.shown()).toBe(copy('h264'));
+    layer.ask(true); // the replacement, wanted playing at once: min(3500, (5500 − 2750) / 1)
+    layer.advance(2749); expect(layer.shown()).toBe(copy('h264'));
+    layer.advance(1); expect(layer.shown()).toBe(ORIGINAL);
+    layer.ask(true);
+    layer.advance(2499); expect(layer.failures()).toBe(0);
+    layer.advance(1); expect(layer.failures()).toBe(1); // the original: failure reported once
+    layer.ask(true); layer.advance(30_000);
+    expect(layer.failures()).toBe(1);
+  });
+  it('keeps a copy whose `playing` arrives in time', () => {
+    const layer = timedLayer();
+    layer.tick(1000, false); layer.start.event('loadeddata', true);
+    layer.tick(4000, false); layer.ask(true);
+    layer.tick(2000, true);
+    expect(layer.play.event('playing')).toBe(true);
+    layer.tick(30_000, true);
+    expect(layer.shown()).toBe(copy('hevc'));
+    expect(layer.play.watching).toBe(false);
+  });
+  it('never steps down a held copy before a 5 s start time', () => {
+    const layer = timedLayer();
+    layer.tick(1000, false); layer.start.event('loadeddata', true);
+    layer.tick(3999, false);
+    expect(layer.shown()).toBe(copy('hevc'));
+    expect(layer.play.watching).toBe(false);
+    expect(layer.play.event('loadeddata')).toBe(false); // only `playing` ends a play deadline
+  });
+  it('stands still while the controller holds the copy again (a paused timeline) or it waits for a gesture', () => {
+    const layer = timedLayer();
+    layer.start.event('loadeddata', true);
+    layer.ask(true); layer.advance(1000);
+    layer.tick(10_000, false); // paused timeline
+    expect(layer.shown()).toBe(copy('hevc'));
+    layer.ask(true); layer.advance(500);
+    layer.tick(10_000, true, { waiting: true }); // sound and muted playback refused: waits for a click
+    expect(layer.shown()).toBe(copy('hevc'));
+    layer.ask(true); // the click
+    layer.advance(1249); expect(layer.shown()).toBe(copy('hevc'));
+    layer.advance(1); expect(layer.shown()).toBe(copy('h264'));
+  });
+  it('pauses the start deadline too while a copy that has not started waits for a gesture', () => {
+    const layer = timedLayer();
+    layer.ask(true); layer.advance(1000);
+    layer.tick(10_000, true, { waiting: true });
+    expect(layer.shown()).toBe(copy('hevc'));
+    layer.ask(true);
+    layer.advance(1749); expect(layer.shown()).toBe(copy('hevc'));
+    layer.advance(1); expect(layer.shown()).toBe(copy('h264')); // its start deadline, 2750
+  });
+  it('sets no play deadline for a copy already playing when asked, and starts over for a new showing', () => {
+    const layer = timedLayer();
+    layer.start.event('playing');
+    layer.ask(true, { playing: true });
+    layer.advance(30_000);
+    expect(layer.shown()).toBe(copy('hevc'));
+    expect(layer.play.active).toBe(false);
+    layer.play.reset(); // the next showing
+    layer.ask(true);
+    expect(layer.play.active).toBe(true);
+    layer.advance(2750); expect(layer.shown()).toBe(copy('h264'));
+  });
+  it('ignores a play deadline that fires for a copy already replaced', () => {
+    const { clock, advance } = fakeClock();
+    const fired: string[] = [];
+    const play = new PlayWatch(token => fired.push(token.url), { ...clock, clearTimeout: () => {} });
+    play.request({ key: FILE, index: 0, count: 3, url: copy('hevc') }, { play: true, waiting: false, playing: false });
+    advance(1000);
+    play.drop(); // the copy erred and was replaced
+    play.request({ key: FILE, index: 1, count: 3, url: copy('h264') }, { play: true, waiting: false, playing: false }); // min(3500, 4500 / 1)
+    advance(2000); expect(fired).toEqual([]); // the HEVC timer ran at 2750 and did nothing
+    advance(1500); expect(fired).toEqual([copy('h264')]);
   });
 });
 

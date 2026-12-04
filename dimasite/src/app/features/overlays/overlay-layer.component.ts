@@ -8,7 +8,7 @@ import { LanguageService } from '../../services/language.service';
 import { AssetPreviewComponent } from '../../shared/asset-library/asset-preview.component';
 import { LinksService } from '../../services/links.service';
 import { libraryUrl } from './overlay-library.generated';
-import { SoundRefusal, StallWatch, alreadyStarted, currentCandidate, firstFrameHeld, hasNextCandidate, resolvePlaybackCandidates, resolvedAttempt, startAttempt, stepDown, stopMedia, timedVideoHeld, type DeadlineToken, type PlayableKind } from './media-sources';
+import { PlayWatch, SoundRefusal, StallWatch, alreadyStarted, controllerHolds, currentCandidate, firstFrameHeld, hasNextCandidate, resolvePlaybackCandidates, resolvedAttempt, startAttempt, stepDown, stopMedia, timedVideoHeld, type DeadlineToken, type PlayableKind } from './media-sources';
 @Component({
   selector: 'app-overlay-layer', imports: [AssetPreviewComponent, OverlayKeyframePhaseComponent], changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '[attr.data-overlay-image]': "layer().kind === 'image' && (layer().assetId || pictureUrl()) ? '' : null", '[attr.data-overlay-video]': "layer().kind === 'video' && (layer().assetId || layer().mediaUrl) ? '' : null", '[attr.data-overlay-failed]': "broken() ? '' : null", '[attr.data-overlay-has-fallback]': "hasFallback() ? '' : null", '[attr.data-timed-video]': "videoTiming() ? '' : null" },
@@ -88,6 +88,8 @@ export class OverlayLayerComponent {
   /** Another copy is left after this one: alert readiness does not count a failed element here as final. */
   readonly hasFallback = computed(() => hasNextCandidate(this.attempt()));
   private readonly stall = new StallWatch(token => this.deadlinePassed(token));
+  /** A timed video's deadline for `playing` once its controller asks it to play (after a frame-0 start; PlayWatch). */
+  private readonly playWatch = new PlayWatch(token => this.deadlinePassed(token));
   /**
    * The scene renderer holds this layer's videos paused on their first frame: its alert (or design replay) is waiting
    * to be revealed. Set by the renderer; elsewhere (the editing canvas) a video that plays by itself waits for `playing`.
@@ -95,8 +97,9 @@ export class OverlayLayerComponent {
   readonly heldOnFirstFrame = input(false);
   /**
    * Whether a first frame of `element` counts as its start (firstFrameHeld): while the renderer holds it, or while this
-   * layer's timed-video controller really keeps it paused (before its start time, a paused timeline, a resting example;
-   * before the controller runs it is not playing either). Once the controller plays it, only `playing` counts.
+   * layer's timed-video controller really keeps it paused (before its start time, a paused timeline, a resting example);
+   * an element it has not ruled on yet goes by the alert's clock (controllerHolds). Once the controller plays it, only
+   * `playing` counts. The controller is set up before any deadline arms (effect order in the constructor).
    */
   private holdsFirstFrame(element: Element | null): boolean {
     const hold = this.timedHold, controllerHolds = !(element instanceof HTMLVideoElement) || !hold || hold(element);
@@ -117,22 +120,35 @@ export class OverlayLayerComponent {
    * is held (see holdsFirstFrame); a video that is being played waits for `playing`.
    */
   progressed(url: string, type: string): void {
-    if (url === untracked(this.mediaSource)) this.stall.event(type, this.holdsFirstFrame(this.mediaElement()));
+    if (url !== untracked(this.mediaSource)) return;
+    this.stall.event(type, this.holdsFirstFrame(this.mediaElement()));
+    this.playWatch.event(type);
+  }
+  /**
+   * The timed controller asks this layer's own copy to play (`play`) or holds it; `waiting` = for a gesture. Before the
+   * copy counted as started, only a gesture wait matters (it pauses the start deadline); after a frame-0 start, the
+   * play deadline takes over (PlayWatch).
+   */
+  private timedPlay(element: HTMLVideoElement, play: boolean, waiting: boolean): void {
+    const attempt = untracked(this.attempt), url = currentCandidate(attempt);
+    if (!attempt.budget || !url || element.getAttribute('src') !== url) return;
+    if (!this.stall.started) { this.stall.hold(waiting); return; }
+    this.playWatch.request({ key: untracked(this.mediaRequest), index: attempt.index, count: attempt.candidates.length, url }, { play, waiting, playing: alreadyStarted(element, false) });
   }
   /**
    * A copy failed (element error, play() refusal) or missed its start deadline, the original included: its element is
    * stopped for good and its deadline cancelled at once, then the next copy shows in a new element (an untimed video
    * resumes where it was), or after the last the failure is reported. The host is marked retrying at once, before alert
    * readiness can count the failed element. A timed video's refused sound ends with its copy (the next one tries sound
-   * again on the same alert clock). A repeated or stale report changes nothing.
+   * again on the same alert clock), and so does its play deadline. A repeated or stale report changes nothing.
    */
   sourceFailed(url: string): void {
     const element = this.mediaElement();
     const resume = element instanceof HTMLVideoElement && !this.videoTiming() && untracked(this.seekTime) === null && element.currentTime > 0 ? element.currentTime : undefined;
-    const next = stepDown(this.attempt(), url, resume, this.stall.started ? undefined : this.stall.elapsed());
+    const next = stepDown(this.attempt(), url, resume, this.stall.started ? this.playWatch.elapsed() : this.stall.elapsed());
     if (!next) return;
     stopMedia(element);
-    this.stall.drop();
+    this.stall.drop(); this.playWatch.drop();
     if (!next.failed) this.host.nativeElement.setAttribute('data-overlay-retrying', '');
     this.attempt.set(next);
     this.endRefusal?.();
@@ -189,9 +205,12 @@ export class OverlayLayerComponent {
         if (!controller.signal.aborted && untracked(this.attempt) === attempt) this.attempt.set(resolvedAttempt(attempt, candidates, this.stall.elapsed()));
       });
     });
+    // Registered before the start deadline below, so its hold state (timedHold) is there when that one arms.
+    afterRenderEffect(cleanup => this.timedVideo(cleanup));
     // Each copy of a trigger file gets one hard start deadline once mounted (startDeadline in media-sources.ts).
     // Editor scrubbing (an untimed video paused at the timeline's time, no preload) is not watched; the "Enable sound"
-    // state keeps the video playing muted, so it is not a pause either.
+    // state keeps the video playing muted, so it is not a pause either; only a gesture wait (muted playback refused
+    // too) pauses a timed video's deadline (timedPlay). After a frame-0 start, PlayWatch watches the play request.
     afterRenderEffect(cleanup => {
       const attempt = this.attempt(), url = currentCandidate(attempt);
       if (!attempt.budget || !url) return;
@@ -205,7 +224,7 @@ export class OverlayLayerComponent {
     });
     // Teardown stops this layer's own element for good (a late file must never start once the layer is gone), and so
     // does replacing it for another file: an element that left the page is stopped.
-    destroy.onDestroy(() => { this.stall.stop(); stopMedia(this.mediaElement()); });
+    destroy.onDestroy(() => { this.stall.stop(); this.playWatch.reset(); stopMedia(this.mediaElement()); });
     afterRenderEffect(cleanup => {
       this.mediaSource();
       const element = this.mediaElement();
@@ -214,7 +233,6 @@ export class OverlayLayerComponent {
     // Alert readiness counts this layer as neither ready nor failed while its copies are looked up or a failed copy is
     // being replaced; once the next element is in place, that element's own state counts.
     afterRenderEffect(() => { host.toggleAttribute('data-overlay-retrying', this.attempt().resolving); });
-    afterRenderEffect(cleanup => this.timedVideo(cleanup));
     // The timeline clock moves every frame; only the sync runs then, not a new controller.
     afterRenderEffect(() => { this.transport(); untracked(() => this.resyncVideo?.()); });
     afterRenderEffect(cleanup => {
@@ -257,24 +275,39 @@ export class OverlayLayerComponent {
    * is shown) and the still editing canvas or a resting example (first frame, paused).
    */
   private timedVideo(cleanup: (fn: () => void) => void): void {
-    const timing = this.videoTiming(); this.resyncVideo = undefined; this.endRefusal = undefined; this.timedHold = undefined; untracked(() => this.blocked.set(false));
+    // A new controller has no gesture wait: a start deadline the previous one paused runs again.
+    const timing = this.videoTiming(); this.resyncVideo = undefined; this.endRefusal = undefined; this.timedHold = undefined; this.playWatch.reset(); this.stall.resume(); untracked(() => this.blocked.set(false));
     if (!timing) return;
     const key = this.playbackKey(), timeline = this.timelineMode(), motion = this.resolvedMotion(), duration = Math.max(.001, this.duration()), muted = this.muted();
     const host = this.host.nativeElement as HTMLElement, delay = Math.min(motion.delay, duration - .001), stop = motionStop(motion, duration);
     const video = () => host.querySelector('video');
     let disposed = false, started: HTMLVideoElement | null = null, lastSeek = -1, unblock: (() => void) | null = null;
     const pending = new WeakSet<HTMLVideoElement>();
-    // The elements this controller is asking to play now; any other is held paused (see holdsFirstFrame).
-    const asked = new WeakSet<HTMLVideoElement>();
+    // The controller's last word per element: true = asked to play, false = held (see holdsFirstFrame).
+    const decided = new WeakMap<HTMLVideoElement, boolean>();
     // Refused sound belongs to the copy (element) it was refused for: a replacement copy tries sound again, while this
     // controller and its clock carry on (no timeline restart).
     const refusal = new SoundRefusal<HTMLVideoElement>();
-    const endRefusal = () => { refusal.clear(); unblock?.(); this.blocked.set(false); };
+    // The copy whose muted playback was refused too: nothing plays until a gesture, so its deadlines wait.
+    let gestureWait: HTMLVideoElement | null = null;
+    const endRefusal = () => { refusal.clear(); gestureWait = null; unblock?.(); this.blocked.set(false); };
+    /** The controller asks `element` to play, or holds it; its deadlines follow (timedPlay). */
+    const want = (element: HTMLVideoElement, play: boolean) => {
+      decided.set(element, play);
+      this.timedPlay(element, play, gestureWait === element);
+    };
+    // A play() result or refusal of a copy that is no longer shown (stepped down, failed, cleared) changes nothing.
+    const stale = (element: HTMLVideoElement) => disposed || element !== video();
     const audible = (element: HTMLVideoElement) => typeof timing.volume === 'number' && timing.volume > 0 && !muted && !refusal.mutes(element);
     const block = (element: HTMLVideoElement) => {
+      if (stale(element)) return;
       // Outside OBS a browser may refuse sound without a click: keep the video moving silently, and let the next
       // click (this layer's button or any other) turn its sound on.
-      element.muted = true; void element.play().catch(() => {});
+      element.muted = true;
+      void element.play().catch(error => {
+        if (stale(element) || error?.name !== 'NotAllowedError' || !refusal.mutes(element)) return;
+        gestureWait = element; want(element, decided.get(element) === true);
+      });
       if (!refusal.refuse(element)) return;
       this.blocked.set(true); this.playbackBlocked.emit();
       // One pair of listeners at a time, for this copy; a gesture (enableSound) or its replacement removes both.
@@ -285,7 +318,7 @@ export class OverlayLayerComponent {
       unblock = release;
     };
     const run = (element: HTMLVideoElement, play: boolean) => {
-      if (play) asked.add(element); else asked.delete(element);
+      want(element, play);
       element.loop = timing.loop;
       const sound = audible(element);
       if (sound) element.volume = Math.max(0, Math.min(1, timing.volume!));
@@ -296,8 +329,8 @@ export class OverlayLayerComponent {
       if (unmuted && !element.paused && !pending.has(element)) this.soundStarted.emit();
       if (!element.paused || pending.has(element)) return;
       pending.add(element);
-      void element.play().then(() => { pending.delete(element); if (disposed) { element.pause(); return; } if (sound && !element.muted) this.soundStarted.emit(); }).catch(error => {
-        pending.delete(element); if (disposed) return;
+      void element.play().then(() => { pending.delete(element); if (stale(element)) { element.pause(); return; } if (sound && !element.muted) this.soundStarted.emit(); }).catch(error => {
+        pending.delete(element); if (stale(element)) return;
         if (error?.name === 'NotAllowedError' && !element.muted) block(element);
         // Same failure as the element's error event; the shared handler moves one copy at most.
         else if (error?.name === 'NotSupportedError') this.sourceFailed(element.getAttribute('src') ?? '');
@@ -315,38 +348,54 @@ export class OverlayLayerComponent {
       if (force || Math.abs(element.currentTime - target) > .25) { try { element.currentTime = target; } catch { /* not seekable yet */ } }
       return timing.loop || position < length;
     };
+    // The alert's clock: seconds in and whether it runs (null: the still canvas or a resting example, on frame 0).
+    let clock: () => { time: number; playing: boolean } | null = () => null;
     let step: (element: HTMLVideoElement) => void, interval: ReturnType<typeof setInterval> | undefined;
-    if (timeline) step = element => {
-      const clock = untracked(this.transport); if (!clock || element.readyState < 1) return;
-      const seeked = clock.seek !== lastSeek; lastSeek = clock.seek;
-      const left = place(element, clock.time, seeked || !clock.playing);
-      run(element, !timedVideoHeld({ time: clock.time, playing: clock.playing && !document.hidden }, delay, stop) && left);
-    };
-    else if (key) {
-      const began = performance.now();
+    if (timeline) {
+      clock = () => { const transport = untracked(this.transport); return transport && { time: transport.time, playing: transport.playing && !document.hidden }; };
       step = element => {
-        if (element.readyState < 1) return;
-        const t = (performance.now() - began) / 1000;
+        const transport = untracked(this.transport); if (!transport) return;
+        const due = !timedVideoHeld(clock(), delay, stop);
+        // Not loaded yet (a replacement copy): it is wanted playing as soon as it can.
+        if (element.readyState < 1) { want(element, due); return; }
+        const seeked = transport.seek !== lastSeek; lastSeek = transport.seek;
+        const left = place(element, transport.time, seeked || !transport.playing);
+        run(element, due && left);
+      };
+    } else if (key) {
+      const began = performance.now(), seconds = () => (performance.now() - began) / 1000;
+      clock = () => ({ time: seconds(), playing: true });
+      step = element => {
+        const t = seconds(), held = timedVideoHeld({ time: t, playing: true }, delay, stop);
+        // Not loaded yet (a replacement copy after its start time): it is wanted playing as soon as it can.
+        if (element.readyState < 1) { want(element, !held); return; }
         // Before its start time on frame 0, from its stop time on paused at the end.
-        if (timedVideoHeld({ time: t, playing: true }, delay, stop)) { run(element, false); if (t >= stop) clearInterval(interval); return; }
+        if (held) { run(element, false); if (t >= stop) clearInterval(interval); return; }
         if (started !== element) { started = element; run(element, place(element, t, true)); return; }
         // Once started it runs on its own; a video played once stays on its last frame.
         run(element, timing.loop || !element.ended);
       };
       interval = setInterval(() => sync(), 40);
     } else step = element => { run(element, false); if (element.readyState >= 1 && element.currentTime > 0) element.currentTime = 0; };
-    // The shown element changed (its copy was replaced): the old copy's refusal ends with it.
-    const sync = () => { const element = video(); if (disposed || !element) return; if (refusal.follow(element)) endRefusal(); step(element); };
+    const sync = () => {
+      if (disposed) return;
+      const element = video();
+      // No video left (the last copy failed, or the file was cleared): no refusal or prompt can outlive it.
+      if (!element) { endRefusal(); return; }
+      // The shown element changed (its copy was replaced): the old copy's refusal ends with it.
+      if (refusal.follow(element)) endRefusal();
+      step(element);
+    };
     const loaded = (event: Event) => { if (event.target instanceof HTMLVideoElement) sync(); };
     const visibility = () => sync();
     host.addEventListener('loadedmetadata', loaded, true);
     document.addEventListener('visibilitychange', visibility);
     this.resyncVideo = () => sync();
     this.endRefusal = endRefusal;
-    this.timedHold = element => !asked.has(element);
+    this.timedHold = element => controllerHolds(decided.get(element), clock(), delay, stop);
     untracked(sync);
     cleanup(() => {
-      disposed = true; clearInterval(interval); unblock?.(); this.resyncVideo = undefined; this.endRefusal = undefined; this.timedHold = undefined;
+      disposed = true; clearInterval(interval); unblock?.(); this.resyncVideo = undefined; this.endRefusal = undefined; this.timedHold = undefined; this.playWatch.reset();
       host.removeEventListener('loadedmetadata', loaded, true); document.removeEventListener('visibilitychange', visibility);
       const element = video(); if (element && !element.paused) element.pause();
     });

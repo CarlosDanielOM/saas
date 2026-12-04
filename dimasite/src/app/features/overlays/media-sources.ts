@@ -224,6 +224,15 @@ export function startDeadline(index: number, count: number, elapsedMs: number): 
   return Math.max(0, Math.min(STALL_MS, (COPIES_DEADLINE_MS - elapsedMs) / (count - 1 - index)));
 }
 
+/**
+ * The deadline (ms) for `playing` of candidate `index` of `count` once a timed video's controller asks it to play
+ * (PlayWatch), `elapsedMs` into that showing's play budget: a copy gets what startDeadline gives it (STALL_MS at
+ * most, clamped to the copies' 5.5 s), the original ORIGINAL_RESERVE_MS.
+ */
+export function playDeadline(index: number, count: number, elapsedMs: number): number {
+  return index >= count - 1 ? ORIGINAL_RESERVE_MS : startDeadline(index, count, elapsedMs);
+}
+
 /** The first candidate from `from` on whose deadline is at least MIN_CANDIDATE_MS (the original always qualifies). */
 function firstPlayable(count: number, from: number, elapsedMs: number | undefined): number {
   if (elapsedMs === undefined) return from;
@@ -252,6 +261,15 @@ export function alreadyStarted(element: { readyState?: number; paused?: boolean;
  */
 export function timedVideoHeld(clock: { time: number; playing: boolean } | null, delay: number, stop: number): boolean {
   return !clock || !clock.playing || clock.time < delay || clock.time >= stop;
+}
+
+/**
+ * Whether a timed video's controller holds an element: by its last word on it (`decision`: true = asked to play,
+ * false = held), or, before it ruled on the element (a just-mounted copy, a cached one included), by the alert's clock
+ * now (timedVideoHeld), never simply held.
+ */
+export function controllerHolds(decision: boolean | undefined, clock: { time: number; playing: boolean } | null, delay: number, stop: number): boolean {
+  return decision === undefined ? timedVideoHeld(clock, delay, stop) : !decision;
 }
 
 /**
@@ -319,6 +337,7 @@ export interface DeadlineToken { readonly key: unknown; readonly index: number; 
 export class StallWatch {
   private readonly expired: (token: DeadlineToken) => void;
   private readonly clock: StallClock;
+  private readonly deadline: (index: number, count: number, elapsedMs: number) => number;
   private key: unknown = undefined;
   private begun = 0;
   private pausedFor = 0;
@@ -330,8 +349,9 @@ export class StallWatch {
   private passed = false;
   private timer: unknown = null;
 
-  constructor(expired: (token: DeadlineToken) => void, clock: StallClock = SYSTEM_CLOCK) {
-    this.expired = expired; this.clock = clock;
+  /** `deadline` gives each candidate its deadline: startDeadline, or playDeadline for PlayWatch. */
+  constructor(expired: (token: DeadlineToken) => void, clock: StallClock = SYSTEM_CLOCK, deadline = startDeadline) {
+    this.expired = expired; this.clock = clock; this.deadline = deadline;
   }
   /** A new file (`key` = its request): the start budget begins now. The same key again changes nothing. */
   begin(key: unknown): void {
@@ -342,6 +362,13 @@ export class StallWatch {
   }
   /** Whether the current file has started (no deadlines after that). */
   get started(): boolean { return this.hasStarted; }
+  /** Whether a budget runs (begun, not reset), for `key` when given. */
+  runs(key?: unknown): boolean { return this.key !== undefined && (key === undefined || this.key === key); }
+  /** Forgets the file: no budget and no deadline until the next `begin` (a new showing starts over). */
+  reset(): void {
+    this.cancel();
+    this.key = undefined; this.pausedFor = 0; this.pausedAt = null; this.hasStarted = false; this.token = null; this.passed = false;
+  }
   /** Milliseconds of the start budget used so far (tap waits excluded). */
   elapsed(): number {
     const now = this.clock.now();
@@ -358,7 +385,7 @@ export class StallWatch {
     if (!token || token.index !== index || token.url !== url) {
       this.cancel();
       const elapsed = this.elapsed();
-      this.token = { key, index, url }; this.deadlineAt = elapsed + startDeadline(index, count, elapsed); this.passed = false;
+      this.token = { key, index, url }; this.deadlineAt = elapsed + this.deadline(index, count, elapsed); this.passed = false;
     }
     this.schedule();
   }
@@ -383,6 +410,8 @@ export class StallWatch {
     this.pausedFor += this.clock.now() - this.pausedAt; this.pausedAt = null;
     this.schedule();
   }
+  /** pause() while `paused`, resume() otherwise. */
+  hold(paused: boolean): void { if (paused) this.pause(); else this.resume(); }
   /** Teardown or a re-render: the timer stops; the candidate's deadline is kept, never restarted. */
   stop(): void { this.cancel(); }
   /**
@@ -409,4 +438,44 @@ export class StallWatch {
     if (this.timer !== null) this.clock.clearTimeout(this.timer);
     this.timer = null;
   }
+}
+
+/**
+ * A timed layer video's deadline for `playing`, kept apart from its start: a first frame counts as the start while it
+ * is held (before its start time), and after that StallWatch watches nothing. Once the start counted, the first time
+ * the controller asks the copy shown to play begins the showing's play budget; that copy, and each copy replacing it,
+ * must then emit `playing` within playDeadline, or `expired(token)` steps down like a start deadline. It counts only
+ * while the controller asks the copy to play and it is not waiting for a gesture (sound and muted playback refused).
+ * A copy already playing when asked, or the first `playing`, ends it for the showing; `reset` starts a new showing.
+ */
+export class PlayWatch {
+  private readonly watch: StallWatch;
+  constructor(expired: (token: DeadlineToken) => void, clock: StallClock = SYSTEM_CLOCK) {
+    this.watch = new StallWatch(expired, clock, playDeadline);
+  }
+  /**
+   * The controller asks candidate `index` of `count` (`url`) of the file `key` to play (`play`) or holds it; `waiting`
+   * = for a gesture; `playing` = it plays already (not paused, with data ahead).
+   */
+  request(copy: { key: unknown; index: number; count: number; url: string }, state: { play: boolean; waiting: boolean; playing: boolean }): void {
+    const watch = this.watch;
+    if (!watch.runs(copy.key)) { if (!state.play) return; watch.begin(copy.key); }
+    if (watch.started) return;
+    if (state.play && state.playing) { watch.settle(); return; }
+    if (state.play) watch.watch(copy.key, copy.index, copy.count, copy.url);
+    watch.hold(!state.play || state.waiting);
+  }
+  /** A media event of the copy shown: `playing` ends the play deadline; nothing else counts. */
+  event(type: string): boolean { return type === 'playing' && this.active && this.watch.event(type); }
+  /** Whether a play budget runs and no copy has played yet. */
+  get active(): boolean { return this.watch.runs() && !this.watch.started; }
+  /** Play budget used (ms) while active, for skipping copies on a step-down; undefined otherwise. */
+  elapsed(): number | undefined { return this.active ? this.watch.elapsed() : undefined; }
+  /** The copy is given up: its deadline goes (a gesture wait with it). */
+  drop(): void { this.watch.drop(); }
+  /** A new showing (or teardown): no budget, no deadline. */
+  reset(): void { this.watch.reset(); }
+  /** The copy watched now, and whether its timer runs (tests). */
+  get current(): DeadlineToken | null { return this.watch.current; }
+  get watching(): boolean { return this.watch.watching; }
 }
