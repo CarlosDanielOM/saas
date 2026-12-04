@@ -267,12 +267,14 @@ export class OverlayLayerComponent {
     destroy.onDestroy(() => { for (const type of stops) host.removeEventListener(type, stopped, true); });
     // An explicit replay (a new playback key, e.g. Play after the timeline ended) of a file that failed for good gets a
     // fresh attempt: the failure marker goes and the copies are looked up again. Pausing and resuming keep the key.
+    // Leaving key 0 is not a replay: hidden alert layers get 0 and their job's key on reveal, and a file that failed
+    // while hidden was already reported for this showing (it must not be retried and reported again).
     let showing: string | number | undefined;
     effect(() => {
       const key = this.playbackKey();
       untracked(() => {
         const previous = showing; showing = key;
-        if (previous === undefined || previous === key || !this.attempt().failed) return;
+        if (previous === undefined || previous === 0 || previous === key || !this.attempt().failed) return;
         this.stall.reset(); this.playWatch.reset(); this.failedSource.set(null);
         this.attempt.set(startAttempt(this.mediaRequest().url, this.mediaRequest().kind, this.base));
       });
