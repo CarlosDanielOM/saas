@@ -10,7 +10,7 @@ mock.module('../functions/users/get_user_by_id.users.js', { namedExports: { getT
 mock.module('../schemas/dimafx_playback.schema.js', { namedExports: { DimafxPlaybackSchema: {
     updateOne: async () => ({ matchedCount: 1, modifiedCount: 1 })
 } } });
-const { DimafxQueueHandler, PLAYER_STARTUP_MS } = await import('./dimafx_queue.handler.js');
+const { DimafxQueueHandler, SOURCES_PLAYER_STARTUP_MS, PLAIN_PLAYER_STARTUP_MS, playerStartupMs } = await import('./dimafx_queue.handler.js');
 const { START_BUDGET_MS } = await import('../media_optimize/player_budget.js');
 
 interface Internals {
@@ -38,7 +38,36 @@ const flush = async () => { for (let i = 0; i < 5; i += 1) await new Promise((re
 
 test('the startup allowance covers the player\'s whole start budget (shared constant) plus a margin', () => {
     assert.equal(START_BUDGET_MS, 8_000);
-    assert.equal(PLAYER_STARTUP_MS, START_BUDGET_MS + 500);
+    assert.equal(SOURCES_PLAYER_STARTUP_MS, START_BUDGET_MS + 500);
+    assert.equal(PLAIN_PLAYER_STARTUP_MS, 2_500);
+});
+
+test('only /media/:id images and videos (the links the player looks up at /sources) get the start-budget allowance', () => {
+    const media = 'https://api.domdimabot.com/media/0123456789abcdef01234567?k=x';
+    assert.equal(playerStartupMs(media, 'video/mp4'), SOURCES_PLAYER_STARTUP_MS);
+    assert.equal(playerStartupMs(media, 'image/gif'), SOURCES_PLAYER_STARTUP_MS);
+    assert.equal(playerStartupMs(media, 'audio/mpeg'), PLAIN_PLAYER_STARTUP_MS, 'audio is never looked up');
+    assert.equal(playerStartupMs('https://api.domdimabot.com/speech/audio/42/fx-1', 'audio/mpeg'), PLAIN_PLAYER_STARTUP_MS, 'TTS');
+    assert.equal(playerStartupMs('https://s3.invalid/c/clip.mp4', 'video/mp4'), PLAIN_PLAYER_STARTUP_MS, 'other links');
+    assert.equal(playerStartupMs(undefined, 'video/mp4'), PLAIN_PLAYER_STARTUP_MS);
+});
+
+test('a plain item (audio or another link) keeps the 2.5 s allowance', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    mock.method(console, 'log', () => {});
+    for (const extra of [{ category: 'audio', mediaType: 'audio/mpeg', durationMs: 3_000 },
+        { category: 'video', mediaType: 'video/mp4', durationMs: 3_000, mediaUrl: 'https://s3.invalid/c/clip.mp4' }]) {
+        const { internals } = harness();
+        let done = false;
+        void internals.dispatch('42', item('fx-7', extra)).then(() => { done = true; });
+        await flush();
+        t.mock.timers.tick(3_000 + 750 + PLAIN_PLAYER_STARTUP_MS - 1);
+        await flush();
+        assert.equal(done, false, `${extra.mediaType}: still waiting`);
+        t.mock.timers.tick(1);
+        await flush();
+        assert.equal(done, true, `${extra.mediaType}: 3 s + 0.75 s grace + 2.5 s`);
+    }
 });
 
 test('two purchases in a row with a slow player start: the second plays only after the first really ended', async (t) => {
@@ -87,7 +116,7 @@ test('video deadlines keep the allowance after clamping (durations over 120 s)',
     let done = false;
     void internals.dispatch('42', item('fx-9', { category: 'video', mediaType: 'video/mp4', durationMs: 600_000 })).then(() => { done = true; });
     await flush();
-    t.mock.timers.tick(120_000 + PLAYER_STARTUP_MS - 1);
+    t.mock.timers.tick(120_000 + SOURCES_PLAYER_STARTUP_MS - 1);
     await flush();
     assert.equal(done, false);
     t.mock.timers.tick(1);

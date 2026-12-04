@@ -18,6 +18,14 @@ const { MediaAssetSchema } = await import('../schemas/media_asset.schema.js');
 const { UserMediaLibraryItemSchema } = await import('../schemas/user_media_library_item.schema.js');
 const { TriggerSchema } = await import('../schemas/trigger.schema.js');
 const { cleanupChannelMediaOwnership, tombstoneMediaAsset, mediaAssetStorageKeys, mediaAssetTombstoneUpdate } = await import('./media_cleanup.js');
+const { withTriggerMediaLock } = await import('../overlays/trigger_media_lock.js');
+
+/** tombstoneMediaAsset's shared-thumbnail check: whether another live parent links the thumbnail (default: none). */
+const thumbnailLinks = { shared: false, filters: [] as Array<Record<string, unknown>> };
+mock.method(MediaAssetSchema, 'exists', async (filter: Record<string, unknown>) => {
+    thumbnailLinks.filters.push(filter);
+    return thumbnailLinks.shared ? { _id: new Types.ObjectId() } : null;
+});
 
 const idOf = (filter: Record<string, unknown>) => ({ ...filter, _id: String(filter._id) });
 
@@ -185,5 +193,50 @@ test('cleanupChannelMediaOwnership retried after a stop between tombstone and li
         assert.equal(deletedKeys.length, 0);
     } finally {
         mocks.forEach((m) => m.mock.restore());
+    }
+});
+
+test('tombstoneMediaAsset: a thumbnail another live parent still links is left alone (same rule as the sweeper)', async () => {
+    const parentID = new Types.ObjectId(), thumbID = new Types.ObjectId();
+    const state: Tombstoner = { filters: [], updates: [], rows: new Map<string, Record<string, unknown>>([
+        [String(parentID), { _id: parentID, scope: 'private', s3Key: '42/triggers/a.mp4', thumbnailAssetID: thumbID }],
+        [String(thumbID), { _id: thumbID, scope: 'system', s3Key: 'library/thumbnails/cc.jpg' }]
+    ]) };
+    const tombstones = mockTombstones(state);
+    const updateOne = mock.method(MediaAssetSchema, 'updateOne', async () => ({ matchedCount: 1 }));
+    thumbnailLinks.shared = true; thumbnailLinks.filters = [];
+    deletedKeys.length = 0;
+    try {
+        const result = await tombstoneMediaAsset({ _id: parentID, scope: 'private' });
+        assert.deepEqual(result, { assetID: String(parentID), keys: ['42/triggers/a.mp4'], failedKeys: [] });
+        assert.deepEqual(thumbnailLinks.filters, [{ _id: { $ne: parentID }, thumbnailAssetID: thumbID, deletedAt: null }]);
+        assert.deepEqual(state.filters.map(idOf), [{ _id: String(parentID), scope: 'private', deletedAt: null }], 'thumbnail row not tombstoned');
+        assert(state.rows.has(String(thumbID)));
+        assert.equal(updateOne.mock.callCount(), 0, 'no thumbnail key merged into the parent');
+        assert.deepEqual(deletedKeys, [['42/triggers/a.mp4']]);
+    } finally {
+        thumbnailLinks.shared = false;
+        tombstones.mock.restore(); updateOne.mock.restore();
+    }
+});
+
+test('cleanupChannelMediaOwnership runs under the channel media lock (waits for a running delete; other channels do not)', async () => {
+    const reads: string[] = [];
+    const find = mock.method(UserMediaLibraryItemSchema, 'find', async (filter: Record<string, unknown>) => { reads.push(String(filter.channelID)); return []; });
+    let release!: () => void;
+    const held = withTriggerMediaLock('42', () => new Promise<void>((resolve) => { release = resolve; }));
+    try {
+        const waiting = cleanupChannelMediaOwnership({ channelID: '42', userID: 'u' });
+        assert.deepEqual(await cleanupChannelMediaOwnership({ channelID: '77', userID: 'v' }),
+            { libraryItemsRemoved: 0, privateAssetsDeleted: 0, publicAssetsTransferred: 0, assetCountsUpdated: 0 });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        assert.deepEqual(reads, ['77'], 'channel 42 waits for the lock');
+        release();
+        await held;
+        await waiting;
+        assert.deepEqual(reads, ['77', '42']);
+    } finally {
+        release();
+        find.mock.restore();
     }
 });

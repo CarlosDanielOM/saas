@@ -129,11 +129,33 @@ test('capabilities: checked once per page; supported && powerEfficient; slow or 
     assert.deepEqual(plain(await load({ navigator: {} }).capabilities()), { vp9: false, hevc: false });
 });
 
+/** A <video>/<audio> stand-in: `srcs` lists every src set, `ops` every src/stop step in order. */
 class FakeMedia extends EventTarget {
     srcs: string[] = [];
-    set src(value: string) { this.srcs.push(value); }
-    get src(): string { return this.srcs.at(-1) ?? ''; }
+    ops: string[] = [];
+    autoplay = true;
+    current = '';
+    set src(value: string) { this.srcs.push(value); this.current = value; this.ops.push(`src ${value}`); }
+    get src(): string { return this.current; }
+    pause() { this.ops.push('pause'); }
+    load() { this.ops.push('load'); }
+    removeAttribute(name: string) {
+        this.ops.push(`remove ${name}`);
+        if (name === 'src') this.current = '';
+        if (name === 'autoplay') this.autoplay = false;
+    }
 }
+/** An <img> stand-in: no pause()/load(). */
+class FakeImage extends EventTarget {
+    ops: string[] = [];
+    current = '';
+    set src(value: string) { this.current = value; this.ops.push(`src ${value}`); }
+    get src(): string { return this.current; }
+    removeAttribute(name: string) { this.ops.push(`remove ${name}`); if (name === 'src') this.current = ''; }
+}
+/** The steps that stop an element for good, and the ones between candidates (autoplay kept for the next one). */
+const STOP = ['pause', 'remove autoplay', 'remove src', 'load'];
+const STEP = ['pause', 'remove src', 'load'];
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function stepDownHelper() {
@@ -245,7 +267,7 @@ function fakeClock() {
     };
 }
 
-function timedHelper(sources: unknown[], hardware = true) {
+function timedHelper(sources: unknown[], hardware = true, sourcesOk = true) {
     const clock = fakeClock();
     const inits: Array<Record<string, unknown>> = [];
     const helper = load({
@@ -253,14 +275,15 @@ function timedHelper(sources: unknown[], hardware = true) {
         clearTimeout: clock.clearTimeout,
         performance: { now: clock.now },
         navigator: { mediaCapabilities: { decodingInfo: async () => ({ supported: hardware, powerEfficient: hardware }) } },
-        fetch: async (_url: string, init: Record<string, unknown>) => { inits.push(init); return { ok: true, json: async () => sourcesBody(sources) }; }
+        fetch: async (_url: string, init: Record<string, unknown>) => { inits.push(init); return { ok: sourcesOk, json: async () => sourcesBody(sources) }; }
     });
     return { helper, clock, inits };
 }
 
 /** Starts a timed playback and records what happens. */
-async function timedPlay(sources: unknown[], options: { hardware?: boolean; mediaType?: string; beforeLookup?: (clock: ReturnType<typeof fakeClock>) => void } = {}) {
-    const { helper, clock } = timedHelper(sources, options.hardware ?? true);
+async function timedPlay(sources: unknown[], options: { hardware?: boolean; mediaType?: string; url?: string; sourcesOk?: boolean;
+    beforeLookup?: (clock: ReturnType<typeof fakeClock>) => void } = {}) {
+    const { helper, clock } = timedHelper(sources, options.hardware ?? true, options.sourcesOk ?? true);
     const media = new FakeMedia();
     const log = { started: [] as string[], failedAt: [] as number[], loads: [] as Array<[number, string]> };
     const original = Object.getOwnPropertyDescriptor(FakeMedia.prototype, 'src')!;
@@ -268,8 +291,8 @@ async function timedPlay(sources: unknown[], options: { hardware?: boolean; medi
         set(value: string) { log.loads.push([clock.now(), value]); original.set!.call(media, value); },
         get() { return original.get!.call(media); }
     });
-    const controller = helper.play(media, MEDIA, { mediaType: options.mediaType ?? 'video/mp4',
-        onFailed: () => { log.failedAt.push(clock.now()); }, onStarted: (url: string) => log.started.push(url) });
+    const controller = helper.play(media, options.url ?? MEDIA, { mediaType: options.mediaType ?? 'video/mp4',
+        onFailed: () => { log.failedAt.push(clock.now()); media.ops.push('failed'); }, onStarted: (url: string) => log.started.push(url) });
     options.beforeLookup?.(clock);
     await tick(); await tick();
     return { helper, clock, media, log, controller };
@@ -397,15 +420,80 @@ test('play: images use the same deadlines and start on load', async () => {
     assert.deepEqual([log.started, clock.deadlines()], [[gif.url], []]);
 });
 
-test('play: a plain link (no copies) is the original: it gets the whole budget', async () => {
-    const { helper, clock } = timedHelper([]);
-    const media = new FakeMedia();
-    let failedAt = -1;
-    helper.play(media, 'https://s3.invalid/c/clip.mov', { mediaType: 'video/mp4', onFailed: () => { failedAt = clock.now(); } });
-    await tick(); await tick();
-    assert.deepEqual(clock.deadlines(), [[8000, 8000]]);
+test('play: only a playback that asked /sources has a start budget; other links and audio have no deadline', async () => {
+    for (const [url, mediaType] of [['https://s3.invalid/c/clip.mov', 'video/mp4'], ['https://clips-media.invalid/x.mp4', 'video/mp4'],
+        [`${MEDIA}?k=1`, 'audio/mpeg'], ['https://api.domdimabot.com/speech/audio/42/abc', 'audio/mpeg'], ['https://s3.invalid/c/g.gif', 'image/gif']]) {
+        const { clock, media, log } = await timedPlay([S.h264, S.original], { url, mediaType, hardware: false });
+        assert.deepEqual([log.loads.map(([, loaded]) => loaded), clock.deadlines()], [[url], []], `${url} plays as given, no deadline`);
+        clock.advance(60_000);
+        assert.deepEqual(log.failedAt, [], 'a slow start never fails');
+        media.dispatchEvent(new Event('error'));
+        assert.deepEqual(log.failedAt, [60_000], 'its error still fails');
+        assert.deepEqual(media.ops.slice(-5), [...STOP, 'failed'], 'and stops the element first');
+    }
+});
+
+test('play: a /media link whose lookup failed stays under the budget (the plain link is the original)', async () => {
+    const { clock, log } = await timedPlay([S.h264, S.original], { sourcesOk: false });
+    assert.deepEqual([log.loads, clock.deadlines()], [[[0, MEDIA]], [[8000, 8000]]]);
     clock.advance(8000);
-    assert.equal(failedAt, 8000);
+    assert.deepEqual(log.failedAt, [8000]);
+});
+
+test('usesSources (player) and goesThroughSources (DimaFX queue) agree on every link and type', async () => {
+    const { goesThroughSources } = await import('../../media_optimize/player_budget.js');
+    const { usesSources } = load() as unknown as { usesSources: (url: unknown, mediaType: unknown) => boolean };
+    const cases: Array<[unknown, unknown, boolean]> = [
+        [MEDIA, 'video/mp4', true], [`${MEDIA}?k=abc#t=1`, 'image/gif', true], [`https://API.domdimabot.com:443/media/${ID.toUpperCase()}`, 'video/webm', true],
+        [MEDIA, undefined, true], [MEDIA, 'audio/mpeg', false], [MEDIA, 'AUDIO/ogg', false],
+        [`http://api.domdimabot.com/media/${ID}`, 'video/mp4', false], [`https://evil.invalid/media/${ID}`, 'video/mp4', false],
+        [`https://user:pass@api.domdimabot.com/media/${ID}`, 'video/mp4', false], [`${MEDIA}/sources`, 'video/mp4', false],
+        [`https://api.domdimabot.com/media/${ID.slice(1)}`, 'video/mp4', false], ['https://api.domdimabot.com/speech/audio/42/abc', 'audio/mpeg', false],
+        ['https://s3.invalid/c/clip.mov', 'video/quicktime', false], [`/media/${ID}`, 'video/mp4', false], ['', 'video/mp4', false], [null, 'video/mp4', false]
+    ];
+    for (const [url, mediaType, expected] of cases) {
+        assert.equal(usesSources(url, mediaType), expected, `player: ${String(url)} ${String(mediaType)}`);
+        assert.equal(goesThroughSources(url, mediaType), expected, `queue: ${String(url)} ${String(mediaType)}`);
+    }
+});
+
+test('play: every give-up stops the element first; the original missing its deadline is stopped for good before onFailed', async () => {
+    const { clock, media, log } = await timedPlay([S.h264, S.original], { hardware: false });
+    clock.advance(3500);
+    assert.deepEqual(media.ops, [`src ${S.h264.url}`, ...STEP, `src ${S.original.url}`], 'stopped, then the next candidate (autoplay kept)');
+    assert.equal(media.autoplay, true);
+    clock.advance(4500);
+    assert.deepEqual(media.ops.slice(-5), [...STOP, 'failed'], 'pause, no autoplay, src removed, load(), then onFailed');
+    assert.deepEqual([media.autoplay, media.src], [false, '']);
+    // The slow original finishing late: nothing starts, nothing is loaded again.
+    media.dispatchEvent(new Event('playing'));
+    media.dispatchEvent(new Event('error'));
+    assert.deepEqual([log.started, log.failedAt, media.srcs.length], [[], [8000], 2]);
+});
+
+test('play: an error step-down also stops the old candidate before the next one loads', async () => {
+    const { media } = await timedPlay([S.h264, S.original], { hardware: false });
+    media.dispatchEvent(new Event('error'));
+    assert.deepEqual(media.ops, [`src ${S.h264.url}`, ...STEP, `src ${S.original.url}`]);
+});
+
+test('play: cancel stops the element for good (also a started one), once', async () => {
+    const { media, controller } = await timedPlay([S.original], { hardware: false });
+    media.dispatchEvent(new Event('playing'));
+    controller.cancel();
+    controller.cancel();
+    assert.deepEqual(media.ops, [`src ${S.original.url}`, ...STOP]);
+    assert.equal(media.autoplay, false);
+});
+
+test('play: a picture that misses its deadline only loses its src (no pause/load on <img>)', async () => {
+    const { helper, clock } = timedHelper([{ kind: 'original', url: 'https://s3.invalid/c/g.gif', mimeType: 'image/gif' }]);
+    const image = new FakeImage();
+    const events: string[] = [];
+    helper.play(image as unknown as EventTarget & { src: string }, MEDIA, { mediaType: 'image/gif', onFailed: () => events.push(...image.ops, 'failed') });
+    await tick(); await tick();
+    clock.advance(8000);
+    assert.deepEqual(events, ['src https://s3.invalid/c/g.gif', 'remove src', 'failed']);
 });
 
 test('play: cancel clears the deadline', async () => {
@@ -415,4 +503,5 @@ test('play: cancel clears the deadline', async () => {
     assert.deepEqual(clock.deadlines(), []);
     clock.advance(20_000);
     assert.deepEqual([log.failedAt, media.srcs.length], [[], 1]);
+    assert.deepEqual(media.ops.slice(-4), STOP, 'and stops the element');
 });

@@ -3,6 +3,7 @@ import { MediaAssetSchema } from '../schemas/media_asset.schema.js';
 import { UserMediaLibraryItemSchema } from '../schemas/user_media_library_item.schema.js';
 import { TriggerSchema } from '../schemas/trigger.schema.js';
 import { deleteS3Keys } from './s3.js';
+import { withTriggerMediaLock } from '../overlays/trigger_media_lock.js';
 import {
     DOMDIMABOT_SITE_OWNER_CHANNEL_ID,
     DOMDIMABOT_SITE_OWNER_CHANNEL_NAME,
@@ -97,8 +98,9 @@ function tombstoneKeys(row: { deletion?: unknown; s3Key?: unknown; variants?: un
 /**
  * Deletes one live MediaAsset row by the delete protocol (MEDIA_OPTIMIZE.md → Delete): one atomic
  * `findOneAndUpdate({ ...filter, deletedAt: null })` sets `deletedAt` and `deletion: { requestedAt, keys }` (original,
- * every copy, every pending key) and clears the optimize claim; its thumbnail row is tombstoned the same way and its key
- * added to the parent's `deletion.keys`; then every key is deleted from storage at once. The media-optimize sweeper
+ * every copy, every pending key) and clears the optimize claim; its thumbnail row, unless another live parent still
+ * links the same thumbnail, is tombstoned the same way and its key added to the parent's `deletion.keys`; then every key
+ * is deleted from storage at once. The media-optimize sweeper
  * deletes the keys again 10 minutes later and removes the rows. Storage failures are logged with their keys, never thrown.
  * Null when nothing matched (already deleted, or changed meanwhile, e.g. promoted to public).
  */
@@ -114,7 +116,9 @@ export async function tombstoneMediaAsset(filter: Record<string, unknown>): Prom
     if (asset.thumbnailAssetID) {
         let thumbnailKeys: string[] = [];
         try {
-            const thumbnail = await MediaAssetSchema.findOneAndUpdate(
+            // A thumbnail another live parent still links stays (same rule as the sweeper).
+            const shared = await MediaAssetSchema.exists({ _id: { $ne: asset._id }, thumbnailAssetID: asset.thumbnailAssetID, deletedAt: null });
+            const thumbnail = shared ? null : await MediaAssetSchema.findOneAndUpdate(
                 { _id: asset.thumbnailAssetID, scope: 'system', deletedAt: null }, mediaAssetTombstoneUpdate(now), { new: true }).lean();
             thumbnailKeys = thumbnail ? tombstoneKeys(thumbnail).filter((key) => !keys.includes(key)) : [];
         } catch (err) {
@@ -153,7 +157,16 @@ export interface CleanupChannelMediaResult {
     assetCountsUpdated: number;
 }
 
+/**
+ * Removes a channel's media library (account or channel deletion): unreferenced private assets are tombstoned, public
+ * ones handed to the site owner, other assets' counts updated. Runs under the channel's media lock (never call it while
+ * holding that lock).
+ */
 export async function cleanupChannelMediaOwnership(options: CleanupChannelMediaOptions): Promise<CleanupChannelMediaResult> {
+    return withTriggerMediaLock(options.channelID, () => cleanupChannelMediaOwnershipLocked(options));
+}
+
+async function cleanupChannelMediaOwnershipLocked(options: CleanupChannelMediaOptions): Promise<CleanupChannelMediaResult> {
     const { channelID, userID } = options;
 
     const libraryItems = await UserMediaLibraryItemSchema.find({

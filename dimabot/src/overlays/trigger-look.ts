@@ -138,12 +138,5 @@ export const lookRevisionOf = (trigger: { lookRevision?: number | null }): numbe
 export const lookRevisionFilter = (triggerID: string, channelID: string, revision: number): Record<string, unknown> =>
   ({ _id: triggerID, channelID, lookRevision: revision === 0 ? { $in: [0, null] } : revision });
 
-// The API is a single process: look saves and library item deletes of a channel run one at a time, so a delete that
-// saw no reference and a save that validated the same (still active) item cannot both succeed.
-const locks = new Map<string, Promise<unknown>>();
-export async function withTriggerMediaLock<T>(channel: string, operation: () => Promise<T>): Promise<T> {
-  const previous = locks.get(channel) ?? Promise.resolve();
-  const current = previous.catch(() => {}).then(operation);
-  locks.set(channel, current);
-  try { return await current; } finally { if (locks.get(channel) === current) locks.delete(channel); }
-}
+// Look saves and library item deletes of a channel run one at a time (trigger_media_lock.ts).
+export { withTriggerMediaLock } from './trigger_media_lock.js';

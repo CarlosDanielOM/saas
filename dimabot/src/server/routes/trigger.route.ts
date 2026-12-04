@@ -302,6 +302,19 @@ function mapPublicAssetResponse(asset: IMediaAsset): Record<string, unknown> {
     };
 }
 
+/**
+ * Run under withTriggerMediaLock right before a trigger's media reference is written: null when the library item is
+ * still this channel's, active and on the same asset, and that asset is live; else the error message. A delete that
+ * ran meanwhile (e.g. during Twitch reward creation) makes it fail; the delete takes the same lock and refuses media
+ * a trigger references, so one of the two always sees the other.
+ */
+async function triggerMediaGone(channelID: string, libraryItemID: unknown, assetID: unknown): Promise<string | null> {
+    if (!await UserMediaLibraryItemSchema.exists({ _id: libraryItemID, channelID, assetID, isActive: true, deletedAt: null })) {
+        return 'Library item not found';
+    }
+    return await MediaAssetSchema.exists({ _id: assetID, deletedAt: null }) ? null : 'Media asset not found';
+}
+
 async function ensureTriggerPermission(
     req: TriggerRequest,
     res: Response,
@@ -1081,72 +1094,76 @@ router.patch('/library/:channelID/:libraryItemID/scope', authMiddleware as any, 
             });
         }
 
-        const libraryItem = await UserMediaLibraryItemSchema.findOne({
-            _id: libraryItemIdStr,
-            channelID: channelIdStr,
-            isActive: true,
-            deletedAt: null
-        });
-        if (!libraryItem) {
-            return res.status(404).json({
-                error: true,
-                message: 'Library item not found',
-                status: 404
+        // Under the media lock: a library delete of this channel can't run between the item check and the promotion,
+        // and sees the new scope afterwards.
+        return await withTriggerMediaLock(channelIdStr, async () => {
+            const libraryItem = await UserMediaLibraryItemSchema.findOne({
+                _id: libraryItemIdStr,
+                channelID: channelIdStr,
+                isActive: true,
+                deletedAt: null
             });
-        }
+            if (!libraryItem) {
+                return res.status(404).json({
+                    error: true,
+                    message: 'Library item not found',
+                    status: 404
+                });
+            }
 
-        if (libraryItem.assetScope !== 'private') {
-            return res.status(400).json({
-                error: true,
-                message: 'Only private assets can be promoted to public.',
-                status: 400
-            });
-        }
-
-        // Promote asset to public; user no longer owns it exclusively. Atomic, so a concurrent delete either wins
-        // (the promotion finds nothing) or loses (the private-only tombstone filter no longer matches).
-        const asset = await MediaAssetSchema.findOneAndUpdate(
-            { _id: libraryItem.assetID, scope: 'private', deletedAt: null },
-            { $set: { scope: 'public', marketplaceStatus: 'published' } },
-            { new: true }
-        );
-        if (!asset) {
-            const current = await MediaAssetSchema.exists({ _id: libraryItem.assetID, deletedAt: null });
-            return current
-                ? res.status(400).json({
+            if (libraryItem.assetScope !== 'private') {
+                return res.status(400).json({
                     error: true,
                     message: 'Only private assets can be promoted to public.',
                     status: 400
-                })
-                : res.status(404).json({
-                    error: true,
-                    message: 'Associated media asset not found',
-                    status: 404
                 });
-        }
-
-        // Update library item to reflect new scope and release quota charge.
-        libraryItem.assetScope = 'public';
-        libraryItem.quotaBytesCharged = 0;
-        await libraryItem.save();
-
-        // Recalculate channel quota to reflect the release.
-        const planTier = normalizePlanTier(req.body?.planTier);
-        const quotaBytesUsed = await getChannelQuotaUsageBytes(channelIdStr);
-        const quotaBytesLimit = getPlanStorageQuotaBytes(planTier);
-
-        return res.status(200).json({
-            error: false,
-            message: 'Asset promoted to public. Quota released. This change is irreversible.',
-            status: 200,
-            data: {
-                item: mapLibraryItemResponse(libraryItem.toObject(), asset.toObject()),
-                meta: {
-                    planTier,
-                    quotaBytesUsed,
-                    quotaBytesLimit
-                }
             }
+
+            // Promote asset to public; user no longer owns it exclusively. Atomic, so a concurrent delete either wins
+            // (the promotion finds nothing) or loses (the private-only tombstone filter no longer matches).
+            const asset = await MediaAssetSchema.findOneAndUpdate(
+                { _id: libraryItem.assetID, scope: 'private', deletedAt: null },
+                { $set: { scope: 'public', marketplaceStatus: 'published' } },
+                { new: true }
+            );
+            if (!asset) {
+                const current = await MediaAssetSchema.exists({ _id: libraryItem.assetID, deletedAt: null });
+                return current
+                    ? res.status(400).json({
+                        error: true,
+                        message: 'Only private assets can be promoted to public.',
+                        status: 400
+                    })
+                    : res.status(404).json({
+                        error: true,
+                        message: 'Associated media asset not found',
+                        status: 404
+                    });
+            }
+
+            // Update library item to reflect new scope and release quota charge.
+            libraryItem.assetScope = 'public';
+            libraryItem.quotaBytesCharged = 0;
+            await libraryItem.save();
+
+            // Recalculate channel quota to reflect the release.
+            const planTier = normalizePlanTier(req.body?.planTier);
+            const quotaBytesUsed = await getChannelQuotaUsageBytes(channelIdStr);
+            const quotaBytesLimit = getPlanStorageQuotaBytes(planTier);
+
+            return res.status(200).json({
+                error: false,
+                message: 'Asset promoted to public. Quota released. This change is irreversible.',
+                status: 200,
+                data: {
+                    item: mapLibraryItemResponse(libraryItem.toObject(), asset.toObject()),
+                    meta: {
+                        planTier,
+                        quotaBytesUsed,
+                        quotaBytesLimit
+                    }
+                }
+            });
         });
     } catch (err) {
         await error({
@@ -1232,21 +1249,18 @@ router.delete('/library/:channelID/:libraryItemID', authMiddleware as any, async
             // The asset's tombstone (with its storage keys) is written before the library item is hidden: if the API
             // stops in between, the item is still listed, and a retried delete finds the asset already tombstoned
             // (asset = null above) and only finishes the library removal.
-            let remainingLibraryCount: number | null = null;
-            if (asset) {
-                remainingLibraryCount = await UserMediaLibraryItemSchema.countDocuments({
+            let tombstoned = false;
+            if (asset && asset.scope === 'private') {
+                const otherReferences = await UserMediaLibraryItemSchema.countDocuments({
                     assetID: asset._id,
                     _id: { $ne: libraryItem._id },
                     isActive: true,
                     deletedAt: null
                 });
-
-                if (asset.scope === 'private' && remainingLibraryCount === 0) {
-                    // Atomic tombstone: deletion.keys lists every copy and pending key as the row is when the delete applies.
-                    // Null = already tombstoned or promoted meanwhile; the count update below is then a no-op or correct.
-                    if (await tombstoneMediaAsset({ _id: asset._id, scope: 'private' })) {
-                        remainingLibraryCount = null;
-                    }
+                // Atomic tombstone: deletion.keys lists every copy and pending key as the row is when the delete applies.
+                // Null = already tombstoned or promoted meanwhile.
+                if (otherReferences === 0) {
+                    tombstoned = Boolean(await tombstoneMediaAsset({ _id: asset._id, scope: 'private' }));
                 }
             }
 
@@ -1254,8 +1268,16 @@ router.delete('/library/:channelID/:libraryItemID', authMiddleware as any, async
             libraryItem.deletedAt = new Date();
             await libraryItem.save();
 
-            if (asset && remainingLibraryCount !== null) {
-                await MediaAssetSchema.updateOne({ _id: asset._id, deletedAt: null }, { $set: { libraryCount: remainingLibraryCount } });
+            if (asset && !tombstoned) {
+                // Counted after the hide, so a concurrent delete of another reference (another channel, other lock) is
+                // seen; the one that finds no reference left tombstones the private asset.
+                const libraryCount = await UserMediaLibraryItemSchema.countDocuments({ assetID: asset._id, isActive: true, deletedAt: null });
+                if (libraryCount === 0 && asset.scope === 'private') {
+                    tombstoned = Boolean(await tombstoneMediaAsset({ _id: asset._id, scope: 'private' }));
+                }
+                if (!tombstoned) {
+                    await MediaAssetSchema.updateOne({ _id: asset._id, deletedAt: null }, { $set: { libraryCount } });
+                }
             }
 
             return res.status(200).json({
@@ -1480,8 +1502,16 @@ router.post('/:channelID', authMiddleware as any, async (req: TriggerRequest, re
             libraryItemID: libraryItem?._id || null
         });
 
+        // Re-checked under the media lock right before the reference is written (the reward creation above is slow).
+        const lockedItemID = libraryItem._id;
+        const lockedAssetID = asset._id;
+        let mediaGone: string | null;
         try {
-            await newTrigger.save();
+            mediaGone = await withTriggerMediaLock(channelIdStr, async () => {
+                const gone = await triggerMediaGone(channelIdStr, lockedItemID, lockedAssetID);
+                if (!gone) await newTrigger.save();
+                return gone;
+            });
         } catch (saveError) {
             if (shouldCreateReward && rewardData?.rewardID) {
                 await cleanupRewardArtifacts(channelIdStr, rewardData.rewardID, rewardData.eventsubID, `trigger-route-cleanup-${Date.now()}`);
@@ -1497,6 +1527,18 @@ router.post('/:channelID', authMiddleware as any, async (req: TriggerRequest, re
                 error: 'Internal Server Error',
                 message: 'Error saving trigger',
                 status: 500
+            });
+        }
+
+        if (mediaGone) {
+            // Same undo as a failed save: the reward made for this trigger goes too.
+            if (shouldCreateReward && rewardData?.rewardID) {
+                await cleanupRewardArtifacts(channelIdStr, rewardData.rewardID, rewardData.eventsubID, `trigger-route-cleanup-${Date.now()}`);
+            }
+            return res.status(400).json({
+                error: 'Bad Request',
+                message: mediaGone,
+                status: 400
             });
         }
 
@@ -1580,6 +1622,7 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
         let nextAssetID = trigger.assetID;
         let nextFile = trigger.file;
         let nextMediaType = trigger.mediaType;
+        let mediaChanged = false;
 
         if (typeof libraryItemID === 'string' && libraryItemID.trim().length > 0 && String(trigger.libraryItemID || '') !== libraryItemID) {
             const nextLibraryItem = await UserMediaLibraryItemSchema.findOne({
@@ -1614,7 +1657,10 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
             nextAssetID = nextAsset._id;
             nextFile = nextLibraryItem.localAlias?.trim() || nextAsset.displayName;
             nextMediaType = nextAsset.mimeType;
+            mediaChanged = true;
         }
+        // A reward created by this request (undone if the new media is gone at save time).
+        let createdReward: { rewardID: string; eventsubID?: string } | null = null;
 
         const rewardDoc = trigger.rewardID ? await RedemptionRewardSchema.findOne({ channelID: channelIdStr, rewardID: trigger.rewardID }) : null;
         const rewardInput = reward && typeof reward === 'object' ? reward as TriggerRewardInput : null;
@@ -1637,6 +1683,7 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
                 }
 
                 trigger.rewardID = createResult.data.rewardID;
+                createdReward = { rewardID: createResult.data.rewardID, eventsubID: createResult.data.eventsubID };
             }
         } else if (trigger.rewardID && rewardDoc) {
             const rewardPatchBody: Record<string, any> = {};
@@ -1749,7 +1796,28 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
             updateDoc.cooldown = linkedReward?.cooldown || 0;
             updateDoc.prompt = linkedReward?.prompt || '';
 
-            const updateResult = await TriggerSchema.findByIdAndUpdate(triggerIdStr, updateDoc, { new: true });
+            // A media change is re-checked under the media lock right before it is written (the Twitch steps above are slow).
+            const update = () => TriggerSchema.findByIdAndUpdate(triggerIdStr, updateDoc, { new: true });
+            const written = mediaChanged
+                ? await withTriggerMediaLock(channelIdStr, async () => {
+                    const gone = await triggerMediaGone(channelIdStr, nextLibraryItemID, nextAssetID);
+                    return { mediaGone: gone, updateResult: gone ? null : await update() };
+                })
+                : { mediaGone: null, updateResult: await update() };
+            const { mediaGone, updateResult } = written;
+
+            if (mediaGone) {
+                // Nothing of the trigger changed; a reward created for it by this request is removed again.
+                if (createdReward) {
+                    await cleanupRewardArtifacts(channelIdStr, createdReward.rewardID, createdReward.eventsubID, `trigger-route-update-cleanup-${Date.now()}`);
+                }
+                return res.status(400).json({
+                    error: true,
+                    message: mediaGone,
+                    status: 400
+                });
+            }
+
             const enriched = updateResult ? await enrichTriggers([updateResult]) : [];
 
             return res.status(200).json({

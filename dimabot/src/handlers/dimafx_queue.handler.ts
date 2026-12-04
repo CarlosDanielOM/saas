@@ -16,7 +16,7 @@ import { resolveStandardVoice } from "../utils/tts/kokoro_voices.util.js";
 import { getAudioFileDurationMs } from "../utils/tts/tts_playback_timeout.util.js";
 import { promiseWithTimeout } from "../utils/tts/tts_deadline.util.js";
 import { recordActivity } from "../utils/activity_log.js";
-import { START_BUDGET_MS } from "../media_optimize/player_budget.js";
+import { START_BUDGET_MS, goesThroughSources } from "../media_optimize/player_budget.js";
 
 const LEASE_MS = 15_000;
 const MAX_QUEUE_ITEMS = 25;
@@ -27,10 +27,18 @@ const DEFAULT_MEDIA_WAIT_MS = 30_000;
 const DEFAULT_IMAGE_WAIT_MS = 5_000;
 const DEFAULT_TTS_WAIT_MS = 15_000;
 const PLAYBACK_GRACE_MS = 750;
-// The OBS player may take its whole start budget (lookup + candidate step-down, START_BUDGET_MS) before playback starts.
-// The server deadline counts from dispatch, so every item gets that plus a margin on top of its play time; the player's
-// ended/failed report still releases the queue early.
-export const PLAYER_STARTUP_MS = START_BUDGET_MS + 500;
+// Startup allowance added to every server deadline (it counts from dispatch); the player's ended/failed report still
+// releases the queue early. A /media/:id image or video goes through /sources and may take the player's whole start
+// budget (lookup + candidate step-down) before it starts: START_BUDGET_MS plus a margin. Everything else (TTS, audio,
+// other links) plays as given with no start budget and keeps the plain allowance. goesThroughSources is the player's
+// own rule (media-sources.js usesSources).
+export const SOURCES_PLAYER_STARTUP_MS = START_BUDGET_MS + 500;
+export const PLAIN_PLAYER_STARTUP_MS = 2_500;
+
+/** The startup allowance for one dispatched link and type (see SOURCES_PLAYER_STARTUP_MS). */
+export function playerStartupMs(url: string | undefined, mediaType: string | undefined): number {
+  return goesThroughSources(url, mediaType) ? SOURCES_PLAYER_STARTUP_MS : PLAIN_PLAYER_STARTUP_MS;
+}
 
 export type DimafxQueueSource =
   | "bits_purchase"
@@ -217,7 +225,7 @@ export class DimafxQueueHandler {
   private async dispatch(channelID: string, queueItem: DimafxQueueItem): Promise<void> {
     let mediaUrl = queueItem.mediaUrl;
     let mediaType = queueItem.mediaType || "video/mp4";
-    let waitMs = this.playbackWaitMs(queueItem);
+    let playMs = this.playbackMs(queueItem);
 
     if (queueItem.tts) {
       const startedAt = Date.now();
@@ -270,13 +278,15 @@ export class DimafxQueueHandler {
       mediaType = synthesis.mimeType || "audio/mpeg";
 
       const probed = await getAudioFileDurationMs(synthesis.outputPath);
-      waitMs = this.deadlineFor(probed > 0 ? probed : DEFAULT_TTS_WAIT_MS);
+      playMs = probed > 0 ? probed : DEFAULT_TTS_WAIT_MS;
     }
 
     if (!mediaUrl) {
       this.scheduleTtsFileCleanup(channelID, queueItem.triggerID);
       throw new Error("DimaFX trigger has no media URL");
     }
+    // Decided on the link and type the player receives.
+    const waitMs = this.deadlineFor(playMs, mediaUrl, mediaType);
 
     // The overlay may have disconnected while TTS synthesis was running.
     if (!(await this.isOverlayConnected(channelID))) {
@@ -317,19 +327,19 @@ export class DimafxQueueHandler {
     }
   }
 
-  private playbackWaitMs(queueItem: DimafxQueueItem): number {
+  /** Expected play time of a non-TTS item (its duration, else the image or media default). */
+  private playbackMs(queueItem: DimafxQueueItem): number {
     const isImage = queueItem.category === "gif" || (queueItem.mediaType || "").startsWith("image");
-    const base = queueItem.durationMs > 0
+    return queueItem.durationMs > 0
       ? queueItem.durationMs
       : isImage
         ? DEFAULT_IMAGE_WAIT_MS
         : DEFAULT_MEDIA_WAIT_MS;
-    return this.deadlineFor(base);
   }
 
-  /** Server-side deadline from dispatch: play time + grace (clamped), plus the player's startup allowance. */
-  private deadlineFor(playMs: number): number {
-    return this.clampWait(playMs + PLAYBACK_GRACE_MS) + PLAYER_STARTUP_MS;
+  /** Server-side deadline from dispatch: play time + grace (clamped), plus the player's startup allowance for this link. */
+  private deadlineFor(playMs: number, url: string, mediaType: string): number {
+    return this.clampWait(playMs + PLAYBACK_GRACE_MS) + playerStartupMs(url, mediaType);
   }
 
   private clampWait(value: number): number {

@@ -132,11 +132,21 @@
     });
   }
 
+  /**
+   * Whether a playback asks `/sources`: an exact API `/media/<id>` link that is not audio. Only those run under the start
+   * budget (also when the lookup then fails and only the plain link is left); audio, TTS, clips and any other link play
+   * as given with no deadline. The DimaFX queue uses the same rule (src/media_optimize/player_budget.ts
+   * goesThroughSources; a unit test checks both agree).
+   */
+  function usesSources(url, mediaType) {
+    if (typeof mediaType === 'string' && mediaType.toLowerCase().indexOf('audio') === 0) return false;
+    return parseMediaUrl(url) !== null;
+  }
+
   /** Candidate URLs for one playback. Never rejects; falls back to `[url]`. */
   function resolveCandidates(url, mediaType) {
-    if (typeof mediaType === 'string' && mediaType.toLowerCase().indexOf('audio') === 0) return Promise.resolve([url]);
+    if (!usesSources(url, mediaType)) return Promise.resolve([url]);
     var target = parseMediaUrl(url);
-    if (!target) return Promise.resolve([url]);
     return Promise.all([capabilities(), fetchSources(target.sourcesUrl)]).then(function (results) {
       return results[1] ? pickCandidates(results[1], results[0], url, target.fragment) : [url];
     }, function () { return [url]; });
@@ -159,17 +169,39 @@
   }
 
   /**
+   * Stops `element` for good: pause, drop the file (src removed, load() so the browser abandons the request) and, unless
+   * another candidate follows on this element, drop autoplay, so a file that finishes loading late can never start (or
+   * play sound) after the player moved on, failed or was torn down. Pictures only lose their src.
+   */
+  function stopElement(element, keepAutoplay) {
+    var isMedia = typeof element.pause === 'function';
+    if (isMedia) {
+      try { element.pause(); } catch (e) { /* stopping must never throw */ }
+      if (!keepAutoplay) {
+        element.autoplay = false;
+        element.removeAttribute('autoplay');
+      }
+    }
+    element.removeAttribute('src');
+    if (isMedia && typeof element.load === 'function') {
+      try { element.load(); } catch (e) { /* idem */ }
+    }
+  }
+
+  /**
    * Plays `url` in `element`, one attempt state per call. A candidate counts as started on `playing` (video/audio; the
-   * element must autoplay) or `load` (images), and `onStarted(url)` then runs once. Before that, an error or the
-   * candidate's start deadline (see START_BUDGET_MS above) moves to the next candidate; `onFailed` runs once, only after
-   * the last candidate errors or misses its deadline. A started candidate is never restarted from zero: a later error is
-   * the final failure. The timer is cleared on start, failure and cancel. Returns `{ cancel() }` for teardown (call it
-   * when playback ends or the element is removed).
+   * element must autoplay) or `load` (images), and `onStarted(url)` then runs once. Before that, an error or (only for a
+   * playback that asked /sources, see usesSources) the candidate's start deadline (see START_BUDGET_MS above) moves to
+   * the next candidate; `onFailed` runs once, only after the last candidate errors or misses its deadline. Every give-up
+   * stops the element first (stopElement), before the next candidate loads or `onFailed` runs. A started candidate is
+   * never restarted from zero: a later error is the final failure. Returns `{ cancel() }` for teardown (call it when
+   * playback ends or the element is removed): it clears the timer and stops the element too.
    */
   function play(element, url, options) {
     var opts = options || {};
     var isImage = typeof opts.mediaType === 'string' && opts.mediaType.toLowerCase().indexOf('image') === 0;
     var startedEvent = isImage ? 'load' : 'playing';
+    var budgeted = usesSources(url, opts.mediaType);
     var lookupStartedAt = monotonicNow();
     var candidates = null;
     var index = -1;
@@ -189,20 +221,25 @@
       if (settled) return;
       settled = true;
       cleanup();
+      stopElement(element, false);
       if (typeof opts.onFailed === 'function') opts.onFailed();
     }
     /**
-     * Loads the next candidate with its one hard start deadline, set once here. Copies whose deadline would be under
-     * MIN_CANDIDATE_MS are skipped unloaded, each share recomputed at the same elapsed time; the original is never skipped.
+     * Gives up the current candidate (if any) and loads the next one. Under the budget the next one gets its one hard
+     * start deadline, set once here; copies whose deadline would be under MIN_CANDIDATE_MS are skipped unloaded, each share
+     * recomputed at the same elapsed time; the original is never skipped. Without a lookup there is no deadline.
      */
     function next() {
       clearDeadline();
       index += 1;
       var count = candidates.length;
       if (index >= count) { fail(); return; }
-      var elapsed = monotonicNow() - lookupStartedAt;
-      while (index < count - 1 && startDeadline(index, count, elapsed) < MIN_CANDIDATE_MS) index += 1;
-      deadlineTimer = setTimeout(onDeadline, startDeadline(index, count, elapsed));
+      if (index > 0) stopElement(element, true);
+      if (budgeted) {
+        var elapsed = monotonicNow() - lookupStartedAt;
+        while (index < count - 1 && startDeadline(index, count, elapsed) < MIN_CANDIDATE_MS) index += 1;
+        deadlineTimer = setTimeout(onDeadline, startDeadline(index, count, elapsed));
+      }
       element.src = candidates[index];
     }
     function onDeadline() {
@@ -231,8 +268,10 @@
     });
     return {
       cancel: function () {
+        if (settled) return;
         settled = true;
         cleanup();
+        stopElement(element, false);
       }
     };
   }
@@ -243,6 +282,7 @@
     STALL_MS: STALL_MS,
     MIN_CANDIDATE_MS: MIN_CANDIDATE_MS,
     startDeadline: startDeadline,
+    usesSources: usesSources,
     capabilities: capabilities,
     parseMediaUrl: parseMediaUrl,
     pickCandidates: pickCandidates,
