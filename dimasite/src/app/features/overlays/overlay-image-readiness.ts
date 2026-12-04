@@ -5,6 +5,9 @@
  * A failed item never ends the wait for healthy ones; a removed root no longer counts.
  * A layer marked `data-overlay-retrying` (looking up the copies of a trigger file, or replacing a failed copy with the
  * next one) is neither ready nor failed: the wait goes on, within the same overall `timeoutMs`, for the copy that plays.
+ * On a layer marked `data-overlay-has-fallback` (another copy is left) a failed element is not final either: the
+ * browser may expose the failure before the layer's error handler swaps in the next copy. A healthy copy there is
+ * ready as soon as it loads.
  */
 export function waitForOverlayMedia(root: HTMLElement, signal: AbortSignal, timeoutMs = 8000): Promise<boolean> {
   return new Promise(resolve => {
@@ -21,13 +24,14 @@ export function waitForOverlayMedia(root: HTMLElement, signal: AbortSignal, time
       if (layer.hasAttribute?.('data-overlay-retrying')) return { element: null as Element | null, img: null, failed: false, ready: false };
       // A layer that reported failure may have replaced its element with a message.
       const marked = !!layer.hasAttribute?.('data-overlay-failed');
+      const fallback = !!layer.hasAttribute?.('data-overlay-has-fallback');
       if (layer.hasAttribute?.('data-overlay-video')) {
-        const video = layer.querySelector('video'), failed = marked || !!video?.error;
-        return { element: video as Element | null, img: null, failed, ready: !failed && !!video && !video.seeking && video.readyState >= 2 /* HAVE_CURRENT_DATA */ };
+        const video = layer.querySelector('video'), broken = !!video?.error;
+        return { element: video as Element | null, img: null, failed: marked || broken && !fallback, ready: !marked && !broken && !!video && !video.seeking && video.readyState >= 2 /* HAVE_CURRENT_DATA */ };
       }
       const img = layer.querySelector('img');
-      const failed = marked || !!img && img.complete && !!img.currentSrc && !img.naturalWidth;
-      return { element: img as Element | null, img, failed, ready: !failed && !!img?.complete && !!img.naturalWidth };
+      const broken = !!img && img.complete && !!img.currentSrc && !img.naturalWidth;
+      return { element: img as Element | null, img, failed: marked || broken && !fallback, ready: !marked && !broken && !!img?.complete && !!img.naturalWidth };
     });
     const inspect = async () => {
       if (finished) return;

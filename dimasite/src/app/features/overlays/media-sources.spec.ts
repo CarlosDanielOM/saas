@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { currentCandidate, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, startAttempt, stepDown, withStartTime, type MediaSources } from './media-sources';
+import { START_BUDGET_MS, STALL_TIMEOUT_MS, StallWatch, currentCandidate, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, startAttempt, stepDown, withStartTime, type MediaSources, type StallClock } from './media-sources';
 
 const API = 'https://api.example.test';
 const ID = '0123456789abcdef01234567';
@@ -17,14 +17,16 @@ const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
 
 describe('which links have OBS copies', () => {
-  it('rewrites only <api>/media/<24 hex>, keeping the signature, other parameters and a #t= fragment', () => {
+  it('rewrites only <api>/media/<24 hex>, keeping the signature and other parameters but not the fragment', () => {
     expect(mediaSourcesUrl(PLAIN, API)).toBe(`${API}/media/${ID}/sources?k=sig`);
-    expect(mediaSourcesUrl(`${API}/media/${ID}?k=sig&x=1#t=0.1`, `${API}/`)).toBe(`${API}/media/${ID}/sources?k=sig&x=1#t=0.1`);
+    expect(mediaSourcesUrl(`${API}/media/${ID}?k=sig&x=1#t=0.1`, `${API}/`)).toBe(`${API}/media/${ID}/sources?k=sig&x=1`);
+    expect(mediaSourcesUrl(`${API}/media/${ID}#t=2`, API)).toBe(`${API}/media/${ID}/sources`);
     expect(mediaSourcesUrl(`${API}/media/${ID.toUpperCase()}`, API)).toBe(`${API}/media/${ID.toUpperCase()}/sources`);
   });
   it('leaves every other link alone', () => {
     for (const url of [`https://other.example.test/media/${ID}`, `${API}/media/${ID}/sources`, `${API}/media/${ID.slice(1)}`,
-      `${API}/media/${ID.slice(1)}z`, `${API}/overlay-studio/public/x/assets/${ID}`, `/media/${ID}`, 'not a url', '', `http://api.example.test/media/${ID}`]) {
+      `${API}/media/${ID.slice(1)}z`, `${API}/overlay-studio/public/x/assets/${ID}`, `/media/${ID}`, 'not a url', '', `http://api.example.test/media/${ID}`,
+      `https://user:pass@api.example.test/media/${ID}?k=sig`, `https://user@api.example.test/media/${ID}`, `https://:pass@api.example.test/media/${ID}`]) {
       expect(mediaSourcesUrl(url, API)).toBeNull();
     }
   });
@@ -49,6 +51,8 @@ describe('the copies a player tries', () => {
     const doubled: MediaSources = { alpha: false, sources: [...all().sources, { kind: 'original', url: ORIGINAL, mimeType: 'video/mp4' }] };
     expect(playbackCandidates(doubled, PLAIN, NONE)).toEqual([copy('h264'), ORIGINAL]);
     expect(playbackCandidates(all(), PLAIN + '#t=0.1', NONE)).toEqual([copy('h264') + '#t=0.1', ORIGINAL + '#t=0.1']);
+    const ownFragment: MediaSources = { alpha: false, sources: [{ kind: 'h264', url: copy('h264') + '#t=5', mimeType: 'video/mp4' }, { kind: 'original', url: ORIGINAL, mimeType: 'video/mp4' }] };
+    expect(playbackCandidates(ownFragment, PLAIN + '#t=0.1', NONE)).toEqual([copy('h264') + '#t=5', ORIGINAL + '#t=0.1']);
   });
   it('falls back to the plain link alone without an answer, and closes a list that lacks the original with it', () => {
     expect(playbackCandidates(null, PLAIN, NONE)).toEqual([PLAIN]);
@@ -130,5 +134,77 @@ describe('looking up the copies', () => {
     expect(await resolvePlaybackCandidates(PLAIN, 'audio', API, new AbortController().signal)).toEqual([PLAIN]);
     expect(await resolvePlaybackCandidates('https://clips.example.test/a.mp4', 'video', API, new AbortController().signal)).toEqual(['https://clips.example.test/a.mp4']);
     expect(asked).toBe(0);
+  });
+});
+
+/** A clock the test moves by hand. */
+function fakeClock() {
+  let now = 0, id = 0;
+  const timers = new Map<number, { at: number; run: () => void }>();
+  const clock: StallClock = {
+    now: () => now,
+    setTimeout: (run, ms) => { timers.set(++id, { at: now + ms, run }); return id; },
+    clearTimeout: timer => { timers.delete(timer as number); }
+  };
+  const advance = (ms: number) => {
+    const end = now + ms;
+    for (;;) {
+      const next = [...timers.entries()].filter(([, timer]) => timer.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next) break;
+      timers.delete(next[0]); now = next[1].at; next[1].run();
+    }
+    now = end;
+  };
+  return { clock, advance, pending: () => timers.size };
+}
+
+describe('replacing a copy that stalls without an error', () => {
+  const FILE = { url: PLAIN };
+  it('replaces a copy with no first frame after 3.5 s, and leaves one that showed it', () => {
+    const { clock, advance } = fakeClock();
+    let stalls = 0;
+    const watch = new StallWatch(() => stalls++, clock);
+    watch.begin(FILE); advance(200); // the /sources lookup
+    watch.watch(FILE);
+    advance(STALL_TIMEOUT_MS - 1); expect(stalls).toBe(0);
+    advance(1); expect(stalls).toBe(1);
+    expect(watch.watching).toBe(false);
+    watch.watch(FILE); advance(1000); watch.settle();
+    advance(10_000); expect(stalls).toBe(1);
+  });
+  it('replaces copies only while a full window fits in the 8 s start budget', () => {
+    const { clock, advance, pending } = fakeClock();
+    let stalls = 0;
+    const watch = new StallWatch(() => stalls++, clock);
+    watch.begin(FILE); advance(1500); // a slow lookup
+    watch.watch(FILE); advance(STALL_TIMEOUT_MS); expect(stalls).toBe(1); // at 5 s
+    watch.watch(FILE); // 5 s + 3.5 s > 8 s: not watched
+    expect(watch.watching).toBe(false); expect(pending()).toBe(0);
+    advance(20_000); expect(stalls).toBe(1);
+    expect(1500 + 2 * STALL_TIMEOUT_MS).toBeGreaterThan(START_BUDGET_MS);
+  });
+  it('stands still while waiting for a tap, then resumes with the time that was left', () => {
+    const { clock, advance } = fakeClock();
+    let stalls = 0;
+    const watch = new StallWatch(() => stalls++, clock);
+    watch.watch(FILE); advance(2000);
+    watch.pause(); advance(60_000); expect(stalls).toBe(0);
+    watch.resume(); advance(STALL_TIMEOUT_MS - 2000 - 1); expect(stalls).toBe(0);
+    advance(1); expect(stalls).toBe(1);
+    // The minute spent waiting did not use up the budget: the next copy is still watched.
+    watch.watch(FILE); expect(watch.watching).toBe(true);
+  });
+  it('a copy mounted while paused waits for the resume; a new file starts a new budget; stop leaves no timer', () => {
+    const { clock, advance, pending } = fakeClock();
+    let stalls = 0;
+    const watch = new StallWatch(() => stalls++, clock);
+    watch.watch(FILE); watch.pause(); watch.watch(FILE);
+    expect(pending()).toBe(0);
+    watch.resume(); expect(pending()).toBe(1);
+    advance(7000); expect(stalls).toBe(1);
+    watch.watch(FILE); expect(watch.watching).toBe(false); // 7 s spent on this file
+    watch.watch({ url: PLAIN + '&next' }); expect(watch.watching).toBe(true); // another file: a fresh budget
+    watch.stop(); expect(pending()).toBe(0);
+    advance(10_000); expect(stalls).toBe(1);
   });
 });

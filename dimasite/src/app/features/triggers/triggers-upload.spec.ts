@@ -10,13 +10,19 @@ describe('what can be uploaded for triggers', () => {
     expect(getTriggerUploadIssue(file('IMG_0002.heic', ''))).toBe('heic');
     expect(getTriggerUploadIssue(file('IMG_0003.HEIF', 'image/heif'))).toBe('heic');
   });
-  it('asks before uploading an iPhone video (MOV), also when the browser gives no type', () => {
+  it('asks before uploading an iPhone video (MOV), whatever type the browser reports for it', () => {
     expect(getTriggerUploadIssue(file('IMG_0004.MOV', 'video/quicktime'))).toBe('mov');
     expect(getTriggerUploadIssue(file('clip.mov', 'video/mov'))).toBe('mov');
     expect(getTriggerUploadIssue(file('IMG_0005.mov', ''))).toBe('mov');
     expect(getTriggerUploadIssue(file('IMG_0006.MOV', 'application/octet-stream'))).toBe('mov');
-    expect(isMovUpload(file('clip.mov', 'video/mp4'))).toBe(false);
-    expect(getTriggerUploadIssue(file('clip.mov', 'video/mp4'))).toBeNull();
+    // Some browsers report an iPhone .mov as MP4: the name still counts.
+    expect(isMovUpload(file('IMG_0007.MOV', 'video/mp4'))).toBe(true);
+    expect(getTriggerUploadIssue(file('IMG_0007.MOV', 'video/mp4'))).toBe('mov');
+    expect(triggerUploadMediaType(file('IMG_0007.MOV', 'video/mp4'))).toBe('video');
+    // A QuickTime type with another name is still a MOV; an MP4 named .mp4 is not.
+    expect(isMovUpload(file('clip.mp4', 'video/quicktime'))).toBe(true);
+    expect(isMovUpload(file('clip.mp4', 'video/mp4'))).toBe(false);
+    expect(isMovUpload(file('movie.mov.mp4', 'video/mp4'))).toBe(false);
   });
   it('refuses types OBS cannot play and accepts the usual ones', () => {
     for (const [name, type] of [['logo.svg', 'image/svg+xml'], ['scan.tiff', 'image/tiff'], ['clip.avi', 'video/x-msvideo'], ['clip.mp4', '']]) {

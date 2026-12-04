@@ -17,17 +17,17 @@ const HEIC_UPLOAD_MIME_TYPES = new Set(['image/heic', 'image/heif', 'image/heic-
 const HEIC_UPLOAD_EXTENSION = /\.(heic|heif)$/i;
 const MOV_UPLOAD_MIME_TYPES = new Set(['video/quicktime', 'video/mov']);
 const MOV_UPLOAD_EXTENSION = /\.mov$/i;
-/** What browsers report for a file type they don't know (the API then goes by the extension). */
-const UNKNOWN_UPLOAD_MIME_TYPES = new Set(['', 'application/octet-stream']);
 
 /** `heic` and `unsupported` are refused; `mov` (an iPhone video) uploads once the streamer accepts a warning. */
 export type TriggerUploadIssue = 'heic' | 'mov' | 'unsupported';
 export type TriggerUploadRefusal = Exclude<TriggerUploadIssue, 'mov'>;
 
-/** An iPhone/QuickTime video: by its type, or by its `.mov` name when the browser doesn't know the type. */
+/**
+ * An iPhone/QuickTime video: by its type, or by its `.mov` name whatever type the browser reports (some report an
+ * iPhone `.mov` as `video/mp4`, others give no type at all).
+ */
 export function isMovUpload(file: Pick<File, 'name' | 'type'>): boolean {
-  const type = file.type.toLowerCase();
-  return MOV_UPLOAD_MIME_TYPES.has(type) || UNKNOWN_UPLOAD_MIME_TYPES.has(type) && MOV_UPLOAD_EXTENSION.test(file.name);
+  return MOV_UPLOAD_MIME_TYPES.has(file.type.toLowerCase()) || MOV_UPLOAD_EXTENSION.test(file.name);
 }
 
 export function getTriggerUploadIssue(file: Pick<File, 'name' | 'type'>): TriggerUploadIssue | null {

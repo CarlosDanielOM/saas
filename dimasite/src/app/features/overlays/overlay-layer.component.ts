@@ -8,15 +8,15 @@ import { LanguageService } from '../../services/language.service';
 import { AssetPreviewComponent } from '../../shared/asset-library/asset-preview.component';
 import { LinksService } from '../../services/links.service';
 import { libraryUrl } from './overlay-library.generated';
-import { currentCandidate, resolvePlaybackCandidates, resolvedAttempt, startAttempt, stepDown, type PlayableKind } from './media-sources';
+import { StallWatch, currentCandidate, hasNextCandidate, resolvePlaybackCandidates, resolvedAttempt, startAttempt, stepDown, type PlayableKind } from './media-sources';
 @Component({
   selector: 'app-overlay-layer', imports: [AssetPreviewComponent, OverlayKeyframePhaseComponent], changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '[attr.data-overlay-image]': "layer().kind === 'image' && (layer().assetId || pictureUrl()) ? '' : null", '[attr.data-overlay-video]': "layer().kind === 'video' && (layer().assetId || layer().mediaUrl) ? '' : null", '[attr.data-overlay-failed]': "broken() ? '' : null", '[attr.data-timed-video]': "videoTiming() ? '' : null" },
+  host: { '[attr.data-overlay-image]': "layer().kind === 'image' && (layer().assetId || pictureUrl()) ? '' : null", '[attr.data-overlay-video]': "layer().kind === 'video' && (layer().assetId || layer().mediaUrl) ? '' : null", '[attr.data-overlay-failed]': "broken() ? '' : null", '[attr.data-overlay-has-fallback]': "hasFallback() ? '' : null", '[attr.data-timed-video]': "videoTiming() ? '' : null" },
   template: `<div #entrance class="motion-shell"><app-overlay-keyframe-phase phase="enter" [keyframes]="animationKeyframes()" [motion]="resolvedMotion()" [duration]="duration()" [playbackKey]="playbackKey()" [seekTime]="seekTime()"><div #exit class="motion-shell"><app-overlay-keyframe-phase phase="exit" [keyframes]="animationKeyframes()" [motion]="resolvedMotion()" [duration]="duration()" [playbackKey]="playbackKey()" [seekTime]="seekTime()"><div #loop class="motion-shell"><app-overlay-keyframe-phase phase="loop" [keyframes]="animationKeyframes()" [motion]="resolvedMotion()" [duration]="duration()" [playbackKey]="playbackKey()" [seekTime]="seekTime()"><div class="layer-content" [style.width.px]="layer().width" [style.height.px]="layer().height" [style.transform]="scale()" [style.opacity]="layer().opacity ?? 1" [style.filter]="shadow()">@switch (layer().kind) {
     @case ('text') { <span #textElement [style.color]="layer().color || '#ffffff'" [style.font-family]="font()" [style.font-weight]="layer().fontWeight ?? 400" [style.font-style]="layer().italic ? 'italic' : 'normal'" [style.text-align]="layer().textAlign ?? 'center'">{{ text() ?? layer().text }}</span> }
     @case ('shape') { <div class="shape" [style.background]="layer().color ?? '#7c3aed'" [style.border-color]="layer().borderColor ?? '#ffffff'" [style.border-width.px]="layer().borderWidth ?? 0" [style.border-radius]="layer().shape === 'ellipse' ? '50%' : (layer().radius ?? 0) + 'px'"></div> }
     @case ('image') { @if (preparedSource(); as source) { <img [src]="source" alt="" loading="eager" (error)="fail()" /> } @else if (layer().assetId; as id) { <app-asset-preview [assetId]="id" [owner]="owner()" [accessUrl]="publicAssetUrl()" [eager]="!!publicId() || !!owner()" (failed)="fail()" /> } @else if (mediaSource(); as url) { @for (s of [url]; track s) { <img [src]="s" alt="" (error)="sourceFailed(s)" /> } } }
-    @case ('video') { @if (layer().assetId; as id) { <app-asset-preview [assetId]="id" [owner]="owner()" [accessUrl]="preparedSource() || publicAssetUrl()" kind="video" [managed]="!!videoTiming()" [silent]="designObject()" [seekTime]="videoTiming() ? null : seekTime()" (failed)="fail()" /> } @else if (mediaSource(); as url) { @for (s of [url]; track s) { @if (videoTiming()) { <video [src]="s" muted playsinline preload="auto" (error)="sourceFailed(s)"></video> } @else { <video [src]="s" [autoplay]="seekTime() === null" muted [muted]="designObject()" loop playsinline (loadedmetadata)="seekVideo()" (error)="sourceFailed(s)"></video> } } } }
+    @case ('video') { @if (layer().assetId; as id) { <app-asset-preview [assetId]="id" [owner]="owner()" [accessUrl]="preparedSource() || publicAssetUrl()" kind="video" [managed]="!!videoTiming()" [silent]="designObject()" [seekTime]="videoTiming() ? null : seekTime()" (failed)="fail()" /> } @else if (mediaSource(); as url) { @for (s of [url]; track s) { @if (videoTiming()) { <video [src]="s" muted playsinline preload="auto" (loadeddata)="progressed(s)" (playing)="progressed(s)" (error)="sourceFailed(s)"></video> } @else { <video [src]="s" [autoplay]="seekTime() === null" muted [muted]="designObject()" loop playsinline (loadedmetadata)="seekVideo()" (loadeddata)="progressed(s)" (playing)="progressed(s)" (error)="sourceFailed(s)"></video> } } } }
     @case ('animation') { <span class="spark" [class.spark--custom]="!!layer().motion || !!layer().keyframes" [style.color]="layer().color || '#a78bfa'">✦</span> }
   }</div></app-overlay-keyframe-phase></div></app-overlay-keyframe-phase></div></app-overlay-keyframe-phase></div>@if (blocked()) { <button type="button" class="enable-sound" (click)="enableSound()">{{ language.translate('overlayStudio.enableSound') }}</button> }`,
   styles: `:host { position:relative; display:block; width:100%; height:100%; overflow:visible } .motion-shell { width:100%; height:100%; transform-origin:center } .spark.spark--custom { animation:none } .layer-content { position:absolute; top:0; left:0; display:flex; align-items:center; justify-content:center; transform-origin:top left; overflow:visible } img,video { width:100%; height:100%; object-fit:contain } span { width:100%; max-width:100%; white-space:pre-wrap; overflow-wrap:anywhere; text-align:center; font-family:inherit; font-weight:400; line-height:1.2 } .shape { width:100%; height:100%; box-sizing:border-box; border-style:solid } .spark { font-size:100px; animation:pulse 1s ease-in-out infinite alternate } @keyframes pulse { to { transform:scale(.7) rotate(20deg); opacity:.5 } } @media(prefers-reduced-motion:reduce){ .spark { animation:none } } .enable-sound { position:absolute; top:0; left:0; z-index:2; min-height:44px; padding:.6rem 1rem; border:1px solid #7c3aed; border-radius:1rem; background:#7c3aed; color:white; font:inherit; cursor:pointer; pointer-events:auto } .enable-sound:focus-visible { outline:3px solid #c4b5fd; outline-offset:2px }`
@@ -81,6 +81,21 @@ export class OverlayLayerComponent {
   private readonly attempt = linkedSignal(() => startAttempt(this.mediaRequest().url, this.mediaRequest().kind, this.base));
   /** The copy shown now: null while its copies are looked up, or after the last one failed. */
   readonly mediaSource = computed(() => currentCandidate(this.attempt()));
+  /** Another copy is left after this one: alert readiness does not count a failed element here as final. */
+  readonly hasFallback = computed(() => hasNextCandidate(this.attempt()));
+  private readonly stall = new StallWatch(() => this.copyStalled());
+  /** A video copy showed no first frame in time (no error event): try the next one; the last is never given up. */
+  private copyStalled(): void {
+    const url = untracked(this.mediaSource), video = this.host.nativeElement.querySelector('.layer-content > video');
+    if (!url || !untracked(this.hasFallback)) return;
+    this.sourceFailed(url);
+    // The replaced element stops downloading (its error handler no longer matches the current copy).
+    if (video instanceof HTMLVideoElement) { video.pause(); video.removeAttribute('src'); video.load(); }
+  }
+  /** The copy reached its first frame or plays: no longer watched for a stall. */
+  progressed(url: string): void {
+    if (url === untracked(this.mediaSource)) this.stall.settle();
+  }
   /**
    * A copy failed: show the next one in a new element (an untimed video resumes where it was), or report the
    * failure after the last. The host is marked retrying at once, before alert readiness can count the failed element.
@@ -139,10 +154,24 @@ export class OverlayLayerComponent {
       if (!attempt.resolving) return;
       const controller = new AbortController();
       onCleanup(() => controller.abort());
+      // The start budget for stalled copies counts from the lookup.
+      untracked(() => this.stall.begin(this.mediaRequest()));
       void resolvePlaybackCandidates(attempt.url, attempt.kind, this.base, controller.signal).then(candidates => {
         if (!controller.signal.aborted && untracked(this.attempt) === attempt) this.attempt.set(resolvedAttempt(attempt, candidates));
       });
     });
+    // A video copy with another one after it gets STALL_TIMEOUT_MS to show its first frame, within the alert's start
+    // budget. Editor scrubbing (paused, no preload) is not watched; the "Enable sound" state keeps the video playing
+    // muted, so it is not a pause either.
+    afterRenderEffect(cleanup => {
+      const attempt = this.attempt();
+      if (attempt.kind !== 'video' || !hasNextCandidate(attempt) || !untracked(this.videoTiming) && untracked(this.seekTime) !== null) return;
+      const video = host.querySelector('.layer-content > video');
+      if (!(video instanceof HTMLVideoElement) || video.readyState >= 2 /* HAVE_CURRENT_DATA */) return;
+      untracked(() => this.stall.watch(this.mediaRequest()));
+      cleanup(() => this.stall.stop());
+    });
+    destroy.onDestroy(() => this.stall.stop());
     // Alert readiness counts this layer as neither ready nor failed while its copies are looked up or a failed copy is
     // being replaced; once the next element is in place, that element's own state counts.
     afterRenderEffect(() => { host.toggleAttribute('data-overlay-retrying', this.attempt().resolving); });

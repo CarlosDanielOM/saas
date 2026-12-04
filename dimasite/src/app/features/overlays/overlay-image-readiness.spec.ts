@@ -67,4 +67,41 @@ describe('displayed alert image readiness', () => {
     f.set({complete:true,naturalWidth:0,currentSrc:'broken',decode:async()=>{}});
     expect(await waitForOverlayMedia(f.root,new AbortController().signal)).toBe(false);
   });
+  it('does not count a failed copy as final while the layer has another copy to try', async () => {
+    vi.useFakeTimers();
+    // The browser exposes the failed copy before the layer's error handler mounts the next one.
+    let video: { readyState: number; error: unknown; seeking: boolean } = { readyState: 0, error: { code: 4 }, seeking: false };
+    const attributes = new Set(['data-overlay-video', 'data-overlay-has-fallback']);
+    const layer = { querySelector: () => video, hasAttribute: (name: string) => attributes.has(name) };
+    const root = { querySelectorAll: () => [layer] } as unknown as HTMLElement;
+    let done = false;
+    const result = waitForOverlayMedia(root, new AbortController().signal).then(value => { done = true; return value; });
+    await vi.advanceTimersByTimeAsync(1000); expect(done).toBe(false);
+    // The next (last) copy is mounted and shows its first frame.
+    attributes.delete('data-overlay-has-fallback');
+    video = { readyState: 2, error: null, seeking: false };
+    await vi.advanceTimersByTimeAsync(50);
+    expect(await result).toBe(true);
+  });
+  it('counts a healthy first copy as ready at once, and the last copy failing as failed', async () => {
+    vi.useFakeTimers();
+    const image = { complete: true, naturalWidth: 10, currentSrc: 'copy', decode: async () => {} };
+    const fallback = { querySelector: () => image, hasAttribute: (name: string) => name === 'data-overlay-has-fallback' };
+    expect(await waitForOverlayMedia({ querySelectorAll: () => [fallback] } as unknown as HTMLElement, new AbortController().signal)).toBe(true);
+    const broken = { complete: true, naturalWidth: 0, currentSrc: 'original', decode: async () => {} };
+    const last = { querySelector: () => broken, hasAttribute: () => false };
+    expect(await waitForOverlayMedia({ querySelectorAll: () => [last] } as unknown as HTMLElement, new AbortController().signal)).toBe(false);
+    // A layer that reported its failure stays failed, whatever else it is marked with.
+    const reported = { querySelector: () => null, hasAttribute: (name: string) => name === 'data-overlay-failed' || name === 'data-overlay-has-fallback' };
+    expect(await waitForOverlayMedia({ querySelectorAll: () => [reported] } as unknown as HTMLElement, new AbortController().signal)).toBe(false);
+  });
+  it('gives up at the overall limit when every copy keeps failing silently', async () => {
+    vi.useFakeTimers();
+    const broken = { complete: true, naturalWidth: 0, currentSrc: 'copy', decode: async () => {} };
+    const layer = { querySelector: () => broken, hasAttribute: (name: string) => name === 'data-overlay-has-fallback' };
+    let done = false;
+    const result = waitForOverlayMedia({ querySelectorAll: () => [layer] } as unknown as HTMLElement, new AbortController().signal).then(value => { done = true; return value; });
+    await vi.advanceTimersByTimeAsync(7900); expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(100); expect(await result).toBe(false);
+  });
 });

@@ -73,7 +73,7 @@
       </label>
       @if (fileIssue()) { <p class="tmp-error" id="tmp-file-issue" role="alert">{{ fileIssue() }}</p> }
       @if (isMov()) {
-        <p class="tmp-notice tmp-notice--warn" id="tmp-mov-warning" role="alert"><lucide-icon [img]="icons.TriangleAlert" [size]="16" aria-hidden="true" />
+        <p class="tmp-notice tmp-notice--warn" id="tmp-mov-warning" role="status"><lucide-icon [img]="icons.TriangleAlert" [size]="16" aria-hidden="true" />
           <span><strong>{{ tr('triggers.upload.movTitle') }}</strong> {{ tr('triggers.upload.movWarning') }}</span></p>
       }
       @if (heavyVideo()) {
