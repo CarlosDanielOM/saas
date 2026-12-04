@@ -49,7 +49,9 @@ function socket(ns, auth) {
   const emit = (event, payload) => ws.send(`42${ns},${JSON.stringify([event, payload])}`);
   return { ws, messages, ns, emit };
 }
-const rows = () => mongo.connection.db.collection('activity_logs').find({ channelID: channel, kind: 'system', name: 'media_copy' }).sort({ _id: 1 }).toArray();
+const rows = () => mongo.connection.db.collection('activity_logs').find({ channelID: channel, kind: 'system', name: 'media_copy' }).toArray();
+// Row ids are the dedupe keys (no insertion order): pick rows by what they say.
+const pick = (list, test, what) => { const hit = list.filter(test); assert.equal(hit.length, 1, `${what}: ${JSON.stringify(list.map(r => r.data))}`); return hit[0]; };
 // Rows are buffered and written in batches: a refused report is proven by a later accepted one landing without it.
 const report = (extra = {}) => ({ assetId: ids.video, kind: 'vp9', failed: false, hw: true, stepDowns: 0, loadMs: 900, startMs: 420, stalls: 2, stallMs: 1300,
   dropped: 30, frames: 1000, durationMs: 6000, playId: `play-${Math.random().toString(36).slice(2, 10)}`, ...extra });
@@ -77,7 +79,7 @@ await until(async () => (await rows()).length >= 2, 'two trigger-page rows');
 await sleep(1500);
 let found = await rows();
 assert.equal(found.length, 2, JSON.stringify(found.map(r => r.data)));
-const [first, third] = found;
+const first = pick(found, r => r.data.kind === 'vp9', 'the first delivery'), third = pick(found, r => r.data.kind === 'h264', 'the third delivery');
 assert.equal(first.ref, ids.video); assert.equal(first.outcome, 'ok');
 assert.deepEqual({ kind: first.data.kind, page: first.data.page, file: first.data.file, startMs: first.data.startMs, loadMs: first.data.loadMs,
   stalls: first.data.stalls, stallMs: first.data.stallMs, dropped: first.data.dropped, frames: first.data.frames, hw: first.data.hw },
@@ -99,7 +101,9 @@ await until(async () => (await rows()).length >= 4, 'two Studio rows');
 await sleep(1500);
 found = await rows();
 assert.equal(found.length, 4, JSON.stringify(found.map(r => r.data)));
-const [played, failed] = found.slice(2);
+const studioRows = found.filter(r => r.data.page === 'studio');
+assert.equal(studioRows.length, 2);
+const played = pick(studioRows, r => r.outcome === 'ok', 'Studio played'), failed = pick(studioRows, r => r.outcome === 'failed', 'Studio failed');
 assert.deepEqual([played.data.page, played.data.kind, played.data.eventId, played.outcome], ['studio', 'hevc', 'evt-1', 'ok']);
 assert.deepEqual([failed.data.kind, failed.outcome, failed.reason, failed.data.stepDowns], [null, 'failed', 'no_start', 3]);
 console.log('PASS Overlay Studio: copy row per showing, repeat deduped, a file that never started is a failed row, foreign private file dropped');
