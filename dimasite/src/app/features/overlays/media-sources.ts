@@ -96,20 +96,15 @@ let capabilities: Promise<HardwareCodecs> | null = null;
 
 /**
  * Which of VP9/HEVC this computer decodes in hardware, checked once per page within a 300 ms budget. A codec counts
- * when `supported && powerEfficient`; a browser without the API, a rejected or a slow check means neither.
+ * when `supported && powerEfficient`; a browser without the API, a rejected or a slow check means neither. Built on
+ * the per-format checks (hardwareDecode), so a page that warmed them up (prewarmHardwareDecode) asks the browser once.
  */
 export function hardwareCodecs(): Promise<HardwareCodecs> {
   return capabilities ??= new Promise<HardwareCodecs>(resolve => {
     const api = typeof navigator === 'undefined' ? undefined : navigator.mediaCapabilities;
     if (!api?.decodingInfo) { resolve(NO_HARDWARE); return; }
     const timer = setTimeout(() => resolve(NO_HARDWARE), CAPABILITY_BUDGET_MS);
-    const check = (contentType: string): Promise<boolean> => {
-      try {
-        return api.decodingInfo({ type: 'file', video: { contentType, width: 1920, height: 1080, bitrate: 4e6, framerate: 30 } })
-          .then(info => info.supported && info.powerEfficient, () => false);
-      } catch { return Promise.resolve(false); }
-    };
-    void Promise.all([check(VP9_TYPE), check(HEVC_TYPE)]).then(([vp9, hevc]) => { clearTimeout(timer); resolve({ vp9, hevc }); });
+    void Promise.all([hardwareDecode('vp9'), hardwareDecode('hevc')]).then(([vp9, hevc]) => { clearTimeout(timer); resolve({ vp9: vp9 === true, hevc: hevc === true }); });
   });
 }
 
@@ -185,21 +180,26 @@ export function candidateKind(attempt: PlaybackAttempt): MediaSourceKind | null 
 
 /** One showing's measurements. */
 export interface ShowingSummary {
-  /** The copy that played; null when none started or the page can't name it (the plain link). */
+  /** The copy that played last; null when none started or the page can't name it (the plain link). */
   kind: MediaSourceKind | null;
   /** Copies given up: before one started, and after one failed while playing. */
   stepDowns: number;
   /** The last copy failed for good. */
   failed: boolean;
-  /** From the play request (or the reveal of a held alert) to the first start; null when it never started. */
+  /** From the showing's start (mount, the copies' lookup) to the first frame or picture ready: download and `/sources`. */
+  loadMs: number | null;
+  /**
+   * From the play request (the reveal, or a timed video's scheduled play) to the first start; 0 when the copy was
+   * already playing or loaded by then; null when it never started or was never asked to (removed while hidden).
+   */
   startMs: number | null;
   /** `waiting` after the start (a second one before `playing` is the same stall), and their total time. */
   stalls: number;
   stallMs: number;
-  /** getVideoPlaybackQuality just before teardown; null for pictures or when unsupported. */
+  /** getVideoPlaybackQuality summed over the copies that played, each read before its element was reset; null for pictures or when unsupported. */
   dropped: number | null;
   frames: number | null;
-  /** Hardware decode of the played copy's format (hardwareDecode); null when unknown. */
+  /** Hardware decode of the last played copy's format (hardwareDecode); null when unknown. */
   hw: boolean | null;
   /** From the start to the end; null when it never started. */
   durationMs: number | null;
@@ -207,59 +207,97 @@ export interface ShowingSummary {
 export interface QualitySample { dropped: number; frames: number }
 
 /**
- * Measures one showing: the ask (the play request or the reveal: creation, or the first `ask()` for a later request),
- * `started` (the first start; a start before the ask counts as 0 ms), `stepDown`, `waiting`/`playing` (stalls), `hardware`, and `finish` once at the end.
+ * Measures one showing, from its creation (mount, or the lookup of the file's copies) to `finish`, once:
+ * `ready` (first frame or picture: loadMs), `ask` (the play request: startMs counts from the first one; `asked: true`
+ * when creating it is the request), `started` (a copy plays; after a step-down from a playing copy, the replacement's
+ * start switches `kind`/`hw` and keeps the first start time), `stepDown`, `waiting`/`playing` (stalls), `stop` (an
+ * intentional pause or end closes an open stall), `hardware`, `quality` (frames of a copy, read before its element is
+ * reset; summed).
  */
 export class ShowingMeter {
   private readonly now: () => number;
-  private askedAt: number;
+  private readonly createdAt: number;
+  private askedAt: number | null;
+  private readyAt: number | null = null;
   private startedAt: number | null = null;
   private kind: MediaSourceKind | null = null;
+  /** Which played copy `kind`/`hw` describe (a late hardware answer for an earlier copy is ignored). */
+  private copy = 0;
+  /** A playing copy was given up: the next start is its replacement. */
+  private switching = false;
   private stepDowns = 0;
   private stalls = 0;
   private stallMs = 0;
   private stalledAt: number | null = null;
   private hw: boolean | null = null;
+  private frames = 0;
+  private dropped = 0;
+  private sampled = false;
   private done = false;
-  constructor(now: () => number = () => performance.now()) { this.now = now; this.askedAt = now(); }
-  private asked = false;
-  /** The play request comes later than the showing (a timed video at its start time): counted from the first one. */
-  ask(): void {
-    if (this.asked || this.startedAt !== null || this.done) return;
-    this.asked = true; this.askedAt = this.now();
+  constructor(now: () => number = () => performance.now(), options: { asked?: boolean } = {}) {
+    this.now = now; this.createdAt = now(); this.askedAt = options.asked === false ? null : this.createdAt;
   }
+  /** The play request; only the first one counts. */
+  ask(): void { if (this.askedAt === null && !this.done) this.askedAt = this.now(); }
+  get asked(): boolean { return this.askedAt !== null; }
+  /** The first frame (or the picture) is ready; only the first one counts. */
+  ready(): void { if (this.readyAt === null && !this.done) this.readyAt = this.now(); }
   /** Whether the summary was taken (the showing ended). */
   get finished(): boolean { return this.done; }
-  /** The first start, by the copy `kind` (null = unknown); later starts change nothing. */
-  started(kind: MediaSourceKind | null): void {
-    if (this.startedAt !== null || this.done) return;
-    this.startedAt = Math.max(this.now(), this.askedAt); this.kind = kind;
-  }
   get hasStarted(): boolean { return this.startedAt !== null; }
-  stepDown(): void { if (!this.done) this.stepDowns++; }
+  /** Whether a start now means something: the first start, or a replacement after a playing copy failed. */
+  get awaitingStart(): boolean { return !this.done && (this.startedAt === null || this.switching); }
+  /** A copy started (`kind`, null = unknown); returns its number for `hardware`, or 0 when nothing changed. */
+  started(kind: MediaSourceKind | null): number {
+    if (!this.awaitingStart) return 0;
+    if (this.startedAt === null) { this.startedAt = this.now(); this.readyAt ??= this.startedAt; }
+    this.switching = false; this.kind = kind; this.hw = null; this.copy += 1;
+    return this.copy;
+  }
+  stepDown(): void {
+    if (this.done) return;
+    this.stepDowns++;
+    if (this.startedAt !== null) { this.switching = true; this.closeStall(); }
+  }
   waiting(): void {
-    if (this.startedAt === null || this.stalledAt !== null || this.done) return;
+    if (this.startedAt === null || this.switching || this.stalledAt !== null || this.done) return;
     this.stalls++; this.stalledAt = this.now();
   }
-  playing(): void {
-    if (this.stalledAt === null || this.done) return;
+  playing(): void { if (!this.done) this.closeStall(); }
+  /** The page paused or ended the copy on purpose: an open stall ends here. */
+  stop(): void { if (!this.done) this.closeStall(); }
+  private closeStall(): void {
+    if (this.stalledAt === null) return;
     this.stallMs += this.now() - this.stalledAt; this.stalledAt = null;
   }
-  hardware(value: boolean | null): void { if (!this.done) this.hw = value === true || value === false ? value : null; }
-  /** The summary, once (null afterwards); an open stall counts until now. */
-  finish(failed: boolean, quality: QualitySample | null): ShowingSummary | null {
+  /** Hardware decode for copy number `copy` (started's result; omitted = the current one). */
+  hardware(value: boolean | null, copy = this.copy): void {
+    if (!this.done && copy === this.copy) this.hw = value === true || value === false ? value : null;
+  }
+  /** Frames of one copy's element, read before it is reset (summed over the copies). */
+  quality(sample: QualitySample | null): void {
+    if (this.done || !sample || !Number.isFinite(sample.frames)) return;
+    const frames = Math.max(0, Math.round(sample.frames));
+    this.frames += frames;
+    this.dropped += Number.isFinite(sample.dropped) ? Math.min(frames, Math.max(0, Math.round(sample.dropped))) : 0;
+    this.sampled = true;
+  }
+  /** The summary, once (null afterwards); `quality` is the current element's, if not given yet; an open stall counts until now. */
+  finish(failed: boolean, quality: QualitySample | null = null): ShowingSummary | null {
     if (this.done) return null;
+    this.quality(quality);
+    this.closeStall();
     this.done = true;
     const end = this.now(), whole = (value: number) => Math.max(0, Math.round(value));
-    if (this.stalledAt !== null) { this.stallMs += end - this.stalledAt; this.stalledAt = null; }
-    const frames = quality && Number.isFinite(quality.frames) ? whole(quality.frames) : null;
-    const dropped = quality && frames !== null && Number.isFinite(quality.dropped) ? Math.min(frames, whole(quality.dropped)) : null;
+    const startMs = this.startedAt === null || this.askedAt === null ? null : whole(this.startedAt - this.askedAt);
     return {
       kind: this.kind, stepDowns: this.stepDowns, failed,
-      startMs: this.startedAt === null ? null : whole(this.startedAt - this.askedAt),
-      stalls: this.stalls, stallMs: whole(this.stallMs), dropped, frames,
+      loadMs: this.readyAt === null ? null : whole(this.readyAt - this.createdAt),
+      startMs,
+      stalls: this.stalls, stallMs: whole(this.stallMs),
+      dropped: this.sampled ? this.dropped : null, frames: this.sampled ? this.frames : null,
       hw: this.kind === null ? null : this.hw,
-      durationMs: this.startedAt === null ? null : whole(end - this.startedAt)
+      durationMs: startMs === null ? null : whole(end - Math.max(this.startedAt!, this.askedAt!))
     };
   }
 }
@@ -276,6 +314,8 @@ export function playbackQuality(element: unknown): QualitySample | null {
 
 const DECODE_TYPES: Partial<Record<MediaSourceKind, string>> = { vp9: VP9_TYPE, hevc: HEVC_TYPE, h264: 'video/mp4; codecs="avc1.640028"' };
 const decodeChecks = new Map<MediaSourceKind, Promise<boolean | null>>();
+/** Settled answers of decodeChecks, so a started copy gets its `hw` at once. */
+const decodeAnswers = new Map<MediaSourceKind, boolean | null>();
 
 /**
  * What the browser says about hardware decode of a copy's format: true (supported and power efficient), false
@@ -296,9 +336,22 @@ export function hardwareDecode(kind: MediaSourceKind | null): Promise<boolean | 
           .then(info => !!(info.supported && info.powerEfficient), () => null).then(value => { clearTimeout(timer); resolve(value); });
       } catch { clearTimeout(timer); resolve(null); }
     });
+    const kindChecked = kind;
+    void check.then(value => decodeAnswers.set(kindChecked, value));
     decodeChecks.set(kind, check);
   }
   return check;
+}
+
+/** The settled hardwareDecode answer for `kind`: true/false/null, or undefined while not asked or pending. */
+export function knownHardwareDecode(kind: MediaSourceKind | null): boolean | null | undefined {
+  if (!kind || !DECODE_TYPES[kind]) return null;
+  return decodeAnswers.has(kind) ? decodeAnswers.get(kind)! : undefined;
+}
+
+/** Asks the VP9/HEVC/H.264 checks now (the OBS page at load), so copy choice and reports don't wait for them later. */
+export function prewarmHardwareDecode(): void {
+  for (const kind of Object.keys(DECODE_TYPES) as MediaSourceKind[]) void hardwareDecode(kind);
 }
 
 /** The `media-played` socket payload (the API reads it in dimabot/src/media_optimize/copy_reports.ts); never a URL. */

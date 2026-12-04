@@ -93,6 +93,8 @@ export class OverlayRuntimeComponent {
   private readonly replayIds = new Set<string>();
   private issue: 'snapshot' | 'event' | 'media' | 'autoplay' | null = null;
   constructor() {
+    // Showings still open when this page goes report before its socket does (overlay-copy-reports.ts).
+    const copyReports = inject(MediaCopyReports);
     const doc = inject(DOCUMENT); const oldBody = doc.body.style.background, oldRoot = doc.documentElement.style.background;
     doc.body.style.background = 'transparent'; doc.documentElement.style.background = 'transparent';
     const referrer = doc.createElement('meta'); referrer.name = 'referrer'; referrer.content = 'no-referrer'; doc.head.append(referrer);
@@ -119,7 +121,7 @@ export class OverlayRuntimeComponent {
     // Custom widget data (chat, alerts, store, session) for this overlay's code layers.
     inject(LiveWidgetEnv).attach(this.publicId, this.socket);
     // Which copy of a trigger file this source played (players inject MediaCopyReports; only this page provides it).
-    inject(MediaCopyReports).attach(this.socket);
+    copyReports.attach(this.socket);
     this.socket.on('overlay-interactions', (state: InteractionSnapshot) => this.acceptInteractions(state));
     this.socket.on('overlay-widget-states', (state: WidgetStateSnapshot) => this.acceptState(state));
     this.socket.on('overlay-queue-state', (state: QueueState) => this.applyQueueState(state));
@@ -141,7 +143,7 @@ export class OverlayRuntimeComponent {
     this.saveReceipts();
     const healthTimer = setInterval(() => { this.saveReceipts(); this.reportHealth(); this.reportPlayback(); }, 15000);
     if (/^[a-f0-9]{48}$/.test(this.publicId)) this.connectSource();
-    inject(DestroyRef).onDestroy(() => { this.disposed = true; this.releaseIdentity?.(); clearInterval(healthTimer); view?.removeEventListener('resize', measure); this.clear(); this.socket.disconnect(); doc.body.style.background = oldBody; doc.documentElement.style.background = oldRoot; referrer.remove(); });
+    inject(DestroyRef).onDestroy(() => { copyReports.flush(); this.disposed = true; this.releaseIdentity?.(); clearInterval(healthTimer); view?.removeEventListener('resize', measure); this.clear(); this.socket.disconnect(); doc.body.style.background = oldBody; doc.documentElement.style.background = oldRoot; referrer.remove(); });
   }
   private connectSource(): void {
     // Duplicated tabs inherit sessionStorage. A live tab holds its identity;

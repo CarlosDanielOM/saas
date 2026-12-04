@@ -392,9 +392,10 @@ const seconds = (ms: number): string => (ms < 10_000 ? `${(ms / 1000).toFixed(1)
 
 /**
  * One showing of a trigger file on an OBS page (dimabot/MEDIA_OPTIMIZE.md → Copy reports): "Moon_meme · WebM copy",
- * then "started in 0.4 s · 2 stalls (1.3 s) · 3% frames dropped · Overlay Studio" (zero parts left out). A slow start,
- * a stall or more than 5 % dropped frames marks the row as a warning: long starts and stalls point at the download,
- * dropped frames and "hardware decode: no" at the streaming PC.
+ * then "loaded in 1.2 s · started in 0.4 s · 2 stalls (1.3 s) · 3% frames dropped · Overlay Studio" (zero parts left
+ * out). A slow start, a stall or more than 5 % dropped frames marks the row as a warning: long loads, starts and stalls
+ * point at the download, dropped frames and no hardware decode at the streaming PC. Hardware decode is the browser's
+ * own estimate for a 1080p30 file of that format, so it is worded as a browser check, not a fact about this file.
  */
 function copyLine(item: FeedItem): Pick<FeedLine, 'icon' | 'tone' | 'title' | 'detail'> {
   const data = item.data || {};
@@ -402,15 +403,16 @@ function copyLine(item: FeedItem): Pick<FeedLine, 'icon' | 'tone' | 'title' | 'd
   const kind = text(data['kind']);
   const copy = kind === 'original' ? 'original' : kind ? `${COPY_LABEL[kind] ?? kind} copy` : null;
   const page = COPY_PAGE[text(data['page']) ?? ''] ?? text(data['page']);
-  const startMs = num(data['startMs']), stalls = num(data['stalls']) ?? 0, stallMs = num(data['stallMs']) ?? 0;
+  const loadMs = num(data['loadMs']), startMs = num(data['startMs']), stalls = num(data['stalls']) ?? 0, stallMs = num(data['stallMs']) ?? 0;
   const dropped = num(data['dropped']), frames = num(data['frames']), stepDowns = num(data['stepDowns']) ?? 0;
   const icon = kind === 'webp' ? 'image' : 'play';
   const gaveUp = stepDowns ? `${stepDowns} ${stepDowns === 1 ? 'copy' : 'copies'} failed first` : null;
   const facts = join(
+    loadMs !== null && loadMs >= 50 ? `loaded in ${seconds(loadMs)}` : null,
     startMs !== null && startMs >= 50 ? `started in ${seconds(startMs)}` : null,
-    stalls ? `${stalls} ${stalls === 1 ? 'stall' : 'stalls'}${stallMs ? ` (${seconds(stallMs)})` : ''}` : null,
+    stalls ? `${stalls} ${stalls === 1 ? 'stall' : 'stalls'} (${stallMs >= 50 ? seconds(stallMs) : '<0.1 s'})` : null,
     dropped && frames ? `${formatShare(dropped, frames)} frames dropped` : null,
-    data['hw'] === false ? 'hardware decode: no' : null,
+    data['hw'] === false ? 'no hardware decode (browser check)' : null,
     gaveUp,
   );
   if (item.outcome === 'failed' && item.reason === 'no_start') return { icon, tone: 'danger', title: `${file} didn't play`, detail: join(gaveUp, page) };
@@ -453,8 +455,8 @@ const DATA_LABEL: Record<string, string> = {
   heard: 'Someone heard it', pages: 'Speech pages it went to', movedBecause: 'Moved because the first page', everyPage: 'Played on every open page',
   endReason: 'Ended as',
   app: 'App', appId: 'App id', toolKind: 'Tool type', role: 'Acting as', changeId: 'Change', late: 'Late write',
-  kind: 'Copy', file: 'File', triggerID: 'Trigger', eventId: 'Event', stepDowns: 'Copies given up', startMs: 'Started in', stalls: 'Stalls',
-  stallMs: 'Stalled for', dropped: 'Dropped frames', frames: 'Frames shown', hw: 'Hardware decode',
+  kind: 'Copy', file: 'File', triggerID: 'Trigger', eventId: 'Event', stepDowns: 'Copies given up', loadMs: 'Loaded in', startMs: 'Started in', stalls: 'Stalls',
+  stallMs: 'Stalled for', dropped: 'Dropped frames', frames: 'Frames shown', hw: 'Hardware decode (browser check)',
 };
 
 /** Internal values the operator should read in plain words. */
@@ -491,14 +493,14 @@ export function feedFacts(item: FeedItem): Array<{ label: string; value: string;
     let shown: string;
     if (key === 'action') shown = `${VALUE['action'][String(value)] ?? value}${data['actionSucceeded'] === false ? ' (Twitch refused)' : ''}`;
     else if (key === 'topScore' && typeof value === 'number') shown = `${text(data['topCategory'])?.replace(/_/g, ' ') ?? 'Highest'} ${Math.round(value * 100)}%`;
-    else if ((key === 'latencyMs' || key === 'startMs' || key === 'stallMs') && typeof value === 'number') shown = formatDuration(value);
+    else if ((key === 'latencyMs' || key === 'loadMs' || key === 'startMs' || key === 'stallMs') && typeof value === 'number') shown = formatDuration(value);
     else if ((key === 'movedBecause' || key === 'endReason') && typeof value === 'string') shown = pageReason(value);
     else if (typeof value === 'boolean') shown = value ? 'Yes' : 'No';
     else if (typeof value === 'number') shown = formatNumber(value);
     else shown = VALUE[key]?.[value] ?? reasonText(key === 'status' ? value : null) ?? String(value);
     // A built-in command's error is also what the bot said in chat.
     const label = key === 'error' && item.kind === 'command' && item.reason === 'usage' ? 'Bot replied' : DATA_LABEL[key] ?? key;
-    facts.push({ label, value: shown, mono: /Id$|^eventKey$/.test(key) });
+    facts.push({ label, value: shown, mono: /Id$|^eventKey$|^triggerID$/.test(key) });
   }
   if (item.durationMs !== null) facts.push({ label: item.kind === 'system' && item.name === 'media_copy' ? 'Played for' : 'Took', value: formatDuration(item.durationMs), mono: false });
   if (item.credits !== null) facts.push({ label: 'Credits', value: item.credits === 0 ? 'None (free)' : `${item.credits < 0 ? '+' : ''}${formatCredits(Math.abs(item.credits))}`, mono: false });

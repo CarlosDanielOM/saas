@@ -48,9 +48,10 @@ function sandbox(options: { path: string; search?: string; sources?: unknown[] |
     const socket = new FakeSocket();
     const unload: Array<() => void> = [];
     const created: FakeElement[] = [];
+    const logs: unknown[][] = [];
     const container = new FakeElement('div');
     const context: Record<string, unknown> = {
-        URL, URLSearchParams, setTimeout, clearTimeout, AbortController, console: { log() {} },
+        URL, URLSearchParams, setTimeout, clearTimeout, AbortController, console: { log: (...args: unknown[]) => { logs.push(args); } },
         crypto: { randomUUID: () => 'play-1' },
         location: { pathname: options.path, search: options.search ?? '' },
         localStorage: { getItem: () => null, setItem() {} },
@@ -68,11 +69,11 @@ function sandbox(options: { path: string; search?: string; sources?: unknown[] |
     };
     context.window = context;
     runInNewContext(helperSource, context);
-    return { context, socket, created, unload };
+    return { context, socket, created, unload, logs };
 }
 
 const SOURCES = [{ kind: 'h264', url: H264, mimeType: 'video/mp4' }, { kind: 'original', url: ORIGINAL, mimeType: 'video/quicktime' }];
-const shape = (report: Record<string, unknown>) => ({ ...report, startMs: typeof report.startMs, durationMs: typeof report.durationMs, stallMs: typeof report.stallMs });
+const shape = (report: Record<string, unknown>) => ({ ...report, loadMs: typeof report.loadMs, startMs: typeof report.startMs, durationMs: typeof report.durationMs, stallMs: typeof report.stallMs });
 
 test('trigger page: a video reports once when it ends — the copy that played, step-downs, stalls, frames; no URL', async () => {
     const { context, socket, created } = sandbox({ path: '/overlays/triggers/111', sources: SOURCES });
@@ -89,7 +90,7 @@ test('trigger page: a video reports once when it ends — the copy that played, 
     video.dispatchEvent(new Event('ended'));
     video.dispatchEvent(new Event('ended'));
     assert.deepEqual(socket.reports().map(shape), [{
-        assetId: ID, kind: 'original', playId: 'play-1', failed: false, hw: null, stepDowns: 1, startMs: 'number', stalls: 1, stallMs: 'number',
+        assetId: ID, kind: 'original', playId: 'play-1', failed: false, hw: null, stepDowns: 1, loadMs: 'number', startMs: 'number', stalls: 1, stallMs: 'number',
         dropped: 3, frames: 120, durationMs: 'number', triggerID: 'job_1'
     }]);
     assert.doesNotMatch(JSON.stringify(socket.reports()), /https?:/);
@@ -111,7 +112,7 @@ test('trigger page: a picture reports after its 5 s display', async () => {
 });
 
 test('trigger page: the last copy failing reports failed; the plain link without /sources reports an unnamed copy', async () => {
-    const { context, socket, created } = sandbox({ path: '/overlays/triggers/111', sources: SOURCES });
+    const { context, socket, created, logs } = sandbox({ path: '/overlays/triggers/111', sources: SOURCES });
     runInNewContext(triggerSource, context);
     socket.handlers.get('trigger')!({ mediaType: 'video/mp4', url: MEDIA });
     await tick(); await tick();
@@ -119,6 +120,10 @@ test('trigger page: the last copy failing reports failed; the plain link without
     video.dispatchEvent(new Event('error'));
     video.dispatchEvent(new Event('error'));
     assert.deepEqual(socket.reports().map(report => [report.kind, report.failed, report.stepDowns, report.startMs]), [[null, true, 1, null]]);
+    // The failure log names the asset and type, never the signed link.
+    const failureLog = logs.find(args => args[0] === 'Error playing trigger video');
+    assert.deepEqual(plain(failureLog?.[1]), { assetId: ID, mediaType: 'video/mp4' });
+    assert.doesNotMatch(JSON.stringify(logs), /k=sig|https?:/);
 
     const failed = sandbox({ path: '/overlays/triggers/111', sources: null });
     runInNewContext(triggerSource, failed.context);

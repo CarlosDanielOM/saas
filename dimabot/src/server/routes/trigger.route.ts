@@ -48,6 +48,7 @@ import { MediaProbeError, probeMediaFile } from '../../media_optimize/probe.js';
 import { optimizeSummary } from '../../media_optimize/select.js';
 import { MEDIA_OPTIMIZE_VERSION, type MediaOptimizeReason, type MediaOptimizeState, type MediaProbe } from '../../media_optimize/types.js';
 import { tombstoneMediaAsset } from '../../utils/media_cleanup.js';
+import { grantCopyReports } from '../../media_optimize/copy_reports.js';
 
 interface TriggerRequest extends Request {
     user?: {
@@ -2332,6 +2333,8 @@ router.post('/:channelID/send', authMiddleware as any, async (req: TriggerReques
 
         try {
             namespace.emit('trigger', pageBody);
+            // Each page that got this file may report once how it played (media_optimize/copy_reports.ts).
+            grantCopyReports('trigger', channelIdStr, pageBody?.url, pageBody?.triggerID, sockets.length);
             await publishStudioTrigger(channelIdStr, studioBody, undefined, { hasLook, ...(firedBy ? { raw: firedBy } : {}) });
             // Custom widgets: which trigger was sent (never its media URL or other request fields).
             const mime = String(studioBody.mediaType || '');

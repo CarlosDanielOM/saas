@@ -9,7 +9,7 @@ import { AssetPreviewComponent } from '../../shared/asset-library/asset-preview.
 import { LinksService } from '../../services/links.service';
 import { libraryUrl } from './overlay-library.generated';
 import { MediaCopyReports } from './overlay-copy-reports';
-import { PlayWatch, ShowingMeter, SoundRefusal, StallWatch, alreadyStarted, askToPlay, callsPlay, candidateKind, controllerHolds, copyFailed, currentCandidate, firstFrameHeld, hardwareDecode, hasNextCandidate, mediaAssetId, playRejected, playTicket, playbackQuality, resolvePlaybackSources, resolvedAttempt, startAttempt, stepDown, stopMedia, ticketCurrent, timedVideoHeld, type DeadlineToken, type PlayCopy, type PlayTicket, type PlayableKind } from './media-sources';
+import { PlayWatch, ShowingMeter, SoundRefusal, StallWatch, alreadyStarted, askToPlay, callsPlay, candidateKind, controllerHolds, copyFailed, currentCandidate, firstFrameHeld, hardwareDecode, hasNextCandidate, knownHardwareDecode, mediaAssetId, playRejected, playTicket, playbackQuality, resolvePlaybackSources, resolvedAttempt, startAttempt, stepDown, stopMedia, ticketCurrent, timedVideoHeld, type DeadlineToken, type PlayCopy, type PlayTicket, type PlayableKind } from './media-sources';
 @Component({
   selector: 'app-overlay-layer', imports: [AssetPreviewComponent, OverlayKeyframePhaseComponent], changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '[attr.data-overlay-image]': "layer().kind === 'image' && (layer().assetId || pictureUrl()) ? '' : null", '[attr.data-overlay-video]': "layer().kind === 'video' && (layer().assetId || layer().mediaUrl) ? '' : null", '[attr.data-overlay-failed]': "broken() ? '' : null", '[attr.data-overlay-has-fallback]': "hasFallback() ? '' : null", '[attr.data-timed-video]': "videoTiming() ? '' : null" },
@@ -33,6 +33,8 @@ export class OverlayLayerComponent {
   readonly font = computed(() => ({sans: "'Plus Jakarta Sans', sans-serif", serif: 'Georgia, serif', mono: "'Courier New', monospace"})[this.layer().fontFamily ?? 'sans']);
   readonly shadow = computed(() => { const s = this.layer().shadow; return s ? `drop-shadow(${s.x}px ${s.y}px ${s.blur}px ${s.color})` : 'none'; });
   readonly playbackKey = input<string | number>(0);
+  /** The event this layer belongs to (a look's layers in the OBS renderer): its trigger file's copy report names it. */
+  readonly eventId = input<string | number | null>(null);
   readonly duration = input(5);
   readonly seekTime = input<number | null>(null);
   /** The editor scrubs this layer (an untimed video is then paused at the timeline's time, not watched). */
@@ -130,41 +132,90 @@ export class OverlayLayerComponent {
     // A real `playing` (not one the renderer's hold paused at once) ends the play deadline, also when it comes first.
     const realPlaying = type === 'playing' && !(element instanceof HTMLVideoElement && element.paused);
     if (type === 'playing') this.playWatch.playing(url, !realPlaying);
+    // The first frame or the picture is there (the showing's load time, also while hidden).
+    if (type === 'loadeddata' || type === 'load') this.showing?.meter.ready();
     // The copy really played (a video's real `playing`, a picture's load): the showing's start, and a stall's end.
     if (realPlaying || type === 'load') this.copyStarted();
     if (realPlaying) this.showing?.meter.playing();
   }
   /** Only on the OBS page (overlay-copy-reports.ts): how each showing of a trigger file went. */
   private readonly copyReports = inject(MediaCopyReports, { optional: true });
-  /** The showing being measured: one per playback key (the event) and trigger file, from the reveal to its end. */
-  private showing: { key: string | number; request: object; assetId: string; meter: ShowingMeter; untrack: () => void } | null = null;
-  /** A shown file (playback key set) of trigger media: the previous showing ends and this one is measured from now. */
-  private beginShowing(key: string | number, request: { url: string; kind: PlayableKind }): void {
-    if (this.showing?.key === key && this.showing.request === request) return;
-    this.endShowing(false);
-    const assetId = key ? mediaAssetId(request.url, this.base) : null;
-    if (!assetId || !this.copyReports) return;
-    const untrack = this.copyReports.track(() => this.endShowing(false));
-    this.showing = { key, request, assetId, meter: new ShowingMeter(), untrack };
-    // A picture that loaded while its alert was hidden was ready at the reveal (0 ms).
-    const element = this.mediaElement();
-    if (element instanceof HTMLImageElement && alreadyStarted(element, false) && element.getAttribute('src') === untracked(this.mediaSource)) this.copyStarted();
+  /**
+   * The showing being measured: one per event (eventId) and trigger file, from the layer's mount (hidden looks
+   * included: their lookup, step-downs and failures count) to the next event or file, its final failure or teardown.
+   * `revealed`: its playback key was set (the alert is shown).
+   */
+  private showing: { eventId: string; request: object; assetId: string; meter: ShowingMeter; untrack: () => void; revealed: boolean } | null = null;
+  /** What the current showing was begun for, also after it ended (a file that failed while hidden is not measured again at the reveal). */
+  private showingFor: { eventId: string | null; request: object; key: string | number } | null = null;
+  /** Elements whose frames were counted (each copy's element is read once, before it is reset; never in a later showing). */
+  private readonly sampled = new WeakSet<Element>();
+  /**
+   * The event, file or playback key changed: a new event or file, or a replay (another non-zero key after one was
+   * shown), begins a new showing; the first non-zero key reveals the current one.
+   */
+  private followShowing(eventId: string | number | null, request: { url: string; kind: PlayableKind }, key: string | number): void {
+    const id = eventId === null || eventId === '' ? null : String(eventId);
+    const current = this.showingFor;
+    if (!current || current.eventId !== id || current.request !== request || current.key && key && current.key !== key) {
+      this.endShowing(false);
+      this.showingFor = { eventId: id, request, key };
+      this.beginShowing(id, request);
+    } else if (key) current.key = key;
+    if (key) this.revealShowing();
   }
-  /** The current copy of the measured file started: its kind, and the hardware decode check for that format. */
+  private beginShowing(eventId: string | null, request: { url: string; kind: PlayableKind }): void {
+    const assetId = eventId && request.url ? mediaAssetId(request.url, this.base) : null;
+    if (!eventId || !assetId || !this.copyReports) return;
+    const untrack = this.copyReports.track(() => this.endShowing(false));
+    this.showing = { eventId, request, assetId, meter: new ShowingMeter(undefined, { asked: false }), untrack, revealed: false };
+    this.checkStarted();
+  }
+  /**
+   * The alert is shown: a picture or untimed video is asked to play now (a timed video when its controller plays it,
+   * askToPlay). A copy that already loaded or plays by then counts as ready/started.
+   */
+  private revealShowing(): void {
+    const showing = this.showing;
+    if (!showing || showing.revealed) return;
+    showing.revealed = true;
+    if (!untracked(this.videoTiming)) showing.meter.ask();
+    this.checkStarted();
+  }
+  /** Events that came before the showing or its reveal: a loaded picture or first frame (ready), a playing video (started). */
+  private checkStarted(): void {
+    const showing = this.showing, element = this.mediaElement();
+    if (!showing || !element || element.getAttribute('src') !== untracked(this.mediaSource)) return;
+    if (element instanceof HTMLVideoElement ? element.readyState >= 2 /* HAVE_CURRENT_DATA */ : alreadyStarted(element, false)) showing.meter.ready();
+    if (alreadyStarted(element, false)) this.copyStarted();
+  }
+  /**
+   * The current copy of the measured file started: its kind, and the hardware decode of that format (at once when the
+   * check has answered). A copy replacing one that failed while playing switches the showing's kind and hardware.
+   */
   private copyStarted(): void {
     const showing = this.showing;
-    if (!showing || showing.request !== untracked(this.mediaRequest) || showing.meter.hasStarted) return;
+    if (!showing || showing.request !== untracked(this.mediaRequest) || !showing.meter.awaitingStart) return;
     const kind = candidateKind(untracked(this.attempt));
-    showing.meter.started(kind);
-    void hardwareDecode(kind).then(value => showing.meter.hardware(value));
+    const copy = showing.meter.started(kind);
+    const known = knownHardwareDecode(kind);
+    if (known !== undefined) showing.meter.hardware(known, copy);
+    else void hardwareDecode(kind).then(value => showing.meter.hardware(value, copy));
+  }
+  /** Adds an element's frame counts to the showing once, before the element is reset or replaced. */
+  private sampleFrames(element: Element | null | undefined): void {
+    if (!element || !this.showing || this.sampled.has(element)) return;
+    this.sampled.add(element);
+    this.showing.meter.quality(playbackQuality(element));
   }
   /** The showing ended (next event, failed for good, torn down, page closing): its one report, frames read first. */
   private endShowing(failed: boolean): void {
     const showing = this.showing;
     if (!showing) return;
+    this.sampleFrames(this.mediaElement());
     this.showing = null; showing.untrack();
-    const summary = showing.meter.finish(failed, playbackQuality(this.mediaElement()));
-    if (summary) this.copyReports?.report(showing.assetId, summary, typeof showing.key === 'string' ? showing.key : null);
+    const summary = showing.meter.finish(failed);
+    if (summary) this.copyReports?.report(showing.assetId, summary, showing.eventId);
   }
   /** The copy `element` shows, when it is this layer's current, budgeted trigger-file copy. */
   private shownCopy(element: Element | null): PlayCopy | null {
@@ -174,8 +225,9 @@ export class OverlayLayerComponent {
   }
   /** This layer's own copy is asked to play (`play`) or held; `waiting` = for a gesture (askToPlay). */
   private askToPlay(element: HTMLVideoElement, play: boolean, waiting: boolean): void {
-    // A timed video is asked at its start time, not at the reveal: its delay is not a slow start.
-    if (play && untracked(this.videoTiming)) this.showing?.meter.ask();
+    // The play request (the reveal's, or a timed video's at its start time: its delay is not a slow start). Held or
+    // paused on purpose: an open stall of the showing ends here.
+    if (play) this.showing?.meter.ask(); else this.showing?.meter.stop();
     const copy = this.shownCopy(element);
     if (copy) askToPlay(this.watches, copy, element, { play, waiting });
   }
@@ -203,7 +255,8 @@ export class OverlayLayerComponent {
     const failure = copyFailed(this.watches, url);
     const next = stepDown(this.attempt(), url, resume, failure.elapsed);
     if (!next) return;
-    if (next.failed) this.endShowing(true); else this.showing?.meter.stepDown();
+    // The failing copy's frames are read before its element is reset.
+    if (next.failed) this.endShowing(true); else { this.sampleFrames(element); this.showing?.meter.stepDown(); }
     stopMedia(element);
     failure.stepped();
     if (!next.failed) this.host.nativeElement.setAttribute('data-overlay-retrying', '');
@@ -262,9 +315,9 @@ export class OverlayLayerComponent {
         if (!controller.signal.aborted && untracked(this.attempt) === attempt) this.attempt.set(resolvedAttempt(attempt, candidates, this.stall.elapsed()));
       });
     });
-    // The OBS page measures each showing of a trigger file: from its reveal (the playback key is set; held videos
-    // play then) to the next key, its final failure or teardown.
-    if (this.copyReports) effect(() => { const key = this.playbackKey(), request = this.mediaRequest(); untracked(() => this.beginShowing(key, request)); });
+    // The OBS page measures each showing of a trigger file from the layer's mount (hidden looks too); the reveal (the
+    // playback key is set) is the play request of pictures and untimed videos.
+    if (this.copyReports) effect(() => { const eventId = this.eventId(), request = this.mediaRequest(), key = this.playbackKey(); untracked(() => this.followShowing(eventId, request, key)); });
     // Registered before the start deadline below, so its hold state (timedHold) is there when that one arms.
     afterRenderEffect(cleanup => this.timedVideo(cleanup));
     // Each copy of a trigger file gets one hard start deadline once mounted (startDeadline in media-sources.ts).
@@ -305,8 +358,9 @@ export class OverlayLayerComponent {
       const target = event.target;
       if (!(target instanceof HTMLVideoElement) || target !== this.mediaElement()) return;
       this.playWatch.stopped(target.getAttribute('src') ?? '');
-      // A video that buffers after it started: a stall of this showing (until its next real `playing`).
-      if (event.type === 'waiting') this.showing?.meter.waiting();
+      // A video that buffers after it started: a stall of this showing (until its next real `playing`); a pause or end
+      // on purpose closes one.
+      if (event.type === 'waiting') this.showing?.meter.waiting(); else this.showing?.meter.stop();
     };
     const stops = ['pause', 'waiting', 'emptied', 'ended'];
     for (const type of stops) host.addEventListener(type, stopped, true);
@@ -331,7 +385,7 @@ export class OverlayLayerComponent {
     afterRenderEffect(cleanup => {
       this.mediaSource();
       const element = this.mediaElement();
-      cleanup(() => { if (element && !element.isConnected) stopMedia(element); });
+      cleanup(() => { if (element && !element.isConnected) { this.sampleFrames(element); stopMedia(element); } });
     });
     // Alert readiness counts this layer as neither ready nor failed while its copies are looked up or a failed copy is
     // being replaced; once the next element is in place, that element's own state counts.

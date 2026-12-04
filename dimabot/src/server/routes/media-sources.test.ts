@@ -117,7 +117,8 @@ test('capabilities: checked once per page; supported && powerEfficient; slow or 
     } } } });
     assert.deepEqual(plain(await helper.capabilities()), { vp9: true, hevc: false });
     await helper.capabilities();
-    assert.deepEqual(calls, ['video/webm; codecs="vp09.00.40.08"', 'video/mp4; codecs="hvc1.1.6.L120.90"']);
+    // The page asks each format once at load (VP9, HEVC, H.264 for the reports); copy choice reuses those answers.
+    assert.deepEqual([...calls].sort(), ['video/mp4; codecs="avc1.640028"', 'video/mp4; codecs="hvc1.1.6.L120.90"', 'video/webm; codecs="vp09.00.40.08"']);
 
     helper = load({ navigator: { mediaCapabilities: { decodingInfo: () => new Promise(() => {}) } } });
     const started = Date.now();
@@ -587,9 +588,10 @@ test('play: no /sources answer or a non-media link starts with an unknown copy',
 
 type Summary = Record<string, unknown>;
 interface MeterHelper {
-    createMeter(now: () => number): { ask(): void; stepDown(): void; started(kind: string | null): void; waiting(): void; playing(): void; hardware(value: unknown): void; finish(failed: boolean, quality: unknown): Summary | null };
+    createMeter(now: () => number): { ask(): void; ready(): void; stepDown(): void; started(kind: string | null): void; waiting(): void; playing(): void; hardware(value: unknown): void; finish(failed: boolean, quality: unknown): Summary | null };
     playbackQuality(element: unknown): { dropped: number; frames: number } | null;
     hardwareDecode(kind: string | null): Promise<boolean | null>;
+    knownHardwareDecode(kind: string): boolean | null | undefined;
     flushReports(): void;
     copyReport(summary: unknown, ids?: unknown): Record<string, unknown> | null;
     play(element: EventTarget & { src: string }, url: string, options: Record<string, unknown>): { cancel(): void };
@@ -607,7 +609,7 @@ test('createMeter: start time, step-downs, stalls (one per waiting run) with the
     now = 3000; meter.waiting(); now = 3200; meter.playing(); meter.playing();
     now = 6400;
     assert.deepEqual(plain(meter.finish(false, { dropped: 30, frames: 150 })),
-        { kind: 'h264', stepDowns: 1, failed: false, startMs: 400, stalls: 2, stallMs: 700, dropped: 30, frames: 150, hw: true, durationMs: 5000 });
+        { kind: 'h264', stepDowns: 1, failed: false, loadMs: 400, startMs: 400, stalls: 2, stallMs: 700, dropped: 30, frames: 150, hw: true, durationMs: 5000 });
     assert.equal(meter.finish(true, null), null, 'once');
 });
 
@@ -617,11 +619,21 @@ test('createMeter: an open stall counts to the end, dropped ≤ frames, nothing 
     const meter = helper.createMeter(() => now);
     now = 100; meter.started('vp9'); now = 500; meter.waiting(); now = 1500;
     assert.deepEqual(plain(meter.finish(false, { dropped: 900, frames: 100 })),
-        { kind: 'vp9', stepDowns: 0, failed: false, startMs: 100, stalls: 1, stallMs: 1000, dropped: 100, frames: 100, hw: null, durationMs: 1400 });
+        { kind: 'vp9', stepDowns: 0, failed: false, loadMs: 100, startMs: 100, stalls: 1, stallMs: 1000, dropped: 100, frames: 100, hw: null, durationMs: 1400 });
     const never = helper.createMeter(() => now);
     never.hardware(false); never.stepDown(); now = 9000;
     assert.deepEqual(plain(never.finish(true, null)),
-        { kind: null, stepDowns: 1, failed: true, startMs: null, stalls: 0, stallMs: 0, dropped: null, frames: null, hw: null, durationMs: null });
+        { kind: null, stepDowns: 1, failed: true, loadMs: null, startMs: null, stalls: 0, stallMs: 0, dropped: null, frames: null, hw: null, durationMs: null });
+});
+
+test('createMeter: loadMs runs from the play() call to the first frame; startMs from the (later) play request', () => {
+    let now = 0;
+    const meter = meterHelper().createMeter(() => now);
+    now = 700; meter.ready(); now = 900; meter.ready();
+    now = 1000; meter.ask(); now = 1250; meter.started('h264');
+    now = 3000;
+    const summary = plain(meter.finish(false, null))!;
+    assert.deepEqual([summary.loadMs, summary.startMs], [700, 250]);
 });
 
 test('playbackQuality: video frame counts only; hardwareDecode: video copies only, cached, null without the API or when slow', async () => {
@@ -670,8 +682,8 @@ test('play: onEnd once per showing — the copy that played, after a step-down, 
     controller.cancel();
     assert.equal(ends.length, 1);
     const [end] = plain(ends);
-    assert.deepEqual({ ...end, startMs: typeof end.startMs, stallMs: typeof end.stallMs, durationMs: typeof end.durationMs },
-        { assetId: ID, kind: 'hevc', stepDowns: 1, failed: false, startMs: 'number', stalls: 1, stallMs: 'number', dropped: 4, frames: 200, hw: true, durationMs: 'number' });
+    assert.deepEqual({ ...end, loadMs: typeof end.loadMs, startMs: typeof end.startMs, stallMs: typeof end.stallMs, durationMs: typeof end.durationMs },
+        { assetId: ID, kind: 'hevc', stepDowns: 1, failed: false, loadMs: 'number', startMs: 'number', stalls: 1, stallMs: 'number', dropped: 4, frames: 200, hw: true, durationMs: 'number' });
     assert.equal(failed, 0);
 });
 
@@ -684,7 +696,7 @@ test('play: a final failure reports failed before onFailed; a showing removed be
     await tick(); await tick();
     for (let i = 0; i < 4; i += 1) video.dispatchEvent(new Event('error'));
     assert.deepEqual(order, ['end', 'failed']);
-    assert.deepEqual(plain(ends[0]), { assetId: ID, kind: null, stepDowns: 3, failed: true, startMs: null, stalls: 0, stallMs: 0, dropped: null, frames: null, hw: null, durationMs: null });
+    assert.deepEqual(plain(ends[0]), { assetId: ID, kind: null, stepDowns: 3, failed: true, loadMs: null, startMs: null, stalls: 0, stallMs: 0, dropped: null, frames: null, hw: null, durationMs: null });
 
     const removed: Summary[] = [];
     const early = helper.play(new FakeMedia(), MEDIA, { mediaType: 'video/mp4', onEnd: (summary: Summary) => removed.push(summary) });
@@ -698,6 +710,26 @@ test('play: a final failure reports failed before onFailed; a showing removed be
     later.dispatchEvent(new Event('playing'));
     later.dispatchEvent(new Event('error'));
     assert.deepEqual(plain(playedThenFailed).map(item => [item.kind, item.failed]), [['vp9', true]]);
+});
+
+test('play: loadMs is the first frame (`loadeddata`) after the play() call; a known hardware answer is set at the start, without waiting', async () => {
+    const helper = load({
+        navigator: { mediaCapabilities: { decodingInfo: async () => ({ supported: true, powerEfficient: false }) } },
+        fetch: async () => ({ ok: true, json: async () => sourcesBody([S.h264, S.original]) })
+    }) as unknown as MeterHelper;
+    await tick(); await tick();
+    assert.equal(helper.knownHardwareDecode('h264'), false, 'answered at page load');
+    assert.equal(helper.knownHardwareDecode('webp'), undefined);
+    const ends: Summary[] = [];
+    const video = new FakeMedia();
+    const controller = helper.play(video, MEDIA, { mediaType: 'video/mp4', onEnd: (summary: Summary) => ends.push(summary) });
+    await tick(); await tick();
+    video.dispatchEvent(new Event('loadeddata'));
+    video.dispatchEvent(new Event('playing'));
+    controller.cancel();
+    const [end] = plain(ends);
+    assert.equal(typeof end.loadMs, 'number');
+    assert.equal(end.hw, false, 'set synchronously at the start');
 });
 
 test('play: the plain link (no /sources answer) reports an unnamed copy; non-media links give copyReport nothing', async () => {
@@ -731,11 +763,11 @@ test('play: flushReports sends running showings once (page unload); they do not 
 
 test('copyReport: the numbers, flags, kind and a play id; short trigger/event ids kept; junk dropped; never a URL', () => {
     const helper = meterHelper({ crypto: { randomUUID: () => 'play-1' } });
-    const summary = { assetId: ID, kind: 'hevc', stepDowns: 1, failed: false, startMs: 412.6, stalls: 2, stallMs: 1300, dropped: 6, frames: 200, hw: false, durationMs: 9000 };
+    const summary = { assetId: ID, kind: 'hevc', stepDowns: 1, failed: false, loadMs: 820.4, startMs: 412.6, stalls: 2, stallMs: 1300, dropped: 6, frames: 200, hw: false, durationMs: 9000 };
     assert.deepEqual(plain(helper.copyReport(summary, { triggerID: 'job_1' })),
-        { assetId: ID, kind: 'hevc', playId: 'play-1', failed: false, hw: false, stepDowns: 1, startMs: 413, stalls: 2, stallMs: 1300, dropped: 6, frames: 200, durationMs: 9000, triggerID: 'job_1' });
+        { assetId: ID, kind: 'hevc', playId: 'play-1', failed: false, hw: false, stepDowns: 1, loadMs: 820, startMs: 413, stalls: 2, stallMs: 1300, dropped: 6, frames: 200, durationMs: 9000, triggerID: 'job_1' });
     assert.deepEqual(plain(helper.copyReport({ assetId: ID, kind: 'av1', failed: 'yes', hw: 'no', startMs: -5, stalls: Infinity }, { eventId: 'alert-65f0', url: MEDIA })),
-        { assetId: ID, kind: null, playId: 'play-1', failed: false, hw: null, stepDowns: null, startMs: null, stalls: null, stallMs: null, dropped: null, frames: null, durationMs: null, eventId: 'alert-65f0' });
+        { assetId: ID, kind: null, playId: 'play-1', failed: false, hw: null, stepDowns: null, loadMs: null, startMs: null, stalls: null, stallMs: null, dropped: null, frames: null, durationMs: null, eventId: 'alert-65f0' });
     assert.equal(plain(helper.copyReport(summary, { triggerID: MEDIA }))!.triggerID, undefined);
     for (const bad of [null, {}, { assetId: ID.toUpperCase() }, { assetId: MEDIA }]) assert.equal(helper.copyReport(bad, {}), null, JSON.stringify(bad));
     assert.match(String(meterHelper().copyReport(summary)!.playId), /^[a-z0-9-]+$/);

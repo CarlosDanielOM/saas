@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { MIN_CANDIDATE_MS, ORIGINAL_RESERVE_MS, PlayWatch, STALL_MS, START_BUDGET_MS, SoundRefusal, StallWatch, alreadyStarted, askToPlay, callsPlay, controllerHolds, copyFailed, firstFrameHeld, playDeadline, playRejected, playTicket, replacementDeadline, ticketCurrent, timedVideoHeld, currentCandidate, markBlocked, stopMedia, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, candidateKind, mediaAssetId, playbackSources, resolvePlaybackSources, ShowingMeter, copyReportPayload, hardwareDecode, playbackQuality, startAttempt, startDeadline, startsPlayback, stepDown, withStartTime, type DeadlineToken, type MediaSources, type PlayCopy, type PlaybackAttempt, type StallClock } from './media-sources';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MIN_CANDIDATE_MS, ORIGINAL_RESERVE_MS, PlayWatch, STALL_MS, START_BUDGET_MS, SoundRefusal, StallWatch, alreadyStarted, askToPlay, callsPlay, controllerHolds, copyFailed, firstFrameHeld, playDeadline, playRejected, playTicket, replacementDeadline, ticketCurrent, timedVideoHeld, currentCandidate, markBlocked, stopMedia, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, candidateKind, mediaAssetId, playbackSources, resolvePlaybackSources, ShowingMeter, copyReportPayload, hardwareDecode, knownHardwareDecode, playbackQuality, startAttempt, startDeadline, startsPlayback, stepDown, withStartTime, type DeadlineToken, type MediaSources, type PlayCopy, type PlaybackAttempt, type StallClock } from './media-sources';
 
 const API = 'https://api.example.test';
 const ID = '0123456789abcdef01234567';
@@ -778,18 +778,24 @@ describe('which copy started (copy reports)', () => {
 
 describe('measuring a showing (copy reports)', () => {
   const clock = (start = 1000) => { let now = start; return { now: () => now, at: (ms: number) => { now = ms; } }; };
-  it('start time, step-downs, stalls with their time, duration and frames', () => {
+  it('load time, start time, step-downs, stalls with their time, duration and frames', () => {
     const time = clock(), meter = new ShowingMeter(time.now);
     meter.stepDown();
     meter.waiting(); // before the start: not a stall
+    time.at(1300); meter.ready(); time.at(1350); meter.ready();
     time.at(1400); meter.started('h264'); meter.started('original');
     meter.hardware(true);
     time.at(2000); meter.waiting(); time.at(2100); meter.waiting(); time.at(2500); meter.playing();
     time.at(3000); meter.waiting(); time.at(3200); meter.playing(); meter.playing();
     time.at(6400);
-    expect(meter.finish(false, { dropped: 30, frames: 150 })).toEqual({ kind: 'h264', stepDowns: 1, failed: false, startMs: 400, stalls: 2, stallMs: 700, dropped: 30, frames: 150, hw: true, durationMs: 5000 });
+    expect(meter.finish(false, { dropped: 30, frames: 150 })).toEqual({ kind: 'h264', stepDowns: 1, failed: false, loadMs: 300, startMs: 400, stalls: 2, stallMs: 700, dropped: 30, frames: 150, hw: true, durationMs: 5000 });
     expect(meter.finish(true, null)).toBeNull();
     meter.stepDown(); meter.waiting();
+  });
+  it('a start without a ready frame counts as loaded then', () => {
+    const time = clock(0), meter = new ShowingMeter(time.now);
+    time.at(900); meter.started('vp9');
+    expect(meter.finish(false, null)).toMatchObject({ loadMs: 900, startMs: 900 });
   });
   it('an open stall counts until the end; dropped never exceeds frames; junk quality is ignored', () => {
     const time = clock(0), meter = new ShowingMeter(time.now);
@@ -798,15 +804,55 @@ describe('measuring a showing (copy reports)', () => {
     const other = new ShowingMeter(time.now); other.started('webp');
     expect(other.finish(false, { dropped: Number.NaN, frames: Number.NaN })).toMatchObject({ dropped: null, frames: null, startMs: 0 });
   });
+  it('an intentional pause or end closes an open stall (the controller stopped it, nothing was buffering)', () => {
+    const time = clock(0), meter = new ShowingMeter(time.now);
+    time.at(100); meter.started('h264'); time.at(2000); meter.waiting(); time.at(2500); meter.stop(); time.at(9000);
+    expect(meter.finish(false, null)).toMatchObject({ stalls: 1, stallMs: 500 });
+  });
   it('a showing that never started: no kind, no start, no duration; hardware is only kept for a named copy', () => {
     const time = clock(), meter = new ShowingMeter(time.now);
     meter.hardware(false); meter.stepDown(); meter.stepDown(); time.at(9000);
-    expect(meter.finish(true, null)).toEqual({ kind: null, stepDowns: 2, failed: true, startMs: null, stalls: 0, stallMs: 0, dropped: null, frames: null, hw: null, durationMs: null });
+    expect(meter.finish(true, null)).toEqual({ kind: null, stepDowns: 2, failed: true, loadMs: null, startMs: null, stalls: 0, stallMs: 0, dropped: null, frames: null, hw: null, durationMs: null });
   });
-  it('a timed video counts from its first play request; a start before the ask is 0 ms', () => {
-    const time = clock(0), meter = new ShowingMeter(time.now);
+  it('hidden (not asked yet): step-downs and a final failure count, and it ends failed without a start (failed / no_start, never skipped)', () => {
+    const time = clock(0), meter = new ShowingMeter(time.now, { asked: false });
+    expect(meter.asked).toBe(false);
+    time.at(300); meter.stepDown(); time.at(900); meter.stepDown(); time.at(1200);
+    expect(meter.finish(true, null)).toMatchObject({ failed: true, stepDowns: 2, startMs: null, loadMs: null, kind: null });
+    // A picture that loaded while hidden and was removed before the reveal never started showing.
+    const removed = new ShowingMeter(time.now, { asked: false });
+    time.at(1500); removed.ready(); removed.started('webp'); time.at(4000);
+    expect(removed.finish(false, null)).toMatchObject({ failed: false, startMs: null, loadMs: 300, durationMs: null });
+  });
+  it('a copy that was ready or already playing at the reveal (the play request) started in 0 ms; duration counts from the reveal', () => {
+    const time = clock(0), meter = new ShowingMeter(time.now, { asked: false });
+    time.at(400); meter.ready(); time.at(450); meter.started('vp9');
+    time.at(2000); meter.ask(); time.at(5000);
+    expect(meter.finish(false, null)).toMatchObject({ loadMs: 400, startMs: 0, durationMs: 3000, kind: 'vp9' });
+  });
+  it('a timed video counts from its first play request', () => {
+    const time = clock(0), meter = new ShowingMeter(time.now, { asked: false });
     time.at(2000); meter.ask(); time.at(2300); meter.ask(); time.at(2600); meter.started('h264');
     expect(meter.finish(false, null)?.startMs).toBe(600);
+  });
+  it('a playing copy that fails and is replaced: frames summed over both, kind and hardware become the replacement\'s, the first start kept', () => {
+    const time = clock(0), meter = new ShowingMeter(time.now);
+    time.at(500); const first = meter.started('h264'); meter.hardware(false, first);
+    time.at(3000); meter.waiting();
+    // The failing copy's frames are read before its element is reset, then the step-down.
+    meter.quality({ dropped: 10, frames: 100 }); time.at(3400); meter.stepDown();
+    expect(meter.awaitingStart).toBe(true);
+    time.at(3500); meter.waiting(); // the replacement buffering before it plays is not a stall
+    time.at(4000); const second = meter.started('original');
+    expect(second).not.toBe(first);
+    meter.hardware(true, first); // a late answer for the old copy changes nothing
+    expect(meter.awaitingStart).toBe(false);
+    time.at(8000);
+    expect(meter.finish(false, { dropped: 5, frames: 50 })).toEqual({
+      kind: 'original', stepDowns: 1, failed: false, loadMs: 500, startMs: 500, stalls: 1, stallMs: 400, dropped: 15, frames: 150, hw: null, durationMs: 7500
+    });
+    const named = new ShowingMeter(time.now); const copy = named.started('vp9'); named.stepDown(); named.hardware(true, named.started('hevc')); named.hardware(false, copy);
+    expect(named.finish(false, null)).toMatchObject({ kind: 'hevc', hw: true, frames: null, dropped: null });
   });
   it('reads frame counts from a video and nothing from anything else', () => {
     expect(playbackQuality({ getVideoPlaybackQuality: () => ({ droppedVideoFrames: 3, totalVideoFrames: 90 }) })).toEqual({ dropped: 3, frames: 90 });
@@ -814,14 +860,33 @@ describe('measuring a showing (copy reports)', () => {
     expect(playbackQuality({})).toBeNull();
     expect(playbackQuality(null)).toBeNull();
   });
-  it('hardware decode: only video copies are checked; no API means unknown', async () => {
+  it('hardware decode: only video copies are checked; no API means unknown; a settled answer is known at once', async () => {
     expect(await hardwareDecode('webp')).toBeNull();
     expect(await hardwareDecode('original')).toBeNull();
     expect(await hardwareDecode(null)).toBeNull();
+    expect(knownHardwareDecode('webp')).toBeNull();
     expect(await hardwareDecode('h264')).toBeNull(); // node has no navigator.mediaCapabilities
+    expect(knownHardwareDecode('h264')).toBeNull();
+  });
+  it('the page warms the three video checks once; copy choice (hardwareCodecs) reuses them', async () => {
+    vi.resetModules();
+    const asked: string[] = [];
+    vi.stubGlobal('navigator', { mediaCapabilities: { decodingInfo: async ({ video }: { video: { contentType: string } }) => {
+      asked.push(video.contentType);
+      return { supported: true, powerEfficient: video.contentType.includes('vp09') || video.contentType.includes('avc1') };
+    } } });
+    try {
+      const fresh = await import('./media-sources');
+      expect(fresh.knownHardwareDecode('vp9')).toBeUndefined();
+      fresh.prewarmHardwareDecode();
+      await Promise.resolve(); await new Promise(resolve => setTimeout(resolve, 0));
+      expect([fresh.knownHardwareDecode('vp9'), fresh.knownHardwareDecode('hevc'), fresh.knownHardwareDecode('h264')]).toEqual([true, false, true]);
+      expect(await fresh.hardwareCodecs()).toEqual({ vp9: true, hevc: false });
+      expect(asked).toHaveLength(3);
+    } finally { vi.unstubAllGlobals(); vi.resetModules(); }
   });
   it('the payload carries the numbers, a play id and a short event id, never a URL', () => {
-    const summary = { kind: 'vp9' as const, stepDowns: 0, failed: false, startMs: 400, stalls: 0, stallMs: 0, dropped: 1, frames: 300, hw: true, durationMs: 9000 };
+    const summary = { kind: 'vp9' as const, stepDowns: 0, failed: false, loadMs: 650, startMs: 400, stalls: 0, stallMs: 0, dropped: 1, frames: 300, hw: true, durationMs: 9000 };
     expect(copyReportPayload(ID, summary, 'p-1', 'ev-1')).toEqual({ assetId: ID, playId: 'p-1', eventId: 'ev-1', ...summary });
     expect(copyReportPayload(ID, summary, 'p-1', PLAIN)).not.toHaveProperty('eventId');
   });

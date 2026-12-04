@@ -196,7 +196,7 @@
                     }, 5000);
                 },
                 onFailed: () => {
-                    console.log('Error playing trigger image', { url });
+                    console.log('Error playing trigger image', logFile(url, mediaType));
                     playback.cancel();
                     imagePlayer.remove();
                     if (onDone) onDone();
@@ -204,6 +204,12 @@
             });
 
             return imagePlayer;
+        }
+
+        // What a failure log may show: the asset id and the type, never the link (it can carry a signed `k`).
+        function logFile(url, mediaType) {
+            const assetId = window.DimaMediaSources ? window.DimaMediaSources.assetIdOf(url) : null;
+            return { assetId: assetId || 'not a media link', mediaType: typeof mediaType === 'string' ? mediaType : null };
         }
 
         function createVideoPlayer(url, mediaType, volume, onDone, onEnd) {
@@ -228,7 +234,7 @@
             playback = playMedia(videoPlayer, url, mediaType, {
                 onEnd,
                 onFailed: () => {
-                    console.log('Error playing trigger video', { url, mediaType });
+                    console.log('Error playing trigger video', logFile(url, mediaType));
                     if (playback) playback.cancel();
                     videoPlayer.remove();
                     if (onDone) onDone();
@@ -252,7 +258,7 @@
             });
 
             audioPlayer.addEventListener('error', () => {
-                console.log('Error playing trigger audio', { url, mediaType });
+                console.log('Error playing trigger audio', logFile(url, mediaType));
                 audioPlayer.remove();
                 if (onDone) onDone();
             });

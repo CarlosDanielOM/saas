@@ -1,6 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, inject } from '@angular/core';
-import { copyReportPayload, type ShowingSummary } from './media-sources';
+import { copyReportPayload, prewarmHardwareDecode, type ShowingSummary } from './media-sources';
 
 /** The socket event the API reads (dimabot/src/media_optimize/copy_reports.ts). */
 export const MEDIA_PLAYED_EVENT = 'media-played';
@@ -23,6 +23,8 @@ export class MediaCopyReports {
   constructor() {
     const view = inject(DOCUMENT).defaultView;
     view?.addEventListener('pagehide', this.flush);
+    // The OBS page asks the hardware decode checks at load: reports then carry `hw` at once, and copy choice doesn't wait.
+    prewarmHardwareDecode();
     inject(DestroyRef).onDestroy(() => view?.removeEventListener('pagehide', this.flush));
   }
 

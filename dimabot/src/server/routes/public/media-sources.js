@@ -100,18 +100,10 @@
       capabilityPromise = Promise.resolve(NO_HARDWARE);
       return capabilityPromise;
     }
-    var check = function (contentType) {
-      try {
-        return Promise.resolve(media.decodingInfo({
-          type: 'file',
-          video: { contentType: contentType, width: 1920, height: 1080, bitrate: 4e6, framerate: 30 }
-        })).then(function (info) { return !!(info && info.supported && info.powerEfficient); }, function () { return false; });
-      } catch (e) {
-        return Promise.resolve(false);
-      }
-    };
-    var checks = Promise.all([check(CODECS.vp9), check(CODECS.hevc)]).then(function (found) {
-      return { vp9: found[0], hevc: found[1] };
+    // The same per-format checks as the reports' hardwareDecode (one browser question per format and page); an
+    // unknown answer (rejected, slow) counts as no hardware decode here.
+    var checks = Promise.all([hardwareDecode('vp9'), hardwareDecode('hevc')]).then(function (found) {
+      return { vp9: found[0] === true, hevc: found[1] === true };
     });
     var budget = new Promise(function (resolve) { setTimeout(function () { resolve(NO_HARDWARE); }, CAPABILITY_BUDGET_MS); });
     capabilityPromise = Promise.race([checks, budget]);
@@ -222,7 +214,9 @@
    */
   function createMeter(now) {
     var clock = typeof now === 'function' ? now : monotonicNow;
-    var askedAt = clock();
+    var createdAt = clock();
+    var askedAt = createdAt;
+    var readyAt = null;
     var startedAt = null;
     var kind = null;
     var stepDowns = 0;
@@ -234,8 +228,14 @@
     var whole = function (value) { return Math.max(0, Math.round(value)); };
     return {
       ask: function () { if (startedAt === null) askedAt = clock(); },
+      ready: function () { if (readyAt === null && !done) readyAt = clock(); },
       stepDown: function () { if (!done) stepDowns += 1; },
-      started: function (startedKind) { if (startedAt !== null || done) return; startedAt = clock(); kind = startedKind || null; },
+      started: function (startedKind) {
+        if (startedAt !== null || done) return;
+        startedAt = clock();
+        if (readyAt === null) readyAt = startedAt;
+        kind = startedKind || null;
+      },
       waiting: function () { if (startedAt === null || stalledAt !== null || done) return; stalls += 1; stalledAt = clock(); },
       playing: function () { if (stalledAt === null || done) return; stallMs += clock() - stalledAt; stalledAt = null; },
       hardware: function (value) { if (!done) hw = value === true || value === false ? value : null; },
@@ -248,6 +248,7 @@
         var dropped = quality && frames !== null && Number.isFinite(quality.dropped) ? Math.min(frames, whole(quality.dropped)) : null;
         return {
           kind: kind, stepDowns: stepDowns, failed: failed === true,
+          loadMs: readyAt === null ? null : whole(readyAt - createdAt),
           startMs: startedAt === null ? null : whole(startedAt - askedAt),
           stalls: stalls, stallMs: whole(stallMs), dropped: dropped, frames: frames,
           hw: kind === null ? null : hw,
@@ -268,6 +269,8 @@
 
   var DECODE_TYPES = { vp9: CODECS.vp9, hevc: CODECS.hevc, h264: 'video/mp4; codecs="avc1.640028"' };
   var decodeChecks = {};
+  /** Settled answers of decodeChecks, so a started copy gets its `hw` at once once the check has answered. */
+  var decodeAnswers = {};
 
   /**
    * What the browser says about hardware decode of a copy's format: true (supported and power efficient), false
@@ -287,8 +290,18 @@
       })).then(function (info) { return info ? !!(info.supported && info.powerEfficient) : null; }, function () { return null; });
     } catch (e) { check = Promise.resolve(null); }
     var budget = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, CAPABILITY_BUDGET_MS); });
-    decodeChecks[kind] = Promise.race([check, budget]);
+    decodeChecks[kind] = Promise.race([check, budget]).then(function (value) { decodeAnswers[kind] = value; return value; });
     return decodeChecks[kind];
+  }
+
+  /** The settled hardwareDecode answer for `kind`: true/false/null, or undefined while unknown (not asked or pending). */
+  function knownHardwareDecode(kind) {
+    return Object.prototype.hasOwnProperty.call(decodeAnswers, kind) ? decodeAnswers[kind] : undefined;
+  }
+
+  /** Asks the three video checks once at page load, so most reports carry `hw` without waiting. */
+  function prewarmHardwareDecode() {
+    for (var kind in DECODE_TYPES) if (Object.prototype.hasOwnProperty.call(DECODE_TYPES, kind)) hardwareDecode(kind);
   }
 
   /** Finishers of the showings still running, flushed on page unload (best effort). */
@@ -311,8 +324,9 @@
    * never restarted from zero: a later error is the final failure. Returns `{ cancel() }` for teardown (call it when
    * playback ends or the element is removed): it clears the timer and stops the element too.
    * `onEnd(summary)` runs once when the showing ends (cancel, final failure, or page unload via flushReports), before
-   * `onFailed` and before the element is stopped: `{ assetId, kind, stepDowns, failed, startMs, stalls, stallMs, dropped,
-   * frames, hw, durationMs }` (createMeter); copyReport turns it into the socket payload.
+   * `onFailed` and before the element is stopped: `{ assetId, kind, stepDowns, failed, loadMs, startMs, stalls, stallMs,
+   * dropped, frames, hw, durationMs }` (createMeter; loadMs runs from this call to the first frame (`loadeddata`) or the
+   * picture's `load`, startMs from the play request to `playing`/`load`); copyReport turns it into the socket payload.
    */
   function play(element, url, options) {
     var opts = options || {};
@@ -338,6 +352,7 @@
       element.removeEventListener(startedEvent, onStarted);
       element.removeEventListener('waiting', onWaiting);
       element.removeEventListener('playing', onPlaying);
+      element.removeEventListener('loadeddata', onReady);
     }
     /** The showing's summary, once, read before the element is stopped. */
     function report(failed) {
@@ -395,9 +410,12 @@
       clearDeadline();
       var source = candidates[index];
       meter.started(source.kind);
-      if (source.kind) hardwareDecode(source.kind).then(function (value) { meter.hardware(value); });
+      var known = source.kind ? knownHardwareDecode(source.kind) : null;
+      if (known !== undefined) meter.hardware(known);
+      else hardwareDecode(source.kind).then(function (value) { meter.hardware(value); });
       if (typeof opts.onStarted === 'function') opts.onStarted(source.url, { assetId: assetId, kind: source.kind });
     }
+    function onReady() { if (!settled && candidates) meter.ready(); }
     function onWaiting() { if (started) meter.waiting(); }
     function onPlaying() { meter.playing(); }
 
@@ -406,6 +424,7 @@
     if (!isImage) {
       element.addEventListener('waiting', onWaiting);
       element.addEventListener('playing', onPlaying);
+      element.addEventListener('loadeddata', onReady);
     }
     activeReports.push(finishOnUnload);
     resolveSources(url, opts.mediaType).then(function (list) {
@@ -425,7 +444,7 @@
   }
 
   var REPORT_ID = /^[A-Za-z0-9_:.-]{1,80}$/;
-  var REPORT_NUMBERS = ['stepDowns', 'startMs', 'stalls', 'stallMs', 'dropped', 'frames', 'durationMs'];
+  var REPORT_NUMBERS = ['stepDowns', 'loadMs', 'startMs', 'stalls', 'stallMs', 'dropped', 'frames', 'durationMs'];
 
   /**
    * The `media-played` socket payload for one ended showing (MEDIA_OPTIMIZE.md → Copy reports), or null when there is
@@ -473,6 +492,7 @@
     createMeter: createMeter,
     playbackQuality: playbackQuality,
     hardwareDecode: hardwareDecode,
+    knownHardwareDecode: knownHardwareDecode,
     flushReports: flushReports,
     resolveCandidates: resolveCandidates,
     resolveSources: resolveSources,
@@ -483,4 +503,6 @@
   if (root.document) capabilities();
   // A page closing mid-showing still sends what it measured (best effort; the socket may already be gone).
   if (typeof root.addEventListener === 'function') root.addEventListener('pagehide', flushReports);
+  // Only pages that can play (a browser with mediaCapabilities) ask; reports then carry `hw` without waiting.
+  if (root.navigator && root.navigator.mediaCapabilities) prewarmHardwareDecode();
 })(typeof window !== 'undefined' ? window : globalThis);

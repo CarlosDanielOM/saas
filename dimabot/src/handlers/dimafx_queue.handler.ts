@@ -17,6 +17,7 @@ import { getAudioFileDurationMs } from "../utils/tts/tts_playback_timeout.util.j
 import { promiseWithTimeout } from "../utils/tts/tts_deadline.util.js";
 import { recordActivity } from "../utils/activity_log.js";
 import { START_BUDGET_MS, goesThroughSources } from "../media_optimize/player_budget.js";
+import { grantCopyReports } from "../media_optimize/copy_reports.js";
 
 const LEASE_MS = 15_000;
 const MAX_QUEUE_ITEMS = 25;
@@ -308,7 +309,12 @@ export class DimafxQueueHandler {
     this.publishWidget(channelID, queueItem);
     try {
       const done = this.waitForCompletion(channelID, queueItem.triggerID, waitMs);
-      const deliver = () => { for (const socket of this.readySockets(channelID)) socket.emit('dimafx-play', body); };
+      const deliver = () => {
+        const sockets = this.readySockets(channelID);
+        for (const socket of sockets) socket.emit('dimafx-play', body);
+        // Each page that got the item may report once how its file played (media_optimize/copy_reports.ts).
+        if (sockets.length) grantCopyReports('dimafx', channelID, body.url, body.triggerID, sockets.length);
+      };
       deliver();
       // Stable IDs let the OBS player reject duplicate deliveries, including
       // a lost acknowledgement or API restart during playback.
