@@ -101,6 +101,13 @@ describe('one playback = one attempt', () => {
     expect(currentCandidate(next)).toBe(ORIGINAL + '#t=4.5');
     expect(stepDown(next, ORIGINAL + '#t=4.5')!.failed).toBe(true);
   });
+  it('keeps the position when a replacement fails before its own seek', () => {
+    const attempt = resolvedAttempt(startAttempt(PLAIN, 'video', API), [copy('vp9'), copy('h264'), ORIGINAL]);
+    const h264 = stepDown(attempt, copy('vp9'), 12)!;
+    expect(currentCandidate(h264)).toBe(copy('h264') + '#t=12');
+    expect(currentCandidate(stepDown(h264, copy('h264') + '#t=12', 0)!)).toBe(ORIGINAL + '#t=12');
+    expect(currentCandidate(stepDown(h264, copy('h264') + '#t=12', 15.5)!)).toBe(ORIGINAL + '#t=15.5');
+  });
 });
 
 describe('looking up the copies', () => {
@@ -535,6 +542,23 @@ describe('a layer video after a frame-0 start: the play deadline', () => {
     play.stopped(copy('hevc')); play.reset(); // paused before the next showing
     play.request(hevc, { play: true, waiting: false });
     expect(play.watching).toBe(true);
+  });
+  it('a copy carried into a new showing that the old controller then pauses must play again', () => {
+    const { clock } = fakeClock();
+    const play = new PlayWatch(() => {}, clock);
+    const hevc: PlayCopy = { key: FILE, index: 0, count: 3, url: copy('hevc') };
+    play.request(hevc, { play: true, waiting: false });
+    play.playing(copy('hevc'));
+    play.reset(); // the controller is rebuilt while the copy plays (its pause event comes later)
+    play.request(hevc, { play: true, waiting: false });
+    expect(play.watching).toBe(false);
+    play.stopped(copy('hevc')); // the old controller's pause
+    play.request(hevc, { play: true, waiting: false });
+    expect(play.watching).toBe(true); // a frozen copy is stepped down again
+    play.playing(copy('hevc'));
+    play.stopped(copy('hevc')); // a pause seen after a real `playing` in this showing keeps it played
+    play.request(hevc, { play: true, waiting: false });
+    expect(play.watching).toBe(false);
   });
   it('never steps down a held copy before a 5 s start time', () => {
     const l = layer();

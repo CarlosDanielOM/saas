@@ -40,6 +40,12 @@ export function withStartTime(url: string, seconds: number): string {
   return Number.isFinite(seconds) && seconds > 0 ? `${base}#t=${Math.round(seconds * 1000) / 1000}` : url;
 }
 
+/** The start time (seconds) a `#t=` fragment gives a link, if any. */
+function startTimeOf(url: string): number | undefined {
+  const seconds = Number(/#t=(\d+(?:\.\d+)?)(?:$|[,&])/.exec(url)?.[1]);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
+}
+
 /** The fragment of a link (such as `#t=0.1`), kept on every copy that has none of its own. */
 function mediaFragment(url: string): string {
   return parse(url)?.hash ?? '';
@@ -171,7 +177,9 @@ export function stepDown(attempt: PlaybackAttempt, failedUrl: string, resumeAt?:
   const next = attempt.index + 1;
   const index = attempt.budget ? firstPlayable(attempt.candidates.length, next, elapsedMs) : next;
   const candidates = [...attempt.candidates];
-  if (resumeAt !== undefined) candidates[index] = withStartTime(candidates[index], resumeAt);
+  // A replacement that fails before its own seek (currentTime still 0) passes on the position it was given.
+  const resume = resumeAt !== undefined && !(resumeAt > 0) ? startTimeOf(failedUrl) ?? resumeAt : resumeAt;
+  if (resume !== undefined) candidates[index] = withStartTime(candidates[index], resume);
   return { ...attempt, candidates, index, blocked: false };
 }
 
@@ -486,6 +494,8 @@ export class PlayWatch {
   /** The copy whose real `playing` this showing saw, and the copy playing right now by its events. */
   private played: string | null = null;
   private running: string | null = null;
+  /** `played` came from the previous showing (still playing at reset), not from a `playing` seen in this one. */
+  private carried = false;
   private held = false;
   private waiting = false;
   constructor(expired: (token: DeadlineToken) => void, clock: StallClock = SYSTEM_CLOCK) {
@@ -507,12 +517,16 @@ export class PlayWatch {
   /** A `playing` event of `url`; `paused` = paused at once by a hold (not a start). True when it counted. */
   playing(url: string, paused = false): boolean {
     if (paused) return false;
-    this.played = this.running = url;
+    this.played = this.running = url; this.carried = false;
     if (this.watch.current?.url === url) this.watch.settle();
     return true;
   }
   /** The copy `url` stopped playing (paused, buffering, emptied, ended). */
-  stopped(url: string): void { if (this.running === url) this.running = null; }
+  stopped(url: string): void {
+    if (this.running === url) this.running = null;
+    // Carried over but stopped (e.g. the previous controller paused it after the reset): it must play again here.
+    if (this.carried && this.played === url) { this.played = null; this.carried = false; }
+  }
   /** Whether the copy `url` is in its play phase: asked to play, its `playing` not seen yet. */
   armedFor(url: string): boolean { return this.watch.current?.url === url && !this.watch.started && this.played !== url; }
   /** Play budget used (ms) for skipping copies on a step-down from the play phase (none with fixed deadlines). */
@@ -528,7 +542,7 @@ export class PlayWatch {
   /** A new showing (or teardown): no budget, no deadline; a copy still playing counts as played in it. */
   reset(): void {
     this.watch.reset();
-    this.played = this.running; this.held = false; this.waiting = false;
+    this.played = this.running; this.carried = this.running !== null; this.held = false; this.waiting = false;
   }
   /** The copy watched now, and whether its timer runs (tests). */
   get current(): DeadlineToken | null { return this.watch.current; }
