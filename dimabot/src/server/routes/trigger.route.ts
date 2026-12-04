@@ -315,6 +315,63 @@ async function triggerMediaGone(channelID: string, libraryItemID: unknown, asset
     return await MediaAssetSchema.exists({ _id: assetID, deletedAt: null }) ? null : 'Media asset not found';
 }
 
+/** Reward fields the stored row keeps (RedemptionRewardSchema): an applied edit of these can be put back. */
+const REVERTIBLE_REWARD_FIELDS = ['title', 'prompt', 'cost', 'cooldown', 'isEnabled', 'message', 'costChange', 'returnToOriginalCost', 'duration', 'backgroundColor'] as const;
+
+/** The Twitch body and the row update that put an applied reward edit back. */
+interface RewardEditRevert { twitch: Record<string, unknown>; db: Record<string, unknown>; }
+
+/**
+ * Snapshot, taken from the stored row before the edit is applied, of the old values of the fields `patch` changes.
+ * Fields the row doesn't keep (userInput, skipQueue) have no stored value and are not reverted.
+ */
+function rewardEditRevert(patch: Record<string, unknown>, stored: Record<string, unknown>): RewardEditRevert {
+    const twitch: Record<string, unknown> = {};
+    const db: Record<string, unknown> = {};
+    for (const field of REVERTIBLE_REWARD_FIELDS) {
+        const changed = field in patch || (field === 'backgroundColor' && 'background_color' in patch);
+        const old = stored[field];
+        if (!changed || old === undefined || old === null) continue;
+        twitch[field] = old;
+        db[field] = old;
+        if (field === 'backgroundColor') twitch.background_color = old;
+    }
+    return { twitch, db };
+}
+
+/**
+ * Best effort: puts an applied reward edit back on Twitch and on the stored row, each on its own (the row's message is
+ * what the bot runs, so it goes back even when Twitch refuses). Failures are logged, never thrown.
+ */
+async function revertRewardEdit(channelID: string, rewardID: string, revert: RewardEditRevert): Promise<void> {
+    const logFailure = async (where: string, err: unknown) => {
+        try {
+            await error({
+                error: 'Reward edit not reverted',
+                message: `The trigger update failed but its reward edit stays on ${where}`,
+                rewardID,
+                revert: revert.db,
+                reason: err instanceof Error ? err.message : String(err)
+            }, { channelId: channelID, destination: 'both' });
+        } catch { /* logging must not fail the request */ }
+    };
+    if (Object.keys(revert.twitch).length > 0) {
+        try {
+            const result = await patchTwitchReward(channelID, revert.twitch, rewardID);
+            if (!result || result.error) throw new Error(String(result?.message || result?.error || 'no reward returned'));
+        } catch (err) {
+            await logFailure('Twitch', err);
+        }
+    }
+    if (Object.keys(revert.db).length > 0) {
+        try {
+            await RedemptionRewardSchema.findOneAndUpdate({ channelID, rewardID }, revert.db);
+        } catch (err) {
+            await logFailure('the stored reward', err);
+        }
+    }
+}
+
 async function ensureTriggerPermission(
     req: TriggerRequest,
     res: Response,
@@ -1659,8 +1716,22 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
             nextMediaType = nextAsset.mimeType;
             mediaChanged = true;
         }
-        // A reward created by this request (undone if the new media is gone at save time).
+        // A reward created by this request (removed again if the trigger isn't saved), or the old values of an existing
+        // reward's applied edit (put back if the new media is gone at save time).
         let createdReward: { rewardID: string; eventsubID?: string } | null = null;
+        let appliedRewardEdit: RewardEditRevert | null = null;
+
+        // Cheap early check (no lock) before any Twitch call: media deleted since the lookup above → nothing touched.
+        if (mediaChanged) {
+            const gone = await triggerMediaGone(channelIdStr, nextLibraryItemID, nextAssetID);
+            if (gone) {
+                return res.status(400).json({
+                    error: true,
+                    message: gone,
+                    status: 400
+                });
+            }
+        }
 
         const rewardDoc = trigger.rewardID ? await RedemptionRewardSchema.findOne({ channelID: channelIdStr, rewardID: trigger.rewardID }) : null;
         const rewardInput = reward && typeof reward === 'object' ? reward as TriggerRewardInput : null;
@@ -1736,6 +1807,8 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
             }
 
             if (Object.keys(rewardPatchBody).length > 0) {
+                const storedReward = typeof (rewardDoc as any).toObject === 'function' ? (rewardDoc as any).toObject() : rewardDoc;
+                const revert = rewardEditRevert(rewardPatchBody, storedReward as Record<string, unknown>);
                 const result = await patchTwitchReward(channelIdStr, rewardPatchBody, trigger.rewardID);
                 if (result.error) {
                     await error({
@@ -1763,6 +1836,8 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
                 if (rewardPatchBody.isEnabled !== undefined) rewardDbUpdate.isEnabled = rewardPatchBody.isEnabled;
                 if (rewardPatchBody.backgroundColor !== undefined) rewardDbUpdate.backgroundColor = rewardPatchBody.backgroundColor;
 
+                // Applied on Twitch from here on: the revert covers it even if the row update below throws.
+                appliedRewardEdit = revert;
                 if (Object.keys(rewardDbUpdate).length > 0) {
                     await RedemptionRewardSchema.findOneAndUpdate(
                         { channelID: channelIdStr, rewardID: trigger.rewardID },
@@ -1772,6 +1847,10 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
                 }
             }
         }
+
+        // Set once the trigger update ran: a later throw (e.g. while building the response) must not remove a reward the
+        // saved trigger now uses.
+        const progress = { triggerWritten: false };
 
         try {
             const updateDoc: Partial<ITrigger> = {};
@@ -1801,7 +1880,11 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
             updateDoc.prompt = linkedReward?.prompt || '';
 
             // A media change is re-checked under the media lock right before it is written (the Twitch steps above are slow).
-            const update = () => TriggerSchema.findByIdAndUpdate(triggerIdStr, updateDoc, { new: true });
+            const update = async () => {
+                const result = await TriggerSchema.findByIdAndUpdate(triggerIdStr, updateDoc, { new: true });
+                progress.triggerWritten = true;
+                return result;
+            };
             const written = mediaChanged
                 ? await withTriggerMediaLock(channelIdStr, async () => {
                     const gone = await triggerMediaGone(channelIdStr, nextLibraryItemID, nextAssetID);
@@ -1811,9 +1894,13 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
             const { mediaGone, updateResult } = written;
 
             if (mediaGone) {
-                // Nothing of the trigger changed; a reward created for it by this request is removed again.
+                // Nothing of the trigger changed: a reward created for it by this request is removed again, an edit of its
+                // existing reward is put back (best effort).
                 if (createdReward) {
                     await cleanupRewardArtifacts(channelIdStr, createdReward.rewardID, createdReward.eventsubID, `trigger-route-update-cleanup-${Date.now()}`);
+                }
+                if (appliedRewardEdit && trigger.rewardID) {
+                    await revertRewardEdit(channelIdStr, trigger.rewardID, appliedRewardEdit);
                 }
                 return res.status(400).json({
                     error: true,
@@ -1829,6 +1916,10 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
                 status: 200
             });
         } catch (updateError) {
+            // The trigger was not updated: a reward created for it by this request is removed again.
+            if (createdReward && !progress.triggerWritten) {
+                await cleanupRewardArtifacts(channelIdStr, createdReward.rewardID, createdReward.eventsubID, `trigger-route-update-cleanup-${Date.now()}`);
+            }
             await error({
                 error: 'Internal Server Error',
                 message: 'Error updating trigger',
