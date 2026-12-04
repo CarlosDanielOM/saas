@@ -226,11 +226,12 @@ export function startDeadline(index: number, count: number, elapsedMs: number): 
 
 /**
  * The deadline (ms) for `playing` of candidate `index` of `count` once a timed video's controller asks it to play
- * (PlayWatch), `elapsedMs` into that showing's play budget: a copy gets what startDeadline gives it (STALL_MS at
- * most, clamped to the copies' 5.5 s), the original ORIGINAL_RESERVE_MS.
+ * (PlayWatch), `elapsedMs` into that showing's play budget: the same as startDeadline (a copy STALL_MS at most,
+ * clamped to the copies' 5.5 s; the original max(ORIGINAL_RESERVE_MS, START_BUDGET_MS − elapsed)), so a slow but
+ * working lone original still gets the whole budget before it is failed.
  */
 export function playDeadline(index: number, count: number, elapsedMs: number): number {
-  return index >= count - 1 ? ORIGINAL_RESERVE_MS : startDeadline(index, count, elapsedMs);
+  return startDeadline(index, count, elapsedMs);
 }
 
 /** The first candidate from `from` on whose deadline is at least MIN_CANDIDATE_MS (the original always qualifies). */

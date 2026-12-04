@@ -464,11 +464,12 @@ describe('a timed video after a frame-0 start: the play deadline', () => {
     return { advance, ask, tick, start, play, shown: () => currentCandidate(attempt), failures: () => failures };
   }
 
-  it('gives a copy its start share and the original ORIGINAL_RESERVE_MS', () => {
+  it('gives each copy and the original the same share as its start deadline', () => {
     expect(playDeadline(0, 3, 0)).toBe(2750); // min(3500, 5500 / 2)
     expect(playDeadline(0, 2, 0)).toBe(STALL_MS);
     expect(playDeadline(1, 3, 5000)).toBe(500);
-    expect(playDeadline(2, 3, 0)).toBe(ORIGINAL_RESERVE_MS);
+    expect(playDeadline(2, 3, 0)).toBe(START_BUDGET_MS); // a lone or early original gets the whole budget
+    expect(playDeadline(2, 3, 6000)).toBe(ORIGINAL_RESERVE_MS);
     expect(playDeadline(0, 1, 9000)).toBe(ORIGINAL_RESERVE_MS);
   });
   it('steps down a copy that showed frame 0 while held but never plays once asked, on the same play budget', () => {
