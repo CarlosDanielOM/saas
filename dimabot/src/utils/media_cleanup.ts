@@ -1,3 +1,4 @@
+import type { PipelineStage } from 'mongoose';
 import { MediaAssetSchema } from '../schemas/media_asset.schema.js';
 import { UserMediaLibraryItemSchema } from '../schemas/user_media_library_item.schema.js';
 import { TriggerSchema } from '../schemas/trigger.schema.js';
@@ -8,9 +9,11 @@ import {
     DOMDIMABOT_SITE_OWNER_USER_ID
 } from '../server/services/media_library.service.js';
 
-export interface DeletedMediaAsset {
+export interface TombstonedMediaAsset {
     assetID: string;
-    /** Storage keys that could not be deleted (already logged). */
+    /** Every storage key the delete covered (the row's own keys plus its thumbnail's). */
+    keys: string[];
+    /** Storage keys the immediate delete could not remove (already logged; the sweeper retries them). */
     failedKeys: string[];
 }
 
@@ -27,32 +30,107 @@ export function mediaAssetStorageKeys(asset: { s3Key?: unknown; variants?: unkno
     for (const key of Array.isArray(pendingKeys) ? pendingKeys : []) {
         if (typeof key === 'string') keys.push(key);
     }
-    return keys.filter((key) => key.length > 0);
+    return [...new Set(keys.filter((key) => key.length > 0))];
+}
+
+/** Aggregation test: `value` is a non-empty string. */
+function nonEmptyString(value: string): Record<string, unknown> {
+    return { $and: [{ $eq: [{ $type: value }, 'string'] }, { $ne: [value, ''] }] };
+}
+
+/** The same key set as `mediaAssetStorageKeys`, evaluated by Mongo on the row as the update applies. */
+const OWNED_KEYS_EXPRESSION = {
+    $setUnion: [
+        { $cond: [nonEmptyString('$s3Key'), ['$s3Key'], []] },
+        {
+            $map: {
+                input: {
+                    $filter: {
+                        input: { $cond: [{ $isArray: ['$variants'] }, '$variants', []] },
+                        as: 'variant',
+                        cond: nonEmptyString('$$variant.s3Key')
+                    }
+                },
+                as: 'variant',
+                in: '$$variant.s3Key'
+            }
+        },
+        {
+            $filter: {
+                input: { $cond: [{ $isArray: ['$optimize.pendingKeys'] }, '$optimize.pendingKeys', []] },
+                as: 'key',
+                cond: nonEmptyString('$$key')
+            }
+        }
+    ]
+};
+
+/**
+ * The tombstone update (MEDIA_OPTIMIZE.md → Delete). An update pipeline, so `deletion.keys` is computed from the row
+ * exactly as it is when the delete applies: a copy the worker tracked or published a moment before is included, and
+ * once `deletedAt` is set the worker can neither track nor publish another (its ownership filter needs
+ * `deletedAt: null`). The claim and lease are cleared so no worker keeps the row.
+ */
+export function mediaAssetTombstoneUpdate(now: Date): PipelineStage.Set[] {
+    return [{
+        $set: {
+            deletedAt: now,
+            deletion: { requestedAt: now, keys: OWNED_KEYS_EXPRESSION },
+            optimize: {
+                $cond: [
+                    { $eq: [{ $type: '$optimize' }, 'object'] },
+                    { $mergeObjects: ['$optimize', { claim: null, leaseUntil: null }] },
+                    '$optimize'
+                ]
+            }
+        }
+    }];
+}
+
+function tombstoneKeys(row: { deletion?: unknown; s3Key?: unknown; variants?: unknown; optimize?: unknown }): string[] {
+    const stored = row.deletion && typeof row.deletion === 'object' ? (row.deletion as { keys?: unknown }).keys : undefined;
+    return Array.isArray(stored)
+        ? [...new Set(stored.filter((key): key is string => typeof key === 'string' && key.length > 0))]
+        : mediaAssetStorageKeys(row);
 }
 
 /**
- * Deletes one MediaAsset row atomically (`findOneAndDelete`), then, from the row as it was deleted, the original,
- * every optimized copy, every pending key of a media-optimize claim, and the thumbnail object + row
- * (MEDIA_OPTIMIZE.md → Delete). Storage failures are logged with their keys and never thrown.
- * Null when nothing matched the filter (already deleted, or changed meanwhile, e.g. promoted to public).
+ * Deletes one live MediaAsset row by the delete protocol (MEDIA_OPTIMIZE.md → Delete): one atomic
+ * `findOneAndUpdate({ ...filter, deletedAt: null })` sets `deletedAt` and `deletion: { requestedAt, keys }` (original,
+ * every copy, every pending key) and clears the optimize claim; its thumbnail row is tombstoned the same way and its key
+ * added to the parent's `deletion.keys`; then every key is deleted from storage at once. The media-optimize sweeper
+ * deletes the keys again 10 minutes later and removes the rows. Storage failures are logged with their keys, never thrown.
+ * Null when nothing matched (already deleted, or changed meanwhile, e.g. promoted to public).
  */
-export async function deleteMediaAssetWithCopies(filter: Record<string, unknown>): Promise<DeletedMediaAsset | null> {
-    const deleted = await MediaAssetSchema.findOneAndDelete(filter).lean();
-    if (!deleted) {
+export async function tombstoneMediaAsset(filter: Record<string, unknown>): Promise<TombstonedMediaAsset | null> {
+    const now = new Date();
+    const asset = await MediaAssetSchema.findOneAndUpdate({ ...filter, deletedAt: null }, mediaAssetTombstoneUpdate(now), { new: true }).lean();
+    if (!asset) {
         return null;
     }
 
-    const assetID = String(deleted._id);
-    const keys = mediaAssetStorageKeys(deleted);
-    if (deleted.thumbnailAssetID) {
+    const assetID = String(asset._id);
+    const keys = tombstoneKeys(asset);
+    if (asset.thumbnailAssetID) {
+        let thumbnailKeys: string[] = [];
         try {
-            const thumbnail = await MediaAssetSchema.findOneAndDelete({ _id: deleted.thumbnailAssetID, scope: 'system' }).lean();
-            if (thumbnail) {
-                keys.push(...mediaAssetStorageKeys(thumbnail));
-            }
+            const thumbnail = await MediaAssetSchema.findOneAndUpdate(
+                { _id: asset.thumbnailAssetID, scope: 'system', deletedAt: null }, mediaAssetTombstoneUpdate(now), { new: true }).lean();
+            thumbnailKeys = thumbnail ? tombstoneKeys(thumbnail).filter((key) => !keys.includes(key)) : [];
         } catch (err) {
-            console.error('media: thumbnail row delete failed', assetID, String(deleted.thumbnailAssetID),
+            console.error('media: thumbnail tombstone failed', assetID, String(asset.thumbnailAssetID),
                 err instanceof Error ? err.message : String(err));
+        }
+        if (thumbnailKeys.length > 0) {
+            keys.push(...thumbnailKeys);
+            try {
+                await MediaAssetSchema.updateOne({ _id: asset._id, deletedAt: { $ne: null } },
+                    { $addToSet: { 'deletion.keys': { $each: thumbnailKeys } } });
+            } catch (err) {
+                // The thumbnail row still carries its own deletion.keys for the sweeper.
+                console.error('media: thumbnail key not added to the tombstone', assetID,
+                    err instanceof Error ? err.message : String(err));
+            }
         }
     }
 
@@ -60,7 +138,7 @@ export async function deleteMediaAssetWithCopies(filter: Record<string, unknown>
     if (failedKeys.length > 0) {
         console.error('media: storage delete failed', assetID, failedKeys);
     }
-    return { assetID, failedKeys };
+    return { assetID, keys, failedKeys };
 }
 
 export interface CleanupChannelMediaOptions {
@@ -130,13 +208,13 @@ export async function cleanupChannelMediaOwnership(options: CleanupChannelMediaO
 
         if (asset.scope === 'private') {
             if (remainingLibraryCount === 0 && triggerReferenceCount === 0) {
-                if (await deleteMediaAssetWithCopies({ _id: asset._id, scope: 'private' })) {
+                if (await tombstoneMediaAsset({ _id: asset._id, scope: 'private' })) {
                     privateAssetsDeleted += 1;
                 }
                 continue;
             }
 
-            await MediaAssetSchema.updateOne({ _id: asset._id }, {
+            await MediaAssetSchema.updateOne({ _id: asset._id, deletedAt: null }, {
                 $set: {
                     libraryCount: remainingLibraryCount,
                     triggerReferenceCount
@@ -147,7 +225,7 @@ export async function cleanupChannelMediaOwnership(options: CleanupChannelMediaO
         }
 
         const shouldTransferOwnership = asset.ownerUserID === userID || asset.ownerChannelID === channelID;
-        await MediaAssetSchema.updateOne({ _id: asset._id }, {
+        await MediaAssetSchema.updateOne({ _id: asset._id, deletedAt: null }, {
             $set: {
                 ownerUserID: shouldTransferOwnership ? DOMDIMABOT_SITE_OWNER_USER_ID : asset.ownerUserID,
                 ownerChannelID: shouldTransferOwnership ? DOMDIMABOT_SITE_OWNER_CHANNEL_ID : asset.ownerChannelID,

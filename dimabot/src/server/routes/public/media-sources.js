@@ -11,6 +11,11 @@
   var KINDS = ['vp9', 'hevc', 'h264', 'webp', 'original'];
   var CAPABILITY_BUDGET_MS = 300;
   var SOURCES_TIMEOUT_MS = 1500;
+  // A playback must start within START_BUDGET_MS of play(); a candidate with no loading progress for STALL_MS before it
+  // starts gives way to the next one (the last candidate waits for the budget).
+  var START_BUDGET_MS = 8000;
+  var STALL_MS = 3500;
+  var PROGRESS_EVENTS = ['loadstart', 'progress', 'loadedmetadata', 'loadeddata', 'canplay'];
   var CODECS = {
     vp9: 'video/webm; codecs="vp09.00.40.08"',
     hevc: 'video/mp4; codecs="hvc1.1.6.L120.90"'
@@ -109,7 +114,7 @@
         resolve(null);
       }, SOURCES_TIMEOUT_MS);
     });
-    var init = { cache: 'no-store', credentials: 'omit' };
+    var init = { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' };
     if (controller) init.signal = controller.signal;
     var request;
     try {
@@ -137,23 +142,36 @@
   }
 
   /**
-   * Plays `url` in `element`, one attempt state per call: each distinct candidate is tried once, errors before the last
-   * candidate are swallowed, `onFailed` runs once after the last one fails, and `onStarted(url)` runs once when a
-   * candidate first loads (images: `load`; video/audio: `loadeddata`). A candidate that already loaded is never
-   * restarted from zero: a later error is the final failure. Returns `{ cancel() }` for teardown.
+   * Plays `url` in `element`, one attempt state per call: each distinct candidate is tried once and `onFailed` runs once
+   * when none started. A candidate counts as started on `playing` (video/audio; the element must autoplay) or `load`
+   * (images), and `onStarted(url)` then runs once. Before that, an error or STALL_MS without loading progress moves to
+   * the next candidate, and START_BUDGET_MS after play() the attempt fails, whichever candidate is loading. A candidate
+   * that started is never restarted from zero: a later error is the final failure. Timers are cleared on start, failure
+   * and cancel. Returns `{ cancel() }` for teardown (call it when playback ends or the element is removed).
    */
   function play(element, url, options) {
     var opts = options || {};
     var isImage = typeof opts.mediaType === 'string' && opts.mediaType.toLowerCase().indexOf('image') === 0;
-    var loadedEvent = isImage ? 'load' : 'loadeddata';
+    var startedEvent = isImage ? 'load' : 'playing';
     var candidates = null;
     var index = -1;
     var started = false;
     var settled = false;
+    var budgetTimer = null;
+    var stallTimer = null;
 
+    function clearStall() {
+      if (stallTimer !== null) { clearTimeout(stallTimer); stallTimer = null; }
+    }
+    function clearTimers() {
+      clearStall();
+      if (budgetTimer !== null) { clearTimeout(budgetTimer); budgetTimer = null; }
+    }
     function cleanup() {
+      clearTimers();
       element.removeEventListener('error', onError);
-      element.removeEventListener(loadedEvent, onLoaded);
+      element.removeEventListener(startedEvent, onStarted);
+      for (var i = 0; i < PROGRESS_EVENTS.length; i += 1) element.removeEventListener(PROGRESS_EVENTS[i], onProgress);
     }
     function fail() {
       if (settled) return;
@@ -161,24 +179,46 @@
       cleanup();
       if (typeof opts.onFailed === 'function') opts.onFailed();
     }
+    function armStall() {
+      clearStall();
+      if (settled || started) return;
+      stallTimer = setTimeout(onStall, STALL_MS);
+    }
     function next() {
       index += 1;
       if (index >= candidates.length) { fail(); return; }
+      armStall();
       element.src = candidates[index];
+    }
+    function onStall() {
+      stallTimer = null;
+      if (settled || started || !candidates) return;
+      // The last candidate keeps loading until the budget ends.
+      if (index < candidates.length - 1) next();
+    }
+    function onProgress() {
+      if (settled || started || !candidates) return;
+      armStall();
     }
     function onError() {
       if (settled || !candidates) return;
       if (started) { fail(); return; }
       next();
     }
-    function onLoaded() {
+    function onStarted() {
       if (settled || started || !candidates) return;
       started = true;
+      clearTimers();
       if (typeof opts.onStarted === 'function') opts.onStarted(candidates[index]);
     }
 
     element.addEventListener('error', onError);
-    element.addEventListener(loadedEvent, onLoaded);
+    element.addEventListener(startedEvent, onStarted);
+    for (var i = 0; i < PROGRESS_EVENTS.length; i += 1) element.addEventListener(PROGRESS_EVENTS[i], onProgress);
+    budgetTimer = setTimeout(function () {
+      budgetTimer = null;
+      if (!started) fail();
+    }, START_BUDGET_MS);
     resolveCandidates(url, opts.mediaType).then(function (list) {
       if (settled) return;
       candidates = list && list.length ? list : [url];

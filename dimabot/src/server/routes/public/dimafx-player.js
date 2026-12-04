@@ -31,9 +31,12 @@
     const media = document.createElement(type === 'image' ? 'img' : type);
     active.set(triggerID, media);
     let finished = false;
+    let playback = null;
     const done = () => {
       if (finished) return;
       finished = true;
+      // Stops the copy chooser's start/stall timers and listeners before the element goes.
+      if (playback) playback.cancel();
       completed[triggerID] = Date.now();
       // The server persists terminal jobs indefinitely. A week of browser
       // receipts additionally covers a crash before it persisted the last ack.
@@ -50,7 +53,7 @@
       media.addEventListener('ended', done, { once: true });
     }
     // Acknowledged only after a normal end or the last candidate's failure; an image's 5 s start when one loads.
-    playMedia(media, url, mediaType, {
+    playback = playMedia(media, url, mediaType, {
       onFailed: done,
       onStarted: type === 'image' ? () => setTimeout(done, 5000) : undefined,
     });

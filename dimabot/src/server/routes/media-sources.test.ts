@@ -161,7 +161,7 @@ test('play: errors step down one candidate at a time; failure is reported once, 
     assert.equal(media.srcs.length, 4);
 });
 
-test('play: a candidate that loaded is never restarted; images report start on load (the 5 s timer starts there)', async () => {
+test('play: a candidate that started playing is never restarted; video starts on playing (not loadeddata), images on load', async () => {
     const helper = stepDownHelper();
     const video = new FakeMedia();
     const startedWith: string[] = [];
@@ -170,7 +170,9 @@ test('play: a candidate that loaded is never restarted; images report start on l
     await tick(); await tick();
     video.dispatchEvent(new Event('error'));
     video.dispatchEvent(new Event('loadeddata'));
-    video.dispatchEvent(new Event('loadeddata'));
+    assert.deepEqual(startedWith, [], 'decoded data alone is not a start');
+    video.dispatchEvent(new Event('playing'));
+    video.dispatchEvent(new Event('playing'));
     assert.deepEqual(startedWith, [S.hevc.url]);
     video.dispatchEvent(new Event('error'));
     assert.equal(failed, 1, 'an error after playback started is final');
@@ -183,7 +185,8 @@ test('play: a candidate that loaded is never restarted; images report start on l
     imageHelper.play(image, MEDIA, { mediaType: 'image/gif', onStarted: (url: string) => imageStarts.push(url), onFailed: () => {} });
     await tick(); await tick();
     image.dispatchEvent(new Event('loadeddata'));
-    assert.deepEqual(imageStarts, [], 'images start on load, not loadeddata');
+    image.dispatchEvent(new Event('playing'));
+    assert.deepEqual(imageStarts, [], 'images start on load only');
     image.dispatchEvent(new Event('error'));
     image.dispatchEvent(new Event('load'));
     assert.deepEqual(imageStarts, ['https://s3.invalid/c/g.gif']);
@@ -206,4 +209,140 @@ test('play: audio plays the plain link; cancel stops every later callback', asyn
     await tick(); await tick();
     video.dispatchEvent(new Event('error'));
     assert.deepEqual([video.srcs, failed], [[], 1]);
+});
+
+/** Deterministic timers for the helper's sandbox (the test's own awaits use the real ones). */
+function fakeClock() {
+    let now = 0, nextID = 1;
+    const timers = new Map<number, { at: number; ms: number; fn: () => void }>();
+    return {
+        setTimeout: (fn: () => void, ms = 0) => { const id = nextID++; timers.set(id, { at: now + ms, ms, fn }); return id; },
+        clearTimeout: (id: number) => { timers.delete(id); },
+        advance(ms: number) {
+            const end = now + ms;
+            for (;;) {
+                let due: [number, { at: number; ms: number; fn: () => void }] | undefined;
+                for (const entry of timers) if (entry[1].at <= end && (!due || entry[1].at < due[1].at)) due = entry;
+                if (!due) break;
+                timers.delete(due[0]);
+                now = due[1].at;
+                due[1].fn();
+            }
+            now = end;
+        },
+        /** Timers still pending with this delay (8000 = start budget, 3500 = stall). */
+        pending: (ms: number) => [...timers.values()].filter((timer) => timer.ms === ms).length
+    };
+}
+
+function timedHelper(sources: unknown[], hardware = true) {
+    const clock = fakeClock();
+    const inits: Array<Record<string, unknown>> = [];
+    const helper = load({
+        setTimeout: clock.setTimeout,
+        clearTimeout: clock.clearTimeout,
+        navigator: { mediaCapabilities: { decodingInfo: async () => ({ supported: hardware, powerEfficient: hardware }) } },
+        fetch: async (_url: string, init: Record<string, unknown>) => { inits.push(init); return { ok: true, json: async () => sourcesBody(sources) }; }
+    });
+    return { helper, clock, inits };
+}
+
+test('play: the /sources lookup sends no referrer and no credentials', async () => {
+    const { helper, inits } = timedHelper([S.original]);
+    helper.play(new FakeMedia(), MEDIA, { mediaType: 'video/mp4' });
+    await tick(); await tick();
+    assert.equal(inits.length, 1);
+    assert.deepEqual({ cache: inits[0].cache, credentials: inits[0].credentials, referrerPolicy: inits[0].referrerPolicy },
+        { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+});
+
+test('play: a candidate without loading progress for 3.5 s gives way to the next; progress resets the stall timer', async () => {
+    const { helper, clock } = timedHelper([S.vp9, S.hevc, S.h264, S.original]);
+    const media = new FakeMedia();
+    const startedWith: string[] = [];
+    let failed = 0;
+    helper.play(media, MEDIA, { mediaType: 'video/mp4', onFailed: () => { failed += 1; }, onStarted: (url: string) => startedWith.push(url) });
+    await tick(); await tick();
+    assert.deepEqual(media.srcs, [S.vp9.url]);
+    clock.advance(3499);
+    assert.deepEqual(media.srcs, [S.vp9.url]);
+    clock.advance(1);
+    assert.deepEqual(media.srcs, [S.vp9.url, S.hevc.url], 'stalled at 3.5 s → next candidate');
+    clock.advance(1500);
+    media.dispatchEvent(new Event('progress'));
+    clock.advance(2900);
+    assert.deepEqual(media.srcs, [S.vp9.url, S.hevc.url], 'still loading: no step down');
+    media.dispatchEvent(new Event('playing'));
+    assert.deepEqual([startedWith, failed], [[S.hevc.url], 0]);
+    assert.deepEqual([clock.pending(8000), clock.pending(3500)], [0, 0], 'timers cleared on start');
+    clock.advance(20_000);
+    assert.deepEqual([media.srcs.length, failed], [2, 0], 'a started candidate is never replaced or timed out');
+});
+
+test('play: the 8 s start budget fails the attempt once, even while the last candidate is still loading', async () => {
+    const { helper, clock } = timedHelper([S.vp9, S.hevc, S.h264, S.original], false);
+    const media = new FakeMedia();
+    let failed = 0, started = 0;
+    helper.play(media, MEDIA, { mediaType: 'video/mp4', onFailed: () => { failed += 1; }, onStarted: () => { started += 1; } });
+    await tick(); await tick();
+    assert.deepEqual(media.srcs, [S.h264.url]);
+    clock.advance(3500);
+    assert.deepEqual(media.srcs, [S.h264.url, S.original.url]);
+    clock.advance(4000);
+    assert.equal(failed, 0, 'the last candidate is not abandoned on a stall');
+    media.dispatchEvent(new Event('progress'));
+    clock.advance(499);
+    assert.equal(failed, 0);
+    clock.advance(1);
+    assert.deepEqual([failed, started], [1, 0], 'budget exhausted at 8 s from play()');
+    assert.deepEqual([clock.pending(8000), clock.pending(3500)], [0, 0], 'timers cleared on failure');
+    media.dispatchEvent(new Event('error'));
+    media.dispatchEvent(new Event('playing'));
+    clock.advance(20_000);
+    assert.deepEqual([failed, started, media.srcs.length], [1, 0, 2]);
+});
+
+test('play: an error before playing moves on at once and re-arms the stall timer for the new candidate', async () => {
+    const { helper, clock } = timedHelper([S.vp9, S.hevc, S.h264, S.original]);
+    const media = new FakeMedia();
+    const startedWith: string[] = [];
+    helper.play(media, MEDIA, { mediaType: 'video/mp4', onFailed: () => {}, onStarted: (url: string) => startedWith.push(url) });
+    await tick(); await tick();
+    clock.advance(3000);
+    media.dispatchEvent(new Event('error'));
+    assert.deepEqual(media.srcs, [S.vp9.url, S.hevc.url]);
+    clock.advance(3000);
+    assert.deepEqual(media.srcs, [S.vp9.url, S.hevc.url], 'the new candidate has its own 3.5 s');
+    clock.advance(500);
+    assert.deepEqual(media.srcs, [S.vp9.url, S.hevc.url, S.h264.url]);
+    media.dispatchEvent(new Event('playing'));
+    assert.deepEqual(startedWith, [S.h264.url]);
+});
+
+test('play: images step down on a stall too (no progress events) and start on load', async () => {
+    const webp = { kind: 'webp', url: 'https://s3.invalid/c/opt/g.webp', mimeType: 'image/webp' };
+    const gif = { kind: 'original', url: 'https://s3.invalid/c/g.gif', mimeType: 'image/gif' };
+    const { helper, clock } = timedHelper([webp, gif]);
+    const image = new FakeMedia();
+    const startedWith: string[] = [];
+    helper.play(image, MEDIA, { mediaType: 'image/gif', onFailed: () => {}, onStarted: (url: string) => startedWith.push(url) });
+    await tick(); await tick();
+    clock.advance(3500);
+    assert.deepEqual(image.srcs, [webp.url, gif.url]);
+    image.dispatchEvent(new Event('load'));
+    assert.deepEqual(startedWith, [gif.url]);
+    assert.deepEqual([clock.pending(8000), clock.pending(3500)], [0, 0]);
+});
+
+test('play: cancel clears the start and stall timers', async () => {
+    const { helper, clock } = timedHelper([S.h264, S.original]);
+    const media = new FakeMedia();
+    let failed = 0;
+    const controller = helper.play(media, MEDIA, { mediaType: 'video/mp4', onFailed: () => { failed += 1; } });
+    await tick(); await tick();
+    assert.deepEqual([clock.pending(8000), clock.pending(3500)], [1, 1]);
+    controller.cancel();
+    assert.deepEqual([clock.pending(8000), clock.pending(3500)], [0, 0]);
+    clock.advance(20_000);
+    assert.deepEqual([failed, media.srcs.length], [0, 1]);
 });

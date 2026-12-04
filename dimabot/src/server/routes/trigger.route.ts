@@ -15,6 +15,7 @@ import { UserMediaLibraryItemSchema, type IUserMediaLibraryItem } from '../../sc
 import TwitchStreamers from '../../classes/twitch_streamers.class.js';
 import { uploadTriggerFileToS3 } from '../../utils/s3.js';
 import { scheduleThumbnailGeneration } from '../../utils/thumbnail_generator.js';
+import { thumbnailSkipReason } from '../../utils/thumbnail_policy.js';
 import { getUrl } from '../../utils/dev.js';
 import { authMiddleware } from '../../middleware/auth.middleware.js';
 import { getIO } from '../../server/websocket.js';
@@ -46,7 +47,7 @@ import { classifyMedia } from '../../media_optimize/classify.js';
 import { MediaProbeError, probeMediaFile } from '../../media_optimize/probe.js';
 import { optimizeSummary } from '../../media_optimize/select.js';
 import { MEDIA_OPTIMIZE_VERSION, type MediaOptimizeReason, type MediaOptimizeState, type MediaProbe } from '../../media_optimize/types.js';
-import { deleteMediaAssetWithCopies } from '../../utils/media_cleanup.js';
+import { tombstoneMediaAsset } from '../../utils/media_cleanup.js';
 
 interface TriggerRequest extends Request {
     user?: {
@@ -146,18 +147,37 @@ interface UploadInspection {
     probed: MediaProbe | null;
 }
 
-function probeUploadFile(filePath: string, options: { mimeType: string; fileName: string }): Promise<MediaProbe> {
+function probeUploadFile(filePath: string, options: { mimeType: string; fileName: string }, signal: AbortSignal): Promise<MediaProbe> {
     const startBy = Date.now() + UPLOAD_PROBE_QUEUE_WAIT_MS;
-    const job = uploadProbeLimit(() => Date.now() > startBy
-        ? Promise.reject(new MediaProbeError('timeout', 'Upload probe queue is busy'))
-        : probeMediaFile(filePath, { timeoutMs: UPLOAD_PROBE_TIMEOUT_MS, ...options }));
-    let timer: NodeJS.Timeout | undefined;
-    const deadline = new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new MediaProbeError('timeout', 'Upload probe took too long')),
-            UPLOAD_PROBE_QUEUE_WAIT_MS + UPLOAD_PROBE_TIMEOUT_MS + 1000);
-        timer.unref();
+    let started = false;
+    const job = uploadProbeLimit(() => {
+        if (signal.aborted) return Promise.reject(new MediaProbeError('timeout', 'Upload probe cancelled'));
+        if (Date.now() > startBy) return Promise.reject(new MediaProbeError('timeout', 'Upload probe queue is busy'));
+        started = true;
+        return probeMediaFile(filePath, { timeoutMs: UPLOAD_PROBE_TIMEOUT_MS, ...options });
     });
-    return Promise.race([job, deadline]).finally(() => clearTimeout(timer));
+    // A queued probe gives up at the queue deadline or on cancel and then never starts. A started probe is waited for
+    // (ffprobe has its own timeout), so the caller never deletes the temp file under it; the hard deadline is a backstop.
+    let queueTimer: NodeJS.Timeout | undefined;
+    let hardTimer: NodeJS.Timeout | undefined;
+    let onAbort: (() => void) | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+        const giveUpWhileQueued = (message: string) => () => {
+            if (!started) reject(new MediaProbeError('timeout', message));
+        };
+        queueTimer = setTimeout(giveUpWhileQueued('Upload probe queue is busy'), UPLOAD_PROBE_QUEUE_WAIT_MS);
+        queueTimer.unref();
+        onAbort = giveUpWhileQueued('Upload probe cancelled');
+        signal.addEventListener('abort', onAbort, { once: true });
+        hardTimer = setTimeout(() => reject(new MediaProbeError('timeout', 'Upload probe took too long')),
+            UPLOAD_PROBE_QUEUE_WAIT_MS + UPLOAD_PROBE_TIMEOUT_MS + 1000);
+        hardTimer.unref();
+    });
+    return Promise.race([job, deadline]).finally(() => {
+        clearTimeout(queueTimer);
+        clearTimeout(hardTimer);
+        if (onAbort) signal.removeEventListener('abort', onAbort);
+    });
 }
 
 /**
@@ -166,7 +186,8 @@ function probeUploadFile(filePath: string, options: { mimeType: string; fileName
  */
 async function inspectUpload(
     file: Express.Multer.File,
-    asset: { mimeType: string; mediaType: IMediaAsset['mediaType'] }
+    asset: { mimeType: string; mediaType: IMediaAsset['mediaType'] },
+    signal: AbortSignal
 ): Promise<UploadInspection> {
     const optimize = (status: 'pending' | 'skipped', reasons: MediaOptimizeReason[]): MediaOptimizeState => ({
         status,
@@ -187,8 +208,11 @@ async function inspectUpload(
 
     let probe: MediaProbe;
     try {
-        probe = await probeUploadFile(file.path, { mimeType: file.mimetype ?? '', fileName: file.originalname || '' });
+        probe = await probeUploadFile(file.path, { mimeType: file.mimetype ?? '', fileName: file.originalname || '' }, signal);
     } catch (err) {
+        if (signal.aborted) {
+            return { optimize: optimize('pending', []), probed: null };
+        }
         console.warn('media: upload probe failed', err instanceof MediaProbeError ? err.code : 'error',
             err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200));
         return { optimize: optimize('pending', []), probed: null };
@@ -679,6 +703,9 @@ router.post('/library/:channelID/upload', authMiddleware as any, async (req: Mul
 
     upload(req as any, res as any, async (uploadError: unknown) => {
         const tempFilePath = req.file?.path;
+        // The upload probe reads the temp file: it is cancelled (if still queued) or awaited before the file is removed.
+        const probeCancel = new AbortController();
+        let inspection: Promise<UploadInspection> | null = null;
 
         try {
             if (uploadError) {
@@ -730,9 +757,8 @@ router.post('/library/:channelID/upload', authMiddleware as any, async (req: Mul
             }
 
             // A generic MIME is only a claim by extension: the probe must recognize the file before anything is stored.
-            let inspection: Promise<UploadInspection> | null = null;
             if (genericUploadMimeTypes.includes(req.file.mimetype ?? '')) {
-                const identified = await inspectUpload(req.file, { mimeType, mediaType });
+                const identified = await inspectUpload(req.file, { mimeType, mediaType }, probeCancel.signal);
                 if (!identified.probed || !probeMatchesMediaType(identified.probed, mediaType)) {
                     return res.status(400).json({
                         error: true,
@@ -764,9 +790,11 @@ router.post('/library/:channelID/upload', authMiddleware as any, async (req: Mul
             const storedFileName = buildStoredMediaFileName(displayName, extension);
             const s3Key = buildMediaS3Key(scope, mediaType, channelIdStr, storedFileName);
             // The probe reads the temp file while it uploads; it never rejects and never fails the upload.
-            inspection ??= inspectUpload(req.file, { mimeType, mediaType });
+            inspection ??= inspectUpload(req.file, { mimeType, mediaType }, probeCancel.signal);
             const storageUrl = await uploadTriggerFileToS3(channelIdStr, fs.createReadStream(req.file.path), mimeType, s3Key);
             const { probe, optimize } = await inspection;
+            // Audio, refused and too-large inputs never get a generated thumbnail (MEDIA_OPTIMIZE.md → Untrusted input safety).
+            const thumbnailSkip = thumbnailSkipReason({ mediaType, optimize });
 
             const asset = await MediaAssetSchema.create({
                 legacyTriggerFileID: null,
@@ -789,7 +817,7 @@ router.post('/library/:channelID/upload', authMiddleware as any, async (req: Mul
                 marketplaceStatus: getInitialMarketplaceStatus(scope),
                 checksumSha256: null,
                 thumbnailAssetID: null,
-                thumbnailStatus: mediaType === 'audio' ? 'skipped' : 'pending',
+                thumbnailStatus: thumbnailSkip ? 'skipped' : 'pending',
                 thumbnailAttempts: 0,
                 thumbnailLastError: null,
                 libraryCount: 1,
@@ -800,8 +828,9 @@ router.post('/library/:channelID/upload', authMiddleware as any, async (req: Mul
             });
 
             // Background: extract a 480px thumbnail for the DimaFX extension.
-            // Skipped automatically by the generator for audio assets.
-            scheduleThumbnailGeneration(asset._id);
+            if (!thumbnailSkip) {
+                scheduleThumbnailGeneration(asset._id);
+            }
 
             const libraryItem = await UserMediaLibraryItemSchema.create({
                 channelID: channelIdStr,
@@ -845,6 +874,10 @@ router.post('/library/:channelID/upload', authMiddleware as any, async (req: Mul
                 status: 500
             });
         } finally {
+            if (inspection) {
+                probeCancel.abort();
+                await inspection;
+            }
             if (tempFilePath) {
                 await fsPromises.unlink(tempFilePath).catch(() => undefined);
             }
@@ -929,7 +962,7 @@ router.post('/library/:channelID/add-public/:assetID', authMiddleware as any, as
             deletedAt: null
         });
 
-        await MediaAssetSchema.updateOne({ _id: asset._id }, { $inc: { libraryCount: 1 } });
+        await MediaAssetSchema.updateOne({ _id: asset._id, deletedAt: null }, { $inc: { libraryCount: 1 } });
 
         return res.status(201).json({
             error: false,
@@ -995,7 +1028,7 @@ router.patch('/library/:channelID/:libraryItemID', authMiddleware as any, async 
         libraryItem.localAlias = nextAlias || null;
         await libraryItem.save();
 
-        const asset = await MediaAssetSchema.findById(libraryItem.assetID).lean();
+        const asset = await MediaAssetSchema.findOne({ _id: libraryItem.assetID, deletedAt: null }).lean();
 
         return res.status(200).json({
             error: false,
@@ -1062,27 +1095,27 @@ router.patch('/library/:channelID/:libraryItemID/scope', authMiddleware as any, 
             });
         }
 
-        const asset = await MediaAssetSchema.findById(libraryItem.assetID);
-        if (!asset || asset.deletedAt) {
-            return res.status(404).json({
-                error: true,
-                message: 'Associated media asset not found',
-                status: 404
-            });
+        // Promote asset to public; user no longer owns it exclusively. Atomic, so a concurrent delete either wins
+        // (the promotion finds nothing) or loses (the private-only tombstone filter no longer matches).
+        const asset = await MediaAssetSchema.findOneAndUpdate(
+            { _id: libraryItem.assetID, scope: 'private', deletedAt: null },
+            { $set: { scope: 'public', marketplaceStatus: 'published' } },
+            { new: true }
+        );
+        if (!asset) {
+            const current = await MediaAssetSchema.exists({ _id: libraryItem.assetID, deletedAt: null });
+            return current
+                ? res.status(400).json({
+                    error: true,
+                    message: 'Only private assets can be promoted to public.',
+                    status: 400
+                })
+                : res.status(404).json({
+                    error: true,
+                    message: 'Associated media asset not found',
+                    status: 404
+                });
         }
-
-        if (asset.scope !== 'private') {
-            return res.status(400).json({
-                error: true,
-                message: 'Only private assets can be promoted to public.',
-                status: 400
-            });
-        }
-
-        // Promote asset to public; user no longer owns it exclusively.
-        asset.scope = 'public';
-        asset.marketplaceStatus = 'published';
-        await asset.save();
 
         // Update library item to reflect new scope and release quota charge.
         libraryItem.assetScope = 'public';
@@ -1200,10 +1233,10 @@ router.delete('/library/:channelID/:libraryItemID', authMiddleware as any, async
                 });
 
                 if (asset.scope === 'private' && remainingLibraryCount === 0) {
-                    // Atomic: the row as deleted lists every copy and pending key, including ones published meanwhile.
-                    await deleteMediaAssetWithCopies({ _id: asset._id, scope: 'private' });
+                    // Atomic tombstone: deletion.keys lists every copy and pending key as the row is when the delete applies.
+                    await tombstoneMediaAsset({ _id: asset._id, scope: 'private' });
                 } else {
-                    await MediaAssetSchema.updateOne({ _id: asset._id }, { $set: { libraryCount: remainingLibraryCount } });
+                    await MediaAssetSchema.updateOne({ _id: asset._id, deletedAt: null }, { $set: { libraryCount: remainingLibraryCount } });
                 }
             }
 
@@ -1451,7 +1484,7 @@ router.post('/:channelID', authMiddleware as any, async (req: TriggerRequest, re
 
         if (asset) {
             const triggerReferenceCount = await TriggerSchema.countDocuments({ assetID: asset._id });
-            await MediaAssetSchema.updateOne({ _id: asset._id }, { $set: { triggerReferenceCount } });
+            await MediaAssetSchema.updateOne({ _id: asset._id, deletedAt: null }, { $set: { triggerReferenceCount } });
         }
 
         const createdTrigger = await TriggerSchema.findById(newTrigger._id);
@@ -1791,7 +1824,7 @@ router.delete('/:channelID/:triggerID', authMiddleware as any, async (req: Trigg
 
         if (trigger.assetID) {
             const triggerReferenceCount = await TriggerSchema.countDocuments({ assetID: trigger.assetID });
-            await MediaAssetSchema.updateOne({ _id: trigger.assetID }, { $set: { triggerReferenceCount } });
+            await MediaAssetSchema.updateOne({ _id: trigger.assetID, deletedAt: null }, { $set: { triggerReferenceCount } });
         }
 
         return res.status(200).json({

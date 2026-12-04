@@ -173,15 +173,17 @@
             imagePlayer.setAttribute('id', String(triggerCount));
 
             // The 5 s display starts when a candidate actually loads.
-            playMedia(imagePlayer, url, mediaType, {
+            const playback = playMedia(imagePlayer, url, mediaType, {
                 onStarted: () => {
                     window.setTimeout(() => {
+                        playback.cancel();
                         imagePlayer.remove();
                         if (onDone) onDone();
                     }, 5000);
                 },
                 onFailed: () => {
                     console.log('Error playing trigger image', { url });
+                    playback.cancel();
                     imagePlayer.remove();
                     if (onDone) onDone();
                 }
@@ -202,14 +204,17 @@
             videoPlayer.volume = Number.isFinite(volume) ? (volume / 100) : 1;
             videoPlayer.type = mediaType;
 
+            let playback = null;
             videoPlayer.addEventListener('ended', () => {
+                if (playback) playback.cancel();
                 videoPlayer.remove();
                 if (onDone) onDone();
             });
 
-            playMedia(videoPlayer, url, mediaType, {
+            playback = playMedia(videoPlayer, url, mediaType, {
                 onFailed: () => {
                     console.log('Error playing trigger video', { url, mediaType });
+                    if (playback) playback.cancel();
                     videoPlayer.remove();
                     if (onDone) onDone();
                 }

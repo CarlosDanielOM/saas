@@ -26,6 +26,9 @@ const DEFAULT_MEDIA_WAIT_MS = 30_000;
 const DEFAULT_IMAGE_WAIT_MS = 5_000;
 const DEFAULT_TTS_WAIT_MS = 15_000;
 const PLAYBACK_GRACE_MS = 750;
+// The OBS player spends up to ~1.8 s before playback starts (codec checks + the /media/:id/sources lookup, more on a
+// slow network). The server deadline counts from dispatch, so every item gets this on top of its play time.
+export const PLAYER_STARTUP_MS = 2_500;
 
 export type DimafxQueueSource =
   | "bits_purchase"
@@ -265,7 +268,7 @@ export class DimafxQueueHandler {
       mediaType = synthesis.mimeType || "audio/mpeg";
 
       const probed = await getAudioFileDurationMs(synthesis.outputPath);
-      waitMs = this.clampWait((probed > 0 ? probed : DEFAULT_TTS_WAIT_MS) + PLAYBACK_GRACE_MS);
+      waitMs = this.deadlineFor(probed > 0 ? probed : DEFAULT_TTS_WAIT_MS);
     }
 
     if (!mediaUrl) {
@@ -319,7 +322,12 @@ export class DimafxQueueHandler {
       : isImage
         ? DEFAULT_IMAGE_WAIT_MS
         : DEFAULT_MEDIA_WAIT_MS;
-    return this.clampWait(base + PLAYBACK_GRACE_MS);
+    return this.deadlineFor(base);
+  }
+
+  /** Server-side deadline from dispatch: play time + grace (clamped), plus the player's startup allowance. */
+  private deadlineFor(playMs: number): number {
+    return this.clampWait(playMs + PLAYBACK_GRACE_MS) + PLAYER_STARTUP_MS;
   }
 
   private clampWait(value: number): number {

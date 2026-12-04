@@ -12,6 +12,8 @@ import {
 import { authMiddleware } from '../../middleware/auth.middleware.js';
 import { buildMediaPlaybackUrl } from '../services/media_library.service.js';
 import { scheduleThumbnailGeneration } from '../../utils/thumbnail_generator.js';
+import { thumbnailSkipReason } from '../../utils/thumbnail_policy.js';
+import { withTriggerMediaLock } from '../../overlays/trigger-look.js';
 import {
     getAllowedDimafxBitPrices,
     getDimafxSkuForBitsPrice,
@@ -109,7 +111,8 @@ function ensureThumbnailInFlight(asset: IMediaAsset | null): void {
     if (!asset) return;
     if (asset.thumbnailAssetID) return;
     if (asset.thumbnailStatus === 'skipped') return;
-    if (asset.mediaType === 'audio') return;
+    // Audio, refused and too-large inputs never get a generated thumbnail.
+    if (thumbnailSkipReason(asset)) return;
     scheduleThumbnailGeneration(asset._id);
 }
 
@@ -1172,30 +1175,39 @@ router.post('/:channelID/items', authMiddleware as any, async (req: DimafxReques
             return res.status(400).json({ error: true, message: 'Valid assetID is required', status: 400 });
         }
 
-        const asset = await MediaAssetSchema.findOne({ _id: body.assetID, deletedAt: null }).lean();
-        if (!asset) {
-            return res.status(404).json({ error: true, message: 'Media asset not found', status: 404 });
-        }
+        const assetID = body.assetID;
+        // Same lock as the media library delete: the asset cannot be deleted between this check and the insert, and
+        // the delete's "used by a DimaFX item" check sees this item once it exists.
+        const created = await withTriggerMediaLock(channelID, async () => {
+            const asset = await MediaAssetSchema.findOne({ _id: assetID, deletedAt: null }).lean();
+            if (!asset) {
+                return { status: 404 as const, message: 'Media asset not found' };
+            }
 
-        const canUseAsset = asset.scope === 'public' || asset.ownerChannelID === channelID;
-        if (!canUseAsset) {
-            return res.status(403).json({ error: true, message: 'This media asset is not available for this channel', status: 403 });
-        }
+            const canUseAsset = asset.scope === 'public' || asset.ownerChannelID === channelID;
+            if (!canUseAsset) {
+                return { status: 403 as const, message: 'This media asset is not available for this channel' };
+            }
 
-        const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : asset.displayName;
-        const item = await ChannelExtensionItemSchema.create({
-            ...baseFields,
-            name,
-            assetID: asset._id,
-            category: normalizeCategoryInput(body.category, defaultCategoryFromMediaType(asset.mediaType as string | undefined)),
-            mediaType: asset.mediaType as MediaAssetType,
-            // body.thumbnailUrl is intentionally ignored — thumbnails are auto-generated
-            // server-side so they always resolve to https://api.domdimabot.com/media/{id}.
-            thumbnailUrl: getFallbackThumbnail(asset),
-            durationMs: normalizePositiveInteger(body.durationMs, 0)
+            const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : asset.displayName;
+            const item = await ChannelExtensionItemSchema.create({
+                ...baseFields,
+                name,
+                assetID: asset._id,
+                category: normalizeCategoryInput(body.category, defaultCategoryFromMediaType(asset.mediaType as string | undefined)),
+                mediaType: asset.mediaType as MediaAssetType,
+                // body.thumbnailUrl is intentionally ignored — thumbnails are auto-generated
+                // server-side so they always resolve to https://api.domdimabot.com/media/{id}.
+                thumbnailUrl: getFallbackThumbnail(asset),
+                durationMs: normalizePositiveInteger(body.durationMs, 0)
+            });
+            return { status: 201 as const, item, asset };
         });
 
-        return res.status(201).json({ error: false, message: 'DimaFX item created', status: 201, data: mapChannelExtensionItem(item.toObject(), asset) });
+        if (created.status !== 201) {
+            return res.status(created.status).json({ error: true, message: created.message, status: created.status });
+        }
+        return res.status(201).json({ error: false, message: 'DimaFX item created', status: 201, data: mapChannelExtensionItem(created.item.toObject(), created.asset) });
     } catch (error) {
         console.error('Error creating DimaFX item:', {
             channelID: req.params.channelID,
