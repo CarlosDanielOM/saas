@@ -36,7 +36,11 @@ const state = {
     storedReward: null as Record<string, unknown> | null,
     /** The trigger update throws, or returns this row. */
     updateThrows: false,
-    updateReturns: null as unknown
+    updateReturns: null as unknown,
+    /** The stored reward row still holds what this request wrote (the conditional revert matches), or not. */
+    rewardRowOurs: true,
+    /** When the revert doesn't match: whether the row still holds the old values (the edit never landed there). */
+    rewardRowOld: false
 };
 
 mock.module('../../middleware/auth.middleware.js', { namedExports: { authMiddleware: fakeAuthMiddleware } });
@@ -104,8 +108,9 @@ mock.method(MediaAssetSchema, 'updateOne', async () => ({ matchedCount: 1 }));
 mock.method(RedemptionRewardSchema, 'findOne', () => Object.assign(Promise.resolve(state.storedReward), { lean: async () => state.storedReward }));
 mock.method(RedemptionRewardSchema, 'findOneAndUpdate', async (filter: Record<string, unknown>, update: Record<string, unknown>) => {
     state.rewardDbUpdates.push([filter, { ...update }]);
-    return null;
+    return state.rewardRowOurs ? { ...update } : null;
 });
+mock.method(RedemptionRewardSchema, 'exists', async () => (state.rewardRowOld ? { _id: 'row' } : null));
 
 const harness = await startRouter('/triggers', triggerRoute);
 after(() => harness.close());
@@ -115,7 +120,9 @@ beforeEach(() => {
     state.itemLive = true; state.assetLive = true; state.deleteAfterLookup = false; state.onRewardCreate = () => {}; state.onTwitchPatch = () => {};
     state.rewardsCreated = 0; state.cleanups = []; state.twitchPatches = []; state.rewardDbUpdates = []; state.logged = [];
     state.events = []; state.itemChecks = []; state.assetChecks = []; state.updates = [];
-    state.triggerRewardID = ''; state.storedReward = null; state.updateThrows = false; state.updateReturns = null;
+    state.triggerRewardID = ''; state.storedReward = null; state.updateThrows = false;
+    state.updateReturns = { _id: triggerID, channelID: CHANNEL, name: 'Moon_fx', rewardID: '' };
+    state.rewardRowOurs = true; state.rewardRowOld = false;
 });
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -232,9 +239,11 @@ test('reassign: media gone at the locked re-check after the existing reward was 
         [{ title: 'Moon', cost: 100, background_color: '#112233', backgroundColor: '#112233', message: '$(trigger.send Moon_fx)' }, 'reward-9']
     ], 'the edit (renamed message included), then its revert with the stored values');
     const where = { channelID: CHANNEL, rewardID: 'reward-9' };
+    const applied = { title: 'Sun', cost: 500, message: '$(trigger.send Sun_fx)', backgroundColor: '#ffffff' };
     assert.deepEqual(state.rewardDbUpdates, [
-        [where, { title: 'Sun', cost: 500, message: '$(trigger.send Sun_fx)', backgroundColor: '#ffffff' }],
-        [where, { title: 'Moon', cost: 100, message: '$(trigger.send Moon_fx)', backgroundColor: '#112233' }]
+        [where, applied],
+        // Only a row that still holds what this request wrote is put back.
+        [{ ...where, ...applied }, { title: 'Moon', cost: 100, message: '$(trigger.send Moon_fx)', backgroundColor: '#112233' }]
     ]);
     assert.deepEqual(state.events, ['recheck', 'recheck'], 'no trigger update');
     assert.deepEqual(state.cleanups, [], 'an existing reward is never removed');
@@ -271,4 +280,32 @@ test('update: a trigger update that throws removes the reward this request creat
     res = await harness.request('PATCH', `/${CHANNEL}/${triggerID}`, { volume: 40, reward: { create: true, title: 'Moon' } });
     assert.equal(res.status, 500);
     assert.deepEqual(state.cleanups, []);
+});
+
+test('reassign: a reward edited again elsewhere meanwhile is not reverted (neither the row nor Twitch); the skip is logged', async () => {
+    state.triggerRewardID = 'reward-9'; state.storedReward = storedReward();
+    state.onTwitchPatch = (n) => { if (n === 0) { state.itemLive = false; state.rewardRowOurs = false; } };
+    const res = await harness.request('PATCH', `/${CHANNEL}/${triggerID}`, editBody());
+    assert.deepEqual([res.status, res.body.message], [400, 'Library item not found']);
+    assert.equal(state.twitchPatches.length, 1, 'only the edit itself: the newer values on Twitch are kept');
+    assert.equal(state.rewardDbUpdates.length, 2, 'the edit, then the conditional revert that matched nothing');
+    assert(state.logged.some((entry) => entry.error === 'Reward edit not reverted' && /changed again/.test(String(entry.message))));
+});
+
+test('reassign: a row edit that never landed still gets its Twitch edit reverted', async () => {
+    state.triggerRewardID = 'reward-9'; state.storedReward = storedReward();
+    state.onTwitchPatch = (n) => { if (n === 0) { state.itemLive = false; state.rewardRowOurs = false; state.rewardRowOld = true; } };
+    const res = await harness.request('PATCH', `/${CHANNEL}/${triggerID}`, editBody());
+    assert.equal(res.status, 400);
+    assert.equal(state.twitchPatches.length, 2, 'the edit, then its revert on Twitch');
+    assert.equal(state.twitchPatches[1][0].title, 'Moon');
+});
+
+test('update: a trigger deleted while the request ran → 404 and the reward this request created is removed again', async () => {
+    state.updateReturns = null;
+    const res = await harness.request('PATCH', `/${CHANNEL}/${triggerID}`, { volume: 40, reward: { create: true, title: 'Moon' } });
+    assert.deepEqual([res.status, res.body.message], [404, 'Trigger not found']);
+    assert.equal(state.rewardsCreated, 1);
+    assert.equal(state.cleanups.length, 1);
+    assert.deepEqual(state.cleanups[0].slice(0, 3), [CHANNEL, 'reward-1', 'sub-1']);
 });
