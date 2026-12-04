@@ -22,7 +22,7 @@ export interface OverlaySpeechPlayback { phase: 'loading' | 'playing' | 'progres
         <img [src]="s" [style.object-fit]="fit()" alt="" (load)="imageLoaded(s)" (error)="sourceFailed(s)" />
       } @else {
         <video #player [src]="s" [style.object-fit]="fit()" playsinline preload="auto" [muted]="muted()" [volume]="muted() ? 0 : level()"
-          (loadeddata)="onLoaded(s)" (canplay)="play()" (playing)="onPlaying(s)" (waiting)="onWaiting(s)" (stalled)="recovering()" (ended)="onEnded()" (error)="sourceFailed(s)"></video>
+          (loadeddata)="onLoaded(s)" (canplay)="play()" (playing)="onPlaying(s)" (waiting)="onWaiting(s)" (stalled)="recovering()" (ended)="onEnded(s)" (error)="sourceFailed(s)"></video>
       }
     } }
     @if (media().type !== 'image' && blocked()) { <button type="button" (pointerdown)="$event.stopPropagation()" (click)="$event.stopPropagation(); play()">{{ playLabel() }}</button> }
@@ -179,7 +179,11 @@ export class OverlayMediaComponent {
   /** The current copy's first frame: the showing's load time. */
   onLoaded(url: string): void { if (url === this.source()) this.showing?.meter.ready(); }
   onWaiting(url: string): void { if (url === this.source()) this.showing?.meter.waiting(); this.recovering(); }
-  onEnded(): void { this.showing?.meter.stop(); this.endShowing(false); this.ended.emit(); }
+  onEnded(url: string): void {
+    // A replaced copy's late `ended` does not close the current copy's showing (playback flow unchanged).
+    if (url === this.source()) { this.showing?.meter.stop(); this.endShowing(false); }
+    this.ended.emit();
+  }
   /** A new file or event (trigger media only): the previous showing ends, this one is measured from now (the play request). */
   private beginShowing(request: { url: string; kind: PlayableKind }, eventId: string | number | null): void {
     const id = eventId === null ? null : String(eventId);

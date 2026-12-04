@@ -192,7 +192,9 @@ export class OverlayLayerComponent {
     const showing = this.showing, element = this.mediaElement();
     if (!showing || !element || element.getAttribute('src') !== untracked(this.mediaSource)) return;
     if (element instanceof HTMLVideoElement ? element.readyState >= 2 /* HAVE_CURRENT_DATA */ : alreadyStarted(element, false)) showing.meter.ready();
-    if (element instanceof HTMLVideoElement ? this.playWatch.playingNow(element.getAttribute('src') ?? '') : alreadyStarted(element, false)) this.copyStarted();
+    // A timed video is paused, rewound and played again by its controller on every showing: only its next `playing` counts.
+    const video = element instanceof HTMLVideoElement;
+    if (video ? !untracked(this.videoTiming) && this.playWatch.playingNow(element.getAttribute('src') ?? '') : alreadyStarted(element, false)) this.copyStarted();
   }
   /**
    * The current copy of the measured file started: its kind, and the hardware decode of that format (at once when the
