@@ -1,7 +1,7 @@
 import type { ClipMetadata } from '../clips/clips.model';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, afterRenderEffect, computed, effect, inject, input, linkedSignal, output, untracked, viewChild } from '@angular/core';
 import { LinksService } from '../../services/links.service';
-import { StallWatch, currentCandidate, resolvePlaybackCandidates, resolvedAttempt, startAttempt, stepDown, type PlayableKind } from './media-sources';
+import { StallWatch, currentCandidate, markBlocked, resolvePlaybackCandidates, resolvedAttempt, startAttempt, stepDown, stopMedia, type DeadlineToken, type PlayableKind } from './media-sources';
 export interface TestMedia { triggerId?: string; clip?: ClipMetadata; url: string; type: 'video' | 'audio' | 'image'; title: string; volume: number; duration?: number }
 export interface OverlaySpeechPlayback { phase: 'loading' | 'playing' | 'progress' | 'recovering'; position: number }
 
@@ -9,8 +9,9 @@ export interface OverlaySpeechPlayback { phase: 'loading' | 'playing' | 'progres
  * Plays an event's own file (trigger media, TTS audio, a clip). A trigger file may have lighter copies for OBS: the
  * player tries them best first and steps down one copy per failure or missed start deadline (START_BUDGET_MS; a
  * video starts on `playing`, a picture on `load`); `failed` is reported only after the original fails or misses its
- * own deadline. Each copy gets its own element, so a failed element is never reused. A clip layer reuses one player
- * for several files: `started`, the tap-to-play button and the resume position all belong to the current file.
+ * own deadline. A given-up copy's element is stopped for good first (stopMedia), and each copy gets its own element,
+ * so a failed element is never reused. A clip layer reuses one player for several files: `started` and the resume
+ * position belong to the current file, the tap-to-play button to the current copy.
  */
 @Component({
   selector: 'app-overlay-media',
@@ -52,15 +53,16 @@ export class OverlayMediaComponent {
   private readonly apiBase = inject(LinksService).getApiUrl();
   /** Audio plays in a <video> too; only pictures use <img>. */
   private readonly request = computed<{ url: string; kind: PlayableKind }>(() => ({ url: this.media().url, kind: this.media().type }), { equal: (a, b) => a.url === b.url && a.kind === b.kind });
-  /** Autoplay refused for the current file (tap-to-play shown); a new file starts unblocked. */
-  readonly blocked = linkedSignal({ source: this.request, computation: () => false });
   /** One playback = one attempt: a new file starts a new one. */
   private readonly attempt = linkedSignal(() => startAttempt(this.request().url, this.request().kind, this.apiBase));
   readonly source = computed(() => currentCandidate(this.attempt()));
+  /** Autoplay refused for the current copy (tap-to-play shown); another copy or file starts unblocked. */
+  readonly blocked = computed(() => this.attempt().blocked);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   /** The file that has started (emitted `started`); `started` comes once per file, also when the player is reused. */
   private startedFor: object | null = null;
   private get startedOnce(): boolean { return this.startedFor === untracked(this.request); }
-  private readonly stall = new StallWatch(() => this.deadlinePassed());
+  private readonly stall = new StallWatch(token => this.deadlinePassed(token));
   /** The element whose play() is pending (each copy has its own element). */
   private attempting: HTMLVideoElement | null = null;
   private telemetryTimer?: ReturnType<typeof setInterval>;
@@ -76,10 +78,12 @@ export class OverlayMediaComponent {
     afterRenderEffect(cleanup => {
       const attempt = this.attempt();
       if (!attempt.budget || !currentCandidate(attempt)) return;
-      untracked(() => this.stall.watch(this.request(), attempt.index, attempt.candidates.length));
+      const url = currentCandidate(attempt)!;
+      untracked(() => this.stall.watch(this.request(), attempt.index, attempt.candidates.length, url));
       cleanup(() => this.stall.stop());
     });
-    inject(DestroyRef).onDestroy(() => this.stall.stop());
+    // Teardown stops the element for good too (a late file must never start once the player is gone).
+    inject(DestroyRef).onDestroy(() => { this.stall.stop(); stopMedia(this.mediaElement()); });
     // Waiting for a tap is not a stall: the copy's window and the start budget stand still.
     effect(() => { if (this.blocked()) this.stall.pause(); else this.stall.resume(); });
     // Looks up the copies of a trigger file; teardown or a new file cancels the lookup.
@@ -100,26 +104,44 @@ export class OverlayMediaComponent {
     if (!element || this.attempting === element || !element.paused) return;
     const src = this.source();
     this.attempting = element;
-    void element.play().then(() => this.blocked.set(false)).catch((error: unknown) => {
+    void element.play().then(() => { if (src) this.setBlocked(src, false); }).catch((error: unknown) => {
       const name = error instanceof DOMException ? error.name : '';
-      if (name === 'NotAllowedError') { this.blocked.set(true); this.playbackBlocked.emit(); }
+      // A refusal for a copy that was replaced meanwhile changes nothing.
+      if (name === 'NotAllowedError') { if (src && this.setBlocked(src, true)) this.playbackBlocked.emit(); }
       // NotSupportedError is the same failure as the element's error event: the shared handler moves one step only.
       else if (name !== 'AbortError' && src) this.sourceFailed(src);
     }).finally(() => { if (this.attempting === element) this.attempting = null; });
   }
-  /** A copy failed: try the next one (resuming where a playing copy stopped), or report failure after the last. */
+  /** Tap-to-play for the copy `url` (still current); true when the state changed. */
+  private setBlocked(url: string, blocked: boolean): boolean {
+    const next = markBlocked(this.attempt(), url, blocked);
+    if (next) this.attempt.set(next);
+    return !!next;
+  }
+  /** The element showing the current copy. */
+  private mediaElement(): HTMLVideoElement | HTMLImageElement | null {
+    return this.host.querySelector('video, img');
+  }
+  /**
+   * A copy failed (element error, play() refusal) or missed its start deadline: its element is stopped for good and
+   * its deadline cancelled at once, then the next copy plays (resuming where a playing copy stopped), or after the
+   * last the playback is reported as failed. A repeated or stale report changes nothing.
+   */
   sourceFailed(url: string): void {
-    const element = this.player()?.nativeElement;
-    const position = this.startedOnce && element && Number.isFinite(element.currentTime) ? element.currentTime : undefined;
+    const element = this.mediaElement();
+    const position = this.startedOnce && element instanceof HTMLVideoElement && Number.isFinite(element.currentTime) ? element.currentTime : undefined;
     const next = stepDown(this.attempt(), url, position, this.stall.started ? undefined : this.stall.elapsed());
     if (!next) return;
+    stopMedia(element);
+    this.stall.drop();
     this.attempt.set(next);
     if (next.failed) this.failed.emit();
   }
-  /** The current copy missed its start deadline: the next copy, or after the original the playback failed. */
-  private deadlinePassed(): void {
-    const url = this.source();
-    if (url) this.sourceFailed(url);
+  /** A deadline passed: only for the copy it was set for (same file, index and URL). */
+  private deadlinePassed(token: DeadlineToken): void {
+    const attempt = this.attempt();
+    if (token.key !== untracked(this.request) || token.index !== attempt.index || token.url !== currentCandidate(attempt)) return;
+    this.sourceFailed(token.url);
   }
   imageLoaded(url: string): void {
     if (url === this.source()) this.stall.event('load');
@@ -129,7 +151,7 @@ export class OverlayMediaComponent {
   onPlaying(url: string): void {
     if (url === this.source()) this.stall.event('playing');
     if (!this.startedOnce) { this.startedFor = this.request(); this.started.emit(this.player()?.nativeElement.duration); }
-    this.blocked.set(false);
+    this.setBlocked(url, false);
     this.telemetryPhase = 'progress'; this.report('playing');
     if (this.reportSpeech() && !this.telemetryTimer) this.telemetryTimer = setInterval(() => this.report(this.telemetryPhase), 250);
   }

@@ -26,7 +26,7 @@ const FILL = { left: 0, top: 0, width: 100, height: 100 };
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<div class="canvas" [style.width.px]="scene().width" [style.height.px]="scene().height" [style.transform]="'scale(' + scale() + ')'" [attr.data-scene-scale]="scale()">
     @for (epoch of [staticPlaybackKey()]; track epoch) { @for (w of scene().widgets; track w.id) { @if (w.visible && delivery(w) === 'static') {
-      <div class="placement art" [attr.data-widget-id]="w.id" [attr.data-kind]="w.kind" [attr.data-ready-key]="staticKey()" [attr.data-waiting]="staticShown() ? null : ''" [style.visibility]="staticShown() ? null : 'hidden'" [style.left.px]="w.x" [style.top.px]="w.y" [style.width.px]="w.width" [style.height.px]="w.height" [style.z-index]="$index"><app-overlay-layer [owner]="owner()" [publicId]="publicId()" [layer]="w" [preparedSource]="staticAssets().get(w.assetId || w.library || '')?.url || ''" [text]="texts()[w.text || ''] ?? w.text" [playbackKey]="staticShown() ? staticPlaybackKey() : 0" [duration]="staticDuration()" [seekTime]="transport()?.time ?? null" [transport]="transport()" [designObject]="designCanvas()" (failed)="issue.emit('media')" (playbackBlocked)="issue.emit('autoplay')" (soundStarted)="soundStarted.emit()" /></div>
+      <div class="placement art" [attr.data-widget-id]="w.id" [attr.data-kind]="w.kind" [attr.data-ready-key]="staticKey()" [attr.data-waiting]="staticShown() ? null : ''" [style.visibility]="staticShown() ? null : 'hidden'" [style.left.px]="w.x" [style.top.px]="w.y" [style.width.px]="w.width" [style.height.px]="w.height" [style.z-index]="$index"><app-overlay-layer [owner]="owner()" [publicId]="publicId()" [layer]="w" [preparedSource]="staticAssets().get(w.assetId || w.library || '')?.url || ''" [text]="texts()[w.text || ''] ?? w.text" [playbackKey]="staticShown() ? staticPlaybackKey() : 0" [duration]="staticDuration()" [seekTime]="transport()?.time ?? null" [transport]="transport()" [heldOnFirstFrame]="!staticShown() && transport() === null" [designObject]="designCanvas()" (failed)="issue.emit('media')" (playbackBlocked)="issue.emit('autoplay')" (soundStarted)="soundStarted.emit()" /></div>
     } } }
     @for (w of scene().widgets; track w.id) { @if (w.visible && (delivery(w) === 'state' || delivery(w) === 'code')) {
       <div class="placement" [class.interaction]="delivery(w) === 'state'" [attr.data-widget-id]="w.id" [attr.data-kind]="w.kind" [attr.data-interaction]="delivery(w) === 'state' ? w.kind : null" [style.left.px]="w.x" [style.top.px]="w.y" [style.width.px]="w.width" [style.height.px]="w.height" [style.z-index]="$index"><app-overlay-widget-host [widget]="w" [placement]="placement()" [state]="widgetState(w)" [clockOffset]="clockOffset()" [preview]="preview()" [previewFixture]="previewFixtures()[w.id] || ''" /></div>
@@ -59,7 +59,7 @@ const FILL = { left: 0, top: 0, width: 100, height: 100 };
             <!-- A trigger look keeps its own aspect ratio inside the box (letterboxed, like object-fit: contain); an alert design fills its box. -->
             @if (layoutFor(job,w); as play) { @let fit = fitFor(play,w); @let layout = play.layout;
               @for (part of layout.widgets; track part.id) { @if (part.visible) {
-                <div class="placement art" [attr.data-layer-id]="part.id" [attr.data-kind]="part.kind" [attr.data-look-layer]="play.look ? '' : null" [style.left.%]="fit.left + part.x / play.width * fit.width" [style.top.%]="fit.top + part.y / play.height * fit.height" [style.width.%]="part.width / play.width * fit.width" [style.height.%]="part.height / play.height * fit.height"><app-overlay-layer [owner]="owner()" [publicId]="publicId()" [layer]="part" [preparedSource]="job.assets?.get(part.assetId || part.library || '')?.url || ''" [playbackKey]="shown(job) ? (job.playbackKey ?? job.event.id) : 0" [duration]="layout.duration" [designObject]="true" [muted]="!playsVideoSound(job, w)" (failed)="issue.emit('media')" (playbackBlocked)="issue.emit('autoplay')" (soundStarted)="soundStarted.emit()" /></div>
+                <div class="placement art" [attr.data-layer-id]="part.id" [attr.data-kind]="part.kind" [attr.data-look-layer]="play.look ? '' : null" [style.left.%]="fit.left + part.x / play.width * fit.width" [style.top.%]="fit.top + part.y / play.height * fit.height" [style.width.%]="part.width / play.width * fit.width" [style.height.%]="part.height / play.height * fit.height"><app-overlay-layer [owner]="owner()" [publicId]="publicId()" [layer]="part" [preparedSource]="job.assets?.get(part.assetId || part.library || '')?.url || ''" [playbackKey]="shown(job) ? (job.playbackKey ?? job.event.id) : 0" [heldOnFirstFrame]="!shown(job)" [duration]="layout.duration" [designObject]="true" [muted]="!playsVideoSound(job, w)" (failed)="issue.emit('media')" (playbackBlocked)="issue.emit('autoplay')" (soundStarted)="soundStarted.emit()" /></div>
               } }
             }
           }
@@ -155,7 +155,10 @@ export class OverlaySceneRendererComponent {
       if (video.paused) void video.play().catch(() => {});
     }
   }
-  /** A paused or scrubbed timeline keeps its own video frame. */
+  /**
+   * A paused or scrubbed timeline keeps its own video frame. Otherwise, while a gate waits, its layers are held on their
+   * first frame (the `playing` hold above), which the layers are told through `heldOnFirstFrame`.
+   */
   private ownsVideos(key: string): boolean { return !key.startsWith('static:') || untracked(this.transport) === null; }
   /** A design replay (non-zero epoch) waits like an alert; the plain editing canvas (epoch 0) does not. */
   staticKey(): string | null { const epoch = this.staticPlaybackKey(); return epoch ? 'static:' + epoch : null; }

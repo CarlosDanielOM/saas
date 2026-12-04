@@ -8,7 +8,7 @@ import { LanguageService } from '../../services/language.service';
 import { AssetPreviewComponent } from '../../shared/asset-library/asset-preview.component';
 import { LinksService } from '../../services/links.service';
 import { libraryUrl } from './overlay-library.generated';
-import { StallWatch, currentCandidate, hasNextCandidate, resolvePlaybackCandidates, resolvedAttempt, startAttempt, stepDown, type PlayableKind } from './media-sources';
+import { StallWatch, alreadyStarted, currentCandidate, hasNextCandidate, resolvePlaybackCandidates, resolvedAttempt, startAttempt, stepDown, stopMedia, type DeadlineToken, type PlayableKind } from './media-sources';
 @Component({
   selector: 'app-overlay-layer', imports: [AssetPreviewComponent, OverlayKeyframePhaseComponent], changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '[attr.data-overlay-image]': "layer().kind === 'image' && (layer().assetId || pictureUrl()) ? '' : null", '[attr.data-overlay-video]': "layer().kind === 'video' && (layer().assetId || layer().mediaUrl) ? '' : null", '[attr.data-overlay-failed]': "broken() ? '' : null", '[attr.data-overlay-has-fallback]': "hasFallback() ? '' : null", '[attr.data-timed-video]': "videoTiming() ? '' : null" },
@@ -83,42 +83,47 @@ export class OverlayLayerComponent {
   readonly mediaSource = computed(() => currentCandidate(this.attempt()));
   /** Another copy is left after this one: alert readiness does not count a failed element here as final. */
   readonly hasFallback = computed(() => hasNextCandidate(this.attempt()));
-  private readonly stall = new StallWatch(() => this.deadlinePassed());
+  private readonly stall = new StallWatch(token => this.deadlinePassed(token));
   /**
-   * The current copy missed its start deadline (stalls raise no error event): show the next copy, or, for the original,
-   * report the failure once (alert readiness stops waiting) but keep it on screen in case it still arrives: a layer
-   * can stay on an overlay long after its alert, unlike a trigger's own file.
+   * The scene renderer holds this layer's videos paused on their first frame: its alert (or design replay) is waiting
+   * to be revealed. Set by the renderer; elsewhere (the editing canvas) a video that plays by itself waits for `playing`.
    */
-  private deadlinePassed(): void {
-    const url = untracked(this.mediaSource), element = this.host.nativeElement.querySelector('.layer-content > video');
-    if (!url) return;
-    if (!untracked(this.hasFallback)) { if (!untracked(this.broken)) this.fail(); return; }
-    this.sourceFailed(url);
-    // The replaced element stops downloading (its error handler no longer matches the current copy).
-    if (element instanceof HTMLVideoElement) { element.pause(); element.removeAttribute('src'); element.load(); }
+  readonly heldOnFirstFrame = input(false);
+  /** A first frame counts as the start: held by the renderer, or a timed video this layer keeps paused until its time. */
+  private readonly holdsFirstFrame = computed(() => this.heldOnFirstFrame() || !!this.videoTiming());
+  /** The element showing this layer's own trigger file (not a Studio asset preview). */
+  private mediaElement(): HTMLVideoElement | HTMLImageElement | null {
+    return this.host.nativeElement.querySelector('.layer-content > video, .layer-content > img');
+  }
+  /** A deadline passed: only for the copy it was set for (same file, index and URL). */
+  private deadlinePassed(token: DeadlineToken): void {
+    const attempt = untracked(this.attempt);
+    if (token.key !== untracked(this.mediaRequest) || token.index !== attempt.index || token.url !== currentCandidate(attempt)) return;
+    this.sourceFailed(token.url);
   }
   /**
-   * A media event of a copy. The scene renderer holds alert layers paused on their first frame while the alert waits,
-   * so `loadeddata` counts as the start here, besides `playing` and a picture's `load`.
+   * A media event of a copy: `playing` or a picture's `load` is its start, and `loadeddata` too while the first frame
+   * is held (see holdsFirstFrame); an unheld video that plays by itself waits for `playing`.
    */
   progressed(url: string, type: string): void {
-    if (url !== untracked(this.mediaSource) || !this.stall.event(type, true)) return;
-    // An original reported failed at its deadline that arrived after all is no longer marked failed.
-    if (untracked(this.broken) && !untracked(this.hasFallback)) this.failedSource.set(null);
+    if (url === untracked(this.mediaSource)) this.stall.event(type, untracked(this.holdsFirstFrame));
   }
   /**
-   * A copy failed: show the next one in a new element (an untimed video resumes where it was), or report the
-   * failure after the last. The host is marked retrying at once, before alert readiness can count the failed element.
+   * A copy failed (element error, play() refusal) or missed its start deadline, the original included: its element is
+   * stopped for good and its deadline cancelled at once, then the next copy shows in a new element (an untimed video
+   * resumes where it was), or after the last the failure is reported. The host is marked retrying at once, before alert
+   * readiness can count the failed element. A repeated or stale report changes nothing.
    */
   sourceFailed(url: string): void {
-    const video = this.host.nativeElement.querySelector('.layer-content > video');
-    const resume = video instanceof HTMLVideoElement && !this.videoTiming() && untracked(this.seekTime) === null && video.currentTime > 0 ? video.currentTime : undefined;
+    const element = this.mediaElement();
+    const resume = element instanceof HTMLVideoElement && !this.videoTiming() && untracked(this.seekTime) === null && element.currentTime > 0 ? element.currentTime : undefined;
     const next = stepDown(this.attempt(), url, resume, this.stall.started ? undefined : this.stall.elapsed());
     if (!next) return;
+    stopMedia(element);
+    this.stall.drop();
     if (!next.failed) this.host.nativeElement.setAttribute('data-overlay-retrying', '');
     this.attempt.set(next);
-    // The original may already have been reported when it missed its deadline.
-    if (next.failed && !untracked(this.broken)) this.fail();
+    if (next.failed) this.fail();
   }
   private readonly textElement = viewChild<ElementRef<HTMLSpanElement>>('textElement');
   private readonly size = signal({ width: 0, height: 0 });
@@ -175,17 +180,23 @@ export class OverlayLayerComponent {
     // Editor scrubbing (an untimed video paused at the timeline's time, no preload) is not watched; the "Enable sound"
     // state keeps the video playing muted, so it is not a pause either.
     afterRenderEffect(cleanup => {
-      const attempt = this.attempt();
-      if (!attempt.budget || !currentCandidate(attempt)) return;
+      const attempt = this.attempt(), url = currentCandidate(attempt);
+      if (!attempt.budget || !url) return;
       if (attempt.kind === 'video' && !untracked(this.videoTiming) && untracked(this.seekTime) !== null) return;
-      const element = host.querySelector('.layer-content > video, .layer-content > img');
-      // Already showing (a cached copy whose event came first): that is the start.
-      if (element instanceof HTMLVideoElement && element.readyState >= 2 /* HAVE_CURRENT_DATA */
-        || element instanceof HTMLImageElement && element.complete && element.naturalWidth > 0) { untracked(() => { this.stall.begin(this.mediaRequest()); this.stall.settle(); }); return; }
-      untracked(() => this.stall.watch(this.mediaRequest(), attempt.index, attempt.candidates.length));
+      // Already started (a cached copy whose event came first): a picture that loaded, a playing video, or a first
+      // frame while it is held.
+      if (alreadyStarted(this.mediaElement(), untracked(this.holdsFirstFrame))) { untracked(() => { this.stall.begin(this.mediaRequest()); this.stall.settle(); }); return; }
+      untracked(() => this.stall.watch(this.mediaRequest(), attempt.index, attempt.candidates.length, url));
       cleanup(() => this.stall.stop());
     });
-    destroy.onDestroy(() => this.stall.stop());
+    // Teardown stops this layer's own element for good (a late file must never start once the layer is gone), and so
+    // does replacing it for another file: an element that left the page is stopped.
+    destroy.onDestroy(() => { this.stall.stop(); stopMedia(this.mediaElement()); });
+    afterRenderEffect(cleanup => {
+      this.mediaSource();
+      const element = this.mediaElement();
+      cleanup(() => { if (element && !element.isConnected) stopMedia(element); });
+    });
     // Alert readiness counts this layer as neither ready nor failed while its copies are looked up or a failed copy is
     // being replaced; once the next element is in place, that element's own state counts.
     afterRenderEffect(() => { host.toggleAttribute('data-overlay-retrying', this.attempt().resolving); });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { MIN_CANDIDATE_MS, ORIGINAL_RESERVE_MS, STALL_MS, START_BUDGET_MS, StallWatch, currentCandidate, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, startAttempt, startDeadline, startsPlayback, stepDown, withStartTime, type MediaSources, type PlaybackAttempt, type StallClock } from './media-sources';
+import { MIN_CANDIDATE_MS, ORIGINAL_RESERVE_MS, STALL_MS, START_BUDGET_MS, StallWatch, alreadyStarted, currentCandidate, markBlocked, stopMedia, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, startAttempt, startDeadline, startsPlayback, stepDown, withStartTime, type MediaSources, type PlaybackAttempt, type StallClock } from './media-sources';
 
 const API = 'https://api.example.test';
 const ID = '0123456789abcdef01234567';
@@ -167,15 +167,16 @@ describe('the player start budget', () => {
     const { clock, advance } = fakeClock();
     let attempt = startAttempt(PLAIN, 'video', API), failed = false, startedAt: number | null = null;
     const tried: { url: string; at: number; deadline: number }[] = [];
-    const watch = new StallWatch(() => {
-      const next = stepDown(attempt, currentCandidate(attempt)!, undefined, watch.elapsed());
+    const watch = new StallWatch(token => {
+      if (token.index !== attempt.index || token.url !== currentCandidate(attempt)) return;
+      const next = stepDown(attempt, token.url, undefined, watch.elapsed());
       if (!next) return;
-      attempt = next;
+      watch.drop(); attempt = next;
       if (next.failed) failed = true; else mount();
     }, clock);
     const mount = () => {
       const url = currentCandidate(attempt)!, at = watch.elapsed();
-      watch.watch(FILE, attempt.index, attempt.candidates.length);
+      watch.watch(FILE, attempt.index, attempt.candidates.length, url);
       tried.push({ url, at, deadline: startDeadline(attempt.index, attempt.candidates.length, at) });
       const startIn = startsOn?.(url, at) ?? null;
       if (startIn !== null) clock.setTimeout(() => { if (currentCandidate(attempt) === url && watch.event('playing')) startedAt = watch.elapsed(); }, startIn);
@@ -219,22 +220,22 @@ describe('the player start budget', () => {
     let expired = 0;
     const watch = new StallWatch(() => expired++, clock);
     watch.begin(FILE); advance(500);
-    watch.watch(FILE, 0, 2); // 3.5 s: passes at 4 s
+    watch.watch(FILE, 0, 2, 'copy-0'); // 3.5 s: passes at 4 s
     advance(STALL_MS - 100);
     for (const type of ['progress', 'loadstart', 'loadedmetadata', 'canplay', 'canplaythrough', 'loadeddata', 'waiting', 'suspend']) {
       expect(watch.event(type)).toBe(false);
     }
     // Watching the same copy again (a re-render, after a stop) keeps its deadline instead of restarting it.
-    watch.stop(); watch.watch(FILE, 0, 2);
+    watch.stop(); watch.watch(FILE, 0, 2, 'copy-0');
     advance(99); expect(expired).toBe(0);
     advance(1); expect(expired).toBe(1);
-    watch.watch(FILE, 0, 2); advance(10_000); expect(expired).toBe(1); // a passed deadline never fires twice
+    watch.watch(FILE, 0, 2, 'copy-0'); advance(10_000); expect(expired).toBe(1); // a passed deadline never fires twice
     // A copy that starts is settled for good.
-    watch.watch(FILE, 1, 2); advance(500);
+    watch.watch(FILE, 1, 2, 'copy-1'); advance(500);
     expect(watch.event('playing')).toBe(true);
     advance(30_000); expect(expired).toBe(1);
     expect(watch.started).toBe(true);
-    watch.watch(FILE, 1, 2); expect(watch.watching).toBe(false);
+    watch.watch(FILE, 1, 2, 'copy-1'); expect(watch.watching).toBe(false);
   });
   it('counts loadeddata as a start only for alert layers held on their first frame', () => {
     expect([startsPlayback('playing'), startsPlayback('load'), startsPlayback('loadeddata'), startsPlayback('canplay')]).toEqual([true, true, false, false]);
@@ -260,7 +261,7 @@ describe('the player start budget', () => {
     const { clock, advance } = fakeClock();
     let expired = 0;
     const watch = new StallWatch(() => expired++, clock);
-    watch.begin(FILE); watch.watch(FILE, 0, 2); advance(2000);
+    watch.begin(FILE); watch.watch(FILE, 0, 2, 'copy-0'); advance(2000);
     watch.pause(); advance(60_000); expect(expired).toBe(0);
     expect(watch.elapsed()).toBe(2000);
     watch.resume(); advance(STALL_MS - 2000 - 1); expect(expired).toBe(0);
@@ -271,11 +272,128 @@ describe('the player start budget', () => {
     let expired = 0;
     const watch = new StallWatch(() => expired++, clock);
     watch.begin(FILE); advance(7000);
-    watch.watch(FILE, 0, 2); expect(watch.watching).toBe(true); // clamped to 0: expires at once, never dropped
+    watch.watch(FILE, 0, 2, 'copy-0'); expect(watch.watching).toBe(true); // clamped to 0: expires at once, never dropped
     advance(0); expect(expired).toBe(1);
-    watch.watch({ url: PLAIN + '&next' }, 0, 2); expect(watch.elapsed()).toBe(0);
+    watch.watch({ url: PLAIN + '&next' }, 0, 2, 'copy-0'); expect(watch.elapsed()).toBe(0);
     expect(pending()).toBe(1);
     watch.stop(); expect(pending()).toBe(0);
     advance(10_000); expect(expired).toBe(1);
+  });
+
+  it('applies only to a trigger file that asked /sources (also when the lookup failed); other links have no deadline', () => {
+    expect(startAttempt(PLAIN, 'video', API).budget).toBe(true);
+    expect(resolvedAttempt(startAttempt(PLAIN, 'video', API), [], 1600).budget).toBe(true); // lookup failed: the plain link, still under the budget
+    for (const [url, kind] of [[PLAIN, 'audio'], ['https://clips.example.test/a.mp4', 'video'], ['https://cdn.example.test/typed.png', 'image']] as const) {
+      expect(startAttempt(url, kind, API).budget).toBe(false);
+    }
+  });
+});
+
+describe('deadlines bound to their candidate', () => {
+  const FILE = { url: PLAIN };
+  /** A clock whose clearTimeout comes too late: the cancelled callback still runs. */
+  function leakyClock() {
+    const { clock, advance } = fakeClock();
+    return { clock: { ...clock, clearTimeout: () => {} } as StallClock, advance };
+  }
+  it('cancels the old deadline at once on a step-down; a timer that fires for a replaced candidate does nothing', () => {
+    const { clock, advance } = leakyClock();
+    const fired: string[] = [];
+    const watch = new StallWatch(token => fired.push(token.url), clock);
+    watch.begin(FILE);
+    watch.watch(FILE, 0, 3, copy('hevc')); // passes at 2750
+    advance(1000);
+    // The copy errors: the player drops its deadline before moving on.
+    watch.drop();
+    expect(watch.current).toBeNull();
+    watch.watch(FILE, 1, 3, copy('h264')); // min(3500, 4500 / 1) = 3500: passes at 4500
+    advance(2000); expect(fired).toEqual([]); // HEVC's old timer ran at 2750 and was ignored
+    advance(1500); expect(fired).toEqual([copy('h264')]);
+  });
+  it('passes the token of the candidate it was set for, and a new file never inherits it', () => {
+    const { clock, advance } = leakyClock();
+    const fired: { key: unknown; index: number; url: string }[] = [];
+    const watch = new StallWatch(token => fired.push(token), clock);
+    watch.begin(FILE); watch.watch(FILE, 0, 2, copy('h264'));
+    const other = { url: PLAIN + '&next' };
+    advance(100); watch.watch(other, 0, 2, copy('h264')); // same index and URL, another file
+    advance(3450); expect(fired).toEqual([]); // the first file's deadline (3500) was for a token that is gone
+    advance(100); expect(fired).toEqual([{ key: other, index: 0, url: copy('h264') }]);
+  });
+  it('ends a tap wait with its candidate, so the next candidate\'s deadline runs', () => {
+    const { clock, advance, pending } = fakeClock();
+    let expired = 0;
+    const watch = new StallWatch(() => expired++, clock);
+    watch.begin(FILE); watch.watch(FILE, 0, 2, copy('h264'));
+    advance(1000); watch.pause(); advance(5000);
+    expect(pending()).toBe(0);
+    watch.drop(); watch.watch(FILE, 1, 2, ORIGINAL);
+    expect(watch.watching).toBe(true);
+    expect(watch.elapsed()).toBe(1000); // the wait itself still does not count
+    advance(7000); expect(expired).toBe(1); // max(2500, 8000 − 1000)
+  });
+});
+
+describe('tap-to-play belongs to the current copy', () => {
+  const attempt = resolvedAttempt(startAttempt(PLAIN, 'video', API), [copy('h264'), ORIGINAL], 100);
+  it('blocks and unblocks the current copy only; a late answer from a replaced element changes nothing', () => {
+    const blocked = markBlocked(attempt, copy('h264'), true)!;
+    expect(blocked.blocked).toBe(true);
+    expect(markBlocked(blocked, copy('h264'), true)).toBeNull();
+    expect(markBlocked(blocked, ORIGINAL, false)).toBeNull();
+    expect(markBlocked(blocked, copy('h264'), false)!.blocked).toBe(false);
+  });
+  it('starts every other copy and every new file unblocked', () => {
+    const blocked = markBlocked(attempt, copy('h264'), true)!;
+    const next = stepDown(blocked, copy('h264'), undefined, 3000)!;
+    expect([currentCandidate(next), next.blocked]).toEqual([ORIGINAL, false]);
+    expect(markBlocked(next, copy('h264'), true)).toBeNull();
+    expect(stepDown(markBlocked(next, ORIGINAL, true)!, ORIGINAL)!.blocked).toBe(false);
+    expect(startAttempt(PLAIN, 'video', API).blocked).toBe(false);
+  });
+});
+
+describe('when a look layer counts as started', () => {
+  it('counts a first frame only while the renderer (or its own timing) holds the video on it', () => {
+    const firstFrame = { readyState: 2, paused: true };
+    expect(alreadyStarted(firstFrame, true)).toBe(true);
+    expect(alreadyStarted(firstFrame, false)).toBe(false); // an unheld autoplaying layer waits for playing
+    expect(alreadyStarted({ readyState: 4, paused: true }, false)).toBe(false);
+    expect(alreadyStarted({ readyState: 3, paused: false }, false)).toBe(true); // already playing
+    expect(alreadyStarted({ readyState: 1, paused: false }, true)).toBe(false);
+    expect(startsPlayback('loadeddata', false)).toBe(false);
+    expect(startsPlayback('loadeddata', true)).toBe(true);
+  });
+  it('counts a loaded picture, and nothing for no element', () => {
+    expect(alreadyStarted({ complete: true, naturalWidth: 10 }, false)).toBe(true);
+    expect(alreadyStarted({ complete: true, naturalWidth: 0 }, true)).toBe(false);
+    expect(alreadyStarted(null, true)).toBe(false);
+  });
+});
+
+describe('a given-up element is stopped for good', () => {
+  /** A media element that records what was done to it. */
+  function fakeMedia(kind: 'video' | 'img') {
+    const calls: string[] = [];
+    const attributes = new Set(['src', 'autoplay']);
+    const element = {
+      autoplay: true,
+      removeAttribute: (name: string) => { calls.push('remove ' + name); attributes.delete(name); },
+      ...(kind === 'video' ? { pause: () => calls.push('pause'), load: () => calls.push('load:' + (attributes.has('src') ? 'with src' : 'empty')) } : {})
+    };
+    return { element, calls, attributes };
+  }
+  it('drops autoplay, pauses, removes the source and reloads empty', () => {
+    const { element, calls, attributes } = fakeMedia('video');
+    stopMedia(element);
+    expect(element.autoplay).toBe(false);
+    expect(calls).toEqual(['remove autoplay', 'pause', 'remove src', 'load:empty']);
+    expect(attributes.size).toBe(0);
+  });
+  it('takes the source off a picture, and ignores a missing element', () => {
+    const { element, calls } = fakeMedia('img');
+    stopMedia(element);
+    expect(calls).toEqual(['remove src']);
+    stopMedia(null);
   });
 });
