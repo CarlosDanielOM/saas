@@ -23,6 +23,8 @@ export interface MediaProbe {
     achannels?: number;
     width?: number;               // display width
     height?: number;              // display height
+    codedWidth?: number;
+    codedHeight?: number;
     rotation?: number;            // 0, 90, 180, 270
     fps?: number;                 // average frame rate used for the limit check
     bitrateKbps?: number;         // overall
@@ -31,6 +33,10 @@ export interface MediaProbe {
     alpha?: boolean;
     hdr?: boolean;
     colorTransfer?: string;
+    colorPrimaries?: string;
+    colorSpace?: string;
+    hasDolbyVision?: boolean;
+    frameDurationsMs?: number[];
     frames?: number;
     animated?: boolean;
     probedAt: Date;

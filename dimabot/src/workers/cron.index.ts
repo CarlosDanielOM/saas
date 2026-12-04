@@ -61,6 +61,7 @@ export const WORKERS: WorkerDefinition[] = [
     { name: 'activation-reminder', sourceEntry: 'src/workers/activation-reminder.worker.ts', distEntry: 'dist/workers/activation-reminder.worker.js' },
     { name: 'vod-clip-recommender', sourceEntry: 'src/workers/vod_clip_recommender.worker.ts', distEntry: 'dist/workers/vod_clip_recommender.worker.js' },
     { name: 'chat-log-retention', sourceEntry: 'src/workers/chat_log_retention.worker.ts', distEntry: 'dist/workers/chat_log_retention.worker.js', enabledEnv: 'CHAT_LOG_RETENTION_ENABLED' },
+    { name: 'media-optimize', sourceEntry: 'src/workers/media_optimize.worker.ts', distEntry: 'dist/workers/media_optimize.worker.js', enabledEnv: 'MEDIA_OPTIMIZE_ENABLED' },
 ];
 
 export function resolveWorkerLaunch(worker: WorkerDefinition, config: SupervisorConfig,
