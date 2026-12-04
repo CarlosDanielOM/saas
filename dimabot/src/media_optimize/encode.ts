@@ -1,7 +1,7 @@
 import { open, stat } from 'node:fs/promises';
 import type { MediaOptimizePlan } from './classify.js';
 import { encodeTimeoutMs, MAX_OUTPUT_BYTES, runFfmpeg } from './ffmpeg.js';
-import { exceedsBox, MAX_VIDEO_FPS, VIDEO_LONG_SIDE, VIDEO_SHORT_SIDE } from './geometry.js';
+import { exceedsBox, MAX_VIDEO_FPS, MAX_VIDEO_KBPS, VIDEO_LONG_SIDE, VIDEO_SHORT_SIDE } from './geometry.js';
 import { readMediaHeaders } from './media_headers.js';
 import { probeWorkerFile } from './probe.js';
 import { AUDIO_BITRATE_KBPS, ENCODE_MARKER, encodeArgs, ffmpegInput, VARIANT_FILE, VIDEO_BITRATE_CAP_KBPS } from './recipe.js';
@@ -62,7 +62,7 @@ async function hasTransparency(path: string, probe: MediaProbe, signal: AbortSig
 
 type VideoKind = keyof typeof VIDEO_BITRATE_CAP_KBPS;
 
-export function verifyVideoMetrics(source: MediaProbe, output: MediaProbe, kind: VideoKind): void {
+export function verifyVideoMetrics(source: MediaProbe, output: MediaProbe, kind: VideoKind, remux = false): void {
     // Unknown source fps uses passthrough with no fps filter, so the muxer may still report it as unknown.
     if (output.fps === undefined ? source.fps !== undefined : output.fps > MAX_VIDEO_FPS) {
         throw new Error('Encoded video failed frame rate validation');
@@ -73,20 +73,24 @@ export function verifyVideoMetrics(source: MediaProbe, output: MediaProbe, kind:
     }
     // Use measured audio when available (AAC can be copied), and allow the video VBV to burst on short clips.
     const audio = output.acodec ? output.audioBitrateKbps ?? AUDIO_BITRATE_KBPS[kind === 'vp9' ? 'opus' : 'aac'] : 0;
-    const cap = VIDEO_BITRATE_CAP_KBPS[kind] * (duration < 3 ? 1.5 : 1.1) + audio;
+    const videoCap = remux ? MAX_VIDEO_KBPS : VIDEO_BITRATE_CAP_KBPS[kind];
+    const cap = videoCap * (duration < 3 ? 1.5 : 1.1) + audio;
     if (output.bitrateKbps === undefined || output.bitrateKbps > cap) throw new Error('Encoded video failed bitrate validation');
 }
 
-async function verifyVideo(path: string, source: MediaProbe, output: MediaProbe, kind: VideoKind, signal: AbortSignal) {
+async function verifyVideo(input: string, path: string, source: MediaProbe, output: MediaProbe,
+    { kind, remux }: { kind: VideoKind; remux: boolean }, signal: AbortSignal) {
     if (!output.width || !output.height || exceedsBox(output.width, output.height, VIDEO_LONG_SIDE, VIDEO_SHORT_SIDE)) {
         throw new Error('Encoded video exceeds the display size limit');
     }
     if (output.vcodec !== VARIANT_FILE[kind].codec) throw new Error('Encoded video failed codec validation');
-    verifyVideoMetrics(source, output, kind);
+    verifyVideoMetrics(source, output, kind, remux);
     const indexed = kind === 'vp9' ? output.container === 'webm' && await webmCuesAtFront(path) : output.container === 'mp4' && output.moovAtEnd === false;
     if (!indexed) throw new Error('Encoded video is missing its front index');
     if (output.hdr || output.hasDolbyVision) throw new Error('Encoded video still carries HDR metadata');
-    if (source.alpha && (!output.alpha || !await hasTransparency(path, output, signal))) throw new Error('Encoded video lost transparency');
+    if (source.alpha && (!output.alpha || !await hasTransparency(path, output, signal)) && await hasTransparency(input, source, signal)) {
+        throw new Error('Encoded video lost transparency');
+    }
     return { width: output.width, height: output.height, alpha: Boolean(output.alpha) };
 }
 
@@ -97,7 +101,7 @@ export async function encodeVariant(input: string, output: string, probe: MediaP
     if (!bytes || bytes > MAX_OUTPUT_BYTES) throw new Error('Invalid encoded file size');
     if (copy.kind === 'webp' && bytes >= (await stat(input)).size) return null;
     const outputProbe = await probeWorkerFile(output, { timeoutMs: 20_000 }, signal);
-    if (copy.kind !== 'webp') return { bytes, ...await verifyVideo(output, probe, outputProbe, copy.kind, signal) };
+    if (copy.kind !== 'webp') return { bytes, ...await verifyVideo(input, output, probe, outputProbe, { kind: copy.kind, remux: copy.remux }, signal) };
 
     const { width, height, alpha } = outputProbe;
     if (outputProbe.vcodec !== 'webp' || !width || !height || width > VIDEO_LONG_SIDE || height > VIDEO_SHORT_SIDE) {

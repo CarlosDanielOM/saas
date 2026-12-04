@@ -41,3 +41,15 @@ test('sub-three-second clips receive a 50% VBV burst allowance', () => {
     assert.throws(() => verifyVideoMetrics(short, { ...output, durationSec: 2, bitrateKbps: 5900, acodec: 'aac' }, 'hevc'), /bitrate/);
     assert.throws(() => verifyVideoMetrics({ ...source, durationSec: 3 }, { ...output, durationSec: 3, bitrateKbps: 5600, acodec: 'aac' }, 'hevc'), /bitrate/);
 });
+
+test('HEVC MOV remuxes receive the source bitrate limit plus audio, with the short-clip allowance', () => {
+    const hevc = { ...source, vcodec: 'hevc', bitrateKbps: 5700, moovAtEnd: true };
+    assert.doesNotThrow(() => verifyVideoMetrics(hevc, hevc, 'hevc', true));
+    assert.throws(() => verifyVideoMetrics(hevc, hevc, 'hevc'), /bitrate/);
+    const withAudio = { ...hevc, acodec: 'aac', audioBitrateKbps: 120 };
+    assert.doesNotThrow(() => verifyVideoMetrics(hevc, { ...withAudio, bitrateKbps: 6700 }, 'hevc', true));
+    assert.throws(() => verifyVideoMetrics(hevc, { ...withAudio, bitrateKbps: 6800 }, 'hevc', true), /bitrate/);
+    const short = { ...hevc, durationSec: 2 };
+    assert.doesNotThrow(() => verifyVideoMetrics(short, { ...short, bitrateKbps: 8900 }, 'hevc', true));
+    assert.throws(() => verifyVideoMetrics(short, { ...short, bitrateKbps: 9100 }, 'hevc', true), /bitrate/);
+});

@@ -102,7 +102,7 @@ test('HLS disguised as MP4 is refused by both callers in an offline container', 
     await assert.rejects(probeWorkerFile(path, { timeoutMs: 20_000 }, new AbortController().signal), expected);
 });
 
-test('a video whose decoded alpha plane is entirely opaque is rejected', { skip: !fixtures }, async t => {
+test('a video with an entirely opaque alpha plane is accepted', { skip: !fixtures }, async t => {
     const dir = await mkdtemp(join(fixtures!, 'opaque-'));
     t.after(() => rm(dir, { recursive: true }));
     const input = join(fixtures!, 'opaque-alpha.webm');
@@ -110,7 +110,7 @@ test('a video whose decoded alpha plane is entirely opaque is rejected', { skip:
     const signal = new AbortController().signal;
     const original = await probeWorkerFile(input, { timeoutMs: 20_000 }, signal);
     assert.equal(original.alpha, true);
-    await assert.rejects(encodeVariant(input, output, original, { kind: 'vp9', remux: false }, signal), /lost transparency/);
+    assert(await encodeVariant(input, output, original, { kind: 'vp9', remux: false }, signal));
 });
 
 test('probe enforces a hard deadline', { skip: !fixtures }, async () => {

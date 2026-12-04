@@ -288,7 +288,7 @@ test('tombstone sweep uses all key sources, preserves a failed row, and ignores 
         const logs: unknown[] = [];
         const calls: string[][] = [];
         let fail = true;
-        const sweep = () => store.sweepDeletions(now, {
+        const sweep = (time = now) => store.sweepDeletions(time, {
             deleteKeys: async keys => { calls.push(keys); return fail ? [pending] : []; },
             log: (_message, details) => logs.push(details), stopping: new AbortController().signal,
         });
@@ -296,7 +296,8 @@ test('tombstone sweep uses all key sources, preserves a failed row, and ignores 
         assert(await collection.findOne({ _id: deleted._id }));
         assert.deepEqual(logs, [{ id: deleted._id.toHexString(), keys: [pending] }]);
         fail = false;
-        assert.deepEqual(await sweep(), { events: 1, failed: false });
+        assert.deepEqual(await sweep(), { events: 0, failed: false });
+        assert.deepEqual(await sweep(new Date(now.getTime() + 5 * 60_000)), { events: 1, failed: false });
         assert.deepEqual(calls, Array.from({ length: 2 }, () => ['original', 'thumbnail', snapshotKey, pending, variant.s3Key]));
         assert.equal(await collection.findOne({ _id: deleted._id }), null);
         assert(await collection.findOne({ _id: softDeleted._id }));
