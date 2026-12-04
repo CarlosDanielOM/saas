@@ -1,6 +1,6 @@
 # Trigger media optimization (copies for OBS)
 
-Status: planned 2026-12-04, revision 3 (after the GPT-6.2 Sol and Gemini 4 Neon plan reviews). Scope: trigger media only (`MediaAsset` in S3: Triggers library, trigger looks, DimaFX items). The Overlay Studio Asset Library (GridFS) is out of scope for v1.
+Status: planned 2026-12-04, revision 4 (after the GPT-6.2 Sol and Gemini 4 Neon plan reviews and the first code review). Scope: trigger media only (`MediaAsset` in S3: Triggers library, trigger looks, DimaFX items). The Overlay Studio Asset Library (GridFS) is out of scope for v1.
 
 ## Why
 
@@ -146,9 +146,10 @@ Same signature and scope checks as `GET /media/:id`. `Cache-Control: private, no
 
 ## Delete
 
-- Library delete refuses when the asset is still used by a trigger, a look **or a live DimaFX item** (new check; today only triggers/looks are checked).
-- Deleting an asset (library delete, `cleanupChannelMediaOwnership`) uses one atomic `findOneAndDelete` and then deletes, with `Promise.allSettled`, the original, every `variants[].s3Key`, every `pendingKeys` entry, and the thumbnail object + thumbnail `MediaAsset` (thumbnails were orphaned before). A worker that wrote `pendingKeys` before the delete has its keys deleted here; a worker whose `pendingKeys` update or publish matches nothing (row gone) does not upload, or deletes its own keys. S3 delete failures are logged with the keys.
-- Thumbnail publication becomes conditional on the parent row still being live (otherwise the new thumbnail is deleted).
+- Library delete refuses when the asset is still used by a trigger, a look **or any DimaFX item of the channel that isn't deleted** (even a disabled one: it can be re-enabled). DimaFX item creation takes the same media lock as library delete.
+- Deleting an asset (library delete, `cleanupChannelMediaOwnership`) **tombstones** the row in one atomic `findOneAndUpdate`: `deletedAt`, `deletion = { requestedAt, keys: [original, variants, pendingKeys, thumbnail key] }`, and the optimize claim cleared (so a running job can't track, upload or publish). The keys are deleted right away; the thumbnail row is tombstoned the same way. Every read that serves, lists or references assets filters `deletedAt: null`.
+- **Sweeper** (media-optimize worker, at most every 5 min, load gate open): rows whose `deletion.requestedAt` is over 10 min old get all their keys deleted again (this catches a copy whose upload landed after the delete; its key was in `pendingKeys` before the upload started), then the row is removed. A failed key keeps the row for the next sweep. Rows with `deletedAt` but no `deletion` are never touched.
+- Thumbnails: not generated for inputs the probe refused or found too large; downloaded with a byte cap and probed before decoding, ffmpeg locked to the probed demuxer with thread and pixel caps. Publication is conditional on the parent being live and still without a thumbnail; after an uncertain write the parent is re-read before anything is deleted.
 
 ## Checks
 
@@ -157,6 +158,14 @@ Same signature and scope checks as `GET /media/:id`. `Cache-Control: private, no
 - Worker against a disposable S3-compatible store and a test Mongo: every fixture's expected copies and output probes; crash after upload (pending keys cleaned), stale claim cannot publish or delete the winner's copy, delete during encode + immediate re-upload of the same file name, host-pressure cancel, timeout kill, worker restart kills a leftover marked ffmpeg.
 - Browser (Playwright Chromium: plays VP9 and WebP; no licensed H.264/HEVC decode): candidate order and single-attempt step-down on forced errors, DimaFX ack only after the last candidate, readiness timing, alpha VP9 composited.
 - Not verifiable here: real OBS decoding with hardware acceleration on/off, and `powerEfficient` truthfulness in CEF. The owner tests in their own OBS after release.
+
+## Implementation notes (from the build)
+
+- Upload: an empty or `application/octet-stream` MIME is accepted only for video/image extensions, stored with that extension's MIME, and only if the probe confirms it (otherwise 400 — the one case where a probe can fail an upload). Audio is `skipped/audio` and SVG `skipped/unsupported` at upload. A probe that can't start within 10 s counts as a timeout. Uploads write `optimize` without `nextAttemptAt`; the worker treats missing/null as due.
+- Backfill cap: `MEDIA_OPTIMIZE_BACKFILL_LIMIT` is enforced with a durable counter (`media_optimize_worker_state`), so it survives restarts; an interrupted claim still uses up a canary slot.
+- API player helper: `dimabot/src/server/routes/public/media-sources.js`, served at `/overlays/media-sources.js` (`dimafx.html` loads it before `dimafx-player.js`). API origins: `https://api.domdimabot.com` and the origin that served the script.
+- Players: 8 s start budget per playback with a per-candidate stall timeout; video/audio count as started on `playing`, images on `load`; the DimaFX queue deadline includes a startup allowance for the lookup. Studio sets `data-overlay-retrying` during a lookup or step-down and while a failed candidate still has a fallback.
+- Output validation: per-codec bitrate caps with a short-clip allowance, duration tolerance max(2 %, 0.15 s), undefined output fps allowed for VFR sources without an fps filter; WebP may drop the alpha plane of a source with no transparent pixel.
 
 ## Release order
 
