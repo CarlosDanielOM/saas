@@ -1,0 +1,165 @@
+# Trigger media optimization (copies for OBS)
+
+Status: planned 2026-12-04, revision 3 (after the GPT-6.2 Sol and Gemini 4 Neon plan reviews). Scope: trigger media only (`MediaAsset` in S3: Triggers library, trigger looks, DimaFX items). The Overlay Studio Asset Library (GridFS) is out of scope for v1.
+
+## Why
+
+A 29 MB trigger video (1080×1080, 30 fps, 11.6 Mbps, MP4 index at the end) lagged in OBS even after it was cached. Caching saves the download, not the decoding: OBS's browser source still decodes every frame. Uploads at 11–22 Mbps, 1440p or 60 fps cost far more to decode than an overlay needs, and an index (`moov`) at the end adds round trips before the first frame when the file is not cached.
+
+## Owner rules
+
+- The original upload is always kept untouched. It is the last fallback.
+- **Within limits** = shorter display side ≤ 1080 px, longer display side ≤ 1920 px (after rotation and SAR), ≤ 30 fps (by `avg_frame_rate`, threshold 30.5; `r_frame_rate` only when the average is `0/0` and it is ≤ 120, because iPhone VFR clips report `r_frame_rate = 600/1`), overall bitrate ≤ 6 Mbps.
+- Copies are quality-based (CRF) with a bitrate cap, scaled to fit the limits (never upscaled), ≤ 30 fps, index at the front.
+- Copies never count toward the storage quota (quota is `UserMediaLibraryItem.quotaBytesCharged`; copies add no library items).
+- Existing media is backfilled by the same worker.
+- iPhone MOV videos are accepted after the streamer confirms a warning (may still not work correctly). HEIC/HEIF photos stay refused.
+- Green-screen keying is a later feature (chromakey + despill → VP9 with alpha).
+
+## What gets made
+
+"Compatible H.264 original" = H.264 8-bit `yuv420p` (baseline/main/high), SDR, audio AAC LC ≤ 2 channels or none, in MP4/MOV. Any 10-bit, 4:2:2/4:4:4 or HDR source within limits is re-encoded (`h264` encode, plus `hevc` encode for HEVC sources), never skipped or remuxed.
+
+| Upload | Copies |
+|---|---|
+| Compatible H.264 original, within limits, MP4, index at front | none |
+| Compatible H.264 original, within limits, index at end or MOV | `h264` remux (stream copy, `+faststart`, display matrix kept) |
+| H.264 not compatible (10-bit, 4:2:2, DTS/other audio, MKV/AVI…), within limits | `h264` encode |
+| HEVC, within limits | `hevc` remux if index at end or not MP4 · `h264` encode |
+| VP8/VP9 WebM, within limits | none |
+| AV1 or other codec, within limits | `h264` encode |
+| Over limits (any limit), no alpha | `vp9` + `hevc` + `h264` encodes, each independent: one failing does not discard the others |
+| Has alpha, over limits | `vp9` with alpha only (H.264/HEVC would turn transparency black) |
+| Has alpha, within limits, VP8/VP9 WebM | none |
+| Has alpha, any other codec (ProRes 4444, QuickTime Animation…) | `vp9` with alpha |
+| GIF / PNG / APNG / JPEG / BMP / TIFF / still WebP | `webp` (quality 80, alpha kept, animated stays animated with the same frame count and timing, shrunk to fit 1920×1080). Discarded if not smaller, or if animation would be lost. |
+| Animated WebP (RIFF `VP8X` with the animation flag / `ANIM` chunk) | none (`skipped`; ffmpeg can't decode it, and it is already WebP) |
+| SVG | none (`skipped`) |
+| Audio | none (`optimize.status = 'skipped'`) |
+
+### Encode recipe (version 1)
+
+- Streams: `-map 0:V:0` (first real video stream, never cover art) and `-map 0:a:0?` (first audio, optional). Subtitles/data dropped.
+- Audio for MP4 outputs: copy if AAC, else AAC 160k; none if absent. WebM: Opus 128k.
+- `h264`: `libx264 -preset slow -crf 20 -maxrate 5600k -bufsize 11200k -profile:v high -pix_fmt yuv420p`, MP4 `-movflags +faststart` (5.6 Mbps leaves room for audio inside 6 Mbps).
+- `hevc`: `libx265 -preset medium -crf 24 -x265-params vbv-maxrate=3800:vbv-bufsize=7600:pools=6:frame-threads=2 -tag:v hvc1 -pix_fmt yuv420p`, MP4 `+faststart`.
+- `vp9`: `libvpx-vp9 -deadline good -cpu-used 4 -row-mt 1 -crf 32 -b:v 3600k`, WebM with `-cues_to_front 1`.
+- Alpha is detected from `tags.alpha_mode == 1` **or** an alpha `pix_fmt` (`yuva*`, `rgba`, `argb`, `bgra`, `ya*`, `gbrap*`). Alpha VP8/VP9: decode with `-c:v libvpx` (VP8) or `-c:v libvpx-vp9` (VP9) before `-i` (ffmpeg's native decoders drop alpha); output `-pix_fmt yuva420p -auto-alt-ref 0`. The worker checks the output still has a non-empty alpha plane; otherwise the copy is discarded.
+- `webp`: `libwebp_anim` (animated: GIF, APNG with `frames > 1`) or `libwebp` (still) `-quality 80 -loop 0`.
+- Every MP4 output: `-sn -dn` (drops subtitles and QuickTime `tmcd`/`mebx` tracks); HEVC remux adds `-tag:v hvc1`; audio copied only when AAC LC ≤ 2 ch, else `-c:a aac -b:a 160k -ac 2`; WebM audio `-c:a libopus -b:a 128k -ac 2`.
+- Geometry: display size is computed in TypeScript from coded size, SAR and the display-matrix rotation (`side_data_list[].rotation`; `tags.rotate` as fallback). Transcodes auto-rotate. The target `(outW, outH)` is computed in TypeScript: keep aspect, clamp long ≤ 1920 and short ≤ 1080 (so 1440×1440 → 1080×1080, 1600×1200 → 1440×1080), never upscale, always round down to even (also for within-limits encodes such as 853×480 → 852×480); passed as `scale=<outW>:<outH>,setsar=1`.
+- Frame rate: over the limit → `fps=25` for ~50 fps sources (49–51), else `fps=30`, with `-fps_mode cfr` (timestamp-aware dropping keeps A/V sync). Within-limits VFR sources keep their timing.
+- HDR (`color_transfer` smpte2084 or arib-std-b67): `zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p`; input defaults `zscale=pin=bt2020:tin=<transfer>:min=bt2020nc` when primaries/matrix are `unknown`; outputs tagged `-color_primaries bt709 -color_trc bt709 -colorspace bt709` with HDR/Dolby Vision side data dropped. Missing colour metadata on non-HDR sources = treated as SDR BT.709.
+- **Untrusted input safety** (every `ffprobe`/`ffmpeg` call, API and worker, including the existing thumbnail generator): `-protocol_whitelist file,pipe`, `-enable_drefs 0` for MOV/MP4, `execFile`/`spawn` without a shell, random temp file names, and an allowlist of probed `format_name`s (`mov,mp4,m4a,3gp,3g2,mj2`, `matroska,webm`, `avi`, `flv`, `asf`, `gif`, `apng`, `png_pipe`, `jpeg_pipe`, `bmp_pipe`, `tiff_pipe`, `webp_pipe`, `image2`); anything else (`hls`, `concat`, `tty`, `bin`, …) → `skipped`/`unsupported` and never decoded.
+- Each finished output is probed before publication (codec, dimensions ≤ box, fps ≤ 30, index at front, duration within 2 % of the source, bitrate ≤ cap + 10 %). A failing output is discarded.
+
+Measured on the 20 s Moon clip with 6 threads: H.264 slow 16 s → 11.8 MB; HEVC medium 17 s → 6.9 MB; VP9 24 s → 4.2–5.3 MB; WebP (3.8 MB GIF) 1 s → 0.8 MB.
+
+## Data model (`MediaAsset`, additive)
+
+```ts
+probe?: { container: string; vcodec?: string; vprofile?: string; pixFmt?: string; acodec?: string;
+          width?: number; height?: number;          // display size, after rotation and SAR
+          fps?: number; bitrateKbps?: number; durationSec?: number; moovAtEnd?: boolean;
+          alpha?: boolean; hdr?: boolean; frames?: number; animated?: boolean; probedAt: Date };
+optimize?: { status: 'pending' | 'running' | 'done' | 'failed' | 'skipped'; version: number;
+             reasons: string[];  // 'resolution' | 'fps' | 'bitrate' | 'codec' | 'container' | 'index' | 'image' | 'too_large' | 'unsupported' | 'audio'
+             attempts: number; nextAttemptAt?: Date | null;
+             claim?: string | null; leaseUntil?: Date | null;   // random token per claim
+             pendingKeys: string[];                              // keys this claim may have uploaded, for crash cleanup
+             failedKinds: string[]; lastError?: string | null; updatedAt: Date };
+variants?: Array<{ kind: 'h264' | 'hevc' | 'vp9' | 'webp'; remux: boolean; s3Key: string; mimeType: string;
+                   bytes: number; width?: number; height?: number; alpha?: boolean; version: number; createdAt: Date }>;
+```
+
+- Index `{ 'optimize.status': 1, 'optimize.nextAttemptAt': 1, createdAt: -1 }` for the claim query. The thumbnail generator creates thumbnails with `optimize.status: 'skipped'` so they never enter the queue.
+- `moovAtEnd` is not an ffprobe field: it comes from a small Node reader of top-level ISO BMFF boxes (`size == 1` 64-bit and `size == 0` to-EOF handled), bounded to 64 boxes.
+- `optimize` missing = not looked at yet (backfill). Upload runs a bounded ffprobe (10 s, `maxBuffer` 2 MiB, at most 2 at once in the API process) on the temp file and sets `probe` + `optimize.status = 'pending'` (or `'skipped'`). A probe timeout leaves `pending` without `probe`; the worker probes again.
+- **Variant keys are unguessable and unique per attempt**: `<directory of the stored original s3Key>/opt/<16 random hex>-<kind>.<ext>` (an original key without a directory uses `opt/…` at the bucket root, never `./opt`). Copies are always found and deleted through the stored `variants[].s3Key` / `pendingKeys`, never by rebuilding a key. Public-read, `Cache-Control: public, max-age=31536000, immutable`. A promotion that changes scope does not move existing copies.
+- Public marketplace / library responses (`GET /triggers/assets/public` currently spreads the whole row) are explicitly projected and never include `probe`, `optimize` internals, error text or variant keys. Streamer-facing library responses get only the summary below.
+- Video thumbnails (`scope: 'system'`, `library/thumbnails/…`) are never optimized.
+
+## Worker `media-optimize` (cron)
+
+- Load gate first (below), **before** claiming, so a lease is never held while waiting.
+- Registered in `WORKERS` with `enabledEnv: 'MEDIA_OPTIMIZE_ENABLED'` (pause switch). `MEDIA_OPTIMIZE_BACKFILL_LIMIT` caps how many not-yet-looked-at (backfill) assets it takes in total; release starts at 5 (canary), then unset.
+- **Claim**: `findOneAndUpdate` one asset (`deletedAt: null`, not `system`, `optimize` missing or `pending` with `nextAttemptAt` due, or `running` with an expired lease) → `status: 'running'`, new random `claim`, `leaseUntil = now + 60 s`, `attempts + 1`. Heartbeat every 20 s conditional on `claim`; a failed heartbeat cancels the job. Fresh uploads first; when both exist, every other claim goes to backfill so neither starves. Newest first.
+- **Before upload**, the claim adds the key it is about to write to `pendingKeys` (conditional on `claim`). **Publish** = one update conditional on `_id`, `claim`, `deletedAt: null` and the original `s3Key`, which sets `variants`, `status: 'done'`, clears `claim` and `pendingKeys`. If that update matches nothing, the worker deletes only its own keys (unique per attempt, so never another claim's copy).
+- A later claim first deletes any leftover `pendingKeys` from a crashed claim.
+- **Retries**: up to 3 attempts, 10 min then 1 h apart, then `failed`. A `running` row whose lease expired with `attempts >= 3` (the worker crashed three times on it) becomes `failed` instead of being claimed again. Host-pressure cancels don't count as attempts. Raising `version` does not re-queue old assets automatically; that's a separate, explicit script.
+- **Ineligible** rows get a terminal status immediately (audio → `skipped`/`audio`; unsupported → `skipped`/`unsupported`), so they are never rescanned.
+- **Input**: downloaded through the S3 client by `s3Key` (never a stored URL) to a temp dir inside the container (not the host tmpfs), byte cap 210 MB. Probe with a 20 s timeout and `-protocol_whitelist file`. Limits before decoding: video over 3840×2160 or 600 s, image over 8192×8192 or 1,000 frames → `skipped`/`too_large`.
+- Between variants of one job the load gate is checked again; under pressure the job deletes its unpublished outputs, releases its lease back to `pending` (no attempt counted), and the next claim starts over (a job publishes once, at the end).
+- **Process control** (the cron container has no CPU/memory limit, so the worker caps itself):
+  - ffmpeg runs under `nice -n 10` with decoder `-threads 4`, `-filter_threads 2`, encoder threads 6 (x265 `pools=6`), `-nostdin`, stderr kept to the last 64 KB, and a marker (`-metadata comment=dima-media-optimize`).
+  - Timeout per encode: min(20 min, max(120 s, 8 × duration)); output size cap 500 MB (checked while encoding).
+  - Killed (SIGKILL to the child) on timeout, lost lease, worker shutdown (SIGTERM/SIGINT handlers), and sustained host pressure (checked every 5 s during a job: load1 > 16 or MemAvailable < 4 GB for 15 s → kill, requeue without counting an attempt).
+  - The worker uses `runWorker`'s `stopping` signal for shutdown and sets no short `watchdogMs`; every S3 call and encode has its own timeout. On shutdown the lease is released back to `pending` without counting an attempt, so deploys don't burn retries.
+  - Animated image encodes: skip over 1,000 frames or 400 megapixels of total decoded frames.
+  - On worker start, any process whose command line carries the marker is killed (covers a watchdog exit that left an encoder behind), and the temp dir is emptied.
+- **Load gate** before each job: wait while load1 > 8 or MemAvailable < 8 GB (`/proc/loadavg`, `/proc/meminfo`, host values).
+- Pacing: idle poll 10 s; no sleep while ready work remains (load gate and retry times excepted).
+
+## Choosing a copy
+
+### `GET /media/:id/sources?k=…` (new, JSON)
+
+Same signature and scope checks as `GET /media/:id`. `Cache-Control: private, no-store`. Returns
+
+```json
+{ "data": { "alpha": false, "sources": [ { "kind": "vp9", "url": "https://…/opt/….webm", "mimeType": "video/webm" }, …, { "kind": "original", "url": "https://…" } ] } }
+```
+
+- Order: `vp9`, `hevc`, `h264` (encode or remux), then `original` last; images: `webp`, `original`. Only ready variants are listed. The original is always listed once, last.
+- URLs are the direct storage URLs (immutable, cacheable a year), so repeat plays don't hit the API.
+
+### `GET /media/:id` (unchanged contract for every existing caller)
+
+- No new parameters. Videos redirect to the `h264` copy when one exists, images to `webp`, else the original. Never VP9/HEVC, so old OBS pages, the DimaFX dashboard, the Twitch panel and website previews keep working with no player change.
+- `v=orig` is not needed; the original is always reachable through `/sources`.
+- Stays `Cache-Control: private, no-store` (including errors), so deleting or rolling back a copy takes effect at once.
+
+### Players (OBS + Studio)
+
+- **Capabilities**, checked once per page with a 300 ms budget (absent, rejected or slow = no hardware codecs): `navigator.mediaCapabilities.decodingInfo({ type: 'file', video: { contentType, width: 1920, height: 1080, bitrate: 4e6, framerate: 30 } })` for VP9 `video/webm; codecs="vp09.00.40.08"` and HEVC `video/mp4; codecs="hvc1.1.6.L120.90"`. A codec counts when `supported && powerEfficient`. This is a preference only; the step-down protects playback.
+- **Rewrite rule**: only URLs whose origin is the configured API origin and whose path is exactly `/media/<24 hex>` (parsed with `URL`; the `/sources` URL keeps `k`, other parameters and any `#t=` fragment). Audio is never rewritten. Anything else plays as today.
+- The capability check is a cached promise started at page load; a play request awaits it (bounded by its 300 ms budget) before choosing a source.
+- **Playback**: fetch `/sources` (1.5 s timeout; on failure use the plain URL as the only source). Candidates = sources filtered to the hardware codecs (`vp9`/`hevc` dropped when not hardware-decoded, except an alpha asset keeps `vp9`), each distinct URL tried **once**, in order.
+- **One playback = one attempt state**: intermediate `error`s are swallowed and the next candidate is loaded in the same element; only after the last candidate fails does the player report failure / ack (DimaFX), as today. Readiness, look timing and "started" are measured from the first candidate that actually plays, within an overall 8 s budget; teardown cancels pending attempts. A candidate that already played is never restarted from zero.
+- Studio specifics: in `overlay-media.component.ts` a `play()` rejection with `NotSupportedError` goes to the same idempotent per-attempt error handler as the element's `error` event (one failure advances one step, never two); `NotAllowedError` keeps today's tap-to-play. In `overlay-layer.component.ts` the host carries `data-overlay-retrying` while candidates remain, and `waitForOverlayMedia` treats it as neither ready nor failed; `failedSource`/`failed` only after the last candidate; a step-down remounts the media element so `timedVideo` never reuses a failed element.
+- Players: `dimabot/src/server/routes/public/trigger.html`, `dimabot/src/server/routes/public/dimafx-player.js` (shared vanilla helper served by the API), dimasite `overlay-media.component.ts`, `overlay-layer.component.ts` (look image/video), readiness in `overlay-image-readiness.ts` / `overlay-runtime.component.ts`. Studio previews use the same components, so they match OBS.
+- `overlays/test-playback.ts` resolves media through `resolveTriggerPlaybackAsset` (library item first, legacy fallback kept) instead of the raw `storageUrl`.
+
+## API surface for the website
+
+- Streamer library responses (`mapLibraryItemResponse`) add `asset.optimize = { status, reasons, originalBytes, optimizedBytes? }`; `optimizedBytes` is the `h264` copy (video), the `vp9` copy (alpha video) or the `webp` copy (image), only when it exists and is smaller than the original. No `lastError` or stderr is ever returned.
+- The upload response includes the same, from the upload-time probe.
+- Upload allowlist adds `video/quicktime` and `video/mov` (`.mov`); `trigger.route.upload-mime.test.ts` changes accordingly. Files with an empty or generic MIME (`application/octet-stream`) are identified by extension + bounded ffprobe and accepted only if they are an allowed type. HEIC/HEIF stay refused.
+
+## Website
+
+- Upload surfaces: the Triggers page, the look media picker **and the Media Library page** (`features/library/media-library-page.component.ts`, which today skips `getTriggerUploadIssue`). `getTriggerUploadIssue` splits into `'heic'` (refused), `'mov'` (needs confirmation) and `'unsupported'`; a `.mov` file with an empty `file.type` counts as video.
+- Before upload: read the video's metadata in the browser (3 s timeout; an error or timeout means "unknown" and never blocks the upload; the object URL is revoked). If bigger than 1920×1080 by orientation, or size × 8 / duration > 6 Mbps, show: "This video is higher than OBS can play reliably. We'll make a 1080p/30 copy." Frame rate can't be read in the browser; the server's reasons cover it after upload.
+- MOV (by extension or `video/quicktime`): its own warning, shown even if the browser can't read the file: iPhone videos can't play in OBS as is, will be converted, and may still not work correctly; "Upload anyway" / "Cancel". Both upload flows.
+- Library items (Triggers page library and Media Library page): a small badge, "Optimizing for OBS…" (pending/running), "Optimized · saved 17 MB" (done with savings; nothing when the saving is under 1 MB); nothing for skipped or failed. Pending items visible on the page refresh every 15 s until terminal, stopping on channel change or leaving the page.
+- English and Mexican Spanish.
+
+## Delete
+
+- Library delete refuses when the asset is still used by a trigger, a look **or a live DimaFX item** (new check; today only triggers/looks are checked).
+- Deleting an asset (library delete, `cleanupChannelMediaOwnership`) uses one atomic `findOneAndDelete` and then deletes, with `Promise.allSettled`, the original, every `variants[].s3Key`, every `pendingKeys` entry, and the thumbnail object + thumbnail `MediaAsset` (thumbnails were orphaned before). A worker that wrote `pendingKeys` before the delete has its keys deleted here; a worker whose `pendingKeys` update or publish matches nothing (row gone) does not upload, or deletes its own keys. S3 delete failures are logged with the keys.
+- Thumbnail publication becomes conditional on the parent row still being live (otherwise the new thumbnail is deleted).
+
+## Checks
+
+- Fixtures are generated with ffmpeg (no streamer files): 4K/60 high bitrate, 50 fps, VFR phone-style clip, rotated MOV with display matrix, 10-bit HDR HLG clip, anamorphic SAR, odd dimensions, H.264 with index at end, H.264 + DTS in MKV, silent video, cover-art MP4, HEVC within limits, VP8 alpha, VP9 alpha, animated GIF, still PNG with alpha, oversized image.
+- Unit: classification, recipe arguments, `/sources` ordering, player candidate filtering and URL rewrite.
+- Worker against a disposable S3-compatible store and a test Mongo: every fixture's expected copies and output probes; crash after upload (pending keys cleaned), stale claim cannot publish or delete the winner's copy, delete during encode + immediate re-upload of the same file name, host-pressure cancel, timeout kill, worker restart kills a leftover marked ffmpeg.
+- Browser (Playwright Chromium: plays VP9 and WebP; no licensed H.264/HEVC decode): candidate order and single-attempt step-down on forced errors, DimaFX ack only after the last candidate, readiness timing, alpha VP9 composited.
+- Not verifiable here: real OBS decoding with hardware acceleration on/off, and `powerEfficient` truthfulness in CEF. The owner tests in their own OBS after release.
+
+## Release order
+
+1. `api`: upload probe and MOV, `/sources`, delete protocol (variants, pending keys, thumbnails, DimaFX check), conditional thumbnail publication, players served by the API, Studio test resolution. Nothing produces copies yet, so `/sources` returns only the original.
+2. `cron`: worker with `MEDIA_OPTIMIZE_BACKFILL_LIMIT=5`; inspect the five results (sizes, probes, playback), then lift the limit.
+3. `site`: Studio players, upload warnings, badges.

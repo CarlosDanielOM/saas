@@ -57,3 +57,10 @@ export async function deleteTriggerFileFromS3(channelID: string, key: string): P
         throw error;
     }
 }
+
+/** Deletes every key, never throwing; returns the keys that failed (for logging). */
+export async function deleteS3Keys(keys: readonly string[]): Promise<string[]> {
+    const unique = [...new Set(keys.filter(key => typeof key === 'string' && key.length > 0))];
+    const results = await Promise.allSettled(unique.map(key => s3Client.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }))));
+    return unique.filter((_, index) => results[index].status === 'rejected');
+}

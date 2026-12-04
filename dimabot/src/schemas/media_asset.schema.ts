@@ -1,4 +1,5 @@
 import { Schema, model, type HydratedDocument, Types } from 'mongoose';
+import type { MediaProbe, MediaOptimizeState, MediaVariant } from '../media_optimize/types.js';
 
 export type MediaAssetScope = 'public' | 'private' | 'system';
 export type MediaAssetType = 'video' | 'audio' | 'image' | 'gif';
@@ -33,6 +34,10 @@ export interface IMediaAsset {
     triggerReferenceCount: number;
     alertReferenceCount: number;
     extensionReferenceCount: number;
+    /** Optimized copies for OBS (see MEDIA_OPTIMIZE.md). Missing = not looked at yet. */
+    probe?: MediaProbe | null;
+    optimize?: MediaOptimizeState | null;
+    variants?: MediaVariant[];
     deletedAt: Date | null;
     createdAt: Date;
     updatedAt: Date;
@@ -78,12 +83,18 @@ const mediaAssetSchema = new Schema<IMediaAsset>({
     triggerReferenceCount: { type: Number, default: 0 },
     alertReferenceCount: { type: Number, default: 0 },
     extensionReferenceCount: { type: Number, default: 0 },
+    // Optimized copies (MEDIA_OPTIMIZE.md). Mixed sub-documents: shape is owned by src/media_optimize/types.ts.
+    probe: { type: Schema.Types.Mixed, default: undefined },
+    optimize: { type: Schema.Types.Mixed, default: undefined },
+    variants: { type: [Schema.Types.Mixed], default: undefined },
     deletedAt: { type: Date, default: null, index: true }
 }, {
     timestamps: { createdAt: 'createdAt', updatedAt: 'updatedAt' }
 });
 
 mediaAssetSchema.index({ scope: 1, marketplaceStatus: 1, mediaType: 1, createdAt: -1 });
+// media-optimize claim query (MEDIA_OPTIMIZE.md → Worker).
+mediaAssetSchema.index({ 'optimize.status': 1, 'optimize.nextAttemptAt': 1, createdAt: -1 });
 
 export type MediaAssetDocument = HydratedDocument<IMediaAsset>;
 
