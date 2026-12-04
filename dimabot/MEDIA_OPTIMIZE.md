@@ -172,3 +172,26 @@ Same signature and scope checks as `GET /media/:id`. `Cache-Control: private, no
 1. `api`: upload probe and MOV, `/sources`, delete protocol (variants, pending keys, thumbnails, DimaFX check), conditional thumbnail publication, players served by the API, Studio test resolution. Nothing produces copies yet, so `/sources` returns only the original.
 2. `cron`: worker with `MEDIA_OPTIMIZE_BACKFILL_LIMIT=5`; inspect the five results (sizes, probes, playback), then lift the limit.
 3. `site`: Studio players, upload warnings, badges.
+
+## Release record (2026-12-04)
+
+- `api`: api-dd390f88a2ad, checks `media-sources-api.mjs`, `media-signed-links-api.mjs`.
+- `cron`: cron-ac83b3e338fb, checks `media-optimize-worker.mjs` (4/4) and `cron-typescript-workers.mjs` (13/13). The 5-asset canary converted cleanly (the 29 MB over-limit video: VP9 4.3 MB, HEVC 3.7 MB, H.264 7.6 MB at 1080×1080), and config run cron-ce8b69bc0b5b lifted the limit. Backfill: 121 streamer assets, 94 with copies and 27 skipped (13 audio, 14 videos already in spec), 0 failed. Videos total 324 MB as originals and 116 MB as their smallest copies. The 81 system thumbnails are excluded by design.
+- `site`: site-785409b600dc. Passed: `trigger-media-types-browser`, `alert-timed-video-browser`, `demo-player`, `alert-keyframes-browser`, and the motion and renderer suites. The stacking, AST-readiness and image-readiness checks were run from copies with a scratch screenshot path, because root-owned `/tmp` leftovers break them. `trigger-look-editor-browser` failed twice with 4 extra Studio requests while a look was open, then passed 10 times in a row (cause unknown, not caught).
+- Open pages pick the copy chooser up only after one source refresh. Until then the plain link already redirects them to the H.264/WebP copy.
+
+### Known gaps (set aside, not fixed)
+
+- A thumbnail PUT can land before its row on a worker crash, leaving an orphan thumbnail object.
+- DimaFX redelivery to a freshly reloaded OBS page.
+- Library reference counts can race.
+- No compound index for the sweeper backoff query.
+- Reward edits to userInput/skipQueue can't be reverted. An edit to an existing reward is not reverted when the trigger update throws.
+- Website players:
+  - A short alert can end before a stuck copy steps down or a lone original is reported.
+  - Untimed videos refused even muted (iOS Low Power) step through their copies to a media failure, with no click wait.
+  - The click prompt reuses the "Enable sound" text.
+  - In the editor, switching a video between timed and untimed (Loop toggle) can leave the replacement unwatched.
+  - Switching a layer's file away and back (Undo) can keep a stale "played" record.
+  - `alreadyStarted` (`!paused && readyState >= 3`) still counts as a start for untimed videos after scrubbing.
+- The OBS trigger helper ends a trigger on a mid-playback error, while Studio steps down to the next copy.
