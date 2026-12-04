@@ -206,10 +206,12 @@
             return imagePlayer;
         }
 
-        // What a failure log may show: the asset id and the type, never the link (it can carry a signed `k`).
+        // What a failure log may show: the asset id and the media category, never the link (it can carry a signed `k`)
+        // nor the caller's raw type string (a legacy send could put anything after `video/`).
         function logFile(url, mediaType) {
             const assetId = window.DimaMediaSources ? window.DimaMediaSources.assetIdOf(url) : null;
-            return { assetId: assetId || 'not a media link', mediaType: typeof mediaType === 'string' ? mediaType : null };
+            const category = typeof mediaType === 'string' ? /^(image|video|audio)\//.exec(mediaType) : null;
+            return { assetId: assetId || 'not a media link', mediaType: category ? category[1] : null };
         }
 
         function createVideoPlayer(url, mediaType, volume, onDone, onEnd) {

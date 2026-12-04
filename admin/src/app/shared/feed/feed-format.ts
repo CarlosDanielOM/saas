@@ -406,7 +406,8 @@ function copyLine(item: FeedItem): Pick<FeedLine, 'icon' | 'tone' | 'title' | 'd
   const loadMs = num(data['loadMs']), startMs = num(data['startMs']), stalls = num(data['stalls']) ?? 0, stallMs = num(data['stallMs']) ?? 0;
   const dropped = num(data['dropped']), frames = num(data['frames']), stepDowns = num(data['stepDowns']) ?? 0;
   const icon = kind === 'webp' ? 'image' : 'play';
-  const gaveUp = stepDowns ? `${stepDowns} ${stepDowns === 1 ? 'copy' : 'copies'} failed first` : null;
+  // A switch happens when a copy fails to start in time or breaks while playing (the replacement resumes there).
+  const gaveUp = stepDowns ? `switched copy ${stepDowns === 1 ? 'once' : `${stepDowns} times`}` : null;
   const facts = join(
     loadMs !== null && loadMs >= 50 ? `loaded in ${seconds(loadMs)}` : null,
     startMs !== null && startMs >= 50 ? `started in ${seconds(startMs)}` : null,
@@ -415,7 +416,7 @@ function copyLine(item: FeedItem): Pick<FeedLine, 'icon' | 'tone' | 'title' | 'd
     data['hw'] === false ? 'no hardware decode (browser check)' : null,
     gaveUp,
   );
-  if (item.outcome === 'failed' && item.reason === 'no_start') return { icon, tone: 'danger', title: `${file} didn't play`, detail: join(gaveUp, page) };
+  if (item.outcome === 'failed' && item.reason === 'no_start') return { icon, tone: 'danger', title: `${file} didn't play`, detail: join(stepDowns ? `tried ${stepDowns + 1} copies` : null, page) };
   if (item.outcome === 'failed') return { icon, tone: 'danger', title: join(file, copy, 'failed while playing')!, detail: join(facts, page) };
   if (item.outcome === 'skipped') return { icon, tone: 'muted', title: `${file} stopped before it started`, detail: join(gaveUp, page) };
   const laggy = stalls > 0 || (startMs ?? 0) > LAG_START_MS || !!frames && (dropped ?? 0) / frames > LAG_DROPPED_SHARE;

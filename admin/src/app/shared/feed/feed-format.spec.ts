@@ -16,7 +16,7 @@ describe('media copy rows (how an OBS page played a trigger file)', () => {
     expect(feedLine(copyRow({ ...smooth, stalls: 2, stallMs: 1300, dropped: 9, frames: 300 }))).toMatchObject({
       title: 'Moon_meme · WebM copy', detail: 'started in 0.4 s · 2 stalls (1.3 s) · 3% frames dropped · Overlay Studio', tone: 'warn' });
     expect(feedLine(copyRow({ ...smooth, kind: 'h264', page: 'trigger', startMs: 0, dropped: 0, hw: false, stepDowns: 1 }))).toMatchObject({
-      title: 'Moon_meme · H.264 copy', detail: 'no hardware decode (browser check) · 1 copy failed first · Trigger page', tone: 'ok' });
+      title: 'Moon_meme · H.264 copy', detail: 'no hardware decode (browser check) · switched copy once · Trigger page', tone: 'ok' });
     expect(feedLine(copyRow({ ...smooth, loadMs: 1200 })).detail).toBe('loaded in 1.2 s · started in 0.4 s · 0.3% frames dropped · Overlay Studio');
     expect(feedLine(copyRow({ ...smooth, loadMs: 20 })).detail, 'an instant load is left out').toBe('started in 0.4 s · 0.3% frames dropped · Overlay Studio');
     expect(feedLine(copyRow({ ...smooth, kind: 'webp', page: 'dimafx', dropped: null, frames: null, hw: null }))).toMatchObject({ title: 'Moon_meme · WebP copy', icon: 'image' });
@@ -35,7 +35,7 @@ describe('media copy rows (how an OBS page played a trigger file)', () => {
   });
   it('failed and skipped showings', () => {
     expect(feedLine(copyRow({ ...smooth, kind: null, startMs: null, stepDowns: 2, dropped: null, frames: null, hw: null }, 'failed', 'no_start', null)))
-      .toMatchObject({ title: "Moon_meme didn't play", detail: '2 copies failed first · Overlay Studio', tone: 'danger' });
+      .toMatchObject({ title: "Moon_meme didn't play", detail: 'tried 3 copies · Overlay Studio', tone: 'danger' });
     expect(feedLine(copyRow(smooth, 'failed', 'media_error')).title).toBe('Moon_meme · WebM copy · failed while playing');
     expect(feedLine(copyRow({ ...smooth, kind: null, startMs: null }, 'skipped', 'not_started', null))).toMatchObject({ title: 'Moon_meme stopped before it started', tone: 'muted' });
   });

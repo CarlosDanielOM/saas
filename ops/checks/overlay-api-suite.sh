@@ -25,6 +25,7 @@ SUITE=(
   "overlay-reliability-api|overlay-fixtures/test-env.json|$HERE/overlay-fixtures"
   "alert-journal-dedupe-api|overlay-fixtures/test-env.json|$HERE/overlay-fixtures"
   "trigger-look-api|overlay-fixtures/test-env.json|$HERE/overlay-fixtures"
+  "copy-reports-api|overlay-fixtures/test-env.json|$HERE/overlay-fixtures"
   "default-alerts-api|overlay-fixtures/test-env.json|$HERE/overlay-fixtures"
   "alert-kinds-api|overlay-fixtures/test-env.json|$HERE/overlay-fixtures"
   "client-versions-api|overlay-fixtures/test-env.json|$HERE/overlay-fixtures"
