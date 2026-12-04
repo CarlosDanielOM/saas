@@ -1,26 +1,26 @@
 import type { ClipMetadata } from '../clips/clips.model';
-import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, computed, effect, inject, input, linkedSignal, output, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, afterRenderEffect, computed, effect, inject, input, linkedSignal, output, untracked, viewChild } from '@angular/core';
 import { LinksService } from '../../services/links.service';
-import { StallWatch, currentCandidate, hasNextCandidate, resolvePlaybackCandidates, resolvedAttempt, startAttempt, stepDown, type PlayableKind } from './media-sources';
+import { StallWatch, currentCandidate, resolvePlaybackCandidates, resolvedAttempt, startAttempt, stepDown, type PlayableKind } from './media-sources';
 export interface TestMedia { triggerId?: string; clip?: ClipMetadata; url: string; type: 'video' | 'audio' | 'image'; title: string; volume: number; duration?: number }
 export interface OverlaySpeechPlayback { phase: 'loading' | 'playing' | 'progress' | 'recovering'; position: number }
 
 /**
  * Plays an event's own file (trigger media, TTS audio, a clip). A trigger file may have lighter copies for OBS: the
- * player tries them best first and steps down one copy per failure, or when a video copy shows no first frame within
- * STALL_TIMEOUT_MS; `failed` is reported only after the last one. Each copy gets its own element, so a failed element
- * is never reused. A clip layer reuses one player for several files: `started`, the tap-to-play button and the resume
- * position all belong to the current file.
+ * player tries them best first and steps down one copy per failure or missed start deadline (START_BUDGET_MS; a
+ * video starts on `playing`, a picture on `load`); `failed` is reported only after the original fails or misses its
+ * own deadline. Each copy gets its own element, so a failed element is never reused. A clip layer reuses one player
+ * for several files: `started`, the tap-to-play button and the resume position all belong to the current file.
  */
 @Component({
   selector: 'app-overlay-media',
   template: `
     @if (source(); as src) { @for (s of [src]; track s) {
       @if (media().type === 'image') {
-        <img [src]="s" [style.object-fit]="fit()" alt="" (load)="imageLoaded()" (error)="sourceFailed(s)" />
+        <img [src]="s" [style.object-fit]="fit()" alt="" (load)="imageLoaded(s)" (error)="sourceFailed(s)" />
       } @else {
         <video #player [src]="s" [style.object-fit]="fit()" playsinline preload="auto" [muted]="muted()" [volume]="muted() ? 0 : level()"
-          (canplay)="play()" (loadeddata)="progressed(s)" (playing)="onPlaying(s)" (waiting)="recovering()" (stalled)="recovering()" (ended)="ended.emit()" (error)="sourceFailed(s)"></video>
+          (canplay)="play()" (playing)="onPlaying(s)" (waiting)="recovering()" (stalled)="recovering()" (ended)="ended.emit()" (error)="sourceFailed(s)"></video>
       }
     } }
     @if (media().type !== 'image' && blocked()) { <button type="button" (pointerdown)="$event.stopPropagation()" (click)="$event.stopPropagation(); play()">{{ playLabel() }}</button> }
@@ -60,7 +60,7 @@ export class OverlayMediaComponent {
   /** The file that has started (emitted `started`); `started` comes once per file, also when the player is reused. */
   private startedFor: object | null = null;
   private get startedOnce(): boolean { return this.startedFor === untracked(this.request); }
-  private readonly stall = new StallWatch(() => this.copyStalled());
+  private readonly stall = new StallWatch(() => this.deadlinePassed());
   /** The element whose play() is pending (each copy has its own element). */
   private attempting: HTMLVideoElement | null = null;
   private telemetryTimer?: ReturnType<typeof setInterval>;
@@ -70,10 +70,16 @@ export class OverlayMediaComponent {
     afterNextRender(() => { this.report('loading'); this.play(); });
     effect(onCleanup => {
       const element = this.player()?.nativeElement;
-      // A video copy that has another one after it must show its first frame in time (stalls raise no error event).
-      if (element) untracked(() => { if (hasNextCandidate(this.attempt()) && element.readyState < 2 /* HAVE_CURRENT_DATA */) this.stall.watch(this.request()); });
-      onCleanup(() => { this.stall.stop(); clearInterval(this.telemetryTimer); this.telemetryTimer = undefined; element?.pause(); element?.removeAttribute('src'); element?.load(); });
+      onCleanup(() => { clearInterval(this.telemetryTimer); this.telemetryTimer = undefined; element?.pause(); element?.removeAttribute('src'); element?.load(); });
     });
+    // Each copy of a trigger file gets one hard start deadline once mounted (stalls raise no error event).
+    afterRenderEffect(cleanup => {
+      const attempt = this.attempt();
+      if (!attempt.budget || !currentCandidate(attempt)) return;
+      untracked(() => this.stall.watch(this.request(), attempt.index, attempt.candidates.length));
+      cleanup(() => this.stall.stop());
+    });
+    inject(DestroyRef).onDestroy(() => this.stall.stop());
     // Waiting for a tap is not a stall: the copy's window and the start budget stand still.
     effect(() => { if (this.blocked()) this.stall.pause(); else this.stall.resume(); });
     // Looks up the copies of a trigger file; teardown or a new file cancels the lookup.
@@ -85,7 +91,7 @@ export class OverlayMediaComponent {
       const controller = new AbortController();
       onCleanup(() => controller.abort());
       void resolvePlaybackCandidates(attempt.url, attempt.kind, this.apiBase, controller.signal).then(candidates => {
-        if (!controller.signal.aborted && this.attempt() === attempt) this.attempt.set(resolvedAttempt(attempt, candidates));
+        if (!controller.signal.aborted && this.attempt() === attempt) this.attempt.set(resolvedAttempt(attempt, candidates, this.stall.elapsed()));
       });
     });
   }
@@ -105,26 +111,23 @@ export class OverlayMediaComponent {
   sourceFailed(url: string): void {
     const element = this.player()?.nativeElement;
     const position = this.startedOnce && element && Number.isFinite(element.currentTime) ? element.currentTime : undefined;
-    const next = stepDown(this.attempt(), url, position);
+    const next = stepDown(this.attempt(), url, position, this.stall.started ? undefined : this.stall.elapsed());
     if (!next) return;
     this.attempt.set(next);
     if (next.failed) this.failed.emit();
   }
-  /** The copy showed no first frame in time: try the next one (the last copy is never given up for a stall). */
-  private copyStalled(): void {
+  /** The current copy missed its start deadline: the next copy, or after the original the playback failed. */
+  private deadlinePassed(): void {
     const url = this.source();
-    if (url && hasNextCandidate(this.attempt())) this.sourceFailed(url);
+    if (url) this.sourceFailed(url);
   }
-  /** A copy reached its first frame (or plays): it is no longer watched for a stall. */
-  progressed(url: string): void {
-    if (url === this.source()) this.stall.settle();
-  }
-  imageLoaded(): void {
+  imageLoaded(url: string): void {
+    if (url === this.source()) this.stall.event('load');
     if (this.startedOnce) return;
     this.startedFor = this.request(); this.started.emit(undefined);
   }
   onPlaying(url: string): void {
-    this.progressed(url);
+    if (url === this.source()) this.stall.event('playing');
     if (!this.startedOnce) { this.startedFor = this.request(); this.started.emit(this.player()?.nativeElement.duration); }
     this.blocked.set(false);
     this.telemetryPhase = 'progress'; this.report('playing');

@@ -118,7 +118,8 @@ export async function resolvePlaybackCandidates(url: string, kind: PlayableKind,
 
 /**
  * One playback = one attempt: the URLs to try and which one plays now. `resolving` while `/sources` is asked;
- * `failed` once the last URL failed (reported once).
+ * `failed` once the last URL failed (reported once). `budget`: a trigger file asked `/sources`, so the start budget
+ * and the per-copy start deadlines apply (other links play as before, without deadlines).
  */
 export interface PlaybackAttempt {
   readonly url: string;
@@ -127,17 +128,22 @@ export interface PlaybackAttempt {
   readonly index: number;
   readonly resolving: boolean;
   readonly failed: boolean;
+  readonly budget: boolean;
 }
 
 /** A new attempt: links that can't have copies play at once, without waiting for anything. */
 export function startAttempt(url: string, kind: PlayableKind, apiBase: string): PlaybackAttempt {
   const resolving = !!url && kind !== 'audio' && mediaSourcesUrl(url, apiBase) !== null;
-  return { url, kind, candidates: url && !resolving ? [url] : [], index: 0, resolving, failed: false };
+  return { url, kind, candidates: url && !resolving ? [url] : [], index: 0, resolving, failed: false, budget: resolving };
 }
 
-/** The attempt with its looked-up URLs (an empty list falls back to the plain link). */
-export function resolvedAttempt(attempt: PlaybackAttempt, candidates: readonly string[]): PlaybackAttempt {
-  return { ...attempt, resolving: false, candidates: candidates.length ? [...candidates] : [attempt.url] };
+/**
+ * The attempt with its looked-up URLs (an empty list falls back to the plain link), `elapsedMs` into the start budget:
+ * copies whose start window would be too short are skipped without loading.
+ */
+export function resolvedAttempt(attempt: PlaybackAttempt, candidates: readonly string[], elapsedMs?: number): PlaybackAttempt {
+  const list = candidates.length ? [...candidates] : [attempt.url];
+  return { ...attempt, resolving: false, candidates: list, index: attempt.budget ? firstPlayable(list.length, 0, elapsedMs) : 0 };
 }
 
 /** The URL playing now, or null while looking up copies or after the last one failed. */
@@ -151,21 +157,60 @@ export function hasNextCandidate(attempt: PlaybackAttempt): boolean {
 }
 
 /**
- * After `failedUrl` failed: the next attempt state, or null when this report is stale or repeated (the element's
- * `error` and a `play()` rejection report the same failure: one failure moves one step). A copy that already played
- * hands its position to the next one (`resumeAt` seconds), so it never starts again from zero.
+ * After `failedUrl` failed or missed its start deadline: the next attempt state, or null when this report is stale or
+ * repeated (the element's `error` and a `play()` rejection report the same failure: one failure moves one step).
+ * Before the playback started, pass `elapsedMs` (into the start budget): copies whose window would be too short are
+ * skipped without loading, the original never. A copy that already played hands its position to the next one
+ * (`resumeAt` seconds), so it never starts again from zero.
  */
-export function stepDown(attempt: PlaybackAttempt, failedUrl: string, resumeAt?: number): PlaybackAttempt | null {
+export function stepDown(attempt: PlaybackAttempt, failedUrl: string, resumeAt?: number, elapsedMs?: number): PlaybackAttempt | null {
   if (currentCandidate(attempt) !== failedUrl) return null;
   if (!hasNextCandidate(attempt)) return { ...attempt, failed: true };
-  const index = attempt.index + 1, candidates = [...attempt.candidates];
+  const next = attempt.index + 1;
+  const index = attempt.budget ? firstPlayable(attempt.candidates.length, next, elapsedMs) : next;
+  const candidates = [...attempt.candidates];
   if (resumeAt !== undefined) candidates[index] = withStartTime(candidates[index], resumeAt);
   return { ...attempt, candidates, index };
 }
 
-export const STALL_TIMEOUT_MS = 3500;
-/** The alert readiness budget (ALERT_READY_LIMIT_MS): a stalled copy is replaced only while it lasts. */
+// Player start budget (dimabot/MEDIA_OPTIMIZE.md "Players"; the API's player script uses the same numbers and rules).
+/** A playback must start within this long, counted from the start of the `/sources` lookup. */
 export const START_BUDGET_MS = 8000;
+/** The longest any copy before the original may take to start. */
+export const STALL_MS = 3500;
+/** Kept for the original: every copy before it is given up by START_BUDGET_MS − ORIGINAL_RESERVE_MS (5.5 s). */
+export const ORIGINAL_RESERVE_MS = 2500;
+/** A copy whose start window would be shorter than this is skipped without loading it. */
+export const MIN_CANDIDATE_MS = 750;
+const COPIES_DEADLINE_MS = START_BUDGET_MS - ORIGINAL_RESERVE_MS;
+
+/**
+ * The one hard start deadline (ms) of candidate `index` of `count`, `elapsedMs` into the start budget. A copy before
+ * the original gets min(STALL_MS, (5500 − elapsed) / the copies left including it); the original, always last,
+ * gets max(ORIGINAL_RESERVE_MS, START_BUDGET_MS − elapsed). Progress events never move a deadline.
+ */
+export function startDeadline(index: number, count: number, elapsedMs: number): number {
+  if (index >= count - 1) return Math.max(ORIGINAL_RESERVE_MS, START_BUDGET_MS - elapsedMs);
+  return Math.max(0, Math.min(STALL_MS, (COPIES_DEADLINE_MS - elapsedMs) / (count - 1 - index)));
+}
+
+/** The first candidate from `from` on whose deadline is at least MIN_CANDIDATE_MS (the original always qualifies). */
+function firstPlayable(count: number, from: number, elapsedMs: number | undefined): number {
+  if (elapsedMs === undefined) return from;
+  let index = from;
+  while (index < count - 1 && startDeadline(index, count, elapsedMs) < MIN_CANDIDATE_MS) index++;
+  return index;
+}
+
+/**
+ * Whether a media event means the copy started: `playing` (video and audio) or `load` (pictures). `loadeddata`
+ * counts only for an alert layer that the scene renderer holds paused on its first frame (`heldOnFirstFrame`).
+ * Loading progress (`progress`, `loadstart`, `loadedmetadata`, `canplay`, …) never counts and never extends a deadline.
+ */
+export function startsPlayback(type: string, heldOnFirstFrame = false): boolean {
+  return type === 'playing' || type === 'load' || heldOnFirstFrame && type === 'loadeddata';
+}
+
 /** Timers for StallWatch (the page's own by default; tests pass a fake). */
 export interface StallClock { now(): number; setTimeout(run: () => void, ms: number): unknown; clearTimeout(timer: unknown): void }
 const SYSTEM_CLOCK: StallClock = {
@@ -175,45 +220,69 @@ const SYSTEM_CLOCK: StallClock = {
 };
 
 /**
- * Replaces a copy that makes no progress without an error event (a stalled download, a decoder that never answers).
- * One per player: `begin` starts the 8 s start budget for a new file; `watch` gives the copy just mounted
- * STALL_TIMEOUT_MS to reach its first frame or start playing (`settle`), but only when that window still fits in the
- * budget, so a stalled copy is never replaced after the alert gave up waiting. Time spent waiting for a tap
- * (`pause`/`resume`, autoplay refused) counts neither against the copy nor against the budget.
+ * The start budget of one playback (one per player). `begin` starts it at the `/sources` lookup; `watch` gives the
+ * candidate just mounted its one hard deadline (startDeadline), and `expired` runs when it passes: the player then
+ * moves to the next candidate, or after the original reports the playback as failed. Only a start (`event`, see
+ * startsPlayback) settles it; nothing extends it. Time spent waiting for a tap (`pause`/`resume`, autoplay refused)
+ * counts neither against the candidate nor against the budget.
  */
 export class StallWatch {
-  private readonly stalled: () => void;
+  private readonly expired: () => void;
   private readonly clock: StallClock;
   private key: unknown = undefined;
   private begun = 0;
   private pausedFor = 0;
   private pausedAt: number | null = null;
-  /** Milliseconds left for the watched copy; null when no copy is watched. */
-  private left: number | null = null;
-  private armedAt = 0;
+  private hasStarted = false;
+  /** The candidate whose deadline is set for the current file, the budget time it passes at, and whether it passed. */
+  private index: number | null = null;
+  private deadlineAt = 0;
+  private passed = false;
   private timer: unknown = null;
 
-  constructor(stalled: () => void, clock: StallClock = SYSTEM_CLOCK) {
-    this.stalled = stalled; this.clock = clock;
+  constructor(expired: () => void, clock: StallClock = SYSTEM_CLOCK) {
+    this.expired = expired; this.clock = clock;
   }
   /** A new file (`key` = its request): the start budget begins now. The same key again changes nothing. */
   begin(key: unknown): void {
     if (key === this.key) return;
-    this.stop();
-    this.key = key; this.begun = this.clock.now(); this.pausedFor = 0; this.pausedAt = null;
+    this.cancel();
+    this.key = key; this.begun = this.clock.now(); this.pausedFor = 0; this.pausedAt = null; this.hasStarted = false;
+    this.index = null; this.passed = false;
   }
-  /** The copy just mounted for `key` is watched, when a full window still fits in the budget. */
-  watch(key: unknown): void {
-    this.begin(key); this.stop();
-    this.left = this.elapsed() + STALL_TIMEOUT_MS <= START_BUDGET_MS ? STALL_TIMEOUT_MS : null;
+  /** Whether the current file has started (no deadlines after that). */
+  get started(): boolean { return this.hasStarted; }
+  /** Milliseconds of the start budget used so far (tap waits excluded). */
+  elapsed(): number {
+    const now = this.clock.now();
+    return now - this.begun - this.pausedFor - (this.pausedAt === null ? 0 : now - this.pausedAt);
+  }
+  /**
+   * Candidate `index` of `count` is mounted for `key`: its one deadline is set the first time; watching the same
+   * candidate again (a re-render, after `stop`) keeps that deadline instead of starting a new one.
+   */
+  watch(key: unknown, index: number, count: number): void {
+    this.begin(key);
+    if (this.hasStarted) { this.cancel(); return; }
+    if (index !== this.index) {
+      this.cancel();
+      const elapsed = this.elapsed();
+      this.index = index; this.deadlineAt = elapsed + startDeadline(index, count, elapsed); this.passed = false;
+    }
     this.schedule();
   }
-  /** The watched copy reached its first frame or started playing. */
-  settle(): void { this.stop(); }
-  /** Waiting for a tap (autoplay refused): the copy's window and the budget stand still. */
+  /** A media event of the watched candidate; true when it counts as the start (see startsPlayback). */
+  event(type: string, heldOnFirstFrame = false): boolean {
+    if (!startsPlayback(type, heldOnFirstFrame)) return false;
+    this.settle();
+    return true;
+  }
+  /** The current file started: no deadline any more. */
+  settle(): void { this.cancel(); this.hasStarted = true; }
+  /** Waiting for a tap (autoplay refused): the deadline and the budget stand still. */
   pause(): void {
     if (this.pausedAt !== null) return;
-    this.consume();
+    this.cancel();
     this.pausedAt = this.clock.now();
   }
   resume(): void {
@@ -221,25 +290,14 @@ export class StallWatch {
     this.pausedFor += this.clock.now() - this.pausedAt; this.pausedAt = null;
     this.schedule();
   }
-  /** Teardown or a new copy: no timer is left behind. */
-  stop(): void { this.cancel(); this.left = null; }
-  /** Whether a copy is watched now (tests). */
-  get watching(): boolean { return this.left !== null; }
+  /** Teardown or a re-render: the timer stops; the candidate's deadline is kept, never restarted. */
+  stop(): void { this.cancel(); }
+  /** Whether a deadline timer runs now (tests). */
+  get watching(): boolean { return this.timer !== null; }
 
-  private elapsed(): number {
-    const now = this.clock.now();
-    return now - this.begun - this.pausedFor - (this.pausedAt === null ? 0 : now - this.pausedAt);
-  }
   private schedule(): void {
-    if (this.left === null || this.pausedAt !== null || this.timer !== null) return;
-    this.armedAt = this.clock.now();
-    this.timer = this.clock.setTimeout(() => { this.timer = null; this.left = null; this.stalled(); }, this.left);
-  }
-  /** Stops a running timer, keeping what is left of the window. */
-  private consume(): void {
-    if (this.timer === null) return;
-    this.cancel();
-    if (this.left !== null) this.left = Math.max(0, this.left - (this.clock.now() - this.armedAt));
+    if (this.index === null || this.passed || this.hasStarted || this.pausedAt !== null || this.timer !== null) return;
+    this.timer = this.clock.setTimeout(() => { this.timer = null; this.passed = true; this.expired(); }, Math.max(0, this.deadlineAt - this.elapsed()));
   }
   private cancel(): void {
     if (this.timer !== null) this.clock.clearTimeout(this.timer);

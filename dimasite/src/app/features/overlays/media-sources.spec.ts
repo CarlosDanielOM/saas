@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { START_BUDGET_MS, STALL_TIMEOUT_MS, StallWatch, currentCandidate, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, startAttempt, stepDown, withStartTime, type MediaSources, type StallClock } from './media-sources';
+import { MIN_CANDIDATE_MS, ORIGINAL_RESERVE_MS, STALL_MS, START_BUDGET_MS, StallWatch, currentCandidate, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, startAttempt, startDeadline, startsPlayback, stepDown, withStartTime, type MediaSources, type PlaybackAttempt, type StallClock } from './media-sources';
 
 const API = 'https://api.example.test';
 const ID = '0123456789abcdef01234567';
@@ -158,53 +158,124 @@ function fakeClock() {
   return { clock, advance, pending: () => timers.size };
 }
 
-describe('replacing a copy that stalls without an error', () => {
+describe('the player start budget', () => {
   const FILE = { url: PLAIN };
-  it('replaces a copy with no first frame after 3.5 s, and leaves one that showed it', () => {
+  /** A looked-up attempt over `candidates`, resolved `elapsed` ms into the budget. */
+  const looked = (candidates: string[], elapsed: number): PlaybackAttempt => resolvedAttempt(startAttempt(PLAIN, 'video', API), candidates, elapsed);
+  /** Plays one attempt on a fake clock: every copy stays silent (no error, no start) unless `startsOn` says so. */
+  function run(candidates: string[], lookupMs: number, startsOn?: (url: string, mountedAt: number) => number | null) {
     const { clock, advance } = fakeClock();
-    let stalls = 0;
-    const watch = new StallWatch(() => stalls++, clock);
-    watch.begin(FILE); advance(200); // the /sources lookup
-    watch.watch(FILE);
-    advance(STALL_TIMEOUT_MS - 1); expect(stalls).toBe(0);
-    advance(1); expect(stalls).toBe(1);
-    expect(watch.watching).toBe(false);
-    watch.watch(FILE); advance(1000); watch.settle();
-    advance(10_000); expect(stalls).toBe(1);
+    let attempt = startAttempt(PLAIN, 'video', API), failed = false, startedAt: number | null = null;
+    const tried: { url: string; at: number; deadline: number }[] = [];
+    const watch = new StallWatch(() => {
+      const next = stepDown(attempt, currentCandidate(attempt)!, undefined, watch.elapsed());
+      if (!next) return;
+      attempt = next;
+      if (next.failed) failed = true; else mount();
+    }, clock);
+    const mount = () => {
+      const url = currentCandidate(attempt)!, at = watch.elapsed();
+      watch.watch(FILE, attempt.index, attempt.candidates.length);
+      tried.push({ url, at, deadline: startDeadline(attempt.index, attempt.candidates.length, at) });
+      const startIn = startsOn?.(url, at) ?? null;
+      if (startIn !== null) clock.setTimeout(() => { if (currentCandidate(attempt) === url && watch.event('playing')) startedAt = watch.elapsed(); }, startIn);
+    };
+    watch.begin(FILE); advance(lookupMs);
+    attempt = resolvedAttempt(attempt, candidates, watch.elapsed()); mount();
+    advance(30_000);
+    return { tried, failed: () => failed, startedAt: () => startedAt };
+  }
+
+  it('uses the shared numbers', () => {
+    expect([START_BUDGET_MS, STALL_MS, ORIGINAL_RESERVE_MS, MIN_CANDIDATE_MS]).toEqual([8000, 3500, 2500, 750]);
   });
-  it('replaces copies only while a full window fits in the 8 s start budget', () => {
-    const { clock, advance, pending } = fakeClock();
-    let stalls = 0;
-    const watch = new StallWatch(() => stalls++, clock);
-    watch.begin(FILE); advance(1500); // a slow lookup
-    watch.watch(FILE); advance(STALL_TIMEOUT_MS); expect(stalls).toBe(1); // at 5 s
-    watch.watch(FILE); // 5 s + 3.5 s > 8 s: not watched
-    expect(watch.watching).toBe(false); expect(pending()).toBe(0);
-    advance(20_000); expect(stalls).toBe(1);
-    expect(1500 + 2 * STALL_TIMEOUT_MS).toBeGreaterThan(START_BUDGET_MS);
+  it('splits the time before 5.5 s between the copies left, at most 3.5 s each, and keeps 2.5 s or more for the original', () => {
+    expect(startDeadline(0, 2, 200)).toBe(STALL_MS); // min(3500, 5300 / 1)
+    expect(startDeadline(0, 4, 200)).toBeCloseTo(5300 / 3);
+    expect(startDeadline(1, 3, 4000)).toBe(1500); // clamped, still watched
+    expect(startDeadline(2, 3, 5500)).toBe(ORIGINAL_RESERVE_MS);
+    expect(startDeadline(1, 2, 1000)).toBe(7000);
+    expect(startDeadline(0, 1, 9000)).toBe(ORIGINAL_RESERVE_MS); // the original always gets a turn
+  });
+  it('reaches the original after two silent stalls, by 5.5 s, and gives it the rest of the 8 s', () => {
+    const { tried, failed } = run([copy('hevc'), copy('h264'), ORIGINAL], 100);
+    expect(tried.map(entry => entry.url)).toEqual([copy('hevc'), copy('h264'), ORIGINAL]);
+    expect(tried[0].deadline).toBe(2700); // min(3500, 5400 / 2)
+    expect(tried[1].deadline).toBe(2700);
+    expect(tried[2].at).toBe(5500);
+    expect(tried[2].deadline).toBe(ORIGINAL_RESERVE_MS);
+    // Silent to the end: the playback fails only when the original's own deadline passes, at 8 s.
+    expect(failed()).toBe(true);
+  });
+  it('plays the original when it starts within its turn', () => {
+    const { tried, failed, startedAt } = run([copy('vp9'), copy('hevc'), copy('h264'), ORIGINAL], 200, url => url === ORIGINAL ? 1800 : null);
+    expect(tried.map(entry => entry.url)).toEqual([copy('vp9'), copy('hevc'), copy('h264'), ORIGINAL]);
+    expect(tried[3].at).toBeCloseTo(5500);
+    expect(startedAt()).toBeCloseTo(7300);
+    expect(failed()).toBe(false);
+  });
+  it('does not extend a deadline for loading progress; only a start settles it', () => {
+    const { clock, advance } = fakeClock();
+    let expired = 0;
+    const watch = new StallWatch(() => expired++, clock);
+    watch.begin(FILE); advance(500);
+    watch.watch(FILE, 0, 2); // 3.5 s: passes at 4 s
+    advance(STALL_MS - 100);
+    for (const type of ['progress', 'loadstart', 'loadedmetadata', 'canplay', 'canplaythrough', 'loadeddata', 'waiting', 'suspend']) {
+      expect(watch.event(type)).toBe(false);
+    }
+    // Watching the same copy again (a re-render, after a stop) keeps its deadline instead of restarting it.
+    watch.stop(); watch.watch(FILE, 0, 2);
+    advance(99); expect(expired).toBe(0);
+    advance(1); expect(expired).toBe(1);
+    watch.watch(FILE, 0, 2); advance(10_000); expect(expired).toBe(1); // a passed deadline never fires twice
+    // A copy that starts is settled for good.
+    watch.watch(FILE, 1, 2); advance(500);
+    expect(watch.event('playing')).toBe(true);
+    advance(30_000); expect(expired).toBe(1);
+    expect(watch.started).toBe(true);
+    watch.watch(FILE, 1, 2); expect(watch.watching).toBe(false);
+  });
+  it('counts loadeddata as a start only for alert layers held on their first frame', () => {
+    expect([startsPlayback('playing'), startsPlayback('load'), startsPlayback('loadeddata'), startsPlayback('canplay')]).toEqual([true, true, false, false]);
+    expect([startsPlayback('loadeddata', true), startsPlayback('progress', true)]).toEqual([true, false]);
+  });
+  it('skips straight to the original when the remaining budget is short', () => {
+    // A slow lookup: 4.9 s in, VP9 would get 300 ms and H.264 600 ms, both under 750 ms.
+    const late = looked([copy('vp9'), copy('h264'), ORIGINAL], 4900);
+    expect(currentCandidate(late)).toBe(ORIGINAL);
+    expect(startDeadline(late.index, 3, 4900)).toBe(3100);
+    // A step down late in the budget skips the copies left too.
+    const early = looked([copy('vp9'), copy('hevc'), copy('h264'), ORIGINAL], 100);
+    expect(currentCandidate(early)).toBe(copy('vp9'));
+    expect(currentCandidate(stepDown(early, copy('vp9'), undefined, 4900)!)).toBe(ORIGINAL);
+    // Just enough time keeps a copy: 4.75 s in, H.264 gets 750 ms.
+    expect(currentCandidate(stepDown(looked([copy('hevc'), copy('h264'), ORIGINAL], 0), copy('hevc'), undefined, 4750)!)).toBe(copy('h264'));
+    // After a start (no elapsed passed), a failure moves one step as before.
+    expect(currentCandidate(stepDown(early, copy('vp9'), 3)!)).toBe(copy('hevc') + '#t=3');
+    // Links without copies never skip.
+    expect(currentCandidate(resolvedAttempt(startAttempt('https://clips.example.test/a.mp4', 'video', API), ['https://clips.example.test/a.mp4'], 9999))).toBe('https://clips.example.test/a.mp4');
   });
   it('stands still while waiting for a tap, then resumes with the time that was left', () => {
     const { clock, advance } = fakeClock();
-    let stalls = 0;
-    const watch = new StallWatch(() => stalls++, clock);
-    watch.watch(FILE); advance(2000);
-    watch.pause(); advance(60_000); expect(stalls).toBe(0);
-    watch.resume(); advance(STALL_TIMEOUT_MS - 2000 - 1); expect(stalls).toBe(0);
-    advance(1); expect(stalls).toBe(1);
-    // The minute spent waiting did not use up the budget: the next copy is still watched.
-    watch.watch(FILE); expect(watch.watching).toBe(true);
+    let expired = 0;
+    const watch = new StallWatch(() => expired++, clock);
+    watch.begin(FILE); watch.watch(FILE, 0, 2); advance(2000);
+    watch.pause(); advance(60_000); expect(expired).toBe(0);
+    expect(watch.elapsed()).toBe(2000);
+    watch.resume(); advance(STALL_MS - 2000 - 1); expect(expired).toBe(0);
+    advance(1); expect(expired).toBe(1);
   });
-  it('a copy mounted while paused waits for the resume; a new file starts a new budget; stop leaves no timer', () => {
+  it('starts a new budget for a new file and leaves no timer after stop', () => {
     const { clock, advance, pending } = fakeClock();
-    let stalls = 0;
-    const watch = new StallWatch(() => stalls++, clock);
-    watch.watch(FILE); watch.pause(); watch.watch(FILE);
-    expect(pending()).toBe(0);
-    watch.resume(); expect(pending()).toBe(1);
-    advance(7000); expect(stalls).toBe(1);
-    watch.watch(FILE); expect(watch.watching).toBe(false); // 7 s spent on this file
-    watch.watch({ url: PLAIN + '&next' }); expect(watch.watching).toBe(true); // another file: a fresh budget
+    let expired = 0;
+    const watch = new StallWatch(() => expired++, clock);
+    watch.begin(FILE); advance(7000);
+    watch.watch(FILE, 0, 2); expect(watch.watching).toBe(true); // clamped to 0: expires at once, never dropped
+    advance(0); expect(expired).toBe(1);
+    watch.watch({ url: PLAIN + '&next' }, 0, 2); expect(watch.elapsed()).toBe(0);
+    expect(pending()).toBe(1);
     watch.stop(); expect(pending()).toBe(0);
-    advance(10_000); expect(stalls).toBe(1);
+    advance(10_000); expect(expired).toBe(1);
   });
 });

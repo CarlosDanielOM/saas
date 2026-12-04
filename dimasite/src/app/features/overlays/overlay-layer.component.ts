@@ -15,8 +15,8 @@ import { StallWatch, currentCandidate, hasNextCandidate, resolvePlaybackCandidat
   template: `<div #entrance class="motion-shell"><app-overlay-keyframe-phase phase="enter" [keyframes]="animationKeyframes()" [motion]="resolvedMotion()" [duration]="duration()" [playbackKey]="playbackKey()" [seekTime]="seekTime()"><div #exit class="motion-shell"><app-overlay-keyframe-phase phase="exit" [keyframes]="animationKeyframes()" [motion]="resolvedMotion()" [duration]="duration()" [playbackKey]="playbackKey()" [seekTime]="seekTime()"><div #loop class="motion-shell"><app-overlay-keyframe-phase phase="loop" [keyframes]="animationKeyframes()" [motion]="resolvedMotion()" [duration]="duration()" [playbackKey]="playbackKey()" [seekTime]="seekTime()"><div class="layer-content" [style.width.px]="layer().width" [style.height.px]="layer().height" [style.transform]="scale()" [style.opacity]="layer().opacity ?? 1" [style.filter]="shadow()">@switch (layer().kind) {
     @case ('text') { <span #textElement [style.color]="layer().color || '#ffffff'" [style.font-family]="font()" [style.font-weight]="layer().fontWeight ?? 400" [style.font-style]="layer().italic ? 'italic' : 'normal'" [style.text-align]="layer().textAlign ?? 'center'">{{ text() ?? layer().text }}</span> }
     @case ('shape') { <div class="shape" [style.background]="layer().color ?? '#7c3aed'" [style.border-color]="layer().borderColor ?? '#ffffff'" [style.border-width.px]="layer().borderWidth ?? 0" [style.border-radius]="layer().shape === 'ellipse' ? '50%' : (layer().radius ?? 0) + 'px'"></div> }
-    @case ('image') { @if (preparedSource(); as source) { <img [src]="source" alt="" loading="eager" (error)="fail()" /> } @else if (layer().assetId; as id) { <app-asset-preview [assetId]="id" [owner]="owner()" [accessUrl]="publicAssetUrl()" [eager]="!!publicId() || !!owner()" (failed)="fail()" /> } @else if (mediaSource(); as url) { @for (s of [url]; track s) { <img [src]="s" alt="" (error)="sourceFailed(s)" /> } } }
-    @case ('video') { @if (layer().assetId; as id) { <app-asset-preview [assetId]="id" [owner]="owner()" [accessUrl]="preparedSource() || publicAssetUrl()" kind="video" [managed]="!!videoTiming()" [silent]="designObject()" [seekTime]="videoTiming() ? null : seekTime()" (failed)="fail()" /> } @else if (mediaSource(); as url) { @for (s of [url]; track s) { @if (videoTiming()) { <video [src]="s" muted playsinline preload="auto" (loadeddata)="progressed(s)" (playing)="progressed(s)" (error)="sourceFailed(s)"></video> } @else { <video [src]="s" [autoplay]="seekTime() === null" muted [muted]="designObject()" loop playsinline (loadedmetadata)="seekVideo()" (loadeddata)="progressed(s)" (playing)="progressed(s)" (error)="sourceFailed(s)"></video> } } } }
+    @case ('image') { @if (preparedSource(); as source) { <img [src]="source" alt="" loading="eager" (error)="fail()" /> } @else if (layer().assetId; as id) { <app-asset-preview [assetId]="id" [owner]="owner()" [accessUrl]="publicAssetUrl()" [eager]="!!publicId() || !!owner()" (failed)="fail()" /> } @else if (mediaSource(); as url) { @for (s of [url]; track s) { <img [src]="s" alt="" (load)="progressed(s, 'load')" (error)="sourceFailed(s)" /> } } }
+    @case ('video') { @if (layer().assetId; as id) { <app-asset-preview [assetId]="id" [owner]="owner()" [accessUrl]="preparedSource() || publicAssetUrl()" kind="video" [managed]="!!videoTiming()" [silent]="designObject()" [seekTime]="videoTiming() ? null : seekTime()" (failed)="fail()" /> } @else if (mediaSource(); as url) { @for (s of [url]; track s) { @if (videoTiming()) { <video [src]="s" muted playsinline preload="auto" (loadeddata)="progressed(s, 'loadeddata')" (playing)="progressed(s, 'playing')" (error)="sourceFailed(s)"></video> } @else { <video [src]="s" [autoplay]="seekTime() === null" muted [muted]="designObject()" loop playsinline (loadedmetadata)="seekVideo()" (loadeddata)="progressed(s, 'loadeddata')" (playing)="progressed(s, 'playing')" (error)="sourceFailed(s)"></video> } } } }
     @case ('animation') { <span class="spark" [class.spark--custom]="!!layer().motion || !!layer().keyframes" [style.color]="layer().color || '#a78bfa'">✦</span> }
   }</div></app-overlay-keyframe-phase></div></app-overlay-keyframe-phase></div></app-overlay-keyframe-phase></div>@if (blocked()) { <button type="button" class="enable-sound" (click)="enableSound()">{{ language.translate('overlayStudio.enableSound') }}</button> }`,
   styles: `:host { position:relative; display:block; width:100%; height:100%; overflow:visible } .motion-shell { width:100%; height:100%; transform-origin:center } .spark.spark--custom { animation:none } .layer-content { position:absolute; top:0; left:0; display:flex; align-items:center; justify-content:center; transform-origin:top left; overflow:visible } img,video { width:100%; height:100%; object-fit:contain } span { width:100%; max-width:100%; white-space:pre-wrap; overflow-wrap:anywhere; text-align:center; font-family:inherit; font-weight:400; line-height:1.2 } .shape { width:100%; height:100%; box-sizing:border-box; border-style:solid } .spark { font-size:100px; animation:pulse 1s ease-in-out infinite alternate } @keyframes pulse { to { transform:scale(.7) rotate(20deg); opacity:.5 } } @media(prefers-reduced-motion:reduce){ .spark { animation:none } } .enable-sound { position:absolute; top:0; left:0; z-index:2; min-height:44px; padding:.6rem 1rem; border:1px solid #7c3aed; border-radius:1rem; background:#7c3aed; color:white; font:inherit; cursor:pointer; pointer-events:auto } .enable-sound:focus-visible { outline:3px solid #c4b5fd; outline-offset:2px }`
@@ -83,18 +83,28 @@ export class OverlayLayerComponent {
   readonly mediaSource = computed(() => currentCandidate(this.attempt()));
   /** Another copy is left after this one: alert readiness does not count a failed element here as final. */
   readonly hasFallback = computed(() => hasNextCandidate(this.attempt()));
-  private readonly stall = new StallWatch(() => this.copyStalled());
-  /** A video copy showed no first frame in time (no error event): try the next one; the last is never given up. */
-  private copyStalled(): void {
-    const url = untracked(this.mediaSource), video = this.host.nativeElement.querySelector('.layer-content > video');
-    if (!url || !untracked(this.hasFallback)) return;
+  private readonly stall = new StallWatch(() => this.deadlinePassed());
+  /**
+   * The current copy missed its start deadline (stalls raise no error event): show the next copy, or, for the original,
+   * report the failure once (alert readiness stops waiting) but keep it on screen in case it still arrives: a layer
+   * can stay on an overlay long after its alert, unlike a trigger's own file.
+   */
+  private deadlinePassed(): void {
+    const url = untracked(this.mediaSource), element = this.host.nativeElement.querySelector('.layer-content > video');
+    if (!url) return;
+    if (!untracked(this.hasFallback)) { if (!untracked(this.broken)) this.fail(); return; }
     this.sourceFailed(url);
     // The replaced element stops downloading (its error handler no longer matches the current copy).
-    if (video instanceof HTMLVideoElement) { video.pause(); video.removeAttribute('src'); video.load(); }
+    if (element instanceof HTMLVideoElement) { element.pause(); element.removeAttribute('src'); element.load(); }
   }
-  /** The copy reached its first frame or plays: no longer watched for a stall. */
-  progressed(url: string): void {
-    if (url === untracked(this.mediaSource)) this.stall.settle();
+  /**
+   * A media event of a copy. The scene renderer holds alert layers paused on their first frame while the alert waits,
+   * so `loadeddata` counts as the start here, besides `playing` and a picture's `load`.
+   */
+  progressed(url: string, type: string): void {
+    if (url !== untracked(this.mediaSource) || !this.stall.event(type, true)) return;
+    // An original reported failed at its deadline that arrived after all is no longer marked failed.
+    if (untracked(this.broken) && !untracked(this.hasFallback)) this.failedSource.set(null);
   }
   /**
    * A copy failed: show the next one in a new element (an untimed video resumes where it was), or report the
@@ -103,11 +113,12 @@ export class OverlayLayerComponent {
   sourceFailed(url: string): void {
     const video = this.host.nativeElement.querySelector('.layer-content > video');
     const resume = video instanceof HTMLVideoElement && !this.videoTiming() && untracked(this.seekTime) === null && video.currentTime > 0 ? video.currentTime : undefined;
-    const next = stepDown(this.attempt(), url, resume);
+    const next = stepDown(this.attempt(), url, resume, this.stall.started ? undefined : this.stall.elapsed());
     if (!next) return;
     if (!next.failed) this.host.nativeElement.setAttribute('data-overlay-retrying', '');
     this.attempt.set(next);
-    if (next.failed) this.fail();
+    // The original may already have been reported when it missed its deadline.
+    if (next.failed && !untracked(this.broken)) this.fail();
   }
   private readonly textElement = viewChild<ElementRef<HTMLSpanElement>>('textElement');
   private readonly size = signal({ width: 0, height: 0 });
@@ -157,18 +168,21 @@ export class OverlayLayerComponent {
       // The start budget for stalled copies counts from the lookup.
       untracked(() => this.stall.begin(this.mediaRequest()));
       void resolvePlaybackCandidates(attempt.url, attempt.kind, this.base, controller.signal).then(candidates => {
-        if (!controller.signal.aborted && untracked(this.attempt) === attempt) this.attempt.set(resolvedAttempt(attempt, candidates));
+        if (!controller.signal.aborted && untracked(this.attempt) === attempt) this.attempt.set(resolvedAttempt(attempt, candidates, this.stall.elapsed()));
       });
     });
-    // A video copy with another one after it gets STALL_TIMEOUT_MS to show its first frame, within the alert's start
-    // budget. Editor scrubbing (paused, no preload) is not watched; the "Enable sound" state keeps the video playing
-    // muted, so it is not a pause either.
+    // Each copy of a trigger file gets one hard start deadline once mounted (startDeadline in media-sources.ts).
+    // Editor scrubbing (an untimed video paused at the timeline's time, no preload) is not watched; the "Enable sound"
+    // state keeps the video playing muted, so it is not a pause either.
     afterRenderEffect(cleanup => {
       const attempt = this.attempt();
-      if (attempt.kind !== 'video' || !hasNextCandidate(attempt) || !untracked(this.videoTiming) && untracked(this.seekTime) !== null) return;
-      const video = host.querySelector('.layer-content > video');
-      if (!(video instanceof HTMLVideoElement) || video.readyState >= 2 /* HAVE_CURRENT_DATA */) return;
-      untracked(() => this.stall.watch(this.mediaRequest()));
+      if (!attempt.budget || !currentCandidate(attempt)) return;
+      if (attempt.kind === 'video' && !untracked(this.videoTiming) && untracked(this.seekTime) !== null) return;
+      const element = host.querySelector('.layer-content > video, .layer-content > img');
+      // Already showing (a cached copy whose event came first): that is the start.
+      if (element instanceof HTMLVideoElement && element.readyState >= 2 /* HAVE_CURRENT_DATA */
+        || element instanceof HTMLImageElement && element.complete && element.naturalWidth > 0) { untracked(() => { this.stall.begin(this.mediaRequest()); this.stall.settle(); }); return; }
+      untracked(() => this.stall.watch(this.mediaRequest(), attempt.index, attempt.candidates.length));
       cleanup(() => this.stall.stop());
     });
     destroy.onDestroy(() => this.stall.stop());
