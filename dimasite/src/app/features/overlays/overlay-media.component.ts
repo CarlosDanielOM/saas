@@ -124,16 +124,17 @@ export class OverlayMediaComponent {
   }
   /**
    * A copy failed (element error, play() refusal) or missed its start deadline: its element is stopped for good and
-   * its deadline cancelled at once, then the next copy plays (resuming where a playing copy stopped), or after the
-   * last the playback is reported as failed. A repeated or stale report changes nothing.
+   * its deadline cancelled at once, then the next copy plays (resuming where a playing copy stopped, with a deadline
+   * of its own), or after the last the playback is reported as failed. A repeated or stale report changes nothing.
    */
   sourceFailed(url: string): void {
     const element = this.mediaElement();
     const position = this.startedOnce && element instanceof HTMLVideoElement && Number.isFinite(element.currentTime) ? element.currentTime : undefined;
-    const next = stepDown(this.attempt(), url, position, this.stall.started ? undefined : this.stall.elapsed());
+    const next = stepDown(this.attempt(), url, position, this.stall.skipElapsed());
     if (!next) return;
     stopMedia(element);
-    this.stall.drop();
+    // A copy that had played gets replaced with a fixed deadline of its own (StallWatch.restart).
+    this.stall.restart();
     this.attempt.set(next);
     if (next.failed) this.failed.emit();
   }

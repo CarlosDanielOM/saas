@@ -234,6 +234,14 @@ export function playDeadline(index: number, count: number, elapsedMs: number): n
   return startDeadline(index, count, elapsedMs);
 }
 
+/**
+ * The deadline (ms) of a copy replacing one that had started (it played, then failed): STALL_MS, the original
+ * ORIGINAL_RESERVE_MS, counted from when it is watched. The start budget is spent by then, so it has its own.
+ */
+export function replacementDeadline(index: number, count: number): number {
+  return index >= count - 1 ? ORIGINAL_RESERVE_MS : STALL_MS;
+}
+
 /** The first candidate from `from` on whose deadline is at least MIN_CANDIDATE_MS (the original always qualifies). */
 function firstPlayable(count: number, from: number, elapsedMs: number | undefined): number {
   if (elapsedMs === undefined) return from;
@@ -344,6 +352,8 @@ export class StallWatch {
   private pausedFor = 0;
   private pausedAt: number | null = null;
   private hasStarted = false;
+  /** A copy of the file had started and failed: each later copy gets a fixed deadline (replacementDeadline). */
+  private fixed = false;
   /** The candidate whose deadline is set for the current file, the budget time it passes at, and whether it passed. */
   private token: DeadlineToken | null = null;
   private deadlineAt = 0;
@@ -359,7 +369,7 @@ export class StallWatch {
     if (key === this.key) return;
     this.cancel();
     this.key = key; this.begun = this.clock.now(); this.pausedFor = 0; this.pausedAt = null; this.hasStarted = false;
-    this.token = null; this.passed = false;
+    this.token = null; this.passed = false; this.fixed = false;
   }
   /** Whether the current file has started (no deadlines after that). */
   get started(): boolean { return this.hasStarted; }
@@ -369,7 +379,10 @@ export class StallWatch {
   reset(): void {
     this.cancel();
     this.key = undefined; this.pausedFor = 0; this.pausedAt = null; this.hasStarted = false; this.token = null; this.passed = false;
+    this.fixed = false;
   }
+  /** Budget used (ms) for skipping copies on a step-down: none once a copy started, or after one had (fixed deadlines). */
+  skipElapsed(): number | undefined { return this.fixed || this.hasStarted ? undefined : this.elapsed(); }
   /** Milliseconds of the start budget used so far (tap waits excluded). */
   elapsed(): number {
     const now = this.clock.now();
@@ -386,7 +399,8 @@ export class StallWatch {
     if (!token || token.index !== index || token.url !== url) {
       this.cancel();
       const elapsed = this.elapsed();
-      this.token = { key, index, url }; this.deadlineAt = elapsed + this.deadline(index, count, elapsed); this.passed = false;
+      const deadline = this.fixed ? replacementDeadline(index, count) : this.deadline(index, count, elapsed);
+      this.token = { key, index, url }; this.deadlineAt = elapsed + deadline; this.passed = false;
     }
     this.schedule();
   }
@@ -423,6 +437,14 @@ export class StallWatch {
     this.cancel(); this.token = null; this.passed = false;
     this.resume();
   }
+  /**
+   * Like drop, for a copy that failed after the file had started (it played, then erred): the copy replacing it is
+   * watched again, with a fixed deadline of its own (replacementDeadline), and so is each copy after it.
+   */
+  restart(): void {
+    this.drop();
+    if (this.hasStarted) { this.hasStarted = false; this.fixed = true; }
+  }
   /** Whether a deadline timer runs now (tests). */
   get watching(): boolean { return this.timer !== null; }
 
@@ -441,42 +463,135 @@ export class StallWatch {
   }
 }
 
+/** A copy of a file as its deadlines know it: the request (`key`), its index of `count`, and its URL. */
+export interface PlayCopy { readonly key: unknown; readonly index: number; readonly count: number; readonly url: string }
+
 /**
- * A timed layer video's deadline for `playing`, kept apart from its start: a first frame counts as the start while it
- * is held (before its start time), and after that StallWatch watches nothing. Once the start counted, the first time
- * the controller asks the copy shown to play begins the showing's play budget; that copy, and each copy replacing it,
- * must then emit `playing` within playDeadline, or `expired(token)` steps down like a start deadline. It counts only
- * while the controller asks the copy to play and it is not waiting for a gesture (sound and muted playback refused).
- * A copy already playing when asked, or the first `playing`, ends it for the showing; `reset` starts a new showing.
+ * A layer video's deadline for `playing`, kept apart from its start: a first frame counts as the start while the video
+ * is held (before its start time, or while its alert waits hidden), and then nothing watched the play request. Once the
+ * start counted, the first time the copy shown is asked to play (`request`: the timed controller at the start time, or
+ * the renderer's reveal for an untimed video) begins the showing's play budget; that copy, and each copy replacing it,
+ * must emit `playing` within playDeadline (replacementDeadline once a copy played this showing), or `expired(token)`
+ * steps down like a start deadline.
+ *
+ * Only a real `playing` of the copy ends it (`playing`, not one a hold paused at once): play() clears `paused` at
+ * once, so the element's state says nothing. It is recorded when it comes before the request too, and a copy that
+ * played this showing is never watched again (a later buffering dip is not a stall). The deadline counts only while
+ * the copy is asked to play: a hold (a paused timeline, before its start time) and a gesture wait (playback refused
+ * even muted) each stop it, and a step-down ends the gesture wait (it belongs to the copy) but not the hold. `reset`
+ * starts a new showing; a copy still playing then (by its events) counts as played in it.
  */
 export class PlayWatch {
   private readonly watch: StallWatch;
+  /** The copy whose real `playing` this showing saw, and the copy playing right now by its events. */
+  private played: string | null = null;
+  private running: string | null = null;
+  private held = false;
+  private waiting = false;
   constructor(expired: (token: DeadlineToken) => void, clock: StallClock = SYSTEM_CLOCK) {
     this.watch = new StallWatch(expired, clock, playDeadline);
   }
-  /**
-   * The controller asks candidate `index` of `count` (`url`) of the file `key` to play (`play`) or holds it; `waiting`
-   * = for a gesture; `playing` = it plays already (not paused, with data ahead).
-   */
-  request(copy: { key: unknown; index: number; count: number; url: string }, state: { play: boolean; waiting: boolean; playing: boolean }): void {
+  /** The copy is asked to play (`play`), or held; `waiting` = for a gesture. */
+  request(copy: PlayCopy, state: { play: boolean; waiting: boolean }): void {
     const watch = this.watch;
     if (!watch.runs(copy.key)) { if (!state.play) return; watch.begin(copy.key); }
-    if (watch.started) return;
-    if (state.play && state.playing) { watch.settle(); return; }
-    if (state.play) watch.watch(copy.key, copy.index, copy.count, copy.url);
-    watch.hold(!state.play || state.waiting);
+    this.held = !state.play; this.waiting = state.waiting;
+    if (this.played === copy.url) return;
+    if (state.play) {
+      // Another copy played this showing: this one replaces it with a fixed deadline.
+      if (watch.started) watch.restart();
+      watch.watch(copy.key, copy.index, copy.count, copy.url);
+    }
+    watch.hold(this.held || this.waiting);
   }
-  /** A media event of the copy shown: `playing` ends the play deadline; nothing else counts. */
-  event(type: string): boolean { return type === 'playing' && this.active && this.watch.event(type); }
-  /** Whether a play budget runs and no copy has played yet. */
-  get active(): boolean { return this.watch.runs() && !this.watch.started; }
-  /** Play budget used (ms) while active, for skipping copies on a step-down; undefined otherwise. */
-  elapsed(): number | undefined { return this.active ? this.watch.elapsed() : undefined; }
-  /** The copy is given up: its deadline goes (a gesture wait with it). */
-  drop(): void { this.watch.drop(); }
-  /** A new showing (or teardown): no budget, no deadline. */
-  reset(): void { this.watch.reset(); }
+  /** A `playing` event of `url`; `paused` = paused at once by a hold (not a start). True when it counted. */
+  playing(url: string, paused = false): boolean {
+    if (paused) return false;
+    this.played = this.running = url;
+    if (this.watch.current?.url === url) this.watch.settle();
+    return true;
+  }
+  /** The copy `url` stopped playing (paused, buffering, emptied, ended). */
+  stopped(url: string): void { if (this.running === url) this.running = null; }
+  /** Whether the copy `url` is in its play phase: asked to play, its `playing` not seen yet. */
+  armedFor(url: string): boolean { return this.watch.current?.url === url && !this.watch.started && this.played !== url; }
+  /** Play budget used (ms) for skipping copies on a step-down from the play phase (none with fixed deadlines). */
+  skipElapsed(): number | undefined { return this.watch.skipElapsed(); }
+  /** Whether a showing's play budget runs for `key`. */
+  runs(key: unknown): boolean { return this.watch.runs(key); }
+  /** The copy is given up: its deadline and gesture wait go; a hold stays (the budget stands still while held). */
+  drop(): void {
+    this.waiting = false;
+    this.watch.drop();
+    this.watch.hold(this.held);
+  }
+  /** A new showing (or teardown): no budget, no deadline; a copy still playing counts as played in it. */
+  reset(): void {
+    this.watch.reset();
+    this.played = this.running; this.held = false; this.waiting = false;
+  }
   /** The copy watched now, and whether its timer runs (tests). */
   get current(): DeadlineToken | null { return this.watch.current; }
   get watching(): boolean { return this.watch.watching; }
+}
+
+/**
+ * A layer video's copy is asked to play (`play`: the timed controller at its start time, or the renderer's reveal), or
+ * held; `waiting` = for a gesture. Before the copy started: held with its first frame in, it counts as started (a
+ * paused editor must not expire a working copy whose `loadeddata` came while it was asked to play); otherwise only a
+ * gesture wait stops its start deadline. After a frame-0 start, the play deadline follows (PlayWatch). The element's
+ * `paused` and `readyState` never stand for `playing`.
+ */
+export function askToPlay(watches: { start: StallWatch; play: PlayWatch }, copy: PlayCopy, element: { readyState: number }, state: { play: boolean; waiting: boolean }): void {
+  if (!watches.start.started) {
+    if (!state.play && element.readyState >= 2 /* HAVE_CURRENT_DATA */) { watches.start.settle(); return; }
+    watches.start.hold(state.waiting);
+    return;
+  }
+  watches.play.request(copy, state);
+}
+
+/**
+ * A layer copy failed (error, refusal, missed deadline): `elapsed` is the budget its step-down skips copies with, and
+ * `stepped()` runs once it stepped down. A copy in its play phase (frame 0 shown, never played) passes the play deadline
+ * on to the next copy; before any start the start budget goes on; after a start (it played, then failed) the next copy
+ * gets a fixed deadline of its own (StallWatch.restart).
+ */
+export function copyFailed(watches: { start: StallWatch; play: PlayWatch }, url: string): { elapsed: number | undefined; stepped: () => void } {
+  const playPhase = watches.play.armedFor(url);
+  return {
+    elapsed: playPhase ? watches.play.skipElapsed() : watches.start.skipElapsed(),
+    stepped: () => { if (playPhase) watches.start.drop(); else watches.start.restart(); watches.play.drop(); }
+  };
+}
+
+/**
+ * What a timed video's controller does with a play() rejection: sound refused → go on muted and offer sound ('mute');
+ * refused even muted (a muted placement, volume 0, a power-saving phone) → wait for a gesture ('wait'); no playable
+ * source → the copy failed ('fail'); anything else (play() interrupted by a pause or a new source) → nothing.
+ */
+export function playRejected(name: string | undefined, muted: boolean): 'mute' | 'wait' | 'fail' | 'ignore' {
+  if (name === 'NotAllowedError') return muted ? 'wait' : 'mute';
+  return name === 'NotSupportedError' ? 'fail' : 'ignore';
+}
+
+/**
+ * Whether the controller calls play() now: asked, paused, no play() pending, and not waiting for a gesture (the click
+ * itself calls it, inside the gesture; a play() pending from a tick would make that click's call skip).
+ */
+export function callsPlay(state: { play: boolean; paused: boolean; pending: boolean; waiting: boolean }): boolean {
+  return state.play && state.paused && !state.pending && !state.waiting;
+}
+
+/** Taken when play() is called: the attempt and the source it plays. */
+export interface PlayTicket { readonly attempt: PlaybackAttempt; readonly url: string | null }
+export function playTicket(attempt: PlaybackAttempt, url: string | null): PlayTicket { return { attempt, url }; }
+/**
+ * Whether a play() result still belongs to the copy shown: the same attempt (no step-down or retry since), the same
+ * source, and for a trigger file that source is its current candidate. A result for a replaced copy changes nothing,
+ * even while Angular has not removed its element yet.
+ */
+export function ticketCurrent(ticket: PlayTicket, attempt: PlaybackAttempt, url: string | null): boolean {
+  if (ticket.attempt !== attempt || ticket.url !== url) return false;
+  return !attempt.candidates.length || currentCandidate(attempt) === url;
 }

@@ -1452,6 +1452,9 @@ export class OverlayEditorComponent {
     if (current?.playing) { this.seekTimeline(current.time); return; }
     const duration = this.editingLayout()?.duration ?? 5;
     this.seekTimeline(current && current.time < duration ? current.time : 0);
+    // Play after the end is a replay: a new replay key, so a layer whose file failed for good retries it with a fresh
+    // attempt. Resuming a paused timeline keeps the key (and the attempt).
+    if (current && current.time >= duration) this.motionReplay.update(n => n + 1);
     const preparation = this.timelineSeek, generation = this.playbackGeneration;
     const texts = await this.prepareAlert('timeline');
     if (!texts || !this.timeline() || preparation !== this.timelineSeek || generation !== this.playbackGeneration) return;

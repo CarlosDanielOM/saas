@@ -149,10 +149,15 @@ export class OverlaySceneRendererComponent {
     if (gate.id !== null) this.ready.emit({ id: gate.id });
     // Videos were held on their first frame; every layer starts together.
     // Timed videos (own sound or played once) are started by their layer at their start time, not here.
+    // A refused play() (autoplay policy) is left to the layer's play deadline, an interrupted one (a pause or a new
+    // source) is no failure; any other rejection (no playable source) is the element's error, so its player moves on.
     if (this.ownsVideos(key)) for (const root of this.roots(key)) for (const video of root.querySelectorAll('video')) {
       if (video.closest('[data-timed-video]')) continue;
       if (video.currentTime > .25) video.currentTime = 0;
-      if (video.paused) void video.play().catch(() => {});
+      if (video.paused) void video.play().catch((error: unknown) => {
+        const name = (error as { name?: string } | null)?.name;
+        if (name !== 'NotAllowedError' && name !== 'AbortError' && !video.error) video.dispatchEvent(new Event('error'));
+      });
     }
   }
   /**
