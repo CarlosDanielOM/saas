@@ -9,7 +9,7 @@ import { AssetPreviewComponent } from '../../shared/asset-library/asset-preview.
 import { LinksService } from '../../services/links.service';
 import { libraryUrl } from './overlay-library.generated';
 import { MediaCopyReports } from './overlay-copy-reports';
-import { PlayWatch, ShowingMeter, SoundRefusal, StallWatch, alreadyStarted, askToPlay, callsPlay, candidateKind, controllerHolds, copyFailed, currentCandidate, firstFrameHeld, hardwareDecode, hasNextCandidate, knownHardwareDecode, mediaAssetId, playRejected, playTicket, playbackQuality, resolvePlaybackSources, resolvedAttempt, startAttempt, stepDown, stopMedia, ticketCurrent, timedVideoHeld, type DeadlineToken, type PlayCopy, type PlayTicket, type PlayableKind } from './media-sources';
+import { PlayWatch, ShowingMeter, SoundRefusal, StallWatch, alreadyStarted, askToPlay, callsPlay, candidateKind, controllerHolds, copyFailed, currentCandidate, firstFrameHeld, hardwareDecode, hasNextCandidate, knownHardwareDecode, mediaAssetId, playRejected, playTicket, resolvePlaybackSources, resolvedAttempt, startAttempt, stepDown, stopMedia, ticketCurrent, timedVideoHeld, type DeadlineToken, type PlayCopy, type PlayTicket, type PlayableKind, newFrames, type CountedFrames } from './media-sources';
 @Component({
   selector: 'app-overlay-layer', imports: [AssetPreviewComponent, OverlayKeyframePhaseComponent], changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '[attr.data-overlay-image]': "layer().kind === 'image' && (layer().assetId || pictureUrl()) ? '' : null", '[attr.data-overlay-video]': "layer().kind === 'video' && (layer().assetId || layer().mediaUrl) ? '' : null", '[attr.data-overlay-failed]': "broken() ? '' : null", '[attr.data-overlay-has-fallback]': "hasFallback() ? '' : null", '[attr.data-timed-video]': "videoTiming() ? '' : null" },
@@ -149,7 +149,8 @@ export class OverlayLayerComponent {
   /** What the current showing was begun for, also after it ended (a file that failed while hidden is not measured again at the reveal). */
   private showingFor: { eventId: string | null; request: object; key: string | number } | null = null;
   /** Elements whose frames were counted (each copy's element is read once, before it is reset; never in a later showing). */
-  private readonly sampled = new WeakSet<Element>();
+  /** Each element's frame totals when last counted (newFrames): a reused element adds only its new frames. */
+  private readonly counted = new WeakMap<object, CountedFrames>();
   /**
    * The event, file or playback key changed: a new event or file, or a replay (another non-zero key after one was
    * shown), begins a new showing; the first non-zero key reveals the current one.
@@ -208,9 +209,8 @@ export class OverlayLayerComponent {
   }
   /** Adds an element's frame counts to the showing once, before the element is reset or replaced. */
   private sampleFrames(element: Element | null | undefined): void {
-    if (!element || !this.showing || this.sampled.has(element)) return;
-    this.sampled.add(element);
-    this.showing.meter.quality(playbackQuality(element));
+    if (!element || !this.showing) return;
+    this.showing.meter.quality(newFrames(this.counted, element));
   }
   /** The showing ended (next event, failed for good, torn down, page closing): its one report, frames read first. */
   private endShowing(failed: boolean): void {

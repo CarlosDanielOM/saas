@@ -1,7 +1,7 @@
 import type { ClipMetadata } from '../clips/clips.model';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, afterRenderEffect, computed, effect, inject, input, linkedSignal, output, untracked, viewChild } from '@angular/core';
 import { LinksService } from '../../services/links.service';
-import { ShowingMeter, StallWatch, candidateKind, currentCandidate, hardwareDecode, knownHardwareDecode, markBlocked, mediaAssetId, playbackQuality, resolvePlaybackSources, resolvedAttempt, startAttempt, stepDown, stopMedia, type DeadlineToken, type PlayableKind } from './media-sources';
+import { ShowingMeter, StallWatch, candidateKind, currentCandidate, hardwareDecode, knownHardwareDecode, markBlocked, mediaAssetId, resolvePlaybackSources, resolvedAttempt, startAttempt, stepDown, stopMedia, type DeadlineToken, type PlayableKind, newFrames, type CountedFrames } from './media-sources';
 import { MediaCopyReports } from './overlay-copy-reports';
 export interface TestMedia { triggerId?: string; clip?: ClipMetadata; url: string; type: 'video' | 'audio' | 'image'; title: string; volume: number; duration?: number }
 export interface OverlaySpeechPlayback { phase: 'loading' | 'playing' | 'progress' | 'recovering'; position: number }
@@ -62,7 +62,8 @@ export class OverlayMediaComponent {
    * Elements whose frames were counted: each copy's element is read once, before it is reset, and never again (an
    * element reset after its showing ended must not count in the next one).
    */
-  private readonly sampled = new WeakSet<Element>();
+  /** Each element's frame totals when last counted (newFrames): a reused element adds only its new frames. */
+  private readonly counted = new WeakMap<object, CountedFrames>();
   /** Audio plays in a <video> too; only pictures use <img>. */
   private readonly request = computed<{ url: string; kind: PlayableKind }>(() => ({ url: this.media().url, kind: this.media().type }), { equal: (a, b) => a.url === b.url && a.kind === b.kind });
   /** One playback = one attempt: a new file starts a new one. */
@@ -204,9 +205,8 @@ export class OverlayMediaComponent {
   }
   /** Adds an element's frame counts to the showing once, before the element is reset or replaced. */
   private sampleFrames(element: Element | null | undefined): void {
-    if (!element || !this.showing || this.sampled.has(element)) return;
-    this.sampled.add(element);
-    this.showing.meter.quality(playbackQuality(element));
+    if (!element || !this.showing) return;
+    this.showing.meter.quality(newFrames(this.counted, element));
   }
   /** The showing ended (played out, failed for good, replaced, torn down, page closing): its one report. */
   private endShowing(failed: boolean): void {

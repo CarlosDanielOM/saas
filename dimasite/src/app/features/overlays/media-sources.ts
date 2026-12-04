@@ -312,6 +312,25 @@ export function playbackQuality(element: unknown): QualitySample | null {
   } catch { return null; }
 }
 
+/** An element's frame totals when last counted, and the source they belonged to (see newFrames). */
+export interface CountedFrames extends QualitySample { src: string | null }
+/**
+ * The frames an element showed since it was last counted (`counted` remembers each element's totals and source): an
+ * element reused by a later showing (a replay of the same file) counts only its new frames; one that loaded another
+ * source since (its counters start again), or whose counters went back, counts from zero.
+ */
+export function newFrames(counted: WeakMap<object, CountedFrames>, element: object | null | undefined): QualitySample | null {
+  if (!element) return null;
+  const now = playbackQuality(element);
+  if (!now) return null;
+  const src = (element as { currentSrc?: unknown }).currentSrc;
+  const source = typeof src === 'string' ? src : null;
+  const before = counted.get(element);
+  counted.set(element, { ...now, src: source });
+  if (!before || before.src !== source || now.frames < before.frames || now.dropped < before.dropped) return now;
+  return { dropped: now.dropped - before.dropped, frames: now.frames - before.frames };
+}
+
 const DECODE_TYPES: Partial<Record<MediaSourceKind, string>> = { vp9: VP9_TYPE, hevc: HEVC_TYPE, h264: 'video/mp4; codecs="avc1.640028"' };
 const decodeChecks = new Map<MediaSourceKind, Promise<boolean | null>>();
 /** Settled answers of decodeChecks, so a started copy gets its `hw` at once. */

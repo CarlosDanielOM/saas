@@ -261,7 +261,13 @@ export function grantCopyReports(page: DeliveredPage, channelID: string, url: un
         deliveryEntries += 1;
     }
     for (const socket of sockets) {
-        if (page === 'trigger') entry.left.set(socket, Math.min(SOCKET_ALLOWANCE_MAX, (entry.left.get(socket) ?? 0) + 1));
+        if (page === 'trigger') {
+            const owed = entry.left.get(socket) ?? 0;
+            // At most DELIVERY_SOCKETS_MAX sockets per entry across sends: a new one pushes out the longest-waiting one.
+            if (!owed && entry.left.size >= DELIVERY_SOCKETS_MAX) entry.left.delete(entry.left.keys().next().value!);
+            entry.left.delete(socket);
+            entry.left.set(socket, Math.min(SOCKET_ALLOWANCE_MAX, owed + 1));
+        }
         else if (!entry.reached.has(socket) && entry.reached.size < DELIVERY_SOCKETS_MAX) { entry.reached.add(socket); entry.left.set(socket, 1); }
     }
     entry.expires = now + DELIVERY_TTL_MS;

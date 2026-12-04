@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MIN_CANDIDATE_MS, ORIGINAL_RESERVE_MS, PlayWatch, STALL_MS, START_BUDGET_MS, SoundRefusal, StallWatch, alreadyStarted, askToPlay, callsPlay, controllerHolds, copyFailed, firstFrameHeld, playDeadline, playRejected, playTicket, replacementDeadline, ticketCurrent, timedVideoHeld, currentCandidate, markBlocked, stopMedia, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, candidateKind, mediaAssetId, playbackSources, resolvePlaybackSources, ShowingMeter, copyReportPayload, hardwareDecode, knownHardwareDecode, playbackQuality, startAttempt, startDeadline, startsPlayback, stepDown, withStartTime, type DeadlineToken, type MediaSources, type PlayCopy, type PlaybackAttempt, type StallClock } from './media-sources';
+import { MIN_CANDIDATE_MS, ORIGINAL_RESERVE_MS, PlayWatch, STALL_MS, START_BUDGET_MS, SoundRefusal, StallWatch, alreadyStarted, askToPlay, callsPlay, controllerHolds, copyFailed, firstFrameHeld, playDeadline, playRejected, playTicket, replacementDeadline, ticketCurrent, timedVideoHeld, currentCandidate, markBlocked, stopMedia, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, candidateKind, mediaAssetId, playbackSources, resolvePlaybackSources, ShowingMeter, copyReportPayload, hardwareDecode, knownHardwareDecode, playbackQuality, startAttempt, startDeadline, startsPlayback, stepDown, withStartTime, type DeadlineToken, type MediaSources, type PlayCopy, type PlaybackAttempt, type StallClock, newFrames, type CountedFrames } from './media-sources';
 
 const API = 'https://api.example.test';
 const ID = '0123456789abcdef01234567';
@@ -793,6 +793,21 @@ describe('which copy started (copy reports)', () => {
 });
 
 describe('measuring a showing (copy reports)', () => {
+  it('a reused element adds only the frames since it was last counted; reloaded counters count from zero', () => {
+    const counted = new WeakMap<object, CountedFrames>();
+    let totals = { droppedVideoFrames: 3, totalVideoFrames: 300 };
+    const video = { currentSrc: 'https://api.example/media/a', getVideoPlaybackQuality: () => totals };
+    expect(newFrames(counted, video)).toEqual({ dropped: 3, frames: 300 });
+    expect(newFrames(counted, video)).toEqual({ dropped: 0, frames: 0 }); // the same showing sampled twice
+    totals = { droppedVideoFrames: 5, totalVideoFrames: 540 };           // replayed in the next showing
+    expect(newFrames(counted, video)).toEqual({ dropped: 2, frames: 240 });
+    totals = { droppedVideoFrames: 0, totalVideoFrames: 60 };            // counters went back
+    expect(newFrames(counted, video)).toEqual({ dropped: 0, frames: 60 });
+    video.currentSrc = 'https://api.example/media/b'; totals = { droppedVideoFrames: 1, totalVideoFrames: 900 }; // another copy loaded
+    expect(newFrames(counted, video)).toEqual({ dropped: 1, frames: 900 });
+    expect(newFrames(counted, {})).toBeNull();
+    expect(newFrames(counted, null)).toBeNull();
+  });
   const clock = (start = 1000) => { let now = start; return { now: () => now, at: (ms: number) => { now = ms; } }; };
   it('load time, start time, step-downs, stalls with their time, duration and frames', () => {
     const time = clock(), meter = new ShowingMeter(time.now);

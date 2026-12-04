@@ -232,6 +232,9 @@ test('delivery ledger: bounded per channel and in total (oldest first), expired 
     // A huge recipient list is capped, and so is one socket's backlog for one file.
     grantCopyReports('trigger', '111', link(asset(98)), undefined, Array.from({ length: 1000 }, (_, i) => `s${i}`), START + DELIVERY_TTL_MS);
     assert.equal(deliveriesLeft('trigger', '111', asset(98)), 50);
+    for (let i = 0; i < 20; i += 1) grantCopyReports('trigger', '111', link(asset(98)), undefined, Array.from({ length: 50 }, (_, j) => `r${i}-${j}`), START + DELIVERY_TTL_MS);
+    assert.equal(deliveriesLeft('trigger', '111', asset(98)), 50, 'new sockets across sends never grow one entry past 50');
+    assert.equal(deliveriesLeft('trigger', '111', asset(98), null, 'r19-49'), 1, 'the newest kept');
     for (let i = 0; i < 30; i += 1) grantCopyReports('trigger', '111', link(asset(97)), undefined, ['s'], START + DELIVERY_TTL_MS);
     assert.equal(deliveriesLeft('trigger', '111', asset(97)), 10);
     grantCopyReports('trigger', '111', link(asset(96)), undefined, ['a/b', 'x?y', '', 'https://x'], START + DELIVERY_TTL_MS);
