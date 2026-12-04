@@ -16,6 +16,7 @@ import { resolveStandardVoice } from "../utils/tts/kokoro_voices.util.js";
 import { getAudioFileDurationMs } from "../utils/tts/tts_playback_timeout.util.js";
 import { promiseWithTimeout } from "../utils/tts/tts_deadline.util.js";
 import { recordActivity } from "../utils/activity_log.js";
+import { START_BUDGET_MS } from "../media_optimize/player_budget.js";
 
 const LEASE_MS = 15_000;
 const MAX_QUEUE_ITEMS = 25;
@@ -26,9 +27,10 @@ const DEFAULT_MEDIA_WAIT_MS = 30_000;
 const DEFAULT_IMAGE_WAIT_MS = 5_000;
 const DEFAULT_TTS_WAIT_MS = 15_000;
 const PLAYBACK_GRACE_MS = 750;
-// The OBS player spends up to ~1.8 s before playback starts (codec checks + the /media/:id/sources lookup, more on a
-// slow network). The server deadline counts from dispatch, so every item gets this on top of its play time.
-export const PLAYER_STARTUP_MS = 2_500;
+// The OBS player may take its whole start budget (lookup + candidate step-down, START_BUDGET_MS) before playback starts.
+// The server deadline counts from dispatch, so every item gets that plus a margin on top of its play time; the player's
+// ended/failed report still releases the queue early.
+export const PLAYER_STARTUP_MS = START_BUDGET_MS + 500;
 
 export type DimafxQueueSource =
   | "bits_purchase"

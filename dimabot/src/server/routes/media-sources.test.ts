@@ -211,17 +211,26 @@ test('play: audio plays the plain link; cancel stops every later callback', asyn
     assert.deepEqual([video.srcs, failed], [[], 1]);
 });
 
-/** Deterministic timers for the helper's sandbox (the test's own awaits use the real ones). */
+/**
+ * Deterministic timers and monotonic clock for the helper's sandbox (the test's own awaits use the real ones).
+ * `advance` runs due timers; `jump` moves the clock without running any (a slow lookup or a throttled page).
+ */
 function fakeClock() {
     let now = 0, nextID = 1;
-    const timers = new Map<number, { at: number; ms: number; fn: () => void }>();
+    const timers = new Map<number, { at: number; ms: number; fn: () => void; budget: boolean }>();
     return {
-        setTimeout: (fn: () => void, ms = 0) => { const id = nextID++; timers.set(id, { at: now + ms, ms, fn }); return id; },
+        now: () => now,
+        setTimeout: (fn: () => void, ms = 0) => {
+            const id = nextID++;
+            // The 300 ms capability budget and the 1.5 s /sources timeout are not start deadlines.
+            timers.set(id, { at: now + ms, ms, fn, budget: ms !== 300 && ms !== 1500 });
+            return id;
+        },
         clearTimeout: (id: number) => { timers.delete(id); },
         advance(ms: number) {
             const end = now + ms;
             for (;;) {
-                let due: [number, { at: number; ms: number; fn: () => void }] | undefined;
+                let due: [number, { at: number; fn: () => void }] | undefined;
                 for (const entry of timers) if (entry[1].at <= end && (!due || entry[1].at < due[1].at)) due = entry;
                 if (!due) break;
                 timers.delete(due[0]);
@@ -230,8 +239,9 @@ function fakeClock() {
             }
             now = end;
         },
-        /** Timers still pending with this delay (8000 = start budget, 3500 = stall). */
-        pending: (ms: number) => [...timers.values()].filter((timer) => timer.ms === ms).length
+        jump(ms: number) { now += ms; },
+        /** Pending start deadlines: [delay, due at]. */
+        deadlines: () => [...timers.values()].filter((timer) => timer.budget).map((timer) => [timer.ms, timer.at])
     };
 }
 
@@ -241,11 +251,41 @@ function timedHelper(sources: unknown[], hardware = true) {
     const helper = load({
         setTimeout: clock.setTimeout,
         clearTimeout: clock.clearTimeout,
+        performance: { now: clock.now },
         navigator: { mediaCapabilities: { decodingInfo: async () => ({ supported: hardware, powerEfficient: hardware }) } },
         fetch: async (_url: string, init: Record<string, unknown>) => { inits.push(init); return { ok: true, json: async () => sourcesBody(sources) }; }
     });
     return { helper, clock, inits };
 }
+
+/** Starts a timed playback and records what happens. */
+async function timedPlay(sources: unknown[], options: { hardware?: boolean; mediaType?: string; beforeLookup?: (clock: ReturnType<typeof fakeClock>) => void } = {}) {
+    const { helper, clock } = timedHelper(sources, options.hardware ?? true);
+    const media = new FakeMedia();
+    const log = { started: [] as string[], failedAt: [] as number[], loads: [] as Array<[number, string]> };
+    const original = Object.getOwnPropertyDescriptor(FakeMedia.prototype, 'src')!;
+    Object.defineProperty(media, 'src', {
+        set(value: string) { log.loads.push([clock.now(), value]); original.set!.call(media, value); },
+        get() { return original.get!.call(media); }
+    });
+    const controller = helper.play(media, MEDIA, { mediaType: options.mediaType ?? 'video/mp4',
+        onFailed: () => { log.failedAt.push(clock.now()); }, onStarted: (url: string) => log.started.push(url) });
+    options.beforeLookup?.(clock);
+    await tick(); await tick();
+    return { helper, clock, media, log, controller };
+}
+
+test('play: the start budget constants match src/media_optimize/player_budget.ts', async () => {
+    const shared = await import('../../media_optimize/player_budget.js');
+    const helper = load();
+    const exported = helper as unknown as Record<string, unknown>;
+    assert.deepEqual(
+        { START_BUDGET_MS: exported.START_BUDGET_MS, ORIGINAL_RESERVE_MS: exported.ORIGINAL_RESERVE_MS, STALL_MS: exported.STALL_MS, MIN_CANDIDATE_MS: exported.MIN_CANDIDATE_MS },
+        { START_BUDGET_MS: 8000, ORIGINAL_RESERVE_MS: 2500, STALL_MS: 3500, MIN_CANDIDATE_MS: 750 });
+    assert.deepEqual(
+        { START_BUDGET_MS: shared.START_BUDGET_MS, ORIGINAL_RESERVE_MS: shared.ORIGINAL_RESERVE_MS, STALL_MS: shared.STALL_MS, MIN_CANDIDATE_MS: shared.MIN_CANDIDATE_MS },
+        { START_BUDGET_MS: 8000, ORIGINAL_RESERVE_MS: 2500, STALL_MS: 3500, MIN_CANDIDATE_MS: 750 });
+});
 
 test('play: the /sources lookup sends no referrer and no credentials', async () => {
     const { helper, inits } = timedHelper([S.original]);
@@ -256,93 +296,123 @@ test('play: the /sources lookup sends no referrer and no credentials', async () 
         { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
 });
 
-test('play: a candidate without loading progress for 3.5 s gives way to the next; progress resets the stall timer', async () => {
-    const { helper, clock } = timedHelper([S.vp9, S.hevc, S.h264, S.original]);
-    const media = new FakeMedia();
-    const startedWith: string[] = [];
-    let failed = 0;
-    helper.play(media, MEDIA, { mediaType: 'video/mp4', onFailed: () => { failed += 1; }, onStarted: (url: string) => startedWith.push(url) });
-    await tick(); await tick();
-    assert.deepEqual(media.srcs, [S.vp9.url]);
-    clock.advance(3499);
-    assert.deepEqual(media.srcs, [S.vp9.url]);
-    clock.advance(1);
-    assert.deepEqual(media.srcs, [S.vp9.url, S.hevc.url], 'stalled at 3.5 s → next candidate');
+test('play: two silent stalls still reach the original, which gets the rest of the budget', async () => {
+    const { clock, media, log } = await timedPlay([S.hevc, S.h264, S.original]);
+    // Two candidates before the original share 5500 ms: min(3500, 5500 / 2) each.
+    assert.deepEqual(log.loads, [[0, S.hevc.url]]);
+    assert.deepEqual(clock.deadlines(), [[2750, 2750]]);
+    clock.advance(2750);
+    assert.deepEqual(log.loads.at(-1), [2750, S.h264.url]);
+    clock.advance(2750);
+    assert.deepEqual(log.loads.at(-1), [5500, S.original.url]);
+    assert.deepEqual(clock.deadlines(), [[2500, 8000]], 'max(2500, 8000 - elapsed)');
     clock.advance(1500);
-    media.dispatchEvent(new Event('progress'));
-    clock.advance(2900);
-    assert.deepEqual(media.srcs, [S.vp9.url, S.hevc.url], 'still loading: no step down');
     media.dispatchEvent(new Event('playing'));
-    assert.deepEqual([startedWith, failed], [[S.hevc.url], 0]);
-    assert.deepEqual([clock.pending(8000), clock.pending(3500)], [0, 0], 'timers cleared on start');
-    clock.advance(20_000);
-    assert.deepEqual([media.srcs.length, failed], [2, 0], 'a started candidate is never replaced or timed out');
+    assert.deepEqual([log.started, log.failedAt, clock.deadlines()], [[S.original.url], [], []]);
 });
 
-test('play: the 8 s start budget fails the attempt once, even while the last candidate is still loading', async () => {
-    const { helper, clock } = timedHelper([S.vp9, S.hevc, S.h264, S.original], false);
-    const media = new FakeMedia();
-    let failed = 0, started = 0;
-    helper.play(media, MEDIA, { mediaType: 'video/mp4', onFailed: () => { failed += 1; }, onStarted: () => { started += 1; } });
-    await tick(); await tick();
-    assert.deepEqual(media.srcs, [S.h264.url]);
-    clock.advance(3500);
-    assert.deepEqual(media.srcs, [S.h264.url, S.original.url]);
-    clock.advance(4000);
-    assert.equal(failed, 0, 'the last candidate is not abandoned on a stall');
-    media.dispatchEvent(new Event('progress'));
-    clock.advance(499);
-    assert.equal(failed, 0);
-    clock.advance(1);
-    assert.deepEqual([failed, started], [1, 0], 'budget exhausted at 8 s from play()');
-    assert.deepEqual([clock.pending(8000), clock.pending(3500)], [0, 0], 'timers cleared on failure');
-    media.dispatchEvent(new Event('error'));
-    media.dispatchEvent(new Event('playing'));
-    clock.advance(20_000);
-    assert.deepEqual([failed, started, media.srcs.length], [1, 0, 2]);
-});
-
-test('play: an error before playing moves on at once and re-arms the stall timer for the new candidate', async () => {
-    const { helper, clock } = timedHelper([S.vp9, S.hevc, S.h264, S.original]);
-    const media = new FakeMedia();
-    const startedWith: string[] = [];
-    helper.play(media, MEDIA, { mediaType: 'video/mp4', onFailed: () => {}, onStarted: (url: string) => startedWith.push(url) });
-    await tick(); await tick();
-    clock.advance(3000);
-    media.dispatchEvent(new Event('error'));
-    assert.deepEqual(media.srcs, [S.vp9.url, S.hevc.url]);
-    clock.advance(3000);
-    assert.deepEqual(media.srcs, [S.vp9.url, S.hevc.url], 'the new candidate has its own 3.5 s');
+test('play: progress events never extend a candidate deadline; only the original missing its deadline fails', async () => {
+    const { clock, media, log } = await timedPlay([S.h264, S.original], { hardware: false });
+    assert.deepEqual(clock.deadlines(), [[3500, 3500]], 'min(3500, 5500 / 1)');
+    for (const at of [1000, 1000, 1000]) {
+        clock.advance(at);
+        for (const type of ['loadstart', 'progress', 'loadedmetadata', 'loadeddata', 'canplay']) media.dispatchEvent(new Event(type));
+    }
     clock.advance(500);
-    assert.deepEqual(media.srcs, [S.vp9.url, S.hevc.url, S.h264.url]);
+    assert.deepEqual(log.loads.map(([at, url]) => [at, url]), [[0, S.h264.url], [3500, S.original.url]]);
+    assert.deepEqual(clock.deadlines(), [[4500, 8000]]);
+    media.dispatchEvent(new Event('progress'));
+    clock.advance(4499);
+    assert.deepEqual(log.failedAt, []);
+    clock.advance(1);
+    assert.deepEqual([log.failedAt, log.started], [[8000], []]);
+    media.dispatchEvent(new Event('error'));
     media.dispatchEvent(new Event('playing'));
-    assert.deepEqual(startedWith, [S.h264.url]);
+    clock.advance(20_000);
+    assert.deepEqual([log.failedAt, log.started, log.loads.length], [[8000], [], 2]);
 });
 
-test('play: images step down on a stall too (no progress events) and start on load', async () => {
+test('play: a short remaining budget skips the remaining copies unloaded and goes straight to the original', async () => {
+    // The lookup took 5 s (slow network / throttled page): 500 ms left before the reserve, under 750 ms for any copy.
+    const { clock, media, log } = await timedPlay([S.vp9, S.hevc, S.h264, S.original], { beforeLookup: (fake) => fake.jump(5000) });
+    assert.deepEqual(log.loads, [[5000, S.original.url]]);
+    assert.deepEqual(clock.deadlines(), [[3000, 8000]]);
+    media.dispatchEvent(new Event('playing'));
+    assert.deepEqual(log.started, [S.original.url]);
+});
+
+test('startDeadline: the same formula as dimasite (copies share 5500 ms minus elapsed, never below 0; the original max(2500, rest))', () => {
+    const { startDeadline } = load() as unknown as { startDeadline: (index: number, count: number, elapsed: number) => number };
+    assert.deepEqual([startDeadline(0, 3, 0), startDeadline(1, 3, 2750), startDeadline(2, 3, 5500)], [2750, 2750, 2500]);
+    assert.deepEqual([startDeadline(0, 2, 0), startDeadline(0, 1, 0)], [3500, 8000]);
+    assert.deepEqual([startDeadline(0, 3, 4900), startDeadline(1, 3, 4900), startDeadline(2, 3, 4900)], [300, 600, 3100]);
+    assert.deepEqual([startDeadline(0, 3, 6000), startDeadline(2, 3, 9000)], [0, 2500]);
+});
+
+test('play: a skipped copy hands its share on; each skip recomputes at the same elapsed time with one copy fewer', async () => {
+    // 4.9 s with [vp9, h264, original]: VP9 would get 300 ms, H.264 600 ms; both skipped, the original gets 3.1 s.
+    const late = await timedPlay([S.vp9, S.h264, S.original], { beforeLookup: (fake) => fake.jump(4900) });
+    assert.deepEqual(late.log.loads, [[4900, S.original.url]]);
+    assert.deepEqual(late.clock.deadlines(), [[3100, 8000]]);
+
+    // 3.7 s with [vp9, hevc, h264, original]: VP9 would get 600 ms (skipped); HEVC then gets 1800 / 2 = 900 ms.
+    const { clock, log } = await timedPlay([S.vp9, S.hevc, S.h264, S.original], { beforeLookup: (fake) => fake.jump(3700) });
+    assert.deepEqual(log.loads, [[3700, S.hevc.url]]);
+    assert.deepEqual(clock.deadlines(), [[900, 4600]]);
+    clock.advance(900);
+    assert.deepEqual(log.loads.at(-1), [4600, S.h264.url], 'H.264: min(3500, 900 / 1) = 900 ms');
+    assert.deepEqual(clock.deadlines(), [[900, 5500]]);
+    clock.advance(900);
+    assert.deepEqual(log.loads.at(-1), [5500, S.original.url]);
+    assert.deepEqual(clock.deadlines(), [[2500, 8000]]);
+});
+
+test('play: an error moves on at once; each copy gets one deadline from its share of the remaining budget', async () => {
+    const { clock, media, log } = await timedPlay([S.vp9, S.hevc, S.h264, S.original]);
+    assert.deepEqual(clock.deadlines(), [[5500 / 3, 5500 / 3]]);
+    clock.advance(1000);
+    media.dispatchEvent(new Event('error'));
+    assert.deepEqual(log.loads.at(-1), [1000, S.hevc.url]);
+    assert.deepEqual(clock.deadlines(), [[2250, 3250]], 'min(3500, (5500 - 1000) / 2)');
+    // Late in the window the last copy still gets a clamped deadline (stall watching stays on).
+    clock.jump(2000);
+    media.dispatchEvent(new Event('error'));
+    assert.deepEqual(log.loads.at(-1), [3000, S.h264.url]);
+    assert.deepEqual(clock.deadlines(), [[2500, 5500]]);
+    clock.jump(1500);
+    media.dispatchEvent(new Event('error'));
+    assert.deepEqual(log.loads.at(-1), [4500, S.original.url]);
+    assert.deepEqual(clock.deadlines(), [[3500, 8000]]);
+    media.dispatchEvent(new Event('playing'));
+    assert.deepEqual(log.started, [S.original.url]);
+});
+
+test('play: images use the same deadlines and start on load', async () => {
     const webp = { kind: 'webp', url: 'https://s3.invalid/c/opt/g.webp', mimeType: 'image/webp' };
     const gif = { kind: 'original', url: 'https://s3.invalid/c/g.gif', mimeType: 'image/gif' };
-    const { helper, clock } = timedHelper([webp, gif]);
-    const image = new FakeMedia();
-    const startedWith: string[] = [];
-    helper.play(image, MEDIA, { mediaType: 'image/gif', onFailed: () => {}, onStarted: (url: string) => startedWith.push(url) });
-    await tick(); await tick();
+    const { clock, media, log } = await timedPlay([webp, gif], { mediaType: 'image/gif' });
     clock.advance(3500);
-    assert.deepEqual(image.srcs, [webp.url, gif.url]);
-    image.dispatchEvent(new Event('load'));
-    assert.deepEqual(startedWith, [gif.url]);
-    assert.deepEqual([clock.pending(8000), clock.pending(3500)], [0, 0]);
+    assert.deepEqual(log.loads, [[0, webp.url], [3500, gif.url]]);
+    media.dispatchEvent(new Event('load'));
+    assert.deepEqual([log.started, clock.deadlines()], [[gif.url], []]);
 });
 
-test('play: cancel clears the start and stall timers', async () => {
-    const { helper, clock } = timedHelper([S.h264, S.original]);
+test('play: a plain link (no copies) is the original: it gets the whole budget', async () => {
+    const { helper, clock } = timedHelper([]);
     const media = new FakeMedia();
-    let failed = 0;
-    const controller = helper.play(media, MEDIA, { mediaType: 'video/mp4', onFailed: () => { failed += 1; } });
+    let failedAt = -1;
+    helper.play(media, 'https://s3.invalid/c/clip.mov', { mediaType: 'video/mp4', onFailed: () => { failedAt = clock.now(); } });
     await tick(); await tick();
-    assert.deepEqual([clock.pending(8000), clock.pending(3500)], [1, 1]);
+    assert.deepEqual(clock.deadlines(), [[8000, 8000]]);
+    clock.advance(8000);
+    assert.equal(failedAt, 8000);
+});
+
+test('play: cancel clears the deadline', async () => {
+    const { clock, media, log, controller } = await timedPlay([S.h264, S.original], { hardware: false });
+    assert.equal(clock.deadlines().length, 1);
     controller.cancel();
-    assert.deepEqual([clock.pending(8000), clock.pending(3500)], [0, 0]);
+    assert.deepEqual(clock.deadlines(), []);
     clock.advance(20_000);
-    assert.deepEqual([failed, media.srcs.length], [0, 1]);
+    assert.deepEqual([log.failedAt, media.srcs.length], [[], 1]);
 });

@@ -184,6 +184,39 @@ export async function cleanupChannelMediaOwnership(options: CleanupChannelMediaO
     let publicAssetsTransferred = 0;
     let assetCountsUpdated = 0;
 
+    // References that remain once this channel's library items are gone (they are hidden only after the tombstones).
+    const removedItemIDs = libraryItems.map((item) => item._id);
+    const plans: Array<{ asset: (typeof assets)[number]; remainingLibraryCount: number; triggerReferenceCount: number }> = [];
+    for (const assetId of assetIds) {
+        const asset = assetMap.get(assetId);
+        if (!asset) {
+            continue;
+        }
+        const remainingLibraryCount = await UserMediaLibraryItemSchema.countDocuments({
+            assetID: asset._id,
+            _id: { $nin: removedItemIDs },
+            isActive: true,
+            deletedAt: null
+        });
+        const triggerReferenceCount = await TriggerSchema.countDocuments({
+            assetID: asset._id
+        });
+        plans.push({ asset, remainingLibraryCount, triggerReferenceCount });
+    }
+
+    // 1. Tombstones (with their storage keys) before any library item is hidden: if this stops halfway, the items are
+    //    still active and a retry finishes the job (tombstoned assets are no longer found, so they are not deleted twice).
+    const settled = new Set<string>();
+    for (const { asset, remainingLibraryCount, triggerReferenceCount } of plans) {
+        if (asset.scope === 'private' && remainingLibraryCount === 0 && triggerReferenceCount === 0) {
+            if (await tombstoneMediaAsset({ _id: asset._id, scope: 'private' })) {
+                privateAssetsDeleted += 1;
+            }
+            settled.add(String(asset._id));
+        }
+    }
+
+    // 2. The library items.
     for (const libraryItem of libraryItems) {
         libraryItem.isActive = false;
         libraryItem.deletedAt = now;
@@ -191,29 +224,13 @@ export async function cleanupChannelMediaOwnership(options: CleanupChannelMediaO
         libraryItemsRemoved += 1;
     }
 
-    for (const assetId of assetIds) {
-        const asset = assetMap.get(assetId);
-        if (!asset) {
+    // 3. Counts and ownership of the assets that stay.
+    for (const { asset, remainingLibraryCount, triggerReferenceCount } of plans) {
+        if (settled.has(String(asset._id))) {
             continue;
         }
 
-        const remainingLibraryCount = await UserMediaLibraryItemSchema.countDocuments({
-            assetID: asset._id,
-            isActive: true,
-            deletedAt: null
-        });
-        const triggerReferenceCount = await TriggerSchema.countDocuments({
-            assetID: asset._id
-        });
-
         if (asset.scope === 'private') {
-            if (remainingLibraryCount === 0 && triggerReferenceCount === 0) {
-                if (await tombstoneMediaAsset({ _id: asset._id, scope: 'private' })) {
-                    privateAssetsDeleted += 1;
-                }
-                continue;
-            }
-
             await MediaAssetSchema.updateOne({ _id: asset._id, deletedAt: null }, {
                 $set: {
                     libraryCount: remainingLibraryCount,

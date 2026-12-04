@@ -147,12 +147,16 @@ interface UploadInspection {
     probed: MediaProbe | null;
 }
 
-function probeUploadFile(filePath: string, options: { mimeType: string; fileName: string }, signal: AbortSignal): Promise<MediaProbe> {
+/** Exported for tests only. */
+export function probeUploadFile(filePath: string, options: { mimeType: string; fileName: string }, signal: AbortSignal): Promise<MediaProbe> {
     const startBy = Date.now() + UPLOAD_PROBE_QUEUE_WAIT_MS;
     let started = false;
+    // Set once the caller stopped waiting for a queued probe: from then on the probe must never start.
+    let gaveUp = false;
     const job = uploadProbeLimit(() => {
-        if (signal.aborted) return Promise.reject(new MediaProbeError('timeout', 'Upload probe cancelled'));
-        if (Date.now() > startBy) return Promise.reject(new MediaProbeError('timeout', 'Upload probe queue is busy'));
+        if (gaveUp || signal.aborted || Date.now() > startBy) {
+            return Promise.reject(new MediaProbeError('timeout', signal.aborted ? 'Upload probe cancelled' : 'Upload probe queue is busy'));
+        }
         started = true;
         return probeMediaFile(filePath, { timeoutMs: UPLOAD_PROBE_TIMEOUT_MS, ...options });
     });
@@ -163,14 +167,18 @@ function probeUploadFile(filePath: string, options: { mimeType: string; fileName
     let onAbort: (() => void) | undefined;
     const deadline = new Promise<never>((_resolve, reject) => {
         const giveUpWhileQueued = (message: string) => () => {
-            if (!started) reject(new MediaProbeError('timeout', message));
+            if (started) return;
+            gaveUp = true;
+            reject(new MediaProbeError('timeout', message));
         };
         queueTimer = setTimeout(giveUpWhileQueued('Upload probe queue is busy'), UPLOAD_PROBE_QUEUE_WAIT_MS);
         queueTimer.unref();
         onAbort = giveUpWhileQueued('Upload probe cancelled');
         signal.addEventListener('abort', onAbort, { once: true });
-        hardTimer = setTimeout(() => reject(new MediaProbeError('timeout', 'Upload probe took too long')),
-            UPLOAD_PROBE_QUEUE_WAIT_MS + UPLOAD_PROBE_TIMEOUT_MS + 1000);
+        hardTimer = setTimeout(() => {
+            if (!started) gaveUp = true;
+            reject(new MediaProbeError('timeout', 'Upload probe took too long'));
+        }, UPLOAD_PROBE_QUEUE_WAIT_MS + UPLOAD_PROBE_TIMEOUT_MS + 1000);
         hardTimer.unref();
     });
     return Promise.race([job, deadline]).finally(() => {
@@ -1221,23 +1229,33 @@ router.delete('/library/:channelID/:libraryItemID', authMiddleware as any, async
                 });
             }
 
-            libraryItem.isActive = false;
-            libraryItem.deletedAt = new Date();
-            await libraryItem.save();
-
+            // The asset's tombstone (with its storage keys) is written before the library item is hidden: if the API
+            // stops in between, the item is still listed, and a retried delete finds the asset already tombstoned
+            // (asset = null above) and only finishes the library removal.
+            let remainingLibraryCount: number | null = null;
             if (asset) {
-                const remainingLibraryCount = await UserMediaLibraryItemSchema.countDocuments({
+                remainingLibraryCount = await UserMediaLibraryItemSchema.countDocuments({
                     assetID: asset._id,
+                    _id: { $ne: libraryItem._id },
                     isActive: true,
                     deletedAt: null
                 });
 
                 if (asset.scope === 'private' && remainingLibraryCount === 0) {
                     // Atomic tombstone: deletion.keys lists every copy and pending key as the row is when the delete applies.
-                    await tombstoneMediaAsset({ _id: asset._id, scope: 'private' });
-                } else {
-                    await MediaAssetSchema.updateOne({ _id: asset._id, deletedAt: null }, { $set: { libraryCount: remainingLibraryCount } });
+                    // Null = already tombstoned or promoted meanwhile; the count update below is then a no-op or correct.
+                    if (await tombstoneMediaAsset({ _id: asset._id, scope: 'private' })) {
+                        remainingLibraryCount = null;
+                    }
                 }
+            }
+
+            libraryItem.isActive = false;
+            libraryItem.deletedAt = new Date();
+            await libraryItem.save();
+
+            if (asset && remainingLibraryCount !== null) {
+                await MediaAssetSchema.updateOne({ _id: asset._id, deletedAt: null }, { $set: { libraryCount: remainingLibraryCount } });
             }
 
             return res.status(200).json({

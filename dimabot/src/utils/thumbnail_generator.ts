@@ -42,10 +42,13 @@ export const thumbnailRuntime = {
 // Cap concurrent ffmpeg jobs per process so a burst of uploads does not saturate CPU.
 const limit = pLimit(2);
 
-const THUMB_WIDTH = 480;
+/** The thumbnail fits inside a THUMB_BOX × THUMB_BOX square and is never upscaled. */
+const THUMB_BOX = 480;
 const THUMB_JPEG_QUALITY = 5; // ffmpeg -q:v scale (2=best, 31=worst; 5 ≈ q82)
 /** Same cap as the media-optimize worker (optimize_job.ts MAX_INPUT_BYTES); enforced while streaming, Content-Length or not. */
 export const MAX_THUMBNAIL_INPUT_BYTES = 210_000_000;
+/** A 480 px JPEG is far below this; anything larger is refused before it is read into memory. */
+export const MAX_THUMBNAIL_OUTPUT_BYTES = 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const PROBE_TIMEOUT_MS = 10_000;
 const VIDEO_MAX_PIXELS = MAX_INPUT_VIDEO_LONG_SIDE * MAX_INPUT_VIDEO_SHORT_SIDE;
@@ -80,11 +83,17 @@ export function safeThumbnailInputArgs(probe: Pick<MediaProbe, 'formatName' | 'c
     ];
 }
 
-/** Full ffmpeg argument list: one 480px-wide JPEG frame (videos from +1 s when they are long enough). */
+/** The scale filter: fit inside the THUMB_BOX square keeping the aspect ratio, never larger than the input. */
+export const THUMBNAIL_SCALE_FILTER = `scale='min(${THUMB_BOX},iw)':'min(${THUMB_BOX},ih)':force_original_aspect_ratio=decrease`;
+
+/**
+ * Full ffmpeg argument list: one JPEG frame inside a 480×480 box (videos from +1 s when they are long enough), one
+ * filter thread, two decoder and two encoder threads.
+ */
 export function thumbnailFfmpegArgs(probe: Pick<MediaProbe, 'formatName' | 'container' | 'durationSec'>, isVideo: boolean, inputPath: string, outputPath: string): string[] {
     const seek = isVideo && (probe.durationSec ?? 0) >= 2 ? ['-ss', '00:00:01'] : [];
-    return ['-y', ...seek, ...safeThumbnailInputArgs(probe, inputPath),
-        '-frames:v', '1', '-vf', `scale=${THUMB_WIDTH}:-2`, '-q:v', String(THUMB_JPEG_QUALITY), outputPath];
+    return ['-y', '-filter_threads', '1', ...seek, ...safeThumbnailInputArgs(probe, inputPath),
+        '-frames:v', '1', '-vf', THUMBNAIL_SCALE_FILTER, '-threads', '2', '-q:v', String(THUMB_JPEG_QUALITY), outputPath];
 }
 
 /** Only an asset that is live and has no thumbnail yet may change its thumbnail state. */
@@ -97,7 +106,7 @@ async function markSkipped(parentID: Types.ObjectId, reason: string): Promise<vo
 }
 
 /**
- * Generates and persists a 480px-wide JPEG thumbnail for a media asset.
+ * Generates and persists a JPEG thumbnail (inside a 480×480 box, never upscaled) for a media asset.
  *
  * - Skipped (status 'skipped', never retried): audio, inputs the upload refused or found too large, and files whose fresh
  *   probe is refused, too large or not decodable.
@@ -166,11 +175,16 @@ export async function generateAndStoreThumbnail(parentAssetID: Types.ObjectId | 
                 return;
             }
 
-            // 3. One 480px-wide JPEG frame.
+            // 3. One JPEG frame inside the 480×480 box; its size is checked before it is read.
             await thumbnailRuntime.runFfmpeg(thumbnailFfmpegArgs(probe, parent.mediaType === 'video', tmpIn, tmpOut));
             const stat = await fs.stat(tmpOut);
             if (stat.size < 256) {
                 throw new Error('ffmpeg produced an empty/invalid output');
+            }
+            if (stat.size > MAX_THUMBNAIL_OUTPUT_BYTES) {
+                // Deterministic for this input: refused and never retried.
+                await markSkipped(parent._id, 'output_too_large');
+                return;
             }
             const thumbBuffer = await fs.readFile(tmpOut);
 

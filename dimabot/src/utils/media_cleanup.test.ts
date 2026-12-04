@@ -54,8 +54,9 @@ interface Tombstoner {
     thumbnailFails?: boolean;
 }
 /** findOneAndUpdate that returns rows as Mongo's pipeline would leave them (deletion.keys = the row's own keys). */
-function mockTombstones(state: Tombstoner) {
+function mockTombstones(state: Tombstoner, order: string[] = []) {
     return mock.method(MediaAssetSchema, 'findOneAndUpdate', (filter: Record<string, unknown>, update: unknown, options: unknown) => {
+        order.push(`tombstone ${String(filter._id)}`);
         state.filters.push(filter);
         state.updates.push([update, options]);
         return {
@@ -73,7 +74,11 @@ function mockTombstones(state: Tombstoner) {
 test('cleanupChannelMediaOwnership: an unreferenced private asset is tombstoned with copies, pending keys and its thumbnail', async () => {
     const privateID = new Types.ObjectId(), publicID = new Types.ObjectId(), thumbID = new Types.ObjectId();
     const saves: string[] = [];
-    const item = (assetID: Types.ObjectId) => ({ assetID, isActive: true, deletedAt: null as Date | null, async save() { saves.push(String(assetID)); } });
+    const order: string[] = [];
+    const counted: Array<Record<string, unknown>> = [];
+    const item = (assetID: Types.ObjectId) => ({ _id: new Types.ObjectId(), assetID, isActive: true, deletedAt: null as Date | null,
+        async save() { saves.push(String(assetID)); order.push(`hide item ${String(assetID)}`); } });
+    const items = [item(privateID), item(publicID)];
     const privateAsset = { _id: privateID, scope: 'private', ownerUserID: 'u', ownerChannelID: '42', s3Key: '42/triggers/a.mov', thumbnailAssetID: thumbID };
     const publicAsset = { _id: publicID, scope: 'public', ownerUserID: 'u', ownerChannelID: '42', ownerChannelName: 'Chan', s3Key: 'library/video/b.mp4' };
     const state: Tombstoner = { filters: [], updates: [], rows: new Map<string, Record<string, unknown>>([
@@ -83,18 +88,22 @@ test('cleanupChannelMediaOwnership: an unreferenced private asset is tombstoned 
     ]) };
     const updates: Array<[Record<string, unknown>, Record<string, any>]> = [];
     const mocks = [
-        mock.method(UserMediaLibraryItemSchema, 'find', async () => [item(privateID), item(publicID)]),
+        mock.method(UserMediaLibraryItemSchema, 'find', async () => items),
         mock.method(MediaAssetSchema, 'find', async () => [privateAsset, publicAsset]),
-        mock.method(UserMediaLibraryItemSchema, 'countDocuments', async () => 0),
+        mock.method(UserMediaLibraryItemSchema, 'countDocuments', async (filter: Record<string, unknown>) => { counted.push(filter); return 0; }),
         mock.method(TriggerSchema, 'countDocuments', async () => 0),
         mock.method(MediaAssetSchema, 'updateOne', async (filter: Record<string, unknown>, update: Record<string, any>) => { updates.push([filter, update]); return { matchedCount: 1 }; }),
-        mockTombstones(state)
+        mockTombstones(state, order)
     ];
     deletedKeys.length = 0;
     try {
         const result = await cleanupChannelMediaOwnership({ channelID: '42', userID: 'u' });
         assert.deepEqual(result, { libraryItemsRemoved: 2, privateAssetsDeleted: 1, publicAssetsTransferred: 1, assetCountsUpdated: 1 });
         assert.equal(saves.length, 2);
+        // Tombstones (parent, then its thumbnail) exist before any library item is hidden.
+        assert.deepEqual(order, [`tombstone ${privateID}`, `tombstone ${thumbID}`, `hide item ${privateID}`, `hide item ${publicID}`]);
+        // Remaining references exclude this channel's items, which are hidden only afterwards.
+        assert.deepEqual(counted.map((filter) => filter._id), [{ $nin: items.map((entry) => entry._id) }, { $nin: items.map((entry) => entry._id) }]);
         assert.deepEqual(state.filters.map(idOf), [
             { _id: String(privateID), scope: 'private', deletedAt: null },
             { _id: String(thumbID), scope: 'system', deletedAt: null }
@@ -154,5 +163,27 @@ test('tombstoneMediaAsset: a failing thumbnail tombstone or key merge is logged 
         second.mock.restore();
     } finally {
         addToSet.mock.restore(); errorMock.mock.restore();
+    }
+});
+
+test('cleanupChannelMediaOwnership retried after a stop between tombstone and library items: only the items are hidden', async () => {
+    const assetID = new Types.ObjectId();
+    const saves: string[] = [];
+    const mocks = [
+        mock.method(UserMediaLibraryItemSchema, 'find', async () => [{ _id: new Types.ObjectId(), assetID, isActive: true, deletedAt: null,
+            async save() { saves.push(String(assetID)); } }]),
+        // The asset is already tombstoned, so the live-only lookup no longer returns it.
+        mock.method(MediaAssetSchema, 'find', async () => []),
+        mockTombstones({ filters: [], updates: [], rows: new Map() })
+    ];
+    deletedKeys.length = 0;
+    try {
+        const result = await cleanupChannelMediaOwnership({ channelID: '42', userID: 'u' });
+        assert.deepEqual(result, { libraryItemsRemoved: 1, privateAssetsDeleted: 0, publicAssetsTransferred: 0, assetCountsUpdated: 0 });
+        assert.deepEqual(saves, [String(assetID)]);
+        assert.equal((mocks[2] as ReturnType<typeof mockTombstones>).mock.callCount(), 0);
+        assert.equal(deletedKeys.length, 0);
+    } finally {
+        mocks.forEach((m) => m.mock.restore());
     }
 });

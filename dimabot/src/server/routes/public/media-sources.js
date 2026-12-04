@@ -11,11 +11,12 @@
   var KINDS = ['vp9', 'hevc', 'h264', 'webp', 'original'];
   var CAPABILITY_BUDGET_MS = 300;
   var SOURCES_TIMEOUT_MS = 1500;
-  // A playback must start within START_BUDGET_MS of play(); a candidate with no loading progress for STALL_MS before it
-  // starts gives way to the next one (the last candidate waits for the budget).
+  // Start budget, counted from the start of the /sources lookup (same numbers and rules as
+  // src/media_optimize/player_budget.ts and dimasite's overlays/media-sources.ts; see startDeadline).
   var START_BUDGET_MS = 8000;
+  var ORIGINAL_RESERVE_MS = 2500;
   var STALL_MS = 3500;
-  var PROGRESS_EVENTS = ['loadstart', 'progress', 'loadedmetadata', 'loadeddata', 'canplay'];
+  var MIN_CANDIDATE_MS = 750;
   var CODECS = {
     vp9: 'video/webm; codecs="vp09.00.40.08"',
     hevc: 'video/mp4; codecs="hvc1.1.6.L120.90"'
@@ -141,37 +142,48 @@
     }, function () { return [url]; });
   }
 
+  function monotonicNow() {
+    var perf = root.performance;
+    return perf && typeof perf.now === 'function' ? perf.now() : Date.now();
+  }
+
   /**
-   * Plays `url` in `element`, one attempt state per call: each distinct candidate is tried once and `onFailed` runs once
-   * when none started. A candidate counts as started on `playing` (video/audio; the element must autoplay) or `load`
-   * (images), and `onStarted(url)` then runs once. Before that, an error or STALL_MS without loading progress moves to
-   * the next candidate, and START_BUDGET_MS after play() the attempt fails, whichever candidate is loading. A candidate
-   * that started is never restarted from zero: a later error is the final failure. Timers are cleared on start, failure
-   * and cancel. Returns `{ cancel() }` for teardown (call it when playback ends or the element is removed).
+   * The one hard start deadline (ms) of candidate `index` of `count`, `elapsed` ms into the start budget (same formula as
+   * dimasite's startDeadline). A copy before the original gets min(STALL_MS, (START_BUDGET_MS - ORIGINAL_RESERVE_MS -
+   * elapsed) / the copies left including it); the original, always last, gets max(ORIGINAL_RESERVE_MS,
+   * START_BUDGET_MS - elapsed). Progress events never move a deadline.
+   */
+  function startDeadline(index, count, elapsed) {
+    if (index >= count - 1) return Math.max(ORIGINAL_RESERVE_MS, START_BUDGET_MS - elapsed);
+    return Math.max(0, Math.min(STALL_MS, (START_BUDGET_MS - ORIGINAL_RESERVE_MS - elapsed) / (count - 1 - index)));
+  }
+
+  /**
+   * Plays `url` in `element`, one attempt state per call. A candidate counts as started on `playing` (video/audio; the
+   * element must autoplay) or `load` (images), and `onStarted(url)` then runs once. Before that, an error or the
+   * candidate's start deadline (see START_BUDGET_MS above) moves to the next candidate; `onFailed` runs once, only after
+   * the last candidate errors or misses its deadline. A started candidate is never restarted from zero: a later error is
+   * the final failure. The timer is cleared on start, failure and cancel. Returns `{ cancel() }` for teardown (call it
+   * when playback ends or the element is removed).
    */
   function play(element, url, options) {
     var opts = options || {};
     var isImage = typeof opts.mediaType === 'string' && opts.mediaType.toLowerCase().indexOf('image') === 0;
     var startedEvent = isImage ? 'load' : 'playing';
+    var lookupStartedAt = monotonicNow();
     var candidates = null;
     var index = -1;
     var started = false;
     var settled = false;
-    var budgetTimer = null;
-    var stallTimer = null;
+    var deadlineTimer = null;
 
-    function clearStall() {
-      if (stallTimer !== null) { clearTimeout(stallTimer); stallTimer = null; }
-    }
-    function clearTimers() {
-      clearStall();
-      if (budgetTimer !== null) { clearTimeout(budgetTimer); budgetTimer = null; }
+    function clearDeadline() {
+      if (deadlineTimer !== null) { clearTimeout(deadlineTimer); deadlineTimer = null; }
     }
     function cleanup() {
-      clearTimers();
+      clearDeadline();
       element.removeEventListener('error', onError);
       element.removeEventListener(startedEvent, onStarted);
-      for (var i = 0; i < PROGRESS_EVENTS.length; i += 1) element.removeEventListener(PROGRESS_EVENTS[i], onProgress);
     }
     function fail() {
       if (settled) return;
@@ -179,26 +191,24 @@
       cleanup();
       if (typeof opts.onFailed === 'function') opts.onFailed();
     }
-    function armStall() {
-      clearStall();
-      if (settled || started) return;
-      stallTimer = setTimeout(onStall, STALL_MS);
-    }
+    /**
+     * Loads the next candidate with its one hard start deadline, set once here. Copies whose deadline would be under
+     * MIN_CANDIDATE_MS are skipped unloaded, each share recomputed at the same elapsed time; the original is never skipped.
+     */
     function next() {
+      clearDeadline();
       index += 1;
-      if (index >= candidates.length) { fail(); return; }
-      armStall();
+      var count = candidates.length;
+      if (index >= count) { fail(); return; }
+      var elapsed = monotonicNow() - lookupStartedAt;
+      while (index < count - 1 && startDeadline(index, count, elapsed) < MIN_CANDIDATE_MS) index += 1;
+      deadlineTimer = setTimeout(onDeadline, startDeadline(index, count, elapsed));
       element.src = candidates[index];
     }
-    function onStall() {
-      stallTimer = null;
+    function onDeadline() {
+      deadlineTimer = null;
       if (settled || started || !candidates) return;
-      // The last candidate keeps loading until the budget ends.
-      if (index < candidates.length - 1) next();
-    }
-    function onProgress() {
-      if (settled || started || !candidates) return;
-      armStall();
+      next();
     }
     function onError() {
       if (settled || !candidates) return;
@@ -208,17 +218,12 @@
     function onStarted() {
       if (settled || started || !candidates) return;
       started = true;
-      clearTimers();
+      clearDeadline();
       if (typeof opts.onStarted === 'function') opts.onStarted(candidates[index]);
     }
 
     element.addEventListener('error', onError);
     element.addEventListener(startedEvent, onStarted);
-    for (var i = 0; i < PROGRESS_EVENTS.length; i += 1) element.addEventListener(PROGRESS_EVENTS[i], onProgress);
-    budgetTimer = setTimeout(function () {
-      budgetTimer = null;
-      if (!started) fail();
-    }, START_BUDGET_MS);
     resolveCandidates(url, opts.mediaType).then(function (list) {
       if (settled) return;
       candidates = list && list.length ? list : [url];
@@ -233,6 +238,11 @@
   }
 
   root.DimaMediaSources = {
+    START_BUDGET_MS: START_BUDGET_MS,
+    ORIGINAL_RESERVE_MS: ORIGINAL_RESERVE_MS,
+    STALL_MS: STALL_MS,
+    MIN_CANDIDATE_MS: MIN_CANDIDATE_MS,
+    startDeadline: startDeadline,
     capabilities: capabilities,
     parseMediaUrl: parseMediaUrl,
     pickCandidates: pickCandidates,

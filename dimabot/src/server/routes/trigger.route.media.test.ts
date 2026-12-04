@@ -65,7 +65,7 @@ const { MediaAssetSchema } = await import('../../schemas/media_asset.schema.js')
 const { UserMediaLibraryItemSchema } = await import('../../schemas/user_media_library_item.schema.js');
 const { TriggerSchema } = await import('../../schemas/trigger.schema.js');
 const { ChannelExtensionItemSchema } = await import('../../schemas/channel_extension_item.schema.js');
-const { triggerRoute } = await import('./trigger.route.js');
+const { triggerRoute, probeUploadFile } = await import('./trigger.route.js');
 const { mediaAssetStorageKeys } = await import('../../utils/media_cleanup.js');
 
 mock.method(TwitchStreamers, 'getTwitchAccountById', async (id: string) => ({ id, name: 'Chan', plan_tier: 'pro' }));
@@ -276,9 +276,16 @@ test('library list: asset.optimize is the summary (done with savings)', async ()
     }
 });
 
-function deleteFixtures(options: { scope: 'private' | 'public'; dimafxInUse?: boolean; triggerInUse?: boolean; deletedRow?: Record<string, unknown> | null }) {
+function deleteFixtures(options: {
+    scope: 'private' | 'public'; dimafxInUse?: boolean; triggerInUse?: boolean; deletedRow?: Record<string, unknown> | null;
+    /** The asset was already tombstoned by an earlier attempt (no longer found live). */
+    assetGone?: boolean;
+    /** The asset tombstone write fails (e.g. the database is unreachable). */
+    tombstoneFails?: boolean;
+}) {
     const assetID = new Types.ObjectId(), thumbID = new Types.ObjectId(), itemID = new Types.ObjectId();
-    const calls = { saves: 0, tombstones: [] as Array<Record<string, unknown>>, tombstoneUpdates: [] as unknown[], updateOne: [] as unknown[], dimafxFilter: null as unknown };
+    const calls = { saves: 0, tombstones: [] as Array<Record<string, unknown>>, tombstoneUpdates: [] as unknown[], updateOne: [] as unknown[], dimafxFilter: null as unknown,
+        order: [] as string[], countFilters: [] as Array<Record<string, unknown>> };
     const asset = { _id: assetID, ownerChannelID: CHANNEL, ownerChannelName: 'Chan', displayName: 'Moon', fileName: 'f.mp4', extension: 'mp4', mimeType: 'video/mp4',
         mediaType: 'video', bytes: 10, s3Key: `${CHANNEL}/triggers/f.mp4`, storageUrl: '', proxyPath: null, scope: options.scope, marketplaceStatus: 'not_listed',
         thumbnailAssetID: thumbID, createdAt: new Date(), updatedAt: new Date() };
@@ -288,21 +295,25 @@ function deleteFixtures(options: { scope: 'private' | 'public'; dimafxInUse?: bo
         optimize: { status: 'running', pendingKeys: [`${CHANNEL}/triggers/opt/cc-hevc.mp4`] } } : options.deletedRow;
     const item = { _id: itemID, assetID, relationType: 'owner_upload', localAlias: null, quotaBytesCharged: 10, assetScope: options.scope, mediaType: 'video',
         isActive: true, deletedAt: null as Date | null, createdAt: new Date(), updatedAt: new Date(),
-        async save() { calls.saves += 1; }, toObject() { const { save: _s, toObject: _t, ...rest } = this; return rest; } };
+        async save() { calls.saves += 1; calls.order.push('item hidden'); }, toObject() { const { save: _s, toObject: _t, ...rest } = this; return rest; } };
     const mocks = [
         mock.method(UserMediaLibraryItemSchema, 'findOne', async () => item),
-        mock.method(MediaAssetSchema, 'findOne', async () => ({ ...asset, toObject: () => ({ ...asset }) })),
+        mock.method(MediaAssetSchema, 'findOne', async () => (options.assetGone ? null : { ...asset, toObject: () => ({ ...asset }) })),
         mock.method(TriggerSchema, 'exists', async () => options.triggerInUse ? { _id: 'trigger' } : null),
         mock.method(ChannelExtensionItemSchema, 'exists', async (filter: unknown) => { calls.dimafxFilter = filter; return options.dimafxInUse ? { _id: 'fx' } : null; }),
-        mock.method(UserMediaLibraryItemSchema, 'countDocuments', async () => 0),
+        mock.method(UserMediaLibraryItemSchema, 'countDocuments', async (filter: Record<string, unknown>) => { calls.countFilters.push(filter); return 0; }),
         mock.method(MediaAssetSchema, 'updateOne', async (...args: unknown[]) => { calls.updateOne.push(args); return { matchedCount: 1 }; }),
         // Rows as Mongo's tombstone pipeline returns them: deletion.keys computed from the row at delete time.
         mock.method(MediaAssetSchema, 'findOneAndUpdate', (filter: Record<string, unknown>, update: unknown) => {
             calls.tombstones.push(filter);
             calls.tombstoneUpdates.push(update);
             const isThumb = String(filter._id) === String(thumbID);
+            if (!isThumb) calls.order.push('asset tombstoned');
             const row = isThumb ? { _id: thumbID, scope: 'system', s3Key: 'library/thumbnails/0123abcd.jpg' } : deletedRow;
-            return { lean: async () => row ? { ...row, deletedAt: new Date(), deletion: { requestedAt: new Date(), keys: mediaAssetStorageKeys(row) } } : null };
+            return { lean: async () => {
+                if (!isThumb && options.tombstoneFails) throw new Error('database unreachable');
+                return row ? { ...row, deletedAt: new Date(), deletion: { requestedAt: new Date(), keys: mediaAssetStorageKeys(row) } } : null;
+            } };
         })
     ];
     return { assetID, thumbID, itemID, calls, restore: () => mocks.forEach((m) => m.mock.restore()) };
@@ -341,6 +352,9 @@ test('delete: last private reference → atomic tombstone, then original + copie
         const res = await deleteItem(fixture.itemID);
         assert.equal(res.status, 200);
         assert.equal(fixture.calls.saves, 1);
+        assert.deepEqual(fixture.calls.order, ['asset tombstoned', 'item hidden'], 'the tombstone exists before the library item is hidden');
+        assert.deepEqual(fixture.calls.countFilters, [{ assetID: fixture.assetID, _id: { $ne: fixture.itemID }, isActive: true, deletedAt: null }],
+            'other active library items of the asset (this one is hidden afterwards)');
         assert.deepEqual(fixture.calls.tombstones.map((filter) => ({ ...filter, _id: String(filter._id) })), [
             { _id: String(fixture.assetID), scope: 'private', deletedAt: null },
             { _id: String(fixture.thumbID), scope: 'system', deletedAt: null }
@@ -358,13 +372,35 @@ test('delete: last private reference → atomic tombstone, then original + copie
     } finally { fixture.restore(); }
 });
 
-test('delete: a row already gone (or promoted meanwhile) deletes no storage', async () => {
+test('delete: a row already gone (or promoted meanwhile) deletes no storage; the live-only count update is harmless', async () => {
     const fixture = deleteFixtures({ scope: 'private', deletedRow: null });
     try {
         assert.equal((await deleteItem(fixture.itemID)).status, 200);
         assert.equal(fixture.calls.tombstones.length, 1);
         assert.equal(state.deletedKeys.length, 0);
+        assert.deepEqual(fixture.calls.updateOne, [[{ _id: fixture.assetID, deletedAt: null }, { $set: { libraryCount: 0 } }]]);
     } finally { fixture.restore(); }
+});
+
+test('delete: a failed tombstone leaves the library item listed; the retry (asset already tombstoned) finishes the removal', async () => {
+    const failing = deleteFixtures({ scope: 'private', tombstoneFails: true });
+    try {
+        const res = await deleteItem(failing.itemID);
+        assert.equal(res.status, 500);
+        assert.deepEqual(failing.calls.order, ['asset tombstoned'], 'the library item was not hidden');
+        assert.equal(failing.calls.saves, 0);
+    } finally { failing.restore(); }
+
+    // Retried after the tombstone committed (lost reply, or the API stopped before hiding the item).
+    const retry = deleteFixtures({ scope: 'private', assetGone: true });
+    try {
+        const res = await deleteItem(retry.itemID);
+        assert.deepEqual([res.status, res.body.message], [200, 'Library item removed successfully']);
+        assert.deepEqual(retry.calls.order, ['item hidden']);
+        assert.equal(retry.calls.tombstones.length, 0);
+        assert.equal(retry.calls.updateOne.length, 0);
+        assert.equal(state.deletedKeys.length, 0, 'the tombstone already owns the storage keys (sweeper)');
+    } finally { retry.restore(); }
 });
 
 test('delete: a public asset is never deleted, only its library count changes', async () => {
@@ -476,4 +512,26 @@ test('promote to public is one atomic update on a live private asset (a concurre
     } finally {
         mocks.forEach((m) => m.mock.restore());
     }
+});
+
+test('upload probe: a queued probe whose wait gave up never starts, even when its slot opens at the deadline instant', async (t) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    state.probe = async () => { await gate; return { formatName: 'mov,mp4,m4a,3gp,3g2,mj2', container: 'mp4', vcodec: 'h264', probedAt: new Date() }; };
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+    const flush = async () => { for (let i = 0; i < 50; i += 1) await Promise.resolve(); };
+    const options = { mimeType: 'video/mp4', fileName: 'clip.mp4' };
+    const signal = new AbortController().signal;
+    const busy = [probeUploadFile('/tmp/a', options, signal), probeUploadFile('/tmp/b', options, signal)];
+    await flush();
+    assert.equal(state.probeCalls.length, 2, 'both slots taken');
+    const outcome = probeUploadFile('/tmp/c', options, signal).then(() => 'probed', (err: Error) => err.message);
+    await flush();
+    // The queue wait ends exactly at startBy: Date.now() is not yet past it, only the gaveUp flag stops the probe.
+    t.mock.timers.tick(10_000);
+    assert.equal(await outcome, 'Upload probe queue is busy');
+    release();
+    await Promise.all(busy);
+    await flush();
+    assert.deepEqual(state.probeCalls.map((call) => call.path), ['/tmp/a', '/tmp/b'], 'the given-up probe never started');
 });

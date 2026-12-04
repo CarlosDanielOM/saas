@@ -25,7 +25,8 @@ mock.module('./s3.js', { namedExports: {
 
 const { MediaAssetSchema } = await import('../schemas/media_asset.schema.js');
 const { MediaProbeError, MOV_FORMAT } = await import('../media_optimize/probe.js');
-const { generateAndStoreThumbnail, thumbnailFfmpegArgs, thumbnailRuntime, thumbnailSkipReason, MAX_THUMBNAIL_INPUT_BYTES } = await import('./thumbnail_generator.js');
+const { generateAndStoreThumbnail, thumbnailFfmpegArgs, thumbnailRuntime, thumbnailSkipReason, MAX_THUMBNAIL_INPUT_BYTES, MAX_THUMBNAIL_OUTPUT_BYTES,
+    THUMBNAIL_SCALE_FILTER } = await import('./thumbnail_generator.js');
 type Probe = Awaited<ReturnType<typeof thumbnailRuntime.probe>>;
 
 const MP4_PROBE: Probe = { formatName: MOV_FORMAT, container: 'mp4', vcodec: 'h264', pixFmt: 'yuv420p', vprofile: 'High', width: 1280, height: 720,
@@ -42,7 +43,8 @@ const state = {
     publish: 'ok' as 'ok' | 'lost' | 'error',
     rereadFails: false,
     /** Hook between the parent's start and its publish (to race a second generation). */
-    beforePublish: null as null | (() => Promise<void>)
+    beforePublish: null as null | (() => Promise<void>),
+    outputBytes: 512
 };
 const steps: string[] = [];
 const created: Array<Record<string, any>> = [];
@@ -67,7 +69,7 @@ mock.method(thumbnailRuntime, 'probe', async (path: string) => {
 mock.method(thumbnailRuntime, 'runFfmpeg', async (args: string[]) => {
     steps.push('ffmpeg');
     ffmpegCalls.push(args);
-    await writeFile(args.at(-1)!, new Uint8Array(512));
+    await writeFile(args.at(-1)!, new Uint8Array(state.outputBytes));
     return { stdout: '', stderr: '' };
 });
 mock.method(MediaAssetSchema, 'findOne', () => ({ lean: () => ({ exec: async () => (state.row.deletedAt ? null : { ...state.parent, ...state.row }) }) }));
@@ -118,6 +120,7 @@ beforeEach(() => {
         ownerChannelID: '42', ownerChannelName: 'Chan', uploadedByUserID: 'u', optimize: { status: 'pending', reasons: ['codec'] } };
     state.row = { deletedAt: null, thumbnailAssetID: null, thumbnailStatus: 'pending' };
     state.probe = MP4_PROBE; state.download = null; state.createFails = false; state.publish = 'ok'; state.rereadFails = false; state.beforePublish = null;
+    state.outputBytes = 512;
     for (const list of [puts, deletedKeys, created, updates, tombstoned, ffmpegCalls, downloads, probes, steps, errors] as unknown[][]) list.length = 0;
 });
 
@@ -133,9 +136,10 @@ test('skip reasons from stored state: audio, too large, refused; everything else
 test('ffmpeg input: no stdin, local files, the probed demuxer only, drefs off by the probed format (not the MIME), 2 threads, pixel cap', () => {
     const args = thumbnailFfmpegArgs(MP4_PROBE, true, '/w/input', '/w/thumb.jpg');
     const input = args.indexOf('-i');
-    assert.deepEqual(args.slice(0, input + 2), ['-y', '-ss', '00:00:01', '-nostdin', '-protocol_whitelist', 'file,pipe',
+    assert.deepEqual(args.slice(0, input + 2), ['-y', '-filter_threads', '1', '-ss', '00:00:01', '-nostdin', '-protocol_whitelist', 'file,pipe',
         '-format_whitelist', MOV_FORMAT, '-enable_drefs', '0', '-threads', '2', '-max_pixels', String(3840 * 2160), '-i', '/w/input']);
-    assert.deepEqual(args.slice(input + 2), ['-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '5', '/w/thumb.jpg']);
+    // Output: one frame inside a 480×480 box (never upscaled), two encoder threads.
+    assert.deepEqual(args.slice(input + 2), ['-frames:v', '1', '-vf', THUMBNAIL_SCALE_FILTER, '-threads', '2', '-q:v', '5', '/w/thumb.jpg']);
 
     // A file named and typed MP4 that probes as Matroska gets the Matroska demuxer and no MOV option.
     const webm = thumbnailFfmpegArgs({ formatName: 'matroska,webm', container: 'webm', durationSec: 1.5 }, true, '/w/input', '/w/out.jpg');
@@ -268,4 +272,36 @@ test('a parent that already has a thumbnail, or is gone, is left alone', async (
     state.row = { deletedAt: new Date(), thumbnailAssetID: null, thumbnailStatus: 'pending' };
     await generateAndStoreThumbnail(parentID());
     assert.deepEqual([steps, updates.length], [[], 0]);
+});
+
+/** What ffmpeg's scale filter computes for THUMBNAIL_SCALE_FILTER (force_original_aspect_ratio=decrease, rounded). */
+function boxedSize(iw: number, ih: number): [number, number] {
+    const w = Math.min(480, iw), h = Math.min(480, ih);
+    const byHeight = Math.round(h * iw / ih), byWidth = Math.round(w * ih / iw);
+    return [Math.min(byHeight, w), Math.min(byWidth, h)];
+}
+
+test('the scale filter fits a 480×480 box and never upscales (tall, wide, small and square inputs)', () => {
+    assert.equal(THUMBNAIL_SCALE_FILTER, "scale='min(480,iw)':'min(480,ih)':force_original_aspect_ratio=decrease");
+    assert.deepEqual(boxedSize(64, 8192), [4, 480], 'a 64×8192 strip no longer asks for 480×61440');
+    assert.deepEqual(boxedSize(8192, 64), [480, 4]);
+    assert.deepEqual(boxedSize(1920, 1080), [480, 270]);
+    assert.deepEqual(boxedSize(1080, 1920), [270, 480]);
+    assert.deepEqual(boxedSize(200, 100), [200, 100], 'small inputs keep their size');
+    assert.deepEqual(boxedSize(4000, 4000), [480, 480]);
+});
+
+test('an output over 1 MB is refused before it is read: skipped, nothing uploaded or stored', async () => {
+    assert.equal(MAX_THUMBNAIL_OUTPUT_BYTES, 1024 * 1024);
+    state.outputBytes = MAX_THUMBNAIL_OUTPUT_BYTES + 1;
+    await generateAndStoreThumbnail(parentID());
+    assert.deepEqual(steps, ['download', 'probe', 'ffmpeg']);
+    assert.deepEqual([puts, created, deletedKeys], [[], [], []]);
+    assert.deepEqual(statusUpdates(), ['pending', 'skipped']);
+    assert.equal(updates.at(-1)!.update.$set.thumbnailLastError, 'output_too_large');
+
+    state.outputBytes = MAX_THUMBNAIL_OUTPUT_BYTES;
+    state.row = { deletedAt: null, thumbnailAssetID: null, thumbnailStatus: 'pending' };
+    await generateAndStoreThumbnail(parentID());
+    assert.equal(created.length, 1, 'exactly 1 MB is still accepted');
 });

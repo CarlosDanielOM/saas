@@ -11,6 +11,7 @@ mock.module('../schemas/dimafx_playback.schema.js', { namedExports: { DimafxPlay
     updateOne: async () => ({ matchedCount: 1, modifiedCount: 1 })
 } } });
 const { DimafxQueueHandler, PLAYER_STARTUP_MS } = await import('./dimafx_queue.handler.js');
+const { START_BUDGET_MS } = await import('../media_optimize/player_budget.js');
 
 interface Internals {
     dispatch(channelID: string, item: Record<string, unknown>): Promise<void>;
@@ -35,8 +36,9 @@ function harness() {
 
 const flush = async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
 
-test('every item gets the player startup allowance on top of its play time', () => {
-    assert.equal(PLAYER_STARTUP_MS, 2_500);
+test('the startup allowance covers the player\'s whole start budget (shared constant) plus a margin', () => {
+    assert.equal(START_BUDGET_MS, 8_000);
+    assert.equal(PLAYER_STARTUP_MS, START_BUDGET_MS + 500);
 });
 
 test('two purchases in a row with a slow player start: the second plays only after the first really ended', async (t) => {
@@ -59,23 +61,23 @@ test('two purchases in a row with a slow player start: the second plays only aft
     await flush();
     assert.deepEqual(plays, [{ at: 0, triggerID: 'fx-1' }]);
 
-    // The player needs 1.8 s for capabilities + a slow /sources reply, then shows the image for 5 s and acks at 6.8 s.
-    // Without the allowance the server's 5.75 s deadline would start fx-2 over it.
-    await advance(6_700);
+    // Worst case: the player uses nearly its whole 8 s start budget (two stalled copies, then the original starts at
+    // 7.9 s), shows the image for 5 s and acks at 12.9 s. The server waits: 5 s + 0.75 s grace + 8.5 s startup.
+    await advance(12_800);
     assert.deepEqual(ended, [], 'still showing: the server waits');
     assert(!plays.some((play) => play.triggerID === 'fx-2'));
     await advance(100);
     await handler.handleTriggerEnded('42', 'fx-1');
     await flush();
-    assert.deepEqual(ended, [{ at: 6_800, triggerID: 'fx-1' }]);
-    assert.deepEqual(plays.filter((play) => play.triggerID === 'fx-2'), [{ at: 6_800, triggerID: 'fx-2' }]);
+    assert.deepEqual(ended, [{ at: 12_900, triggerID: 'fx-1' }], 'the ack releases the queue early');
+    assert.deepEqual(plays.filter((play) => play.triggerID === 'fx-2'), [{ at: 12_900, triggerID: 'fx-2' }]);
 
-    // The second player never acks: the server moves on at 5 s + 0.75 s grace + 2.5 s startup = 8.25 s after its dispatch.
-    await advance(8_200);
+    // The second player never acks: the server moves on 14.25 s after its dispatch.
+    await advance(14_200);
     assert.equal(ended.length, 1);
     await advance(100);
     await run;
-    assert.deepEqual(ended[1], { at: 6_800 + 8_300, triggerID: 'fx-2' });
+    assert.deepEqual(ended[1], { at: 12_900 + 14_300, triggerID: 'fx-2' });
 });
 
 test('video deadlines keep the allowance after clamping (durations over 120 s)', async (t) => {
