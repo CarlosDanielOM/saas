@@ -8,6 +8,19 @@
 
 **A request to implement a change authorizes the complete delivery workflow: edit, validate in isolation, clean up temporary resources, deploy the affected services, and verify production.** Proceed without asking again for routine builds or targeted deployment after validation passes. Respect narrower requests such as review-only, plan-only, or do-not-deploy. Destructive data changes or infrastructure changes outside the requested scope require separate authorization.
 
+### Small changes: fast lane (owner's rule, 2026-12-06)
+
+A small change is a diff a person reads in under a minute, with an obvious effect: a model name or another constant, a copy or translation fix, a CSS tweak, a one-line bug fix. It goes live within minutes. For small changes this path replaces the preview, review and new-check steps of the full workflow below:
+
+1. Edit.
+2. Probe the real result once. For a new provider model: one real request with the new name, checking the answer and the price. For UI: the changed page in the built candidate (no separate preview).
+3. `saas-ops build`, then `verify` with the feature's existing check, then `deploy`. If the change makes that check fail, update its expected value; if the feature has no check, use the target's baseline smoke check.
+4. Look at the live result once and commit.
+
+On this path there are no reviewers, no subagents, no new check script and no suites: one check, run once. Host resource safety, the `saas-ops` commands and the commit policy still apply.
+
+Never small, however short the diff: what a streamer pays (credit prices, plan grants), the fields or units of Polar events, login and permissions, database schemas and migrations, deleting or rewriting stored data, Compose and environment configuration. A new paid model still counts as small when its provider price goes into the cost table in the same change. If a change grows past this while you work, switch to the full workflow and say so.
+
 ### Host resource safety (do not overload production)
 
 This checkout is on the live production server: 16 CPU cores, about 31 GB RAM, and no swap. Overload crashed live services on 2026-11-07 and 2026-11-13; the host runs the bot, API, overlay websockets, cron workers, databases, and embeddings server.
@@ -35,7 +48,7 @@ Never mutate live data, restart containers, or alter configuration under the gui
 
 **`scripts/dima-update` is the human operator's manual tool. Agents must not invoke or modify it.** It is intentionally separate from the agent workflow.
 
-The helper snapshots current project files, tests a candidate, promotes the exact tested image/bundle, checks ownership before cleanup, and preserves rollback artifacts. Checks must exercise the changed feature; the supplied smoke checks are only a baseline. Use `preview site|admin|docs` for isolated frontend development previews. Configuration/migration changes and the directly served `dimafx` client require their separately reviewed workflows; do not work around a helper refusal with a broad Docker command.
+The helper snapshots current project files, tests a candidate, promotes the exact tested image/bundle, checks ownership before cleanup, and preserves rollback artifacts. Checks must exercise the changed feature; the supplied smoke checks are only a baseline (small changes: see the fast lane above). Use `preview site|admin|docs` for isolated frontend development previews. Configuration/migration changes and the directly served `dimafx` client require their separately reviewed workflows; do not work around a helper refusal with a broad Docker command.
 
 ### Backend and container services
 
@@ -149,7 +162,7 @@ The worker, reviewer, UI, Fable/Astra and Grok/MiniMax rules are the owner's dec
 
 - **A reviewer is a coworker, not the boss; the owner is the boss.** Its findings are input, not authority: verify them and decide. You may defend your choice; settle it on evidence (code, reproductions, checks). Tell the owner what you took, what you set aside and why; when you still disagree on something that matters, give both views and let the owner decide.
 - Reviewers read and report. They never edit files, deploy, commit or run `scripts/dima-update`.
-- Review plans before large work, and every non-trivial diff before it is deployed or reported done, even when every check passes. Skip tiny changes.
+- Review plans before large work, and every non-trivial diff before it is deployed or reported done, even when every check passes. Small changes skip review: they take the fast lane (Production Host & Delivery Workflow → Small changes).
 - Gemini 4 Neon reviews every non-trivial change. GPT-6.2 Sol (fast mode) also reviews, with the same brief and without seeing Neon's findings, when **more than 30% of the weekly GPT limit is left, or the weekly reset is less than 24 hours away** (unused quota is lost at the reset). Otherwise Neon reviews alone. `scripts/agent-limits.mjs` prints which case applies.
 - If Neon is unavailable, say so in the report; Sol's review still runs under its own rule. If neither reviewer can run, tell the owner and ask before deploying a non-trivial change: an orchestrator default, and the one exception to "proceed without asking" in the delivery workflow and to "delegation adds no approval gate". Never swap in another model for a reviewer unless the owner says so. On this host start Neon through the `antigravity` provider: `cursor` lists it but refused it on 2026-11-21 ("not included in your weekly usage"). Antigravity loads only about the first 24 KiB of this file (Neon's own observation, 2026-11-21), so a Neon brief names any later section it needs, such as the commit policy or Polar billing.
 - Each new review round is a new task with the brief, earlier findings and your objections. Fix small findings yourself, without a new delegate.
