@@ -6,7 +6,7 @@ Read this before choosing between models for a job. The team and every rule live
 
 | Job | First choice | Why, confidence |
 |---|---|---|
-| Any UI or UX, however small | Claude Opus 5.5 | Owner rule (2026-11-21): only Claude Opus 5.5, or Claude Fable 5.2 when the owner talks to it, creates or changes UI. |
+| Any UI or UX, however small | Claude Opus 5.5 | Owner rule (2026-11-21): only Claude Opus 5.5, or Claude Fable 5.2 or Claude Mythos 5.2 (added 2026-12-06) when the owner talks to it, creates or changes UI. |
 | Server logic with tricky state or concurrency | GPT-6.2 Sol | Fastest, smallest change to risky code, strictest checks. Opus 5.5 is a sound second and gave the most candid report. Low to medium: one job in the owner's Dima Agent project (2026-11-20, same brief and thinking level for Sol, Opus and Gemini 4 Neon, black-box tests plus a blind review by all three). |
 | Multi-file backend integration | GPT-6.2 Sol | Sol (6.1 at the time) led several stateful integrations here in October and November; reviews caught defaults and edge cases before acceptance. Medium for similar work. [History](2026-11-21-routing-history.md) |
 
