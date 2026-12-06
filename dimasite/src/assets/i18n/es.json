@@ -1,5 +1,6 @@
 {
   "pageTitles": {
+    "accessibility": "Accesibilidad",
     "chatSound": "Sonido del chat",
     "chatSoundOverlay": "Sonido del chat",
     "dimaApp": "Dima App",
@@ -5004,6 +5005,51 @@
       "five": "Guardando mi lugar antes de la próxima gran sesión."
     }
   },
+  "accessibility": {
+    "kicker": "Declaración de accesibilidad",
+    "title": "Accesibilidad",
+    "lead": "Queremos que cualquier persona pueda manejar su canal con DomDimaBot, ya sea con mouse, teclado, lector de pantalla, zoom o desde el celular.",
+    "updated": "Última revisión: 6 de diciembre de 2026.",
+    "status": {
+      "label": "Dónde estamos",
+      "title": "Nuestro objetivo: WCAG 2.2 nivel AA",
+      "copy": "Hoy lo cumplimos en parte. El 6 de diciembre de 2026, nuestra revisión automática no encontró problemas de WCAG 2.2 A ni AA en las páginas que revisa, abiertas con datos de ejemplo. Las revisiones automáticas no detectan todo, y todavía no revisamos a mano cada página y cada paso."
+    },
+    "done": {
+      "title": "Lo que hacemos",
+      "items": {
+        "1": "Revisamos las páginas que la gente usa con una prueba automática de WCAG 2.2 A y AA, en modo oscuro y claro, en tamaño de celular y de computadora.",
+        "2": "Las páginas empiezan con un enlace \"Saltar al contenido principal\" para quienes usan teclado.",
+        "3": "Cada acción está pensada para funcionar con teclado y mostrar un contorno de foco visible. Si encuentras una que no, avísanos.",
+        "4": "Revisamos que el texto tenga contraste de color AA en modo oscuro y claro.",
+        "5": "En Overlay Studio puedes acomodar una capa sin arrastrar: muévela con las flechas del teclado o escribe su X, Y, ancho y alto. Los puntos de la línea de tiempo se mueven con las flechas izquierda y derecha, Inicio y Fin.",
+        "6": "El sitio está en inglés y español, y les dice a los lectores de pantalla en qué idioma está."
+      }
+    },
+    "limits": {
+      "title": "Límites conocidos",
+      "items": {
+        "1": "Los overlays de OBS (alertas, widgets, la mascota, la ruleta y los duelos) son fuentes de navegador hechas para mostrarse dentro de OBS como parte de tu stream, no para usarse como páginas web, así que esta declaración no los cubre. Las páginas donde los configuras sí están cubiertas.",
+        "2": "En Overlay Studio, el control para cambiar el tamaño en el lienzo solo funciona con mouse o pantalla táctil. Para cambiar el tamaño de una capa con el teclado, usa los campos W y H.",
+        "3": "Los mensajes del chat, los clips de Twitch y las imágenes, sonidos y código de widgets que suben los streamers vienen de espectadores, streamers o Twitch, y pueden no tener subtítulos ni descripciones.",
+        "4": "Nuestras revisiones automáticas corren en Chromium (el motor de Chrome y Edge). Todavía no probamos con lectores de pantalla como NVDA, JAWS o VoiceOver."
+      }
+    },
+    "contact": {
+      "title": "¿Algo no te funciona?",
+      "copy": "Escríbenos. Cuéntanos la página, qué intentabas hacer y el navegador o la tecnología de apoyo que usas, para que podamos encontrar el problema.",
+      "button": "Escribir a {{email}}",
+      "subject": "Accesibilidad"
+    },
+    "scope": {
+      "title": "Qué cubre",
+      "copy": "domdimabot.com: la página de inicio, el inicio de sesión, las páginas públicas de comandos y propinas, la página de descarga de la app Dima, la página de observabilidad, las aplicaciones conectadas y el panel del streamer. Todavía no cubre el sitio de documentación (docs.domdimabot.com), la app de escritorio Dima ni la extensión de Twitch DimaFX."
+    },
+    "method": {
+      "title": "Cómo lo revisamos",
+      "copy": "Revisamos el sitio por nuestra cuenta: pruebas automáticas con axe-core y las reglas de WCAG 2.2 A y AA, más pruebas con teclado. El sitio está hecho con HTML, CSS, JavaScript y WAI-ARIA."
+    }
+  },
   "landing": {
     "pricingMatrix": {
       "aiShort": "IA",
@@ -5179,7 +5225,8 @@
       "gettingStarted": "Primeros pasos",
       "commands": "Comandos",
       "advancedCommands": "Comandos avanzados",
-      "tts": "TTS"
+      "tts": "TTS",
+      "accessibility": "Accesibilidad"
     },
     "theme": {
       "dark": "Oscuro",

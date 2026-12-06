@@ -214,6 +214,12 @@ export const routes: Routes = [
     title: 'pageTitles.commands'
   },
   {
+    path: 'accessibility',
+    loadComponent: () =>
+      import('./features/accessibility/accessibility-page.component').then((m) => m.AccessibilityPageComponent),
+    title: 'pageTitles.accessibility'
+  },
+  {
     path: 'tip/:streamer',
     loadComponent: () =>
       import('./features/tip/tip-page.component').then((m) => m.TipPageComponent),

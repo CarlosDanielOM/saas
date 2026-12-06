@@ -6,7 +6,7 @@
 
     <div class="lf-nav__actions">
       <button type="button" class="lf-btn lf-btn--ghost lf-btn--tool" (click)="toggleLanguage()"
-        [attr.aria-label]="t('commands.public.languageToggle')" [title]="t('commands.public.languageToggle')">
+        [attr.aria-label]="languageLabel() + ': ' + t('commands.public.languageToggle')" [title]="t('commands.public.languageToggle')">
         {{ languageLabel() }}
       </button>
       <button type="button" class="lf-btn lf-btn--ghost lf-btn--tool" (click)="toggleTheme()"

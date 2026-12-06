@@ -1,0 +1,93 @@
+<div class="lf">
+  <header class="lf-nav">
+    <a class="lf-brand" routerLink="/" [attr.aria-label]="t('errors.brandHome')">
+      <app-brand-logo />
+    </a>
+    <div class="lf-nav__actions">
+      <button
+        type="button"
+        class="lf-btn lf-btn--ghost lf-btn--tool"
+        (click)="toggleLanguage()"
+        [attr.aria-label]="languageLabel() + ': ' + t('commands.public.languageToggle')"
+      >
+        {{ languageLabel() }}
+      </button>
+      <button
+        type="button"
+        class="lf-btn lf-btn--ghost lf-btn--tool"
+        (click)="toggleTheme()"
+        [attr.aria-label]="isDarkMode() ? t('landing.theme.darkActive') : t('landing.theme.lightActive')"
+      >
+        <lucide-icon [name]="isDarkMode() ? icons.Moon : icons.Sun" [size]="16" aria-hidden="true" />
+        <span class="lf-btn__label">{{ isDarkMode() ? t('landing.theme.dark') : t('landing.theme.light') }}</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="lf-main">
+    <div class="lf-intro">
+      <p class="lf-kicker">{{ t('accessibility.kicker') }}</p>
+      <h1 class="lf-title">{{ t('accessibility.title') }}</h1>
+      <p class="lf-lead">{{ t('accessibility.lead') }}</p>
+      <p class="lf-note">{{ t('accessibility.updated') }}</p>
+    </div>
+
+    <section class="lf-tile lf-tile--status" aria-labelledby="a11y-status">
+      <p class="lf-chip">{{ t('accessibility.status.label') }}</p>
+      <h2 id="a11y-status" class="lf-h2">{{ t('accessibility.status.title') }}</h2>
+      <p class="lf-copy">{{ t('accessibility.status.copy') }}</p>
+    </section>
+
+    <div class="lf-grid">
+      <section class="lf-tile" aria-labelledby="a11y-done">
+        <h2 id="a11y-done" class="lf-h2">{{ t('accessibility.done.title') }}</h2>
+        <ul class="lf-list">
+          @for (key of doneItems; track key) {
+            <li>
+              <lucide-icon class="lf-list__icon lf-list__icon--ok" [name]="icons.Check" [size]="18" aria-hidden="true" />
+              <span>{{ t(key) }}</span>
+            </li>
+          }
+        </ul>
+      </section>
+
+      <section class="lf-tile" aria-labelledby="a11y-limits">
+        <h2 id="a11y-limits" class="lf-h2">{{ t('accessibility.limits.title') }}</h2>
+        <ul class="lf-list">
+          @for (key of limitItems; track key) {
+            <li>
+              <lucide-icon class="lf-list__icon lf-list__icon--warn" [name]="icons.CircleAlert" [size]="18" aria-hidden="true" />
+              <span>{{ t(key) }}</span>
+            </li>
+          }
+        </ul>
+      </section>
+    </div>
+
+    <section class="lf-tile lf-tile--contact" aria-labelledby="a11y-contact">
+      <h2 id="a11y-contact" class="lf-h2">{{ t('accessibility.contact.title') }}</h2>
+      <p class="lf-copy">{{ t('accessibility.contact.copy') }}</p>
+      <a class="lf-btn lf-btn--primary" [href]="mailto()">
+        <lucide-icon [name]="icons.Mail" [size]="17" aria-hidden="true" />
+        {{ t('accessibility.contact.button', { email: supportEmail }) }}
+      </a>
+    </section>
+
+    <div class="lf-grid">
+      <section class="lf-tile" aria-labelledby="a11y-scope">
+        <h2 id="a11y-scope" class="lf-h2">{{ t('accessibility.scope.title') }}</h2>
+        <p class="lf-copy">{{ t('accessibility.scope.copy') }}</p>
+      </section>
+      <section class="lf-tile" aria-labelledby="a11y-method">
+        <h2 id="a11y-method" class="lf-h2">{{ t('accessibility.method.title') }}</h2>
+        <p class="lf-copy">{{ t('accessibility.method.copy') }}</p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="lf-footer">
+    <span>{{ t('landing.footer.copyright') }}</span>
+    <a routerLink="/">{{ t('errors.actions.home') }}</a>
+    <a href="https://docs.domdimabot.com/">{{ t('landing.footer.docs') }}</a>
+  </footer>
+</div>

@@ -9,7 +9,7 @@
         type="button"
         class="lf-btn lf-btn--ghost lf-btn--tool"
         (click)="toggleLanguage()"
-        [attr.aria-label]="t('commands.public.languageToggle')"
+        [attr.aria-label]="languageLabel() + ': ' + t('commands.public.languageToggle')"
       >
         {{ languageLabel() }}
       </button>

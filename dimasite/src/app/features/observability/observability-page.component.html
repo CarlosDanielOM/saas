@@ -1,7 +1,7 @@
 <header class="portal-nav">
   <a routerLink="/" class="brand"><span class="pulse"></span>dima <span>{{ t('title') }}</span></a>
   <div class="nav-tools">
-    <button type="button" (click)="language.toggleLanguage()" [attr.aria-label]="t('language')">{{ language.currentLanguage().toUpperCase() }}</button>
+    <button type="button" (click)="language.toggleLanguage()" [attr.aria-label]="language.currentLanguage().toUpperCase() + ': ' + t('language')">{{ language.currentLanguage().toUpperCase() }}</button>
     <button type="button" (click)="theme.toggleTheme()">{{ t(theme.isDarkMode() ? 'light' : 'dark') }}</button>
   </div>
 </header>

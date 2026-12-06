@@ -17,7 +17,7 @@
         type="button"
         class="lf-btn lf-btn--ghost lf-btn--tool"
         (click)="toggleLanguage()"
-        [attr.aria-label]="t('commands.public.languageToggle')"
+        [attr.aria-label]="languageLabel() + ': ' + t('commands.public.languageToggle')"
         [title]="t('commands.public.languageToggle')"
       >
         {{ languageLabel() }}
@@ -307,6 +307,7 @@
 
   <footer class="lf-footer">
     <span>{{ t('landing.footer.copyright') }}</span>
+    <a class="lf-footer__a11y" routerLink="/accessibility">{{ t('landing.footer.accessibility') }}</a>
     <nav class="lf-footer__links" [attr.aria-label]="t('landing.footer.documentation')">
       <a href="https://docs.domdimabot.com/">{{ t('landing.footer.docs') }}</a>
       <a href="https://docs.domdimabot.com/getting-started/">{{ t('landing.footer.gettingStarted') }}</a>

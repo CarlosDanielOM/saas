@@ -1,5 +1,6 @@
 {
   "pageTitles": {
+    "accessibility": "Accessibility",
     "chatSound": "Chat Sound",
     "chatSoundOverlay": "Chat Sound",
     "dimaApp": "Dima App",
@@ -5004,6 +5005,51 @@
       "five": "Saving this spot before the next big session."
     }
   },
+  "accessibility": {
+    "kicker": "Accessibility statement",
+    "title": "Accessibility",
+    "lead": "We want everyone to be able to run their channel with DomDimaBot, whether they use a mouse, a keyboard, a screen reader, zoom or a phone.",
+    "updated": "Last reviewed on December 6, 2026.",
+    "status": {
+      "label": "Where we stand",
+      "title": "Our target: WCAG 2.2 level AA",
+      "copy": "We partly meet it today. On December 6, 2026, our automated check found no WCAG 2.2 A or AA problems on the pages it scans, opened with sample data. Automated checks can't catch everything, and we haven't checked every page and every step by hand yet."
+    },
+    "done": {
+      "title": "What we do",
+      "items": {
+        "1": "We scan the pages people use with an automated WCAG 2.2 A and AA check, in dark and light mode, at phone and desktop sizes.",
+        "2": "Pages start with a \"Skip to main content\" link for keyboard users.",
+        "3": "Every action is meant to work with a keyboard and show a visible focus ring. If you find one that doesn't, tell us.",
+        "4": "Text is checked for AA color contrast in both dark and light mode.",
+        "5": "In Overlay Studio you can place a layer without dragging: move it with the arrow keys or type its X, Y, width and height. Timeline points move with the Left and Right arrow keys, Home and End.",
+        "6": "The site is available in English and Spanish and tells screen readers which language it's in."
+      }
+    },
+    "limits": {
+      "title": "Known limits",
+      "items": {
+        "1": "OBS overlays (alerts, widgets, the pet, roulette and duel scenes) are browser sources made to be shown inside OBS as part of your stream, not used as web pages, so this statement doesn't cover them. The pages where you set them up are covered.",
+        "2": "In Overlay Studio, the resize handle on the canvas works only with a mouse or touch. To resize a layer with the keyboard, use the W and H fields.",
+        "3": "Chat messages, Twitch clips, and the pictures, sounds and widget code that streamers upload come from viewers, streamers or Twitch, and may not have captions or descriptions.",
+        "4": "Our automated checks run in Chromium (the engine behind Chrome and Edge). We haven't yet tested with screen readers such as NVDA, JAWS or VoiceOver."
+      }
+    },
+    "contact": {
+      "title": "Something doesn't work for you?",
+      "copy": "Email us. Tell us the page, what you were trying to do, and the browser or assistive technology you use, so we can find the problem.",
+      "button": "Email {{email}}",
+      "subject": "Accessibility"
+    },
+    "scope": {
+      "title": "What this covers",
+      "copy": "domdimabot.com: the home page, sign-in, the public commands and tip pages, the Dima app download page, the observability page, connected applications and the streamer dashboard. Not covered yet: the docs site (docs.domdimabot.com), the Dima desktop app and the DimaFX Twitch extension."
+    },
+    "method": {
+      "title": "How we checked",
+      "copy": "We checked the site ourselves: automated axe-core scans with the WCAG 2.2 A and AA rules, plus keyboard testing. The site is built with HTML, CSS, JavaScript and WAI-ARIA."
+    }
+  },
   "landing": {
     "pricingMatrix": {
       "aiShort": "AI",
@@ -5179,7 +5225,8 @@
       "gettingStarted": "Getting started",
       "commands": "Commands",
       "advancedCommands": "Advanced commands",
-      "tts": "TTS"
+      "tts": "TTS",
+      "accessibility": "Accessibility"
     },
     "theme": {
       "dark": "Dark",

@@ -2,7 +2,7 @@
   <header class="lf-nav">
     <a routerLink="/" class="lf-brand" aria-label="DomDimaBot"><app-brand-logo /></a>
     <div class="lf-tools">
-      <button type="button" class="lf-btn lf-btn--ghost lf-btn--tool" (click)="language.toggleLanguage()" [attr.aria-label]="t('oauth.language')">{{ language.currentLanguage().toUpperCase() }}</button>
+      <button type="button" class="lf-btn lf-btn--ghost lf-btn--tool" (click)="language.toggleLanguage()" [attr.aria-label]="language.currentLanguage().toUpperCase() + ': ' + t('oauth.language')">{{ language.currentLanguage().toUpperCase() }}</button>
       <button type="button" class="lf-btn lf-btn--ghost lf-btn--tool" (click)="theme.toggleTheme()">{{ t(theme.isDarkMode() ? 'landing.theme.dark' : 'landing.theme.light') }}</button>
     </div>
   </header>

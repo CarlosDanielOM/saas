@@ -16,7 +16,7 @@ assert.equal(process.env.SAAS_TARGET || 'site', 'site', 'this check runs against
 const STREAMER = 'test';
 /** Pages without a login. */
 const PUBLIC = [
-  '/', '/login', `/commands/${STREAMER}`, `/tip/${STREAMER}`, '/download', '/observability',
+  '/', '/login', `/commands/${STREAMER}`, `/tip/${STREAMER}`, '/download', '/observability', '/accessibility',
   '/401', '/403', '/404', '/500', '/503',
 ];
 /** Pages of the streamer dashboard, under /<streamer>/. */
@@ -282,6 +282,26 @@ await withBrowser(async (browser) => {
     await view.page.keyboard.press('Tab');
     const text = await view.page.evaluate(() => document.activeElement?.textContent?.trim());
     if (text !== 'Saltar al contenido principal') failures.push(`es /login: skip link text is "${text}"`);
+    await view.close();
+  }
+
+  // Accessibility statement: reached from the landing footer, in Spanish, with a language button whose name holds its visible text (2.5.3).
+  if (!ONLY.length || ONLY.some((part) => '/accessibility'.includes(part))) {
+    const view = await open(browser, { width: 390, height: 844, lang: 'es', path: '/' });
+    const { page } = view;
+    const link = page.locator('footer a[href="/accessibility"]');
+    await link.waitFor({ timeout: 15_000 });
+    await link.click();
+    await page.waitForURL('**/accessibility');
+    const heading = await page.locator('main h1').textContent({ timeout: 10_000 }).catch(() => '');
+    if (heading?.trim() !== 'Accesibilidad') failures.push(`es /accessibility: heading is "${heading?.trim()}"`);
+    const mail = await page.locator('main a[href^="mailto:"]').getAttribute('href');
+    if (mail !== 'mailto:support@domdimabot.com?subject=Accesibilidad') failures.push(`es /accessibility: email link is "${mail}"`);
+    const language = page.locator('header button').first();
+    const [visible, name] = [(await language.textContent())?.trim(), await language.getAttribute('aria-label')];
+    if (!visible || !name?.startsWith(visible)) failures.push(`es /accessibility: language button "${visible}" is named "${name}"`);
+    if (await page.evaluate(() => /\{\{|accessibility\./.test(document.querySelector('main')?.textContent ?? ''))) failures.push('es /accessibility: untranslated text');
+    view.assertClean({ label: 'accessibility statement' });
     await view.close();
   }
 
