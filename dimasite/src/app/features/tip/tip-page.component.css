@@ -4,7 +4,7 @@
   --bg: #f4f5f8;
   --tile: #ffffff;
   --fg: #14151a;
-  --muted: #667085;
+  --muted: #596273;
   --line: rgba(15, 17, 21, 0.08);
   --accent: #7c3aed;
   --accent-soft: rgba(124, 58, 237, 0.12);
@@ -162,8 +162,9 @@
 }
 
 .lf-btn--primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  /* Solid #7c3aed in both themes: white text on the lighter dark-mode accent fails AA. */
+  background: #7c3aed;
+  border-color: #7c3aed;
   color: #fff;
 }
 
@@ -669,9 +670,10 @@
   width: 0.85rem;
   height: 0.85rem;
   border-radius: 999px;
-  background: #22c55e;
+  /* #16a34a: 3:1 against the white and the dark tile border (WCAG 1.4.11). */
+  background: #16a34a;
   border: 2px solid var(--tile);
-  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18);
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18);
 }
 
 .lf-streamer__name {

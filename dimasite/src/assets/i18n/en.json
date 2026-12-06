@@ -4548,6 +4548,7 @@
     }
   },
   "common": {
+    "skipToMain": "Skip to main content",
     "sliceAccessibility": {
       "defaultMessage": "Thanks for the stream. Keep going, this has been such a fun month to watch.",
       "missingCode": "Missing authorization code",
@@ -10576,7 +10577,6 @@
     "title": "Observability",
     "eyebrow": "System analytics",
     "intro": "See where time goes, what is waiting, and which services need attention.",
-    "skip": "Skip to analytics",
     "language": "Change language",
     "light": "Light",
     "dark": "Dark",
@@ -11447,7 +11447,6 @@
     }
   },
   "desktopDownloads": {
-    "skip": "Skip to downloads",
     "home": "Back to DomDimaBot",
     "navigation": "Page controls",
     "language": "Cambiar a español",

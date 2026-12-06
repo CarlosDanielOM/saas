@@ -7,8 +7,8 @@
   --line: rgba(15, 17, 21, 0.08);
   --accent: #7c3aed;
   --accent-soft: rgba(124, 58, 237, 0.12);
-  --ok: #15803d;
-  --ok-soft: rgba(21, 128, 61, 0.1);
+  --ok: #166534;
+  --ok-soft: rgba(22, 101, 52, 0.1);
   --gold: #92400e;
   --gold-soft: rgba(180, 83, 9, 0.12);
   --gold-line: rgba(180, 83, 9, 0.35);
@@ -213,8 +213,8 @@
   bottom: 1.2rem;
   padding: 0.15rem 0.55rem;
   border-radius: 999px;
-  color: rgba(255, 255, 255, 0.8);
-  background: rgba(12, 14, 20, 0.6);
+  color: #fff;
+  background: rgba(12, 14, 20, 0.78);
   font-size: 0.68rem;
   font-weight: 800;
   letter-spacing: 0.06em;

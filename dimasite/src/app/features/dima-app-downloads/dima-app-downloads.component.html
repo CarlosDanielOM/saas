@@ -1,6 +1,5 @@
 <div class="lf" [class.lf--embedded]="embedded()">
   @if (!embedded()) {
-  <a class="skip-link" href="#downloads-main">{{ t('skip') }}</a>
   <header class="lf-nav">
     <a routerLink="/" class="brand" [attr.aria-label]="t('home')"><app-brand-logo /></a>
     <nav class="nav-tools" [attr.aria-label]="t('navigation')">
@@ -10,7 +9,7 @@
     </nav>
   </header>
   }
-  <div class="lf-main" id="downloads-main" tabindex="-1" [attr.role]="embedded() ? null : 'main'">
+  <div class="lf-main" id="downloads-main" role="main">
     <section class="intro" aria-labelledby="download-title">
       @if (embedded()) {
         <a class="module-back" routerLink="..">{{ language.translate('desktopAppModule.back') }}</a>

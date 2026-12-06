@@ -4,7 +4,7 @@
   --bg: #f4f5f8;
   --tile: #ffffff;
   --fg: #14151a;
-  --muted: #667085;
+  --muted: #596273;
   --line: rgba(15, 17, 21, 0.08);
   --accent: #7c3aed;
   --accent-soft: rgba(124, 58, 237, 0.12);
@@ -31,7 +31,7 @@
   --bg: #0f1115;
   --tile: #171a21;
   --fg: #f5f7fb;
-  --muted: #9aa3b5;
+  --muted: #a7b0c2;
   --line: rgba(255, 255, 255, 0.07);
   --accent: #8b5cf6;
   --accent-soft: rgba(139, 92, 246, 0.16);
@@ -247,8 +247,9 @@
 }
 
 .lf-btn--primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  /* Solid #7c3aed in both themes: white text on the lighter dark-mode accent fails AA. */
+  background: #7c3aed;
+  border-color: #7c3aed;
   color: #fff;
 }
 

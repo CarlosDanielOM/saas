@@ -104,6 +104,7 @@ These rules apply to every orchestrator. Model names are fixed here; provider an
 | Main reviewer | Gemini 4 Neon | `thought_level: high` (`antigravity` / `gemini-4-neon`) |
 | Second reviewer | GPT-6.2 Sol | `reasoningEffort: high`, always `serviceTier: priority` (fast mode) |
 | Documentation | GPT-6.1 Terra | `reasoningEffort: high`, `serviceTier: default` (`codex` / `gpt-6.1-terra`) |
+| Accessibility reviewer | GPT-6.1 Terra | `reasoningEffort: high`, always `serviceTier: priority` (fast mode) |
 | Research (read-only) | GPT-6 Luna, Claude Haiku 5.5 or a native Claude explorer for routine exploration; GPT-6.1 Terra for source-backed research | Terra on `high`, others to fit the job |
 
 - Claude Fable 5.2, Claude Mythos 5.2 (Fable with cyber capability) and GPT-6.2 Astra are orchestrators, not subagents, unless the owner asks for one as a subagent. They do work themselves when no subagent is needed and give bigger jobs to Opus 5.5 or Sol workers.
@@ -127,7 +128,8 @@ These rules apply to every orchestrator. Model names are fixed here; provider an
 - **A reviewer is a coworker, not the boss; the owner is the boss.** Findings are input, not authority: verify them and decide on evidence (code, reproductions, checks). Tell the owner what you took, what you set aside and why; when you still disagree on something that matters, give both views and let the owner decide.
 - Reviewers read and report. They never edit files, deploy, commit or run `scripts/dima-update`. Give them the brief and the code, not your conclusion, and ask them to hunt for problems, not to confirm.
 - Review plans before large work, and every non-trivial diff before it is deployed or reported done, even when every check passes. Small changes skip review (fast lane).
-- Gemini 4 Neon reviews every non-trivial change. GPT-6.2 Sol (fast mode) also reviews, with the same brief and without seeing Neon's findings, when **more than 30% of the weekly GPT limit is left, or the weekly reset is less than 24 hours away** (unused quota is lost at the reset). Otherwise Neon reviews alone. `scripts/agent-limits.mjs` prints which case applies.
+- Gemini 4 Neon reviews every non-trivial change. GPT-6.2 Sol (fast mode) also reviews, with the same brief and without seeing Neon's findings, when **more than 30% of the weekly GPT limit is left, or the weekly reset is less than 24 hours away** (unused quota is lost at the reset). Otherwise Sol skips the code review. `scripts/agent-limits.mjs` prints which case applies.
+- Every non-trivial UI change also gets an accessibility review from GPT-6.1 Terra (fast mode, owner 2026-12-06): WCAG 2.2 AA, keyboard-only use and screen-reader names, in one capped browser on the preview or candidate the brief names. If Terra cannot run (GPT limit, unavailable), the report says so. Rules: UI rules for every site.
 - If Neon is unavailable, say so in the report; Sol still reviews under its own rule. If neither can run, ask the owner before deploying a non-trivial change: the one exception to "proceed without asking". Never swap in another model for a reviewer unless the owner says so.
 - Each new review round is a new task with the brief, the earlier findings and your objections. Fix small findings yourself, without a new delegate.
 - Credit reviewers on an `Agent:` line when their review shaped the change.
@@ -185,7 +187,7 @@ Code: `dimabot/src/utils/polarsh.ts` (`ingestPolarSHEvent`), `dimabot/src/utils/
 
 - `node scripts/agent-limits.mjs` (read-only, about a second) prints the GPT weekly limit, its pace, host load and free memory, and which Sol-review and fast-mode rules apply right now. Run it before a batch of subagents and before a Sol review. The Claude limit has no reading on this host. A reading older than one hour counts as unknown.
 - Pace = percent of the limit left ÷ percent of the week left. 1.5 or more: go hard. 1 to under 1.5: work normally. 0.5 to under 1: smaller batches. Under 0.5: only essential work, and tell the owner.
-- GPT fast mode (`serviceTier: priority`) costs twice the quota. The Sol reviewer always uses it. Sol workers use `default`; `priority` is allowed while more than 60% of the weekly GPT limit is left. Terra and Luna always use `default`.
+- GPT fast mode (`serviceTier: priority`) costs twice the quota. The Sol reviewer always uses it. Sol workers use `default`; `priority` is allowed while more than 60% of the weekly GPT limit is left. Terra and Luna use `default`, except Terra as accessibility reviewer: always `priority`.
 - When the reading is unknown or a GPT limit is reached: Sol does not review (Neon reviews alone), Sol workers use `default`, and the report says why.
 - Subagents use host memory too: check `free -m` before a batch and start none at the overload limits (Host resource safety rule 5).
 
@@ -194,6 +196,7 @@ Code: `dimabot/src/utils/polarsh.ts` (`ingestPolarSHEvent`), `dimabot/src/utils/
 - **Design system: Live First.** Read the `live-first` skill before any dimasite, admin or DimaFX viewer UI work: Claude Code `.claude/skills/live-first/SKILL.md` (source of truth), Codex `.agents/skills/live-first` (symlink to it), OpenCode `.opencode/skills/live-first/SKILL.md` (a copy: keep it identical when editing).
 - **Mobile first.** `dimasite/`, `admin/` and `dimadocs/` are designed for 320–480px first, then enhanced with `min-width` media queries. Check on a phone or in emulation before finalizing desktop.
 - **Dark mode first.** Dark is the reference look on every UI surface (`dimasite/`, `admin/`, `dimadocs/`, `dimafx/`): design, review and polish in dark first. Light mode must still be correct and AA-compliant. Every visual check covers both themes, starting with dark. (DimaFX follows the theme Twitch reports.)
+- **Accessibility: WCAG 2.2 AA** (owner 2026-12-06) on every page people use; OBS sources, their in-page previews and design mocks are out of scope. axe runs `wcag2a wcag2aa wcag21a wcag21aa wcag22aa` (the kit's `axe()` default). `ops/checks/a11y-pages-site.mjs` scans every dimasite page and its skip link: add each new page to it. A `site` UI tweak with no feature check of its own uses it as the fast-lane check. Scans miss keyboard-only use: every action works without a mouse, dragging has a click or keyboard alternative, and focus never hides under sticky bars.
 - Agents may use Playwright (MCP tools or CLI) to inspect the running application at desktop and mobile viewports.
 
 <a id="cron-workers-architecture-important"></a>

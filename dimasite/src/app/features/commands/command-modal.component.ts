@@ -1,17 +1,19 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   ElementRef,
   effect,
   inject,
+  Injector,
   input,
   output,
   signal,
   untracked,
   viewChild
 } from '@angular/core';
-import { NgTemplateOutlet } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 
@@ -84,6 +86,11 @@ export class CommandModalComponent {
   private draftTimer: number | null = null;
   /** Set once the dialog is filled in, so loading doesn't count as a change. */
   private tracking = false;
+  private readonly dialog = viewChild<ElementRef<HTMLElement>>('dialog');
+  private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
+  /** The control that opened the dialog: keyboard focus goes back to it on close. */
+  private opener: HTMLElement | null = null;
   private readonly mobileAccessTrigger = viewChild<ElementRef<HTMLButtonElement>>('mobileAccessTrigger');
   private readonly mobileTagsBackButton = viewChild<ElementRef<HTMLButtonElement>>('mobileTagsBackButton');
   private readonly mobileAccountsBackButton = viewChild<ElementRef<HTMLButtonElement>>('mobileAccountsBackButton');
@@ -239,10 +246,52 @@ export class CommandModalComponent {
         this.formError.set(null);
         this.tracking = false;
         this.flushDraft();
+        this.restoreFocus();
         return;
       }
       untracked(() => this.setupForm());
+      untracked(() => this.focusDialog());
     });
+  }
+
+  // ---------- keyboard focus (WCAG 2.4.3, dialogs) ----------
+
+  /** Moves keyboard and screen-reader focus into the dialog, so Tab no longer walks the page behind it. */
+  private focusDialog(): void {
+    const active = this.document.activeElement;
+    this.opener = active instanceof HTMLElement && active !== this.document.body ? active : null;
+    afterNextRender(() => this.dialog()?.nativeElement.focus({ preventScroll: true }), { injector: this.injector });
+  }
+
+  private restoreFocus(): void {
+    const opener = this.opener;
+    this.opener = null;
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+  }
+
+  /** Tab and Shift+Tab cycle inside the dialog. */
+  trapFocus(event: KeyboardEvent): void {
+    const dialog = this.dialog()?.nativeElement;
+    if (event.key !== 'Tab' || !dialog) return;
+    // What Tab can reach: no roving tabindex="-1" items, nothing hidden or inert.
+    const focusable = [...dialog.querySelectorAll<HTMLElement>(
+      'a[href], button, input:not([type="hidden"]), select, textarea, summary, [contenteditable="true"], [tabindex]'
+    )].filter((element) => element.tabIndex >= 0 && !(element as HTMLButtonElement).disabled && element.getClientRects().length
+      && getComputedStyle(element).visibility !== 'hidden' && !element.closest('[inert]'));
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (!first || !last) {
+      event.preventDefault();
+      return;
+    }
+    const active = this.document.activeElement;
+    if (event.shiftKey && (active === first || active === dialog)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
   }
 
   // ---------- blocks ----------

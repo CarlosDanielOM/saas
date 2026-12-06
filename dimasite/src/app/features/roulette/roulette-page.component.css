@@ -1124,6 +1124,7 @@
 .lf-range::-moz-range-thumb { width: var(--thumb); height: var(--thumb); box-sizing: border-box; border: 3px solid #7c3aed; border-radius: 999px; background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); }
 .lf-range:focus-visible { outline: none; }
 .lf-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--accent-soft), 0 0 0 6px var(--accent); }
+.lf-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px var(--accent-soft), 0 0 0 6px var(--accent); }
 
 /* Palette */
 .rl-presets { display: flex; flex-wrap: wrap; gap: 0.4rem; }

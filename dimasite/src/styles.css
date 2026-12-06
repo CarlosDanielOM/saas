@@ -1892,3 +1892,8 @@ canvas {
 .lf-back {
   gap: 0.35rem;
 }
+
+/* The skip link focuses <main> (app.ts): no ring around the whole page. */
+[data-skip-target]:focus {
+  outline: none;
+}

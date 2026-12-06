@@ -7,10 +7,12 @@ import {
   afterNextRender,
   inject
 } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, NavigationError, Router, RouterOutlet } from '@angular/router';
-import { filter, take } from 'rxjs';
+import { filter, map, take } from 'rxjs';
 
 import { AnalyticsService } from './services/analytics.service';
+import { LanguageService } from './services/language.service';
 import { ThemeService } from './services/theme.service';
 
 @Component({
@@ -26,6 +28,25 @@ export class App {
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
   private readonly router = inject(Router);
+  protected readonly language = inject(LanguageService);
+
+  /**
+   * The skip link is for people. Routes marked `data: { skipLink: false }` (OBS browser
+   * sources, the demo-video recorder) have no reader and no keyboard, so they don't get one.
+   */
+  protected readonly showSkipLink = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      map(() => {
+        for (let route = this.router.routerState.snapshot.root; route; route = route.firstChild!) {
+          if (route.data['skipLink'] === false) return false;
+          if (!route.firstChild) break;
+        }
+        return true;
+      })
+    ),
+    { initialValue: true }
+  );
 
   constructor() {
     this.analyticsService.initialize();
@@ -76,6 +97,24 @@ export class App {
     // Never leave it covering the page if navigation stalls.
     setTimeout(dismiss, 20000);
     this.prefetchErrorPage();
+  }
+
+  /**
+   * Moves keyboard and screen-reader focus to the page's main region. A plain
+   * `href="#…"` can't do it here: with `<base href="/">` it would go to the home page.
+   */
+  protected skipToMain(event: Event): void {
+    event.preventDefault();
+    const main = this.document.querySelector<HTMLElement>('main, [role="main"]');
+    if (!main) {
+      return;
+    }
+    if (!main.hasAttribute('tabindex')) {
+      main.setAttribute('tabindex', '-1');
+      main.setAttribute('data-skip-target', '');
+    }
+    main.focus({ preventScroll: true });
+    main.scrollIntoView({ block: 'start' });
   }
 
   /**

@@ -358,7 +358,8 @@ The “Console pieces” block in `admin/src/styles.css` provides these shared c
 8. i18n both `en` and `es`.
 9. Mobile-first + `prefers-reduced-motion` for pulses/hovers.
 10. Preview with `scripts/saas-ops preview site --port <free port>` (find **your** preview copy via the port's process cwd, other agents run previews too), then `scripts/saas-ops build site` → `verify` → `deploy`. Never `npm run build --prefix dimasite`: it writes into the live mount.
-11. Visual + behavior check with Playwright and **mocked** API/session (mutating flows must never hit production): before/after screenshots at 390 and 1280px, dark and light; axe (wcag2a/2aa/21aa) with zero violations at 320/390/1280; keep the selectors/text the existing `ops/checks/*` rely on.
+11. Visual + behavior check with Playwright and **mocked** API/session (mutating flows must never hit production): before/after screenshots at 390 and 1280px, dark and light; axe (WCAG 2.2 AA: `wcag2a/2aa/21a/21aa/22aa`, the kit's `axe()` default) with zero violations at 320/390/1280; keep the selectors/text the existing `ops/checks/*` rely on. A new page also goes into `ops/checks/a11y-pages-site.mjs`.
+12. Keyboard and screen readers (WCAG 2.2 AA): every action works without a mouse (Tab, Enter, Space, Esc, arrows) with a visible focus ring that never hides under a sticky navbar or save bar; dragging (layers, timeline grips, block reordering) has a click or keyboard alternative; touch targets at least 24px (we use 44px); icon-only buttons and form fields have names; dialogs keep focus inside and return it on close. Each page has exactly one top-level `<main>`, which the app's "Skip to main content" link (`app.html`) focuses; the dashboard layout has none, so every dashboard page brings its own.
 
 ### Anti-patterns (do not do)
 

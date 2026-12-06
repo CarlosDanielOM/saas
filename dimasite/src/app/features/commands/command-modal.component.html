@@ -6,8 +6,11 @@
       [class.lf-modal--expanded]="accountsOpen()"
       [class.lf-modal--subview]="mobileAccessView() !== 'main'"
       [attr.data-mobile-view]="mobileAccessView()"
+      #dialog
       role="dialog"
       aria-modal="true"
+      tabindex="-1"
+      (keydown)="trapFocus($event)"
       [attr.aria-label]="mobileAccessView() === 'tags' ? t('commands.access.title') : mobileAccessView() === 'accounts' ? t('commands.access.accountsTitle') : isEditMode() ? t(isKeyword() ? 'keywords.editTitle' : 'commands.modal.editTitle') : t('commands.createNew')"
       (click)="$event.stopPropagation()"
     >

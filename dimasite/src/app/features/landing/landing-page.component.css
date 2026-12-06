@@ -205,8 +205,9 @@
 }
 
 .lf-btn--primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  /* Solid #7c3aed in both themes: white text on the lighter dark-mode accent fails AA. */
+  background: #7c3aed;
+  border-color: #7c3aed;
   color: #fff;
 }
 

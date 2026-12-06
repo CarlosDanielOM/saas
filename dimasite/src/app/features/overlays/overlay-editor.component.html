@@ -30,7 +30,7 @@
 } @else if (embedded() && !loaded()) {
 <!-- Triggers page: opening one trigger's look (never Overlay Studio state). -->
 <div class="lf editor">
-<main class="lf-main lf-main--state">
+<div class="lf-main lf-main--state">
   <header class="lf-head">
     <h1 class="lf-title">{{ lookInput()!.name }}</h1>
     @if (lookLoadFailed()) {
@@ -44,10 +44,10 @@
       <div><button type="button" class="lf-btn look-cancel" (click)="lookClosed.emit({ triggerId: lookInput()!.triggerId, changed: false, look: null })">{{ language.translate('common.close') }}</button></div>
     }
   </header>
-</main>
+</div>
 </div>
 } @else {
-<div class="lf editor studio" [class.studio--sheet]="!!pop()" [class.lf--design]="!!designDraft()" [class.studio--panels-off]="!panels()" [class.studio--testing]="testOpen() && !compact()" [attr.data-mobile-tab]="mobileTab()">
+<div class="lf editor studio" [attr.role]="embedded() ? null : 'main'" [class.studio--sheet]="!!pop()" [class.lf--design]="!!designDraft()" [class.studio--panels-off]="!panels()" [class.studio--testing]="testOpen() && !compact()" [attr.data-mobile-tab]="mobileTab()">
 <fieldset class="editor-fields" [disabled]="busy() || loading()" [attr.aria-label]="t('studio')">
 <div class="editor-fields__content studio-shell">
   <h1 class="sr-only">{{ designDraft() ? t('designHeadTitle') : t('studio') }}</h1>

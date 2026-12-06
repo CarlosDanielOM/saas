@@ -56,6 +56,11 @@
   color: var(--fg);
 }
 
+/* Focus moves to the dialog itself on open (its name is announced); the controls inside show the ring. */
+.lf-modal:focus {
+  outline: none;
+}
+
 .lf-modal {
   width: 100%;
   max-height: min(92dvh, 52rem);

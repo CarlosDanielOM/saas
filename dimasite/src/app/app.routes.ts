@@ -13,18 +13,21 @@ import { petPlanGuard } from './features/pet/pet-plan.guard';
 const loadErrorPage = () =>
   import('./features/errors/error-page.component').then((m) => m.ErrorPageComponent);
 
+/** Pages no person uses (OBS browser sources, the demo-video recorder): the root component shows no skip link there. */
+const NO_SKIP_LINK = { skipLink: false };
+
 export const routes: Routes = [
   { path: 'download', loadComponent: () => import('./features/dima-app-downloads/dima-app-downloads.component').then(m => m.DimaAppDownloadsComponent), title: 'pageTitles.dimaApp' },
-  { path: 'pet/:capability', loadComponent: () => import('./features/pet/pet-runtime.component').then(m => m.PetRuntimeComponent), title: 'pageTitles.pet' },
+  { path: 'pet/:capability', data: NO_SKIP_LINK, loadComponent: () => import('./features/pet/pet-runtime.component').then(m => m.PetRuntimeComponent), title: 'pageTitles.pet' },
   { path: 'oauth/authorize', loadComponent: () => import('./features/auth/oauth-page.component').then(m => m.OAuthPageComponent), title: 'pageTitles.connectApplication' },
   { path: 'oauth/connections', loadComponent: () => import('./features/auth/oauth-page.component').then(m => m.OAuthPageComponent), title: 'pageTitles.connectedApplications' },
   { path: 'observability', loadComponent: () => import('./features/observability/observability-page.component').then(m => m.ObservabilityPageComponent), title: 'pageTitles.observability' },
-  { path: 'overlays/:publicId', loadComponent: () => import('./features/overlays/overlay-runtime.component').then(m => m.OverlayRuntimeComponent), title: 'pageTitles.overlayStudio' },
-  { path: 'overlays/duel/:channelID/leaderboard', loadComponent: () => import('./features/widgets/duel/duel-leaderboard-overlay.component').then(m => m.DuelLeaderboardOverlayComponent), title: 'pageTitles.duelLeaderboard' },
-  { path: 'overlays/duel/:channelID', loadComponent: () => import('./features/widgets/duel/duel-overlay.component').then(m => m.DuelOverlayComponent), title: 'pageTitles.duelOverlay' },
-  { path: 'overlays/widgets/:channelID', loadComponent: () => import('./features/widgets/widgets-overlay.component').then(m => m.WidgetsOverlayComponent), title: 'pageTitles.widgetsOverlay' },
-  { path: 'overlays/roulette/:channelID', loadComponent: () => import('./features/roulette/roulette-overlay.component').then(m => m.RouletteOverlayComponent), title: 'pageTitles.rouletteOverlay' },
-  { path: 'overlays/chat-sound/:channelID', loadComponent: () => import('./features/chat-sound/chat-sound-overlay.component').then(m => m.ChatSoundOverlayComponent), title: 'pageTitles.chatSoundOverlay' },
+  { path: 'overlays/:publicId', data: NO_SKIP_LINK, loadComponent: () => import('./features/overlays/overlay-runtime.component').then(m => m.OverlayRuntimeComponent), title: 'pageTitles.overlayStudio' },
+  { path: 'overlays/duel/:channelID/leaderboard', data: NO_SKIP_LINK, loadComponent: () => import('./features/widgets/duel/duel-leaderboard-overlay.component').then(m => m.DuelLeaderboardOverlayComponent), title: 'pageTitles.duelLeaderboard' },
+  { path: 'overlays/duel/:channelID', data: NO_SKIP_LINK, loadComponent: () => import('./features/widgets/duel/duel-overlay.component').then(m => m.DuelOverlayComponent), title: 'pageTitles.duelOverlay' },
+  { path: 'overlays/widgets/:channelID', data: NO_SKIP_LINK, loadComponent: () => import('./features/widgets/widgets-overlay.component').then(m => m.WidgetsOverlayComponent), title: 'pageTitles.widgetsOverlay' },
+  { path: 'overlays/roulette/:channelID', data: NO_SKIP_LINK, loadComponent: () => import('./features/roulette/roulette-overlay.component').then(m => m.RouletteOverlayComponent), title: 'pageTitles.rouletteOverlay' },
+  { path: 'overlays/chat-sound/:channelID', data: NO_SKIP_LINK, loadComponent: () => import('./features/chat-sound/chat-sound-overlay.component').then(m => m.ChatSoundOverlayComponent), title: 'pageTitles.chatSoundOverlay' },
   {
     path: '',
     loadComponent: () =>
@@ -389,6 +392,7 @@ export const routes: Routes = [
       {
         // Promo video player: marketing/video records it frame by frame (window.__dimaDemo). Not tracked by analytics.
         path: 'demo',
+        data: NO_SKIP_LINK,
         loadComponent: () =>
           import('./features/demo-video/demo-player.component').then((m) => m.DemoPlayerComponent),
         title: 'Demo Video Player | DomDimaBot'

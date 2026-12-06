@@ -4,15 +4,15 @@
   --bg: #f4f5f8;
   --tile: #ffffff;
   --fg: #14151a;
-  --muted: #667085;
+  --muted: #596273;
   --line: rgba(15, 17, 21, 0.08);
   --accent: #7c3aed;
   --accent-soft: rgba(124, 58, 237, 0.12);
-  --beta: #2563eb;
-  --beta-soft: rgba(37, 99, 235, 0.12);
+  --beta: #1d4ed8;
+  --beta-soft: rgba(29, 78, 216, 0.12);
   --alpha: #be185d;
   --alpha-soft: rgba(190, 24, 93, 0.1);
-  --gold: #b45309;
+  --gold: #92400e;
   --gold-soft: rgba(180, 83, 9, 0.12);
   --btn: #eef0f5;
   --btn-border: rgba(15, 17, 21, 0.1);
@@ -280,15 +280,16 @@
   padding: 0.05rem 0.35rem;
   border-radius: 999px;
   background: color-mix(in srgb, var(--fg) 8%, transparent);
-  color: var(--muted);
+  color: var(--fg);
   font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
 .lf-goal--active {
-  background: var(--accent);
-  border-color: var(--accent);
+  /* Solid #7c3aed in both themes: white text on the lighter dark-mode accent fails AA. */
+  background: #7c3aed;
+  border-color: #7c3aed;
   color: #fff;
 }
 
@@ -298,7 +299,7 @@
 }
 
 .lf-goal--active .lf-goal__count {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(15, 17, 21, 0.25);
 }
 
 /* Recent */

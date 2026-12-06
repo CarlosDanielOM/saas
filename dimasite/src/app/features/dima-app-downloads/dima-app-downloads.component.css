@@ -59,8 +59,6 @@ code { display: block; overflow-wrap: anywhere; font-size: .75rem; line-height: 
 .setup-copy summary { color: var(--fg); margin-top: .5rem; }
 footer { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: space-between; align-items: center; padding: 1.5rem 0; }
 footer a { min-height: 44px; display: inline-flex; align-items: center; }
-.skip-link { position: fixed; top: .5rem; left: .5rem; z-index: 20; transform: translateY(-200%); background: var(--tile); padding: .75rem 1rem; border-radius: .5rem; }
-.skip-link:focus { transform: translateY(0); }
 @media (min-width: 640px) {
   .lf-nav { padding: .85rem 2rem; } .home-link { display: inline-flex !important; }
   .lf-main { padding: 3rem 2rem 1rem; }

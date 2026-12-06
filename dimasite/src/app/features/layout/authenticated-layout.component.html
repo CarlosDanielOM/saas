@@ -275,9 +275,10 @@
   </header>
   }
 
-  <main class="auth-layout__content">
+  <!-- Each page brings its own <main>: a second one here would nest main landmarks. -->
+  <div class="auth-layout__content">
     <router-outlet />
-  </main>
+  </div>
   @if (!focus()) {
     <!-- Loaded after the page is idle: the assistant never slows down the first paint. -->
     @defer (on idle) {

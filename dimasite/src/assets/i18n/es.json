@@ -4548,6 +4548,7 @@
     }
   },
   "common": {
+    "skipToMain": "Saltar al contenido principal",
     "sliceAccessibility": {
       "defaultMessage": "Gracias por el stream. Sigue así, ha sido muy divertido verte este mes.",
       "missingCode": "Falta el código de autorización",
@@ -10576,7 +10577,6 @@
     "title": "Observabilidad",
     "eyebrow": "Analítica del sistema",
     "intro": "Descubre dónde se invierte el tiempo, qué está esperando y qué servicios necesitan atención.",
-    "skip": "Ir a la analítica",
     "language": "Cambiar idioma",
     "light": "Claro",
     "dark": "Oscuro",
@@ -11447,7 +11447,6 @@
     }
   },
   "desktopDownloads": {
-    "skip": "Ir a las descargas",
     "home": "Volver a DomDimaBot",
     "navigation": "Controles de la página",
     "language": "Switch to English",

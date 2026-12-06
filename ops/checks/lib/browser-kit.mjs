@@ -259,8 +259,11 @@ export async function noOverflow(page, label = '') {
     `${label} horizontal overflow: content ${size.scroll}px in a ${size.inner}px page (${size.widest.join('; ') || 'no single element found'})`.trim());
 }
 
-/** Fails on WCAG 2.0 and 2.1 A/AA violations. `include` and `exclude` take CSS selectors; leave both out for the whole page. */
-export async function axe(page, { include = [], exclude = [], tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'], label = '' } = {}) {
+/** The rules of WCAG 2.2 AA that axe tests: 2.0, 2.1 and 2.2 at levels A and AA (2.2 added no level-A rule axe tests). */
+export const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+/** Fails on WCAG 2.2 A/AA violations. `include` and `exclude` take CSS selectors; leave both out for the whole page. */
+export async function axe(page, { include = [], exclude = [], tags = AXE_TAGS, label = '' } = {}) {
   let builder = new AxeBuilder({ page }).withTags(tags);
   for (const selector of include) builder = builder.include(selector);
   for (const selector of exclude) builder = builder.exclude(selector);
