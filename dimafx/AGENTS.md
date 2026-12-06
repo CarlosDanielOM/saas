@@ -41,7 +41,7 @@
 - Theme follows Twitch (`Twitch.ext.onContext` → `html.dark`); copy is English/Spanish from Twitch's `?language=` via the `STRINGS` table in `panel.js`.
 - Viewer UX rules: answer "can I play something on stream right now, and for how much?" first; Bits prices are gold pills, free is green; one tap never spends credits (tile asks to confirm); only claim what the backend guarantees (e.g. failed plays refund as credits only with a shared Twitch ID).
 - Behaviour check: `ops/checks/dimafx-client.mjs` (mocked Twitch + API, axe and overflow at 318/320/390 in dark and light).
-- Follow the hybrid styling policy from root `AGENTS.md` when adding new CSS.
+- Follow the hybrid styling policy in `dimasite/AGENTS.md` when adding new CSS.
 
 ---
 

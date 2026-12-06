@@ -43,7 +43,7 @@ Reuse `src/app/shared/format.ts` for formatting, `src/app/shared/feed/` for feed
 
 ## Styling
 
-Follow the hybrid styling policy defined in root `AGENTS.md`: shared admin primitives in `src/styles.css`, page-level layouts in component-scoped `.css` files. The production `anyComponentStyle` budget in `angular.json` warns at 8 kB and errors at 16 kB per component stylesheet.
+Follow the hybrid styling policy defined in `dimasite/AGENTS.md`: shared admin primitives in `src/styles.css`, page-level layouts in component-scoped `.css` files. The production `anyComponentStyle` budget in `angular.json` warns at 8 kB and errors at 16 kB per component stylesheet.
 
 ## Responsive Design Priority
 
