@@ -55,7 +55,7 @@ scripts/saas-ops deploy api-<run-id>
 scripts/saas-ops cleanup api-<run-id>
 ```
 
-Target mapping: `api` → `api-server`, `bot` → `chat-bot`, `cron` → `dima-cron`, `embeddings` → `lfm2.5-embeddings` (`piper` → `piper-tts` is retired: Piper was removed on 2026-11-24). Select affected services by actual imports and runtime consumers. Shared code may require separate verified runs for multiple targets. The helper does not provide a bulk deployment command.
+Target mapping: `api` → `api-server`, `bot` → `chat-bot`, `cron` → `dima-cron`, `embeddings` → `lfm2.5-embeddings`. Select affected services by actual imports and runtime consumers. Shared code may require separate verified runs for multiple targets. The helper does not provide a bulk deployment command.
 
 - Builds run from source snapshots outside the live checkout. The API/bot/cron images compile `src/` inside their Dockerfile; TTS and embeddings have separate Dockerfiles.
 - Verification runs the actual candidate command in a disposable container with test data/settings. Use `--test-env`, `--fixtures`, and the allowlisted `--dependency mongo|redis` as needed. API/bot/cron initialization may need provider mocks or additional task-specific test setup; do not point tests at production services to make them pass.

@@ -1,6 +1,6 @@
 # SaaS Workspace Agent Guide
 
-All agents read this file first. It holds every shared rule; `CLAUDE.md` imports it (`@AGENTS.md`) and adds only Claude notes, so change shared rules here, never in a copy. It holds only what an agent cannot learn from the code. Keep it short: Antigravity (Gemini 4 Neon, the main reviewer) loads only about the first 24 KiB, which ends after Documentation Work, so a Neon brief names any later section it needs (UI rules, cron workers, demo videos). Codex loads 96 KiB shared with the subfolder's own `AGENTS.md`.
+All agents read this file first. It holds every shared rule; `CLAUDE.md` imports it (`@AGENTS.md`) and adds only Claude notes, so change shared rules here, never in a copy. It holds only what an agent cannot learn from the code. Keep it short: Antigravity (Gemini 4 Neon, the main reviewer) loads only about the first 23.8 KB (it measured the cut itself on 2026-12-06), which ends after Documentation Work, so a Neon brief names any later section it needs (GPT quota, UI rules, cron workers, demo videos). Codex loads 96 KiB shared with the subfolder's own `AGENTS.md`.
 
 ## Production Host & Delivery Workflow
 
@@ -14,20 +14,20 @@ All agents read this file first. It holds every shared rule; `CLAUDE.md` imports
 A small change is a diff a person reads in under a minute, with an obvious effect: a model name or another constant, a copy or translation fix, a CSS tweak, a one-line bug fix. It goes live within minutes. For small changes this path replaces the preview, review and new-check steps of the full workflow:
 
 1. Edit.
-2. Probe the real result once. For a new provider model: one real request with the new name, checking the answer and the price. For UI: the changed page in the built candidate (no separate preview).
-3. `saas-ops build`, then `verify` with the feature's existing check, then `deploy`. If the change makes that check fail, update its expected value; if the feature has no check, use the target's baseline smoke check.
+2. Probe the real result once. For a new provider model: one real request with the new name, checking the answer and the price. For UI: look at the changed page in the candidate built in step 3 (no separate preview).
+3. `saas-ops build`, then `verify` with the feature's existing check, then `deploy` and `cleanup`. If the change makes that check fail, update its expected value; if the feature has no check, use the target's baseline smoke check.
 4. Look at the live result once and commit.
 
-On this path there are no reviewers, no subagents, no new check script and no suites: one check, run once. Host resource safety, the `saas-ops` commands and the commit policy still apply.
+On this path there are no reviewers, no subagents, no new check script and no suites: one check, run once. One exception: a GPT orchestrator still hands a UI change to an Opus 5.5 worker. `dimafx` client files have no build and are live the moment they change: check the edit in an isolated copy, then apply it. Host resource safety, the `saas-ops` commands and the commit policy still apply.
 
-Never small, however short the diff: what a streamer pays (credit prices, plan grants), the fields or units of Polar events, login and permissions, database schemas and migrations, deleting or rewriting stored data, Compose and environment configuration. A new paid model still counts as small when its provider price goes into the cost table in the same change. If a change grows past this while you work, switch to the full workflow and say so.
+Never small, however short the diff: what a streamer pays (credit prices, plan grants), the fields or units of Polar events, login and permissions, database schemas and migrations, deleting or rewriting stored data, Compose, environment and nginx configuration. A new paid model still counts as small when its provider price goes into the cost table in the same change. If a change grows past this while you work, switch to the full workflow and say so.
 
 ### Host resource safety
 
 16 CPU cores, about 31 GB RAM, no swap; the host runs the bot, API, overlay websockets, cron workers, databases and the embeddings server. **Owner's memory rule (2026-12-06): the SaaS always keeps at least 3 GB of available memory.** Stacked builds, previews and browsers crashed live services on 2026-11-07 and 2026-11-13.
 
 1. **One heavy job at a time**, across the task and across agents. Heavy: Angular/Astro builds and dev servers (`ng build`, `ng serve`, `saas-ops build|preview`), Docker image builds, `saas-ops verify`, Playwright/Chromium, ffmpeg batches, large test suites. Stop your preview before `saas-ops build`. Subagents and reviewers run none unless their brief assigns one.
-2. **Before each heavy job** check `uptime`, `free -m` and `ps -eo pid,etime,pcpu,rss,args --sort=-pcpu | head`. Start only when available memory is at least what the job uses plus 3 GB: about 9 GB for a site build (it peaks near 6 GB), 5 GB for a browser check, 6 GB for a container verify (9 GB for `cron`); for anything else, its cap from rule 3 plus 3 GB. If load is above about 8, or another agent's build, preview or browser is running, wait or finish with what you have. `/tmp` is RAM-backed: large scratch files use memory.
+2. **Before each heavy job** check `uptime`, `free -m` and `ps -eo pid,etime,pcpu,rss,args --sort=-pcpu | head`. Start only when available memory is at least what the job uses plus 3 GB: about 9 GB for a site build (it peaks near 6 GB) and 5 GB for a browser check; for a container verify, its test limits (3 GB, 6 GB for `cron`, plus 1 GB per `--dependency`) plus 3 GB; for anything else, its cap from rule 3 plus 3 GB, or 8 GB available when it has no cap. If load is above about 8, or another agent's build, preview or browser is running, wait or finish with what you have. `/tmp` is RAM-backed: large scratch files use memory.
 3. **Cap** browser checks, local builds and `saas-ops build|verify|preview site|admin|docs` with `systemd-run --user --scope --quiet -p MemoryMax=<N>G -p CPUQuota=<P>% nice -n 10 <command>`. `--user` is required: agents run as `dev`, and the system scope fails with "Access denied". Use 2G/200% for browser checks, 8G/400% for `saas-ops build site` (a 6G cap killed it on 2026-11-25; it takes about 80 s), 6G/400% for the other builds, verifies and previews. Exceeding a cap kills the command. `saas-ops` caps only its own test containers. One browser instance, no parallel Chromium workers.
 4. **Clean up.** No watch mode (`ng build --watch`). Stop dev servers, browsers, watchers and background jobs before finishing, handing off, or on interruption; when resuming a task, first stop its leftovers by PID with SIGTERM. A background `saas-ops preview` ignores SIGINT: find it with `ss -ltnp | grep :<port>` or `ps -eo pid,args | grep 'saas_ops.py preview'` and `kill -TERM` that process so its cleanup removes the copy. Never `pkill -f`: it can kill your shell.
 5. **Overload.** If load exceeds 16, available memory falls below 3 GB, or cron workers log `Cron worker process exited`, stop your own heavy processes at once and report it. Never kill another agent's or a production process.
@@ -82,7 +82,7 @@ The helper isolates the test itself (unique candidate, generated names, private 
 | `dima-rust/` | Retired Rust sources | Not built or deployed |
 
 - One git repository, branch `master` (do not rename it unless asked). **First find the project that owns the feature and read its `AGENTS.md` before editing**; `dimabot/` also has `MCP.md` and `ADMIN_CONSOLE.md`. Root rules win; project guides add detail.
-- The Standard TTS voice runs on our Kokoro server at `KOKORO_TTS_URL`, outside this host. Nginx Proxy Manager fronts the static sites; each site owns its own Compose file.
+- Nginx Proxy Manager fronts the static sites; each site owns its own Compose file.
 - **Rust is retired** (2026-11-13: compiling it slowed every cron build); every worker is TypeScript. Do not propose Rust unless the owner asks. [Record](migration-notes/typescript-workers-return.md).
 
 ## Subagents and Reviews
@@ -111,14 +111,6 @@ These rules apply to every orchestrator. Model names are fixed here; provider an
 - Use exactly the model and settings the owner names for a task. If a model is missing, call `orchestrator_capabilities` again, then tell the owner. Never swap in another model quietly.
 - When the catalog offers a newer version of a model named here, use it and update every guide that names it (this file, `CLAUDE.md`, `orchestrator-notes/README.md`); keep dated evidence as recorded.
 - Set every option explicitly: effort (Sol and Terra default to `low`) and `serviceTier` on every GPT task. Never invent an option or value the catalog does not list: use the closest one and report the gap.
-
-### Quota and fast mode
-
-- `node scripts/agent-limits.mjs` (read-only, about a second) prints the GPT weekly limit, its pace, host load and free memory, and which Sol-review and fast-mode rules apply right now. Run it before a batch of subagents and before a Sol review. The Claude limit has no reading on this host. A reading older than one hour counts as unknown.
-- Pace = percent of the limit left ÷ percent of the week left. 1.5 or more: go hard. 1 to under 1.5: work normally. 0.5 to under 1: smaller batches. Under 0.5: only essential work, and tell the owner.
-- GPT fast mode (`serviceTier: priority`) costs twice the quota. The Sol reviewer always uses it. Sol workers use `default`; `priority` is allowed while more than 60% of the weekly GPT limit is left. Terra and Luna always use `default`.
-- When the reading is unknown or a GPT limit is reached: Sol does not review (Neon reviews alone), Sol workers use `default`, and the report says why.
-- Subagents use host memory too: check `free -m` before a batch and start none at the overload limits (Host resource safety rule 5).
 
 ### Working with subagents
 
@@ -185,22 +177,29 @@ Code: `dimabot/src/utils/polarsh.ts` (`ingestPolarSHEvent`), `dimabot/src/utils/
 
 ## Documentation Work
 
-- Documentation updates go to GPT-6.1 Terra with the settings in the Team table (its default effort is low, so set it). If Terra is unavailable, use Claude Haiku 5.5 at `effort: high` (`claudeAgent` / `claude-haiku-5-5`): exactly 5.5, never a generic `haiku` alias. A small wording fix takes the fast lane instead.
+- Documentation updates go to GPT-6.1 Terra with the settings in the Team table. If Terra is unavailable, use Claude Haiku 5.5 at `effort: high` (`claudeAgent` / `claude-haiku-5-5`): exactly 5.5, never a generic `haiku` alias. A small wording fix takes the fast lane instead.
 - For a broad docs refresh, give separate agents non-overlapping files and feature sources, and have one integrator reconcile terminology and English/Spanish parity.
-- Delegation does not replace verification: published `dimadocs` content still needs the preview, candidate build, behavior check, deploy and a live check.
+- Delegation does not replace verification: published `dimadocs` content beyond a small wording fix still needs the preview, candidate build, behavior check, deploy and a live check.
+
+## GPT quota and fast mode
+
+- `node scripts/agent-limits.mjs` (read-only, about a second) prints the GPT weekly limit, its pace, host load and free memory, and which Sol-review and fast-mode rules apply right now. Run it before a batch of subagents and before a Sol review. The Claude limit has no reading on this host. A reading older than one hour counts as unknown.
+- Pace = percent of the limit left ÷ percent of the week left. 1.5 or more: go hard. 1 to under 1.5: work normally. 0.5 to under 1: smaller batches. Under 0.5: only essential work, and tell the owner.
+- GPT fast mode (`serviceTier: priority`) costs twice the quota. The Sol reviewer always uses it. Sol workers use `default`; `priority` is allowed while more than 60% of the weekly GPT limit is left. Terra and Luna always use `default`.
+- When the reading is unknown or a GPT limit is reached: Sol does not review (Neon reviews alone), Sol workers use `default`, and the report says why.
+- Subagents use host memory too: check `free -m` before a batch and start none at the overload limits (Host resource safety rule 5).
 
 ## UI rules for every site
 
 - **Design system: Live First.** Read the `live-first` skill before any dimasite, admin or DimaFX viewer UI work: Claude Code `.claude/skills/live-first/SKILL.md` (source of truth), Codex `.agents/skills/live-first` (symlink to it), OpenCode `.opencode/skills/live-first/SKILL.md` (a copy: keep it identical when editing).
 - **Mobile first.** `dimasite/`, `admin/` and `dimadocs/` are designed for 320–480px first, then enhanced with `min-width` media queries. Check on a phone or in emulation before finalizing desktop.
 - **Dark mode first.** Dark is the reference look on every UI surface (`dimasite/`, `admin/`, `dimadocs/`, `dimafx/`): design, review and polish in dark first. Light mode must still be correct and AA-compliant. Every visual check covers both themes, starting with dark. (DimaFX follows the theme Twitch reports.)
-- **Plan-tier styling** uses `plan_tier` (`free|premium|pro`) as the source of truth: Premium = subtle gold, Pro = stronger gold.
 - Agents may use Playwright (MCP tools or CLI) to inspect the running application at desktop and mobile viewports.
 
 <a id="cron-workers-architecture-important"></a>
 ## Cron Workers
 
-- `dimabot/src/workers/cron.index.ts` is the single Node supervisor in `dima-cron`. Its `WORKERS` registry holds every worker; each runs as a child process outside the Twitch message loop and is restarted on its own when it fails. Redeploying `cron` restarts the whole process tree once.
+- `dimabot/src/workers/cron.index.ts` is the single Node supervisor in `dima-cron`. Its `WORKERS` registry holds every worker; each enabled one runs as a child process outside the Twitch message loop and is restarted on its own when it fails. Redeploying `cron` restarts the whole process tree once.
 - A job belongs in a worker when it runs on a schedule, would add 100–200 ms or more to a chat reply if run inline, or must survive bot restarts and retry on its own.
 - To add one, create `dimabot/src/workers/<name>.worker.ts`, call `runWorker` from `worker_loop.ts` (setup, bounded pass, pacing, failure policy, health probe or watchdog as needed) and register it in `WORKERS`. Do not add a second cron container unless resource isolation is explicitly required.
 - <a id="scheduling-and-pacing-review-for-worker-migrations"></a>Pacing: never sleep while ready work remains just to create a cadence. Keep waits only for work due in the future, real external rate limits, retry backoff, lease coordination, watchdog recovery and orderly shutdown, and keep batches bounded.

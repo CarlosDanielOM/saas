@@ -179,7 +179,9 @@ console.log('Claude: no read-only reading on this host; treat as unknown.');
 const memInfo = readFileSync('/proc/meminfo', 'utf8');
 const availableMb = Math.round(Number(/MemAvailable:\s+(\d+)/.exec(memInfo)?.[1] ?? 0) / 1024);
 const [load1] = loadavg();
-const host = load1 > 16 || availableMb < 4096
-  ? 'overloaded: stop your own heavy jobs and report (Host resource safety rule 6)'
-  : load1 > 8 || availableMb < 8192 ? 'busy: wait before heavy jobs or new batches' : 'ok';
+// The SaaS always keeps 3 GB available (AGENTS.md, Host resource safety): a job fits when it uses no more than the room.
+const roomGb = Math.max(0, (availableMb - 3072) / 1024).toFixed(1);
+const host = load1 > 16 || availableMb < 3072
+  ? 'overloaded: stop your own heavy jobs and report (Host resource safety rule 5)'
+  : load1 > 8 ? 'busy: wait before heavy jobs or new batches' : `ok, room for a heavy job of up to ${roomGb} GB`;
 console.log(`Host: load ${load1.toFixed(2)}, ${availableMb} MB available -> ${host}`);
