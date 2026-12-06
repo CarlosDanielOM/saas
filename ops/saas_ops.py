@@ -65,7 +65,6 @@ TARGETS = {
     "api": Target("dimabot", "api-server", "dima-server", command=("node", "dist/server/index.js"), port=3000, health="/config/site/analytics"),
     "bot": Target("dimabot", "chat-bot", "dima-bot", command=("node", "dist/bot/index.js")),
     "cron": Target("dimabot", "dima-cron", "dima-cron", command=("node", "dist/workers/cron.index.js"), test_memory="6g"),
-    "piper": Target("dimabot", "piper-tts", "piper-tts", dockerfile="dockerfile.piper", port=5000, health="/voices", runtime="python3"),
     "embeddings": Target("dimabot", "lfm2.5-embeddings", "lfm2.5-embeddings", dockerfile="dockerfile.lfm2-embeddings", port=8080, health="/health", runtime="python3"),
     "dimafx-server": Target("dimafx", "dimafx-server", "dimafx-server", compose="docker-compose.yml", context="server", dockerfile="Dockerfile", port=8080, health="/health"),
     "dimadb": Target("dimadb", "dimadb", "dimadb", port=80, health="/api/health"),
@@ -575,7 +574,7 @@ class Ops:
             server.server_close()
             thread.join()
 
-    def verify(self, run_id, check, fixtures=None, seed_models=False, test_env=None, dependencies=()):
+    def verify(self, run_id, check, fixtures=None, test_env=None, dependencies=()):
         path, receipt, target = self.load(run_id)
         self.intact(receipt)
         require(receipt["status"] in {"built", "verify-failed", "verified"}, "Run is not available for verification")
@@ -592,14 +591,14 @@ class Ops:
         self.save(path, receipt)
         try:
             if target.output:
-                require(not (fixtures or seed_models or test_env or dependencies), "Container options do not apply to websites")
+                require(not (fixtures or test_env or dependencies), "Container options do not apply to websites")
                 with self.serve_bundle(path / "bundle") as url:
                     print(f"Candidate URL: {url}", flush=True)
                     env = clean_env() | {"SAAS_PREVIEW_URL": url, "SAAS_TARGET": receipt["target"]}
                     interpreter = {".py": "python3", ".mjs": "node", ".sh": "sh"}[check.suffix]
                     run([interpreter, saved_check], env=env, timeout=300)
             else:
-                self.verify_container(path, receipt, target, saved_check, fixtures, seed_models, test_env, dependencies)
+                self.verify_container(path, receipt, target, saved_check, fixtures, test_env, dependencies)
             self.artifact(path, receipt, target)
             receipt["status"] = "verified"
         except BaseException:
@@ -615,7 +614,7 @@ class Ops:
                 self.save(path, receipt)
         print(f"Verified {run_id}; temporary containers removed. Next: scripts/saas-ops deploy {run_id}")
 
-    def verify_container(self, path, receipt, target, check, fixtures, seed_models, test_env, dependencies):
+    def verify_container(self, path, receipt, target, check, fixtures, test_env, dependencies):
         prefix = "saas-ops-" + receipt["run"] + "-"
         network = "none"
         if fixtures:
@@ -633,8 +632,6 @@ class Ops:
                             "--network", network, "--network-alias", dependency, "--memory", "1g", "--cpus", "1",
                             "--pids-limit", "256", "--security-opt", "no-new-privileges", image_id, *command, capture=True)
         env = {"NODE_ENV": "production"}
-        if receipt["target"] == "piper":
-            env["PIPER_EXTRA_VOICES"] = ""
         if receipt["target"] == "dimadb":
             env.update(DIMADB_REDIS_DRAGONFLY="", DIMADB_MONGO_DIMABOT="")
         if test_env:
@@ -642,18 +639,8 @@ class Ops:
             require(isinstance(supplied, dict) and all(re.fullmatch(r"[A-Z][A-Z0-9_]*", k) and isinstance(v, str) for k, v in supplied.items()),
                     "Test environment must be a JSON object of uppercase names and string values")
             env.update(supplied)
-        if receipt["target"] == "piper":
-            env["PIPER_DATA_DIR"] = "/tmp/saas-fixtures"
         if receipt["target"] == "dimadb":
             env["DATA_DIR"] = "/tmp/saas-data"
-        if seed_models:
-            require(receipt["target"] == "piper" and not fixtures, "--seed-models is only for Piper and cannot be combined with --fixtures")
-            fixtures = path / "fixtures"
-            require(not fixtures.exists(), "Seed fixtures already exist; use --fixtures with that directory")
-            fixtures.mkdir()
-            production = self.live(target)
-            self.docker("cp", production["Id"] + ":/voices/.", fixtures, capture=True)
-            check_fixtures(fixtures)  # the seeded voices too, before the candidate exists
         name = prefix + "app"
         self.add_resource(path, receipt, "container", name)
         env_args = [part for key, value in env.items() for part in ("--env", key + "=" + value)]
@@ -1163,7 +1150,6 @@ def main(argv=None):
     sub.add_argument("run")
     sub.add_argument("--check", required=True, help="behavior script; runs inside candidate container, or against candidate web URL")
     sub.add_argument("--fixtures", type=Path)
-    sub.add_argument("--seed-models", action="store_true", help="copy Piper voices from production read-only into disposable test storage")
     sub.add_argument("--test-env", type=Path, help="JSON test settings; never inherits production .env")
     sub.add_argument("--dependency", action="append", choices=DEPENDENCIES, default=[])
     for command in ("status", "deploy", "rollback", "cleanup"):
@@ -1204,7 +1190,7 @@ def main(argv=None):
         elif args.command == "build":
             ops.build(args.target, args.source_dir)
         elif args.command == "verify":
-            ops.verify(args.run, args.check, args.fixtures, args.seed_models, args.test_env, args.dependency)
+            ops.verify(args.run, args.check, args.fixtures, args.test_env, args.dependency)
         elif args.command == "prune":
             ops.prune(args.target)
         elif args.command == "config-begin":

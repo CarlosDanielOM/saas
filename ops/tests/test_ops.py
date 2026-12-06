@@ -375,7 +375,7 @@ class OpsTests(unittest.TestCase):
         check.write_text("process.exit(0)")
         inspected = {"Id": "test-id", "Config": {"Labels": self.labels()}}
         with patch.object(self.ops, "readiness"), patch.object(self.ops, "inspect", return_value=inspected):
-            self.ops.verify_container(self.path, self.receipt, mod.TARGETS["dimadb"], check, None, False, settings, ())
+            self.ops.verify_container(self.path, self.receipt, mod.TARGETS["dimadb"], check, None, settings, ())
         create = next(call for call in self.ops.calls if call[0] == "create")
         self.assertIn("DIMADB_REDIS_DRAGONFLY=redis://redis:6379", create)
         self.assertIn("DATA_DIR=/tmp/saas-data", create)
@@ -470,7 +470,7 @@ class OpsTests(unittest.TestCase):
             self.ops.calls.clear()
             self.receipt["target"] = target
             with patch.object(self.ops, "readiness"), patch.object(self.ops, "inspect", return_value=inspected):
-                self.ops.verify_container(self.path, self.receipt, mod.TARGETS[target], check, None, False, None, ())
+                self.ops.verify_container(self.path, self.receipt, mod.TARGETS[target], check, None, None, ())
             create = next(call for call in self.ops.calls if call[0] == "create")
             self.assertNotIn("--cap-add", create)
             self.assertEqual(create[create.index("--cap-drop") + 1], "ALL")
@@ -494,7 +494,7 @@ class OpsTests(unittest.TestCase):
         self.receipt["target"] = target
         inspected = {"Id": "test-id", "Config": {"Labels": self.labels()}}
         with patch.object(self.ops, "readiness"), patch.object(self.ops, "inspect", return_value=inspected):
-            self.ops.verify_container(self.path, self.receipt, mod.TARGETS[target], check, fixtures, False, None, ("redis",))
+            self.ops.verify_container(self.path, self.receipt, mod.TARGETS[target], check, fixtures, None, ("redis",))
 
     def test_fixtures_are_owned_by_the_candidate_user_not_the_host_user(self):
         # Agents run as dev (uid 1000); the candidate's root has no CAP_DAC_OVERRIDE and must still

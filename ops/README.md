@@ -11,7 +11,7 @@ scripts/saas-ops list
 scripts/saas-ops plan api
 ```
 
-No arguments prints help. `list` and `plan` do not change containers or files. Only the targets printed by `list` are accepted: `analytics`, `api`, `bot`, `cron`, `piper` (retired: Piper was removed on 2026-11-24 and its Compose service is gone, so its commands now fail), `embeddings`, `dimafx-server`, `dimadb`, `hoststats`, `site`, `admin`, `docs`. There is no `all`, wildcard, free-form container name, automatic Git pull, stack shutdown, or prune command.
+No arguments prints help. `list` and `plan` do not change containers or files. Only the targets printed by `list` are accepted: `analytics`, `api`, `bot`, `cron`, `embeddings`, `dimafx-server`, `dimadb`, `hoststats`, `site`, `admin`, `docs`. There is no `all`, wildcard, free-form container name, automatic Git pull, stack shutdown, or prune command.
 
 The script checks the container's Compose project, service, checkout, and configuration against the selected target. It talks only to the local Unix Docker socket, ignoring Docker/Compose environment overrides. It refuses configuration/environment drift rather than guessing which live configuration to replace. Code and asset releases use the workflow below. Container Compose and environment changes use the configuration-change workflow; nginx, networking, and database migrations need separately reviewed procedures.
 
@@ -170,7 +170,7 @@ scripts/saas-ops cleanup embeddings-<run-id>
 
 Checks are `.py`, `.mjs`, or `.sh` files. They are copied into the candidate and executed there with Python, Node, or sh respectively, so use a runtime installed in that image. Checks must be self-contained or use modules available inside the image. Their working directory is the image's normal working directory. Container checks can call their service on loopback. The checked-in dimadb script establishes baseline behavior; **extend or replace them to verify the actual change**. A passing generic health check does not establish that a new feature works.
 
-`--seed-models` belonged to the retired `piper` target (it copied Piper's voices into the candidate). The Standard voice now runs on the Kokoro server outside this host; API checks stub it (`ops/checks/fish-fixtures`, host `kokoro.test`).
+The Standard voice runs on the Kokoro server outside this host; API checks stub it (`ops/checks/fish-fixtures`, host `kokoro.test`).
 
 For other fixtures, use `--fixtures /path/to/disposable-fixtures`; they are copied to `/tmp/saas-fixtures` inside the candidate, owned by the image's own user (root, or its `USER`) whoever runs the helper, so checks and provider mocks may create and change files there without added capabilities. Only plain files and folders are accepted: symlinks, sockets, FIFOs and devices are refused before any test container starts. In the copy the owner can always read and write, and setuid/setgid bits are dropped; host files are not changed. Use a materialized model directory for embedding tests rather than an HF cache containing symlinks, and configure the model/cache location with test settings.
 
