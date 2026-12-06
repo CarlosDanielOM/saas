@@ -5,14 +5,10 @@
  * DNS is injected and every vetted address is dialed as a local TLS server with a throwaway self-signed certificate.
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { after, before, beforeEach, mock, test } from 'node:test';
 import type { TLSSocket } from 'node:tls';
 
@@ -67,15 +63,44 @@ const json = (body: unknown, headers: Record<string, string> = {}): Route => (_r
 /** Any `/c/...` path serves a valid document for itself. */
 const echo: Route = (req, res) => json(document(`https://${String(req.headers.host).split(':')[0]}${req.url}`))(req, res);
 
-let certDir = '', cert = '', port = 0;
+/**
+ * A self-signed P-256 certificate for the local TLS server, built here so the test needs no `openssl` program
+ * (the API image has none). Same content as `openssl req -x509`: CN, two days, the given DNS names.
+ */
+function selfSigned(commonName: string, names: string[]): { key: string; cert: string } {
+    const der = (tag: number, ...parts: Buffer[]) => {
+        const body = Buffer.concat(parts);
+        const length = body.length < 128 ? [body.length] : body.length < 256 ? [0x81, body.length] : [0x82, body.length >> 8, body.length & 255];
+        return Buffer.concat([Buffer.from([tag, ...length]), body]);
+    };
+    const seq = (...parts: Buffer[]) => der(0x30, ...parts);
+    const oid = (hex: string) => der(0x06, Buffer.from(hex, 'hex'));
+    const time = (date: Date) => der(0x17, Buffer.from(date.toISOString().replace(/[-:T]/g, '').slice(2, 14) + 'Z'));
+    const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const ecdsaSha256 = seq(oid('2a8648ce3d040302'));
+    const name = seq(der(0x31, seq(oid('550403'), der(0x0c, Buffer.from(commonName)))));
+    const serial = randomBytes(8); serial[0] = (serial[0] & 0x7f) | 0x40;
+    const extension = (id: string, value: Buffer, critical = false) => seq(oid(id), ...(critical ? [der(0x01, Buffer.from([0xff]))] : []), der(0x04, value));
+    const tbs = seq(
+        der(0xa0, der(0x02, Buffer.from([2]))), der(0x02, serial), ecdsaSha256, name,
+        seq(time(new Date(Date.now() - 3_600_000)), time(new Date(Date.now() + 2 * 86_400_000))), name,
+        publicKey.export({ type: 'spki', format: 'der' }),
+        der(0xa3, seq(
+            extension('551d13', seq(der(0x01, Buffer.from([0xff]))), true),
+            extension('551d11', seq(...names.map(dns => der(0x82, Buffer.from(dns))))))));
+    const signed = seq(tbs, ecdsaSha256, der(0x03, Buffer.from([0]), sign('sha256', tbs, privateKey)));
+    return {
+        key: privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
+        cert: `-----BEGIN CERTIFICATE-----\n${signed.toString('base64').match(/.{1,64}/g)!.join('\n')}\n-----END CERTIFICATE-----\n`
+    };
+}
+
+let cert = '', port = 0;
 let server: ReturnType<typeof createServer>;
 before(async () => {
-    certDir = mkdtempSync(join(tmpdir(), 'cimd-test-'));
-    execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
-        '-keyout', join(certDir, 'key.pem'), '-out', join(certDir, 'cert.pem'), '-days', '2', '-subj', `/CN=${HOST}`,
-        '-addext', `subjectAltName=DNS:${HOST},DNS:*.cimd.test`], { stdio: 'ignore' });
-    cert = readFileSync(join(certDir, 'cert.pem'), 'utf8');
-    server = createServer({ key: readFileSync(join(certDir, 'key.pem')), cert }, (req, res) => {
+    const pair = selfSigned(HOST, [HOST, '*.cimd.test']);
+    cert = pair.cert;
+    server = createServer({ key: pair.key, cert }, (req, res) => {
         hits.push({ path: req.url ?? '', headers: req.headers, servername: (req.socket as TLSSocket).servername });
         const route = routes.get(req.url ?? '') ?? (req.url?.startsWith('/c/') ? echo : undefined);
         if (route) route(req, res); else res.writeHead(404).end();
@@ -86,7 +111,6 @@ before(async () => {
 after(() => {
     server.closeAllConnections();
     server.close();
-    rmSync(certDir, { recursive: true, force: true });
     __setCimdFetcherForTests(null);
     __setCimdNetworkForTests(null);
 });

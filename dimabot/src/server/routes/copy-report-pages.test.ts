@@ -120,9 +120,9 @@ test('trigger page: the last copy failing reports failed; the plain link without
     video.dispatchEvent(new Event('error'));
     video.dispatchEvent(new Event('error'));
     assert.deepEqual(socket.reports().map(report => [report.kind, report.failed, report.stepDowns, report.startMs]), [[null, true, 1, null]]);
-    // The failure log names the asset and type, never the signed link.
+    // The failure log names the asset and the media category (video, never the caller's raw type), never the signed link.
     const failureLog = logs.find(args => args[0] === 'Error playing trigger video');
-    assert.deepEqual(plain(failureLog?.[1]), { assetId: ID, mediaType: 'video/mp4' });
+    assert.deepEqual(plain(failureLog?.[1]), { assetId: ID, mediaType: 'video' });
     assert.doesNotMatch(JSON.stringify(logs), /k=sig|https?:/);
 
     const failed = sandbox({ path: '/overlays/triggers/111', sources: null });

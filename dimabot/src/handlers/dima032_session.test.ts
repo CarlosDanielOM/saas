@@ -433,7 +433,8 @@ for(const action of ['skip','clear'] as const) for(const setting of ['readTts','
     assert.equal((handler as any).readTtsOwners.get(channel)?.speechId,'ordinary-after', 'new ordinary audio owns a fresh correlated slot');
     assert.equal((handler as any).readTtsOwners.get(channel)?.source,'legacy:legacy-a');
     handler.handleSpeechPlayback(channel,{speechID:'ordinary-after',phase:'playing',position:0.5},'legacy:legacy-a');
-    assert.equal((handler as any).playbackPositions.get(`${channel}:ordinary-after`),0.5);
+    // The page is a tracked speech page, so its progress is kept on its own row of the delivery.
+    assert.equal((handler as any).deliveryFor(channel,'ordinary-after')?.members.get('legacy:legacy-a')?.position,0.5);
     await handler.handleOverlayEnded(channel,'ordinary-after','ended','legacy:legacy-a');
     assert.equal(data.get(`twitch:${channel}:tts:processing`),undefined);
   } finally {await stop();}

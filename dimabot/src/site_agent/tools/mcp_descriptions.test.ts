@@ -110,9 +110,10 @@ test('the website descriptions and shared texts are unchanged (MCP text lives in
     // Update these hashes only when a website description is changed on purpose (the site prompt and tests use them).
     // 2026-11-15: the COMMAND_LANGUAGE_BASICS example $(random 1-6) (always 0) became $(random 6) = 0 to 5.
     // 2026-11-24: update_tts_settings names voice tiers (Standard / AI Voices) and the Female / Male voice, never the engines.
+    // 2026-11-24 (a64445c6, hash updated 2026-12-06): send_test_alert lists the streak and modiversary alert kinds.
     const rows = [...allTools().values(), ...mcpOnlyTools].map((tool) => [tool.name, tool.description]).sort((a, b) => a[0].localeCompare(b[0]));
     assert.equal(rows.length, 47);
-    assert.equal(sha(rows), '4f9a1d007e3b68d3ecffeccd6968228eb1a29417be6a9ce146f3d065ac006643');
+    assert.equal(sha(rows), '2a1cd1ffefe549f2008c9603054d85db05b6f60612e7df7fff4af4a1e2bc82ec');
     assert.equal(sha(COMMAND_LANGUAGE_BASICS), '5a9f745be20c679739ce59fbabe2ace27b1412041661ee829a6bf66a25ac043a');
     assert.equal(sha(REPEAT_RULES), 'e6f32b248f64c2dcaa1706b2621890dffa32b5c59f5f85ac056f712623565151');
 });
