@@ -4,7 +4,7 @@
 // to keep screenshots. The owner reaches it from the "System" tab (non-owners with a grant see "Analytics").
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const tools = process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser';
+const tools = process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools';
 const { chromium } = createRequire(`${tools}/package.json`)('playwright');
 const base = process.env.SAAS_PREVIEW_URL || 'http://127.0.0.1:4310';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' };

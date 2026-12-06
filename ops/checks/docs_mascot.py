@@ -65,7 +65,7 @@ class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/__axe.js':
             self.respond(200, 'application/javascript')
-            self.wfile.write(Path('/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js').read_bytes())
+            self.wfile.write(Path('/opt/saas-browser-tools/node_modules/axe-core/axe.min.js').read_bytes())
             return
         self.respond(200)
         self.wfile.write(json.dumps({'calls': calls, 'finished': finished.is_set()}).encode())

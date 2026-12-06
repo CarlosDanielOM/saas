@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const require = createRequire(`${process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser'}/package.json`);
+const require = createRequire(`${process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools'}/package.json`);
 const { chromium } = require('playwright');
 const sharp = createRequire(path.resolve(here, '../../dimadocs/package.json'))('sharp');
 const base = (process.env.SAAS_SITE_URL || 'http://127.0.0.1:4205').replace(/\/$/, '');

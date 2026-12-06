@@ -7,7 +7,7 @@
 //   DEBUG_SHEETS=1 node marketing/twitter/build-banner.mjs   # also writes layout-mock.png + wordmark-compare.png
 //
 // Needs network access for Google Fonts (Playfair Display, Space Grotesk) and the Playwright
-// install the ops browser checks use (/tmp/saas-cooldown-browser).
+// install the ops browser checks use (/opt/saas-browser-tools).
 import {writeFileSync, mkdirSync} from 'node:fs';
 import {resolve, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';

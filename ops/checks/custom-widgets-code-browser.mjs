@@ -17,7 +17,7 @@ import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-const tools = process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser';
+const tools = process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools';
 const require = createRequire(`${tools}/package.json`);
 const { chromium } = require('playwright');
 const { default: AxeBuilder } = require('@axe-core/playwright');

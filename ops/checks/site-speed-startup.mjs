@@ -23,7 +23,7 @@ import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { gunzipSync } from 'node:zlib';
 
-const tools = process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser';
+const tools = process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools';
 const require = createRequire(`${tools}/package.json`);
 const { chromium } = require('playwright');
 

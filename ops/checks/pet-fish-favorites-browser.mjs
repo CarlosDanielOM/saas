@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 
-const { chromium } = await import('/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import('/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL;
 assert(base, 'Run against a helper preview or exact site candidate.');
 const shots = '/tmp/pet-fish-favorites-shots';
@@ -139,7 +139,7 @@ try {
     await waitOption(page, favoriteId);
     await page.locator('.voice-tile').scrollIntoViewIfNeeded();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${theme}/${width} overflow`);
-    await page.addScriptTag({ path: '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js' });
+    await page.addScriptTag({ path: '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js' });
     const result = await page.evaluate(() => window.axe.run(document.querySelector('app-pet-page'), { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } }));
     assert.deepEqual(result.violations.map(item => ({ id: item.id, nodes: item.nodes.map(node => node.target) })), [], `${theme}/${width} accessibility`);
     await page.screenshot({ path: `${shots}/${theme}-${width}.png`, fullPage: true });

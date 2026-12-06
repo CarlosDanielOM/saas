@@ -1,7 +1,7 @@
 // Overlay Studio watch streak and mod anniversary documentation, in English and es-MX.
 // scripts/saas-ops verify docs-<run> --check ops/checks/docs-alert-kinds.mjs
 import assert from 'node:assert/strict';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL; assert.ok(base, 'SAAS_PREVIEW_URL');
 const pages = {
   '': { heading: 'Watch streaks and mod anniversaries', must: ['Watch streaks', 'Mod anniversaries', '$(twitch.streak)', '$(twitch.modiversary)', 'Receive these events', 'Shared Chat', 'Refresh this browser source in OBS first', 'Watch streak variants', 'Mod anniversary variants', 'At least', 'Exactly', 'Between', 'Raid viewers', 'Streams in a row', 'Months as a moderator', 'From', 'To', 'Sample amount', 'orange flame', 'green sword', 'Custom widgets'] },

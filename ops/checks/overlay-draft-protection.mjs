@@ -2,7 +2,7 @@ import { openStudio, closeStudioMenus, switchStudioScene, studioSceneId, studioT
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL;
 const navToggle=async(p,which)=>{if(await p.locator('.studio-menu-btn').count()){const{studioToggle}=await import('/root/saas/ops/checks/overlay-studio-ui-helpers.mjs');return studioToggle(p,which);}const icon=`.auth-navbar__dropdown-item .auth-navbar__${which}-icon`;await p.evaluate(()=>document.querySelector('.auth-navbar__avatar-btn').click());await p.locator(icon).first().waitFor({state:'attached'});await p.evaluate(sel=>document.querySelector(sel).closest('button').click(),icon);};
 assert(base);
@@ -238,7 +238,7 @@ try {
     await page.setViewportSize({ width: 1440, height: 1100 });
     await page.screenshot({ path: process.env.SAAS_SCREENSHOT_DIR + '/draft-protection-desktop.png', fullPage: true });
   }
-  await page.addScriptTag({ path: '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js' });
+  await page.addScriptTag({ path: '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js' });
   const accessibility = await page.evaluate(() => window.axe.run(document.querySelector('app-overlay-editor'), { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } }));
   assert.deepEqual(accessibility.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })), []);
   await editor.getByRole('link', { name: 'Back to modules', exact: true }).click();

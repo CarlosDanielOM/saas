@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFileSync,mkdirSync} from 'node:fs';
-const require=createRequire(`${process.env.SAAS_BROWSER_TOOLS||'/tmp/saas-cooldown-browser'}/package.json`);
+const require=createRequire(`${process.env.SAAS_BROWSER_TOOLS||'/opt/saas-browser-tools'}/package.json`);
 const {chromium}=require('playwright'),AxeBuilder=require('@axe-core/playwright').default;
 const base=process.env.SAAS_PREVIEW_URL;assert(base);
 const catalog={...JSON.parse(readFileSync('dimabot/src/widgets/dbd.json','utf8')),packs:['killer','survivor'].flatMap(role=>['challenge','characters','perks'].map(mode=>({id:`dbd-${role}-${mode}`,game:'Dead by Daylight',role,mode})))};

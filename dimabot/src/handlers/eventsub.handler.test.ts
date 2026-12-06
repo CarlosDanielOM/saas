@@ -40,7 +40,7 @@ mock.module('../commands/shoutout.command.js', { namedExports: { handleShoutoutC
     effects.push('shoutout'); return { error: false };
 } } });
 mock.module('./special_parser.handler.js', { namedExports: { parseSpecialCommands: async () => ({ parsedText: 'raid message' }) } });
-mock.module('../utils/logger.js', { namedExports: { info: async () => undefined, error: async () => undefined } });
+mock.module('../utils/logger.js', { namedExports: { info: async () => undefined, warn: async () => undefined, debug: async () => undefined, error: async () => undefined } });
 mock.module('../utils/eventsub.js', { namedExports: {
     CANONICAL_BITS_EVENT_TYPE: 'channel.bits.use', canonicalizeEventsubType: (type: string) => type,
     getEquivalentEventsubTypes: (type: string) => [type], isLegacyBitsEventType: () => false,

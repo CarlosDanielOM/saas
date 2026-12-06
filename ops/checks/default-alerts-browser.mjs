@@ -4,7 +4,7 @@
 //   scripts/saas-ops verify site-<run> --check ops/checks/default-alerts-browser.mjs
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL; assert(base, 'SAAS_PREVIEW_URL required');
 const api = 'https://api.domdimabot.com';
 const designs = { en: JSON.parse(await readFile('/root/saas/ops/checks/default-alerts-fixtures/design-en.json', 'utf8')), es: JSON.parse(await readFile('/root/saas/ops/checks/default-alerts-fixtures/design-es.json', 'utf8')) };

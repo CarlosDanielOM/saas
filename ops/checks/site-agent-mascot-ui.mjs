@@ -8,8 +8,8 @@ import { mkdir, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
-const axePath = process.env.AXE_PATH || '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js';
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
+const axePath = process.env.AXE_PATH || '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js';
 const shots = process.env.SAAS_SCREENSHOT_DIR || '';
 const API = 'https://api.domdimabot.com';
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const { chromium } = await import(process.env.SAAS_PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.SAAS_PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const url = process.env.SAAS_PREVIEW_URL || 'http://127.0.0.1:4276';
 const browser=await chromium.launch({headless:true});
 const page=await browser.newPage({viewport:{width:390,height:844}});
@@ -81,7 +81,7 @@ try {
  for(const width of [320,390,1440]) {
   await page.setViewportSize({width,height:900});await section.scrollIntoViewIfNeeded();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`overflow at ${width}`);
-  await page.addScriptTag({path:'/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js'});
+  await page.addScriptTag({path:'/opt/saas-browser-tools/node_modules/axe-core/axe.min.js'});
   for(const dark of [false,true]) {await page.evaluate(dark=>document.documentElement.classList.toggle('dark',dark),dark);
    const axe=await page.evaluate(async()=>await window.axe.run([document.querySelector('app-raid-sessions'),document.querySelector('#follow-defense-sensitivity')]));assert.deepEqual(axe.violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)})),[]);}
   await page.screenshot({path:`/tmp/raid-sessions-${width}.png`,fullPage:true});
@@ -99,7 +99,7 @@ try {
  await section.getByRole('button',{name:'Banear toda la sesión',exact:true}).first().click();
  await dialog.getByRole('heading').waitFor();
  assert.match(await dialog.innerText(),/Raider B/);assert.doesNotMatch(await dialog.innerText(),/\{[a-z]+\}/);
- await page.addScriptTag({path:'/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js'});
+ await page.addScriptTag({path:'/opt/saas-browser-tools/node_modules/axe-core/axe.min.js'});
  assert.deepEqual((await page.evaluate(async()=>await window.axe.run(document.querySelector('dialog[open]')))).violations.map(v=>v.id),[]);
  await page.screenshot({path:'/tmp/raid-confirmation-es.png'});
  assert.deepEqual(errors,[]);

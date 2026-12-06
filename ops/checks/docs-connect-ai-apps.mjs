@@ -1,7 +1,7 @@
 // saas-ops docs check: the "Connect AI apps to Dima" (MCP) page in English and es-MX, its facts, the link from the
 // AI assistants page, and a clean render on phone/desktop in dark and light.
 import assert from 'node:assert/strict';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL;
 assert.ok(base, 'SAAS_PREVIEW_URL');
 const facts = ['https://mcp.domdimabot.com/mcp', 'https://domdimabot.com/oauth/connections', 'undo_change', 'claude mcp add --transport http dima'];

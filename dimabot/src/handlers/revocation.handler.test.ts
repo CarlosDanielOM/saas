@@ -9,7 +9,7 @@ mock.module('../schemas/eventsub.schema.js', { defaultExport: {
 } });
 mock.module('../schemas/users.schema.js', { defaultExport: { updateOne: async () => undefined } });
 mock.module('../utils/databases/dragonfly.database.js', { namedExports: { getDragonflyClient: async () => ({ exists: async () => 0 }) } });
-mock.module('../utils/logger.js', { namedExports: { info: async () => undefined, warn: async () => undefined, error: async () => undefined } });
+mock.module('../utils/logger.js', { namedExports: { info: async () => undefined, warn: async () => undefined, debug: async () => undefined, error: async () => undefined } });
 
 const { revocationHandler } = await import('./revocation.handler.js');
 const { pendingActivityRowsForTests, setActivityLogSinkForTests } = await import('../utils/activity_log.js');

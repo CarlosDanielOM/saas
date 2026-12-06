@@ -14,11 +14,11 @@ import { mkdir } from "node:fs/promises";
 const { chromium } = await import(
   process.env.SAAS_PLAYWRIGHT_MODULE ||
     process.env.PLAYWRIGHT_MODULE ||
-    "/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs"
+    "/opt/saas-browser-tools/node_modules/playwright/index.mjs"
 );
 const axePath =
   process.env.AXE_PATH ||
-  "/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js";
+  "/opt/saas-browser-tools/node_modules/axe-core/axe.min.js";
 const base = process.env.SAAS_PREVIEW_URL || "http://127.0.0.1:4310";
 const artifacts = process.env.SAAS_UI_ARTIFACTS || "/tmp/admin-ui-check";
 await mkdir(artifacts, { recursive: true });

@@ -1,6 +1,6 @@
 // Isolated public renderer: no production events, assets or WebSockets.
 import assert from 'node:assert/strict';
-const { chromium } = await import('/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import('/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL; assert(base);
 const browser = await chromium.launch({ args: ['--no-sandbox'] });
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=', 'base64');

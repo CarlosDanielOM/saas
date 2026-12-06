@@ -1,7 +1,7 @@
 import { openStudio, closeStudioMenus, switchStudioScene, studioSceneId, studioToggle } from '/root/saas/ops/checks/overlay-studio-ui-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL; assert(base);
 const api = 'https://api.domdimabot.com', publicId = 'b'.repeat(48);
 const browser = await chromium.launch({ args: ['--no-sandbox'] });
@@ -205,14 +205,14 @@ try {
       await eventually('equal', async () => await toolbar.getByRole('button').count(), 2);
       const layout = await toolbar.evaluate(el => ({ width: el.getBoundingClientRect().width, right: el.getBoundingClientRect().right, viewport: innerWidth, buttons: [...el.querySelectorAll('button')].map(button => button.getBoundingClientRect().height) }));
       assert(layout.right <= layout.viewport + 1 && layout.buttons.every(height => height >= 44));
-      await page.addScriptTag({ path: process.env.AXE_MODULE || '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js' });
+      await page.addScriptTag({ path: process.env.AXE_MODULE || '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js' });
       const violations = await page.evaluate(async () => (await axe.run(document.querySelector('app-overlay-editor'), { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } })).violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })));
       assert.deepEqual(violations, [], `${language} ${size} accessibility`);
       if (process.env.SAAS_SCREENSHOT_DIR) { await mkdir(process.env.SAAS_SCREENSHOT_DIR, { recursive: true }); await toolbar.screenshot({ path: `${process.env.SAAS_SCREENSHOT_DIR}/history-${language}-${size}.png` }); }
     }
   }
   await toggleTheme();
-  await page.addScriptTag({ path: process.env.AXE_MODULE || '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js' });
+  await page.addScriptTag({ path: process.env.AXE_MODULE || '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js' });
   await eventually('deepEqual', async () => await page.evaluate(async () => (await axe.run(document.querySelector('.history-toolbar'), { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } })).violations.map(v => v.id)), []);
   assert.deepEqual(errors, []); await context.close();
   console.log('PASS mobile/tablet/desktop controls, EN/ES translations, themes and AXE accessibility; no uncaught browser errors.');

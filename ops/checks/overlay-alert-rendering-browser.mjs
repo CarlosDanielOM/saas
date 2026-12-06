@@ -2,7 +2,7 @@ import { openStudio, closeStudioMenus, switchStudioScene, studioSceneId, studioT
 import assert from 'node:assert/strict';
 import { withLive } from '/root/saas/ops/checks/overlay-studio-live-fixture.mjs';
 import { mkdir } from 'node:fs/promises';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL; assert(base);
 const api = 'https://api.domdimabot.com', publicId = 'a'.repeat(48), assetId = 'b'.repeat(24);
 const browser = await chromium.launch({ args: ['--no-sandbox'] });
@@ -77,7 +77,7 @@ try {
     const m=await metrics(page.locator('app-overlay-scene-renderer .placement[data-widget-id][data-kind=text] app-overlay-layer'));assert(Math.abs(m.scale-m.hostWidth/230)<.02);
   }
   if(process.env.SAAS_SCREENSHOT_DIR){await mkdir(process.env.SAAS_SCREENSHOT_DIR,{recursive:true});await page.screenshot({path:process.env.SAAS_SCREENSHOT_DIR+'/alerts-desktop.png',fullPage:true});await page.setViewportSize({width:375,height:1000});await page.screenshot({path:process.env.SAAS_SCREENSHOT_DIR+'/alerts-mobile.png',fullPage:true});}
-  await page.addScriptTag({path:'/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js'});
+  await page.addScriptTag({path:'/opt/saas-browser-tools/node_modules/axe-core/axe.min.js'});
   const axe=await page.evaluate(()=>window.axe.run(document.querySelector('app-overlay-editor'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}));assert.deepEqual(axe.violations.map(v=>v.id),[]);
   await page.getByRole('button',{name:'Save & back to overlay',exact:true}).click();
   await openStudio(page,'test');

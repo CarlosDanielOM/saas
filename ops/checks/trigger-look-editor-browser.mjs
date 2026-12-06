@@ -5,8 +5,8 @@ import { openStudio, closeStudioMenus } from '/root/saas/ops/checks/overlay-stud
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
-const AXE = process.env.AXE_MODULE || '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js';
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
+const AXE = process.env.AXE_MODULE || '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js';
 const base = process.env.SAAS_PREVIEW_URL; assert(base, 'SAAS_PREVIEW_URL required');
 const repo = process.env.SAAS_REPO_ROOT || '/root/saas';
 const shots = process.env.SAAS_SCREENSHOT_DIR;

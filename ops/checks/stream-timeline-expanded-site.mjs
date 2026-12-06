@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-const {chromium}=await import(process.env.SAAS_PLAYWRIGHT_MODULE||'/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const {chromium}=await import(process.env.SAAS_PLAYWRIGHT_MODULE||'/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const url=process.env.SAAS_PREVIEW_URL||'http://127.0.0.1:4287';
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({viewport:{width:390,height:844},colorScheme:'dark'});page.setDefaultTimeout(12000);
@@ -131,14 +131,14 @@ try{
   for(const dark of [true,false]){
    await page.evaluate(dark=>document.documentElement.classList.toggle('dark',dark),dark);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`overflow ${width}`);
-   await page.addScriptTag({path:'/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js'});
+   await page.addScriptTag({path:'/opt/saas-browser-tools/node_modules/axe-core/axe.min.js'});
    const violations=await page.evaluate(async()=> (await window.axe.run(document.querySelector('app-stream-timeline-page'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}})).violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})));
    assert.deepEqual(violations,[],`axe ${width} ${dark}`);
    await section.screenshot({path:`/tmp/stream-timeline-${width}-${dark?'dark':'light'}.png`});
   }
  }
  await page.setViewportSize({width:390,height:844});await section.getByRole('button',{name:'Add marker',exact:true}).click();
- await page.addScriptTag({path:'/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js'});
+ await page.addScriptTag({path:'/opt/saas-browser-tools/node_modules/axe-core/axe.min.js'});
  assert.deepEqual((await page.evaluate(async()=> (await window.axe.run(document.querySelector('dialog[open]'))).violations.map(v=>v.id))),[]);
  await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
  assert.equal(await section.getByRole('button',{name:'Add marker',exact:true}).evaluate(el=>el===document.activeElement),true);

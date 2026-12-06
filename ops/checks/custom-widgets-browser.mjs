@@ -28,7 +28,7 @@ import { withLive } from '/root/saas/ops/checks/overlay-studio-live-fixture.mjs'
 import { createRequire } from 'node:module';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
-const tools = process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser';
+const tools = process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools';
 const require = createRequire(`${tools}/package.json`);
 const { chromium } = require('playwright');
 const { default: AxeBuilder } = require('@axe-core/playwright');

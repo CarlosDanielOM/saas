@@ -1,7 +1,7 @@
 // Stream timeline UX: recap answer, likely causes, per-game split, phone density and
 // owner-only upgrade offers, using a realistic 3-hour stream fixture. All APIs mocked.
 import assert from 'node:assert/strict';
-const { chromium } = await import(process.env.SAAS_PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.SAAS_PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const { mockApi } = await import(process.env.SAAS_TIMELINE_FIXTURE || '/root/saas/ops/checks/timeline-fixtures/site-fixture.mjs');
 const url = process.env.SAAS_PREVIEW_URL || 'http://127.0.0.1:4287';
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
@@ -80,7 +80,7 @@ try {
     assert.ok(h >= 40, `${sel} height ${h}`);
   }
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'phone overflow');
-  await page.addScriptTag({ path: '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js' });
+  await page.addScriptTag({ path: '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js' });
   assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document.querySelector('app-stream-timeline-page'), { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } })).violations.map(v => v.id)), [], 'axe with expanded lists');
   assert.deepEqual(errors, []);
   await page.close();

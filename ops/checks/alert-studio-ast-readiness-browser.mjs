@@ -1,7 +1,7 @@
 // Mocked Studio accounts/events: prove delayed AST values are ready on the first playing frame.
 import { openStudio, closeStudioMenus, switchStudioScene, studioSceneId, studioToggle } from '/root/saas/ops/checks/overlay-studio-ui-helpers.mjs';
 import assert from 'node:assert/strict';
-const { chromium } = await import('/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import('/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base=process.env.SAAS_PREVIEW_URL; assert(base);
 const api='https://api.domdimabot.com';
 const user={id:'990191',login:'fixture',display_name:'Fixture'};

@@ -14,7 +14,7 @@
 // at 320/390/1280 dark and light, no horizontal overflow, 44px touch targets on phones.
 //
 // Env: SAAS_PREVIEW_URL (default http://127.0.0.1:4391), SAAS_BROWSER_TOOLS (playwright + @axe-core/playwright,
-// default /tmp/saas-cooldown-browser), SAAS_SCREENSHOTS (default /tmp/saas-admin-command-editing).
+// default /opt/saas-browser-tools), SAAS_SCREENSHOTS (default /tmp/saas-admin-command-editing).
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -155,7 +155,7 @@ function makeApi(state) {
 // ---------------------------------------------------------------------------------------------
 // Browser
 // ---------------------------------------------------------------------------------------------
-const require = createRequire((process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser') + '/package.json');
+const require = createRequire((process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools') + '/package.json');
 const { chromium } = require('playwright');
 const { default: AxeBuilder } = require('@axe-core/playwright');
 const origin = process.env.SAAS_PREVIEW_URL || 'http://127.0.0.1:4391';

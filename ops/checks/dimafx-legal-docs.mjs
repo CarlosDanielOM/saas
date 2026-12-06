@@ -87,7 +87,7 @@ if (process.env.SAAS_LEGAL_DEV !== '1') {
 }
 
 if (process.env.SAAS_LEGAL_HTTP_ONLY !== '1') {
-  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
   const browser = await chromium.launch({ args: ['--no-sandbox'] });
   const shots = process.env.SAAS_SCREENSHOT_DIR;
   if (shots) await mkdir(shots, { recursive: true });
@@ -109,7 +109,7 @@ if (process.env.SAAS_LEGAL_HTTP_ONLY !== '1') {
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${document.path} ${width} ${theme}: horizontal overflow`);
           const article = page.locator('.sl-markdown-content');
           assert.ok(await article.locator('h2').count() >= 7, `${document.path}: complete sections`);
-          await page.addScriptTag({ path: process.env.AXE_PATH || '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js' });
+          await page.addScriptTag({ path: process.env.AXE_PATH || '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js' });
           const violations = await page.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } })).violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target).slice(0, 3) })));
           assert.deepEqual(violations, [], `${document.path} ${width} ${theme}: accessibility`);
           if (shots && width !== 390) await page.screenshot({ path: `${shots}/${document.language}-${document.kind}-${width}-${theme}.png`, fullPage: true });

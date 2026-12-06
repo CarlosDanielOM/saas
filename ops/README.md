@@ -206,6 +206,30 @@ Use `admin` or `docs` for those sites. `preview` installs dependencies and start
 
 The tool verifies the served entrypoints through the exact nginx container and restores the previous bundle on failure. It never restarts nginx for asset changes. `dimadb` ships its frontend inside its container; use the container workflow for its release. Directly served `dimafx` client files are not a supported publication target; follow its isolated-copy workflow in `dimafx/AGENTS.md`.
 
+<a id="testing-tools"></a>
+## Testing tools
+
+Three tools take the routine work out of testing a change. None of them replaces `verify`: a release still needs a check that passed against the exact candidate.
+
+**Find the check: `scripts/find-check.mjs`.** `ops/checks/` holds about 470 checks. Ask by feature words (`scripts/find-check.mjs kokoro voice`), by source file (`scripts/find-check.mjs dimabot/src/utils/tts_usage.ts`) or for your working changes (`--changed`). Each result gives what the check proves, its target and the full `saas-ops verify` command, and says where the command comes from: the options of the check's last verify, the check's header, or a guess from the code and the fixtures folder. Confirm a guess in the check before relying on it; measured on 2026-12-06 against the 46 commands written in headers, the guess had the same options in all 46; for the target, a guess from the name and the code agreed with 183 of the 188 checks whose target is known, and it names all of `api|bot|cron` when the name does not say which. It prints no command for a check that belongs to `config-apply` or that runs against a live container or a real provider: those are not release checks. `--target`, `--run <run-id>`, `--all` and `--json` are in `--help`. Nothing is stored: it reads the checks and the receipts each time. `verify` records the check, its options, its duration and the result in the run's receipt (`check`), so a check's real command for a target is known after it next passes there.
+
+New checks start with one line saying what they prove and then the command:
+
+```js
+// Roulette import: CSV and pasted lists are stored atomically; a bad row rejects the whole import.
+// verify: scripts/saas-ops verify api-<run> --dependency mongo --dependency redis --test-env ops/checks/roulette-fixtures/test-env.json --fixtures ops/checks/roulette-fixtures --check ops/checks/roulette-import-api.mjs
+```
+
+**Backend unit tests: `scripts/unit-tests.mjs`** (also `npm test` in `dimabot/`). It runs `dimabot/src/**/*.test.ts` from the working tree in a throwaway container made from the image the live API runs: no network, read-only source, no production environment (`dimabot/.env` is never mounted). `--changed` runs the tests beside the files you changed plus the tests that import them or read them by path, wherever the changed file is (`--deep` follows importers of importers); words, a source file, a test file or a folder select tests by name; no argument runs all 344 files in about four minutes, which is a heavy job. A new or upgraded dependency is not in that image: the tool warns, and `--image <id>` takes a candidate built with `saas-ops build api`. When backend files changed and no test covers them, it says so and exits 3: that is not a pass. A large run refuses to start beside another heavy job.
+
+**Browser checks: `ops/checks/lib/browser-kit.mjs`.** New browser checks import it instead of repeating the setup: one isolated page per layout (`layouts()` gives phone and desktop in dark, then light), a stored session (`siteSession()`, `adminSession()`), the check's own API answers, every other outside request blocked and listed, websockets closed, page errors collected, and `noOverflow`, `axe` and `shot` helpers. The site under test must be on this machine, and a write the check does not answer gets a 501 and fails `assertClean`, so a forgotten save cannot look successful. `verify` copies the `lib` folder (plain files only) beside the saved check while it runs, so `import ... from './lib/browser-kit.mjs'` works there and when the check is run directly. `ops/checks/browser-kit.mjs` is the worked example and the kit's own check. Existing checks keep their own setup; move one to the kit only when you are changing it anyway. Note that `noOverflow` also measures the body: dimasite clips sideways overflow on `html` and `body`, so the older test `document.documentElement.scrollWidth > innerWidth` cannot fail there.
+
+Playwright and axe are installed once at `/opt/saas-browser-tools` (on disk, outside the repository and RAM-backed `/tmp`), with versions pinned in `ops/browser-tools/`. Install or repair with `sh ops/browser-tools/install.sh`; to upgrade, change the versions there first. A check run directly reads the location from `SAAS_BROWSER_TOOLS`; `verify` does not pass that variable on, so there the default path is always used. To run a browser check outside `verify`, point `SAAS_PREVIEW_URL` at a `saas-ops preview` and cap the browser as in the host rules:
+
+```bash
+SAAS_PREVIEW_URL=http://127.0.0.1:4201 systemd-run --user --scope --quiet -p MemoryMax=2G -p CPUQuota=200% nice -n 10 node ops/checks/browser-kit.mjs
+```
+
 ## Rollback, cleanup, and recovery
 
 ```bash

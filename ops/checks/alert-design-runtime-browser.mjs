@@ -1,6 +1,6 @@
 // The production renderer, with public events/socket/assets mocked.
 import assert from 'node:assert/strict';
-const {chromium}=await import('/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const {chromium}=await import('/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base=process.env.SAAS_PREVIEW_URL;assert(base);
 const browser=await chromium.launch({args:['--no-sandbox']});const errors=[];
 const publicId='d'.repeat(48),shape={id:'shape',kind:'shape',x:0,y:0,width:400,height:200,visible:true,locked:false,shape:'rectangle',color:'#123456',borderColor:'#ffffff',borderWidth:4,radius:20,opacity:.6,shadow:{color:'#000000',blur:12,x:3,y:5}};

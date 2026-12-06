@@ -6,8 +6,8 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 const { chromium } = await import(process.env.SAAS_PLAYWRIGHT_MODULE ||
-  process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
-const axePath = process.env.AXE_PATH || '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js';
+  process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
+const axePath = process.env.AXE_PATH || '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js';
 const base = process.env.SAAS_PREVIEW_URL;
 assert.ok(base, 'SAAS_PREVIEW_URL is required');
 const artifacts = process.env.SAAS_UI_ARTIFACTS || '/tmp/free-credit-display';

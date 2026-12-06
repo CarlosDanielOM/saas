@@ -1,7 +1,7 @@
 // saas-ops docs check; also accepts SAAS_DOCS_DEV=1 for the isolated Astro preview.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL;
 assert.ok(base, 'SAAS_PREVIEW_URL');
 const paths = ['commands/advanced/functions/', 'commands/overview/', 'commands/built-in/', 'clips/', 'ai-assistants/'];

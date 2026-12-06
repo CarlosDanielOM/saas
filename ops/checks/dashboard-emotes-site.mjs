@@ -3,7 +3,7 @@ import {mkdirSync} from 'node:fs';
 import {createRequire} from 'node:module';
 process.env.SAAS_DASHBOARD_FIXTURE_ONLY='true';
 const {newPage,noOverflow}=await import(process.env.SAAS_DASHBOARD_FIXTURE||'/root/saas/ops/checks/dashboard-activity-site.mjs');
-const require=createRequire((process.env.SAAS_BROWSER_TOOLS||'/tmp/saas-cooldown-browser')+'/package.json');
+const require=createRequire((process.env.SAAS_BROWSER_TOOLS||'/opt/saas-browser-tools')+'/package.json');
 const {chromium}=require('playwright');const {default:AxeBuilder}=require('@axe-core/playwright');
 const shots=process.env.SAAS_SCREENSHOT_DIR||'/tmp/dashboard-emote-shots';mkdirSync(shots,{recursive:true});
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});

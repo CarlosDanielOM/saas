@@ -11,7 +11,7 @@
 // Production: the chosen variant (b-chat, EN) is copied to dimasite/public/og-image-v2.jpg (and og-image.jpg for
 // old cached links); dimasite/src/index.html points og:image / twitter:image at the -v2 name so social caches refetch.
 // Release it through scripts/saas-ops build site -> verify --check ops/checks/og-image.mjs -> deploy.
-// Needs Google Fonts and the Playwright install the ops browser checks use (/tmp/saas-cooldown-browser).
+// Needs Google Fonts and the Playwright install the ops browser checks use (/opt/saas-browser-tools).
 import {mkdirSync, readFileSync, statSync} from 'node:fs';
 import {resolve, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';

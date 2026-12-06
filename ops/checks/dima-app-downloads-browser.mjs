@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 
-const require = createRequire(`${process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser'}/package.json`);
+const require = createRequire(`${process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools'}/package.json`);
 const { chromium } = require('playwright');
 const axePath = require.resolve('axe-core/axe.min.js');
 const base = process.env.SAAS_PREVIEW_URL;

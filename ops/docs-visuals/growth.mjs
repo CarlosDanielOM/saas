@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = (process.env.SAAS_SITE_URL || 'http://127.0.0.1:4206').replace(/\/$/, '');
 assert.equal(new URL(base).hostname, '127.0.0.1', 'Capture gateway must be loopback-only');
 const output = resolve(process.env.SAAS_SCREENSHOT_DIR || 'dimadocs/public/guides/growth');

@@ -4,7 +4,7 @@
 // Run: scripts/saas-ops verify site-<run> --check ops/checks/copy-reports-browser.mjs
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL; assert(base, 'SAAS_PREVIEW_URL is required');
 const repo = process.env.SAAS_REPO_ROOT || '/root/saas';
 const webm = await readFile(`${repo}/ops/checks/clip-recommendations-fixtures/moment-1.webm`);

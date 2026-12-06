@@ -1,7 +1,7 @@
 import { openStudio, closeStudioMenus, switchStudioScene, studioSceneId, studioToggle } from '/root/saas/ops/checks/overlay-studio-ui-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL; assert(base);
 const navToggle=async(p,which)=>{if(await p.locator('.studio-menu-btn').count()){const{studioToggle}=await import('/root/saas/ops/checks/overlay-studio-ui-helpers.mjs');return studioToggle(p,which);}const icon=`.auth-navbar__dropdown-item .auth-navbar__${which}-icon`;await p.evaluate(()=>document.querySelector('.auth-navbar__avatar-btn').click());await p.locator(icon).first().waitFor({state:'attached'});await p.evaluate(sel=>document.querySelector(sel).closest('button').click(),icon);};
 const browser = await chromium.launch({ args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
@@ -58,7 +58,7 @@ try {
     assert((await panel.getByRole('button').boundingBox()).height >= 44);
     if (process.env.SAAS_SCREENSHOT_DIR && [375, 1440].includes(width)) { await mkdir(process.env.SAAS_SCREENSHOT_DIR, { recursive: true }); await panel.screenshot({ path: `${process.env.SAAS_SCREENSHOT_DIR}/connections-${width}.png` }); }
   }
-  await page.addScriptTag({ path: '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js' });
+  await page.addScriptTag({ path: '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js' });
   const axe = async () => { const result = await page.evaluate(() => window.axe.run(document.querySelector('app-overlay-connections'), { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } })); assert.deepEqual(result.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })), []); };
   await axe();
   await navToggle(page,'theme'); await openStudio(page, 'obs'); await axe();

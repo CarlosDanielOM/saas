@@ -3,7 +3,7 @@
 // sidebar badges, mobile/desktop layout in both themes and languages, plus the llms exports.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL; assert(base, 'SAAS_PREVIEW_URL');
 const shots = process.env.SAAS_SCREENSHOT_DIR;
 

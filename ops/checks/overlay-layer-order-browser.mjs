@@ -3,7 +3,7 @@
 // Every API and socket is mocked; nothing reaches production.
 import assert from 'node:assert/strict';
 import { openStudio } from '/root/saas/ops/checks/overlay-studio-ui-helpers.mjs';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL || process.argv[2]; assert(base, 'SAAS_PREVIEW_URL required');
 const api = 'https://api.domdimabot.com';
 const sleep = ms => new Promise(r => setTimeout(r, ms));

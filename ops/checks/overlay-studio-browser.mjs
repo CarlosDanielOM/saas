@@ -2,7 +2,7 @@ import { openStudio, closeStudioMenus, switchStudioScene, studioSceneId, studioT
 import assert from 'node:assert/strict';
 import { withLive } from '/root/saas/ops/checks/overlay-studio-live-fixture.mjs';
 import { mkdir } from 'node:fs/promises';
-const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base=process.env.SAAS_PREVIEW_URL; assert(base);
 const browser=await chromium.launch({args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
 const api='https://api.domdimabot.com'; const publicId='a'.repeat(48); const errors=[];
@@ -61,7 +61,7 @@ for(const width of [320,375,768,1440]){await page.setViewportSize({width,height:
 await page.setViewportSize({width:375,height:1000});await openStudio(page,'add');await page.locator('.palette-item[data-kind="image"]').click();await page.getByLabel('Media URL (HTTPS)',{exact:true}).fill('https://fixture.invalid/background.png');await page.getByLabel('Media URL (HTTPS)',{exact:true}).blur();await click('Save draft');await page.getByRole('button',{name:'Saved',exact:true}).waitFor();assert(state.scenes.some(s=>s.widgets.some(w=>w.mediaUrl==='https://fixture.invalid/background.png')));
 await openStudio(page,'test');assert((await page.getByRole('button',{name:'Test this overlay in OBS',exact:true}).boundingBox()).height >= 44);
 if(process.env.SAAS_SCREENSHOT_DIR){await mkdir(process.env.SAAS_SCREENSHOT_DIR,{recursive:true});await page.screenshot({path:process.env.SAAS_SCREENSHOT_DIR+'/alpha-mobile.png',fullPage:true});}
-await page.addScriptTag({path:'/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js'});const axe=await page.evaluate(()=>window.axe.run(document.querySelector('app-overlay-editor'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}));assert.deepEqual(axe.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})),[]);
+await page.addScriptTag({path:'/opt/saas-browser-tools/node_modules/axe-core/axe.min.js'});const axe=await page.evaluate(()=>window.axe.run(document.querySelector('app-overlay-editor'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}));assert.deepEqual(axe.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})),[]);
 app.plan_tier='free';await page.reload();await page.locator('app-overlay-editor .stage').waitFor();assert(await page.locator('.mock-chip').getByText('Alpha',{exact:true}).isVisible());
 await context.close();
 console.log('PASS editor: authenticated owner access on Pro and Free, Alpha label, durable save API, conflict preservation, canvas dimensions, server AST preview, linked design reuse, immutable publish, URL confirmation, assets, mobile and axe.');

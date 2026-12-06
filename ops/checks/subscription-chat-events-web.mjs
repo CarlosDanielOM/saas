@@ -25,7 +25,7 @@ const catalog = definitions.map(([type, name, , icon, EN, ES, message]) => ({
   config: [{ id: 'message', label: { EN: 'Message', ES: 'Mensaje' }, type: 'text', value: message, canDisable: true }]
 }));
 
-const require = createRequire(`${process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser'}/package.json`);
+const require = createRequire(`${process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools'}/package.json`);
 const { chromium } = require('playwright');
 const { default: AxeBuilder } = require('@axe-core/playwright');
 const base = process.env.SAAS_PREVIEW_URL;

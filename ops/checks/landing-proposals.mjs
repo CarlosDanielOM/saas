@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 
-const tools = process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser/node_modules';
+const tools = process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools/node_modules';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || `${tools}/playwright/index.mjs`);
 const axePath = process.env.AXE_PATH || `${tools}/axe-core/axe.min.js`;
 const base = process.env.SAAS_PREVIEW_URL;

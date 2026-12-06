@@ -511,6 +511,13 @@ class Ops:
             receipt["resources"].remove(resource)
             self.save(path, receipt)
 
+    def shown(self, file):
+        """A path as recorded in a receipt: relative to the repository when it is inside it."""
+        if not file:
+            return None
+        file = Path(file).resolve()
+        return str(file.relative_to(self.root)) if file.is_relative_to(self.root) else str(file)
+
     def check_file(self, file):
         file = Path(file).resolve()
         require(file.is_file() and file.suffix in {".py", ".mjs", ".sh"}, "Check must be an existing .py, .mjs, or .sh script")
@@ -588,15 +595,31 @@ class Ops:
         saved_check.chmod(0o644)
         receipt["status"] = "verifying"
         receipt["check_digest"] = digest(saved_check.read_bytes())
+        # What was run, so scripts/find-check.mjs can show the real command of a check's last verify.
+        receipt["check"] = {"file": self.shown(check), "dependencies": list(dict.fromkeys(dependencies)),
+                            "fixtures": self.shown(fixtures), "test_env": self.shown(test_env), "started_at": int(time.time())}
         self.save(path, receipt)
+        started = time.monotonic()
         try:
             if target.output:
                 require(not (fixtures or test_env or dependencies), "Container options do not apply to websites")
-                with self.serve_bundle(path / "bundle") as url:
-                    print(f"Candidate URL: {url}", flush=True)
-                    env = clean_env() | {"SAAS_PREVIEW_URL": url, "SAAS_TARGET": receipt["target"]}
-                    interpreter = {".py": "python3", ".mjs": "node", ".sh": "sh"}[check.suffix]
-                    run([interpreter, saved_check], env=env, timeout=300)
+                # Website checks may import shared helpers as ./lib/<name> (ops/checks/lib). The copy holds plain
+                # files only (a symlink could load code from outside it) and lives only while the check runs.
+                lib, saved_lib = check.parent / "lib", path / "lib"
+                require(not saved_lib.is_symlink(), "Refusing a symlinked helper directory")
+                shutil.rmtree(saved_lib, ignore_errors=True)
+                try:
+                    if lib.is_dir():
+                        require(not lib.is_symlink(), "The lib folder beside a check must not be a symlink")
+                        check_fixtures(lib)
+                        shutil.copytree(lib, saved_lib)
+                    with self.serve_bundle(path / "bundle") as url:
+                        print(f"Candidate URL: {url}", flush=True)
+                        env = clean_env() | {"SAAS_PREVIEW_URL": url, "SAAS_TARGET": receipt["target"]}
+                        interpreter = {".py": "python3", ".mjs": "node", ".sh": "sh"}[check.suffix]
+                        run([interpreter, saved_check], env=env, timeout=300)
+                finally:
+                    shutil.rmtree(saved_lib, ignore_errors=True)
             else:
                 self.verify_container(path, receipt, target, saved_check, fixtures, test_env, dependencies)
             self.artifact(path, receipt, target)
@@ -611,6 +634,7 @@ class Ops:
                 receipt["status"] = "verify-failed"
                 raise
             finally:
+                receipt["check"].update(seconds=round(time.monotonic() - started), passed=receipt["status"] == "verified")
                 self.save(path, receipt)
         print(f"Verified {run_id}; temporary containers removed. Next: scripts/saas-ops deploy {run_id}")
 

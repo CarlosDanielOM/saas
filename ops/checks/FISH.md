@@ -46,7 +46,7 @@ modal positioning, internal scrolling, keyboard focus and dismissal, WCAG checks
 channel's TTS language), "Show more voices", free Fish samples (CDN mocked, no paid preview), expandable voice
 details, saving/reloading, paid preview playback, free replay, failure states and read-only access. Screenshots are written under `/tmp`.
 The helper sanitizes inherited environment; the default tooling location is
-`/tmp/saas-fish-browser-tools`. The check also detects locally extracted Chromium libraries and fonts in
+`/opt/saas-browser-tools`. The check also detects locally extracted Chromium libraries and fonts in
 `/tmp/saas-fish-browser-libs` (override with `SAAS_BROWSER_LIBS` outside the helper).
 
 ## Runtime contract

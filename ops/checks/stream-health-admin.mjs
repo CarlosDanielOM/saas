@@ -6,7 +6,7 @@ import { mkdir } from 'node:fs/promises';
 const base = process.env.SAAS_PREVIEW_URL;
 assert(base, 'SAAS_PREVIEW_URL is required');
 const origin = new URL(base).origin;
-const tools = process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser';
+const tools = process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools';
 const { chromium } = createRequire(`${tools}/package.json`)('playwright');
 const screenshots = process.env.SAAS_SCREENSHOT_DIR;
 if (screenshots) await mkdir(screenshots, { recursive: true });

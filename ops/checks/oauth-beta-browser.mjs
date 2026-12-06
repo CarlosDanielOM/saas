@@ -1,7 +1,7 @@
 /** Mock every backend call. No production identity, credit, or OAuth session is mutated. */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const tools = process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser';
+const tools = process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools';
 const { chromium } = createRequire(`${tools}/package.json`)('playwright');
 const base = process.env.SAAS_PREVIEW_URL;
 assert.ok(base);

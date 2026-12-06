@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
-const require = createRequire('/tmp/saas-cooldown-browser/package.json');
+const require = createRequire('/opt/saas-browser-tools/package.json');
 const {chromium} = require('playwright');
 const base=process.env.SAAS_PREVIEW_URL, dir=process.env.DUEL_EVIDENCE || '/tmp/duel-extreme-parity';
 assert(base, 'SAAS_PREVIEW_URL is required');

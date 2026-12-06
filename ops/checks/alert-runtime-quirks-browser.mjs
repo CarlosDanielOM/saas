@@ -1,6 +1,6 @@
 // Isolated public renderer: mocked socket and API, no production events, assets or WebSockets.
 import assert from 'node:assert/strict';
-const { chromium } = await import('/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import('/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL || process.argv[2]; assert(base);
 const browser = await chromium.launch({ args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
 const publicId = 'd'.repeat(48);

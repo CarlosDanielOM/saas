@@ -2,7 +2,7 @@
 // SAAS_CLIP_HTML selects an isolated API build snapshot; SAAS_CLIP_URL checks a deployed page.
 import assert from 'node:assert/strict';
 import { readFile, mkdir } from 'node:fs/promises';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const variants = ['classic', 'third', 'tile', 'cinema', 'orbit', 'pill', 'hud', 'slash'];
 const tall = v => ['third', 'cinema', 'pill', 'hud', 'slash'].includes(v);
 const source = process.env.SAAS_CLIP_HTML ? await readFile(process.env.SAAS_CLIP_HTML, 'utf8') : null;

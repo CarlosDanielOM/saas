@@ -1,7 +1,7 @@
 import { openStudio, closeStudioMenus, switchStudioScene, studioSceneId, studioToggle } from '/root/saas/ops/checks/overlay-studio-ui-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL; assert(base);
 const api = 'https://api.domdimabot.com', publicId = 'a'.repeat(48), errors = [];
 const widget = { id: 'tts-a', kind: 'tts', x: 100, y: 100, width: 580, height: 160, visible: true, locked: false };
@@ -140,7 +140,7 @@ try {
       await editor.setViewportSize({ width, height: 1100 });
       assert.equal(await editor.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${theme} ${width} overflow`);
       await openStudio(editor, 'layer'); await toggle.scrollIntoViewIfNeeded(); assert(await toggle.isVisible());
-      await editor.addScriptTag({ path: '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js' });
+      await editor.addScriptTag({ path: '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js' });
       const violations = await editor.evaluate(async () => (await window.axe.run(document.querySelector('app-overlay-editor'), { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } })).violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })));
       assert.deepEqual(violations, []); await screenshot(editor, `tts-editor-${theme}-${width}`);
     }

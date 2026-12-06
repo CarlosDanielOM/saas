@@ -6,7 +6,7 @@
 // CSV download round trip, drag and drop, Spanish, phone/desktop, dark/light, axe.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-const require = createRequire(`${process.env.SAAS_BROWSER_TOOLS || "/tmp/saas-cooldown-browser"}/package.json`);
+const require = createRequire(`${process.env.SAAS_BROWSER_TOOLS || "/opt/saas-browser-tools"}/package.json`);
 const { chromium } = require("playwright");
 const AxeBuilder = require("@axe-core/playwright").default;
 const base = process.env.SAAS_PREVIEW_URL;

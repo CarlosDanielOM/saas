@@ -11,7 +11,7 @@ const SHOUTOUT_RECEIVED_EVENT = {
     value: '$(shoutout.channel) has sent a shoutout to $(twitch.channel)!', canDisable: true }]
 };
 
-const require = createRequire(`${process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser'}/package.json`);
+const require = createRequire(`${process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools'}/package.json`);
 const { chromium } = require('playwright');
 const { default: AxeBuilder } = require('@axe-core/playwright');
 const base = process.env.SAAS_PREVIEW_URL;

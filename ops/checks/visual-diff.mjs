@@ -30,7 +30,7 @@
  *   VISUAL_MAX_HEIGHT       full-page screenshots are cut at this height (default 6000)
  *   VISUAL_SETTLE_MS        wait after the page is idle (default 700)
  *   VISUAL_SAVE_ALL=1       also save PNGs of unchanged comparisons
- *   SAAS_BROWSER_TOOLS      Playwright install (default /tmp/saas-cooldown-browser)
+ *   SAAS_BROWSER_TOOLS      Playwright install (default /opt/saas-browser-tools)
  *
  * Run it in a capped scope (one browser, pages sequential):
  *   systemd-run --user --scope --quiet -p MemoryMax=2G -p CPUQuota=200% nice -n 10 node ops/checks/visual-diff.mjs
@@ -42,7 +42,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const tools = process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser';
+const tools = process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools';
 const require = createRequire(`${tools}/package.json`);
 const { chromium } = require('playwright');
 

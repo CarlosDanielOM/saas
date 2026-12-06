@@ -1,7 +1,7 @@
 import { openStudio, closeStudioMenus, switchStudioScene, studioSceneId, studioToggle } from '/root/saas/ops/checks/overlay-studio-ui-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
-const { chromium }=await import(process.env.PLAYWRIGHT_MODULE||'/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium }=await import(process.env.PLAYWRIGHT_MODULE||'/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base=process.env.SAAS_PREVIEW_URL;assert(base);
 const api='https://api.domdimabot.com',publicId='b'.repeat(48),errors=[];
 const browser=await chromium.launch({args:['--no-sandbox']});
@@ -49,7 +49,7 @@ try {
  // Five paid-vote choices fit the default poll dimensions in both presets.
  interactions.poll={...sample('poll',6),title:'A longer poll question that wraps to two lines at the default size',choices:Array.from({length:5},(_,i)=>({id:String(i),title:'Choice '+i,votes:100,channelPointsVotes:i===0?100:20,users:0,points:0}))};
  for(const design of ['card','compact']){snapshot.widgets[0]={...snapshot.widgets[0],height:360,interactionDesign:design};await page.reload();await poll.locator('.choice').nth(4).waitFor();await screenshot(page,'poll-paid-'+design);const box=await poll.locator('.choices').evaluate(n=>({height:n.clientHeight,scroll:n.scrollHeight,gap:getComputedStyle(n).gap,rows:[...n.children].map(c=>({height:c.clientHeight,scroll:c.scrollHeight,detail:getComputedStyle(c.querySelector('.choice-details')).fontSize})),header:n.closest('.panel').querySelector('header').clientHeight}));assert(box.scroll<=box.height+2,JSON.stringify(box));assert.equal(await poll.locator('.regular-detail').first().innerText(),'0 Regular votes');await screenshot(page,'poll-paid-'+design);}
- await page.evaluate(()=>localStorage.setItem('userLanguage','es'));await page.reload();await poll.locator('.points-detail').first().waitFor();assert.match(await poll.locator('.points-detail').first().innerText(),/Votos con puntos del canal/);await page.addScriptTag({path:'/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js'});const pollAxe=await page.evaluate(async()=> (await axe.run('[data-interaction="poll"]',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}})).violations.map(v=>v.id));assert.deepEqual(pollAxe,[]);await page.evaluate(()=>localStorage.setItem('userLanguage','en'));await page.reload();await poll.locator('.points-detail').first().waitFor();
+ await page.evaluate(()=>localStorage.setItem('userLanguage','es'));await page.reload();await poll.locator('.points-detail').first().waitFor();assert.match(await poll.locator('.points-detail').first().innerText(),/Votos con puntos del canal/);await page.addScriptTag({path:'/opt/saas-browser-tools/node_modules/axe-core/axe.min.js'});const pollAxe=await page.evaluate(async()=> (await axe.run('[data-interaction="poll"]',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}})).violations.map(v=>v.id));assert.deepEqual(pollAxe,[]);await page.evaluate(()=>localStorage.setItem('userLanguage','en'));await page.reload();await poll.locator('.points-detail').first().waitFor();
  interactions.poll={...sample('poll',7),choices:sample('poll').choices.map(c=>({...c,votes:10}))};send();await poll.locator('.vote-legend').waitFor({state:'hidden'});assert.equal(await poll.locator('.choice-details').first().innerText(),'10 votes','legacy totals work without the new field');
  await runtime.close();
  console.log('PASS runtime: both presets, mixed/point-only/legacy poll votes, five choices, zero/progress, stale revisions, lock, ties, authoritative winner, cancellation, refresh, absolute expiry, ten outcomes and transparency.');
@@ -86,7 +86,7 @@ try {
   for(const width of [320,390,1280]){
    await editor.setViewportSize({width,height:1100});assert.equal(await editor.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`${theme} ${width} overflow`);
    await openStudio(editor,'overlay');await setup.scrollIntoViewIfNeeded();await screenshot(editor,`editor-${theme}-${width}`);
-   await editor.addScriptTag({path:'/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js'});
+   await editor.addScriptTag({path:'/opt/saas-browser-tools/node_modules/axe-core/axe.min.js'});
    const violations=await editor.evaluate(async()=> (await axe.run('app-overlay-interaction-setup',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}})).violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})));
    assert.deepEqual(violations,[],`${theme} ${width} accessibility`);
   }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 const { chromium } = await import(process.env.PLAYWRIGHT_PATH || 'playwright').catch(() => import('/tmp/saas-visual-check/node_modules/playwright/index.mjs'));
-const axePath = process.env.AXE_PATH || '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js';
+const axePath = process.env.AXE_PATH || '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js';
 const base = process.env.SAAS_DIMAFX_PREVIEW_URL;
 assert.ok(base, 'SAAS_DIMAFX_PREVIEW_URL required');
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });

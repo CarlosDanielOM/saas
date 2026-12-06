@@ -131,4 +131,4 @@ The browser checks cover dark/light at 320/390/1280 pixels, English/Spanish,
 WCAG AA, free Duel access and Premium DBD gating, full-access admins, uncertain-save retries, conflicts,
 local previews, transparent OBS challenge/fight/winner/idle/disconnect states, the
 rivalry display and the leaderboard tile, link and OBS source.
-Browser dependencies default to the host's `/tmp/saas-cooldown-browser` installation.
+Browser dependencies default to the host's `/opt/saas-browser-tools` installation.

@@ -17,7 +17,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
-const tools = process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser';
+const tools = process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools';
 const require = createRequire(`${tools}/package.json`);
 const { chromium } = require('playwright');
 const axePath = process.env.AXE_PATH || `${tools}/node_modules/axe-core/axe.min.js`;

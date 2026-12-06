@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 
 // Real search, command and AST selection; authentication, HTTP and writes are fixtures.
-mock.module('../../utils/header.js', { namedExports: { getTwitchAppHeader: async () => ({ 'Client-Id': 'fixture', Authorization: 'Bearer fixture' }) } });
-mock.module('../../utils/logger.js', { namedExports: { error: async () => {}, debug: async () => {}, info: async () => {} } });
+mock.module('../../utils/header.js', { namedExports: {
+    getTwitchAppHeader: async () => ({ 'Client-Id': 'fixture', Authorization: 'Bearer fixture' }),
+    getTwitchStreamerHeaderById: async () => ({ 'Client-Id': 'fixture', Authorization: 'Bearer fixture' })
+} });
+mock.module('../../utils/logger.js', { namedExports: { error: async () => {}, warn: async () => {}, debug: async () => {}, info: async () => {} } });
 const { searchCategories } = await import('./search_categories.search.js');
 mock.module('./index.js', { namedExports: { searchCategories } });
 let writes: unknown[] = [];

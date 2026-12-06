@@ -6,7 +6,7 @@ import {resolve} from 'node:path';
 
 export function loadChromium() {
   // Prefer marketing/'s own pinned install (npm ci in marketing/); fall back to the ops browser-check copy in /tmp.
-  for (const base of [new URL('../package.json', import.meta.url).pathname, '/tmp/saas-cooldown-browser/package.json']) {
+  for (const base of [new URL('../package.json', import.meta.url).pathname, '/opt/saas-browser-tools/package.json']) {
     try { return createRequire(base)('playwright').chromium; } catch { /* try the next one */ }
   }
   throw new Error('Playwright not found: run `npm ci` in marketing/');

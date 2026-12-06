@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 
 // Profile → Subscription → "Manage subscription" opens the Polar customer portal.
 // All API calls are mocked; the Polar portal is a local stub page.
-const require = createRequire((process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser') + '/package.json');
+const require = createRequire((process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools') + '/package.json');
 const { chromium } = require('playwright');
 const { default: AxeBuilder } = require('@axe-core/playwright');
 

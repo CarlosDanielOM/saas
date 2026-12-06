@@ -11,7 +11,7 @@
  */
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
-const tools = process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser';
+const tools = process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || `${tools}/node_modules/playwright/index.mjs`);
 const axePath = process.env.AXE_PATH || `${tools}/node_modules/axe-core/axe.min.js`;
 const base = process.env.SAAS_PREVIEW_URL; assert(base, 'SAAS_PREVIEW_URL is required');

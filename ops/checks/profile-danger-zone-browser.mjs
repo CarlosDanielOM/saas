@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 
 // Profile → Danger zone: factory reset (POST /auth/factory-reset) and account deletion (DELETE /auth/account).
 // Every API call is mocked; nothing reaches production.
-const require = createRequire((process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser') + '/package.json');
+const require = createRequire((process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools') + '/package.json');
 const { chromium } = require('playwright');
 const { default: AxeBuilder } = require('@axe-core/playwright');
 

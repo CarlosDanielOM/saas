@@ -1,7 +1,7 @@
 // Docs for the Dima default alerts (2026-11-15): Overlay Studio page in English and es-MX. saas-ops docs check.
 //   scripts/saas-ops verify docs-<run> --check ops/checks/docs-default-alerts.mjs
 import assert from 'node:assert/strict';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL; assert.ok(base, 'SAAS_PREVIEW_URL');
 const pages = {
   '': { heading: 'Default alerts', must: ['$(gift.count)', 'Dima library', "doesn't use your storage", 'Browse Asset Library', 'Gifted subs (any tier)', 'Sample subscription tier', 'Subscriptions'] },

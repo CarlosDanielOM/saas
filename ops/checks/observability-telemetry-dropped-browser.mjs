@@ -11,7 +11,7 @@ assert(base, 'SAAS_PREVIEW_URL is required');
 const origin = new URL(base).origin;
 assert(['localhost', '127.0.0.1', '[::1]'].includes(new URL(base).hostname), 'Use an isolated loopback preview');
 assert(!process.env.SAAS_TARGET || process.env.SAAS_TARGET === 'admin');
-const browserTools = process.env.SAAS_BROWSER_TOOLS || '/tmp/saas-cooldown-browser';
+const browserTools = process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools';
 const { chromium } = createRequire(`${browserTools}/package.json`)('playwright');
 const screenshots = process.env.SAAS_SCREENSHOT_DIR;
 if (screenshots) await mkdir(screenshots, { recursive: true });

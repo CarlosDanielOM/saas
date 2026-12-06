@@ -1,6 +1,6 @@
 # SaaS Workspace Agent Guide
 
-All agents read this file first. It holds every shared rule; `CLAUDE.md` imports it (`@AGENTS.md`) and adds only Claude notes, so change shared rules here, never in a copy. It holds only what an agent cannot learn from the code. Keep it short: Antigravity (Gemini 4 Neon, the main reviewer) loads only about the first 23.8 KB (it measured the cut itself on 2026-12-06), which ends after Documentation Work, so a Neon brief names any later section it needs (GPT quota, UI rules, cron workers, demo videos). Codex loads 96 KiB shared with the subfolder's own `AGENTS.md`.
+All agents read this file first. It holds every shared rule; `CLAUDE.md` imports it (`@AGENTS.md`) and adds only Claude notes, so change shared rules here, never in a copy. It holds only what an agent cannot learn from the code. Keep it short: Antigravity (Gemini 4 Neon, the main reviewer) loads only about the first 23.8 KB (measured 2026-12-06), which ends after Documentation Work, so a Neon brief names any later section it needs (GPT quota, UI rules, cron workers, demo videos). Codex loads 96 KiB shared with the subfolder's own `AGENTS.md`.
 
 ## Production Host & Delivery Workflow
 
@@ -28,8 +28,8 @@ Never small, however short the diff: what a streamer pays (credit prices, plan g
 
 1. **One heavy job at a time**, across the task and across agents. Heavy: Angular/Astro builds and dev servers (`ng build`, `ng serve`, `saas-ops build|preview`), Docker image builds, `saas-ops verify`, Playwright/Chromium, ffmpeg batches, large test suites. Stop your preview before `saas-ops build`. Subagents and reviewers run none unless their brief assigns one.
 2. **Before each heavy job** check `uptime`, `free -m` and `ps -eo pid,etime,pcpu,rss,args --sort=-pcpu | head`. Start only when available memory is at least what the job uses plus 3 GB: about 9 GB for a site build (it peaks near 6 GB) and 5 GB for a browser check; for a container verify, its test limits (3 GB, 6 GB for `cron`, plus 1 GB per `--dependency`) plus 3 GB; for anything else, its cap from rule 3 plus 3 GB, or 8 GB available when it has no cap. If load is above about 8, or another agent's build, preview or browser is running, wait or finish with what you have. `/tmp` is RAM-backed: large scratch files use memory.
-3. **Cap** browser checks, local builds and `saas-ops build|verify|preview site|admin|docs` with `systemd-run --user --scope --quiet -p MemoryMax=<N>G -p CPUQuota=<P>% nice -n 10 <command>`. `--user` is required: agents run as `dev`, and the system scope fails with "Access denied". Use 2G/200% for browser checks, 8G/400% for `saas-ops build site` (a 6G cap killed it on 2026-11-25; it takes about 80 s), 6G/400% for the other builds, verifies and previews. Exceeding a cap kills the command. `saas-ops` caps only its own test containers. One browser instance, no parallel Chromium workers.
-4. **Clean up.** No watch mode (`ng build --watch`). Stop dev servers, browsers, watchers and background jobs before finishing, handing off, or on interruption; when resuming a task, first stop its leftovers by PID with SIGTERM. A background `saas-ops preview` ignores SIGINT: find it with `ss -ltnp | grep :<port>` or `ps -eo pid,args | grep 'saas_ops.py preview'` and `kill -TERM` that process so its cleanup removes the copy. Never `pkill -f`: it can kill your shell.
+3. **Cap** browser checks, local builds and `saas-ops build|verify|preview site|admin|docs` with `systemd-run --user --scope --quiet -p MemoryMax=<N>G -p CPUQuota=<P>% nice -n 10 <command>`. `--user` is required: agents run as `dev`, and the system scope fails with "Access denied". Use 2G/200% for browser checks, 8G/400% for `saas-ops build site` (a 6G cap killed it on 2026-11-25), 6G/400% for the other builds, verifies and previews. Exceeding a cap kills the command. `saas-ops` caps only its own test containers. One browser instance, no parallel Chromium workers.
+4. **Clean up.** No watch mode (`ng build --watch`). Stop dev servers, browsers, watchers and background jobs before finishing, handing off, or on interruption; when resuming a task, first stop its leftovers by PID with SIGTERM. A background `saas-ops preview` ignores SIGINT: find it with `ps -eo pid,args | grep 'saas_ops.py preview'` and `kill -TERM` that process so its cleanup removes the copy. Never `pkill -f`: it can kill your shell.
 5. **Overload.** If load exceeds 16, available memory falls below 3 GB, or cron workers log `Cron worker process exited`, stop your own heavy processes at once and report it. Never kill another agent's or a production process.
 
 ### Read-only production diagnostics
@@ -48,9 +48,10 @@ Never mutate live data, restart containers, or change configuration as "diagnost
 
 **`scripts/dima-update` is the human operator's tool. Agents never run or modify it.**
 
-The helper isolates the test itself (unique candidate, generated names, private network, disposable dependencies, limits, cleanup), promotes the exact tested image or bundle, and keeps a rollback. Your part:
+The helper isolates the test (private network, disposable dependencies, limits, cleanup), promotes the exact tested image or bundle, and keeps a rollback. Your part:
 
 - Identify every affected service from the change and its consumers: `api`, `bot` and `cron` share code.
+- Find a feature's check with `scripts/find-check.mjs`, run backend unit tests with `scripts/unit-tests.mjs --changed`, and write browser checks on `ops/checks/lib/browser-kit.mjs`: [testing tools](ops/README.md#testing-tools).
 - Checks must exercise the changed behavior, including its failure cases; the supplied smoke checks are only a baseline. An image that builds, or a container that stays up, is not a passed test. If runtime verification is blocked, report the specific gap; never call a build-only check a runtime test, and never deploy an unverified change.
 - Never test with the production Compose file or `.env`. Test containers must not consume live queues, run a second bot or worker, write to production databases, send real messages, or trigger billing or webhooks. Check what a service does at startup before starting it.
 - A new AI tool is not verified until the real model has used it once: a stand-in model sends tidy arguments, the real one does not.
@@ -79,11 +80,10 @@ The helper isolates the test itself (unique candidate, generated names, private 
 | `dimadb/` | Internal DB console (Angular + Node, one container) | Target `dimadb`; `dimadb/data/` is persistent production data |
 | `dima-analytics/` | Private observability service (Node + PostgreSQL) | Target `analytics`; first install with `ops/bootstrap_analytics.py` |
 | `dima-hoststats/` | Read-only host and container stats sidecar (holds the Docker socket) | Target `hoststats` |
-| `dima-rust/` | Retired Rust sources | Not built or deployed |
 
 - One git repository, branch `master` (do not rename it unless asked). **First find the project that owns the feature and read its `AGENTS.md` before editing**; `dimabot/` also has `MCP.md` and `ADMIN_CONSOLE.md`. Root rules win; project guides add detail.
 - Nginx Proxy Manager fronts the static sites; each site owns its own Compose file.
-- **Rust is retired** (2026-11-13: compiling it slowed every cron build); every worker is TypeScript. Do not propose Rust unless the owner asks. [Record](migration-notes/typescript-workers-return.md).
+- **Rust is retired** (2026-11-13: compiling it slowed every cron build); every worker is TypeScript and `dima-rust/` is not built. Do not propose Rust unless the owner asks. [Record](migration-notes/typescript-workers-return.md).
 
 ## Subagents and Reviews
 

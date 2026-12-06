@@ -4,12 +4,12 @@
 //   node marketing/twitter/build-pfp.mjs                 # pfp-{dark,violet}-{400,1024}.png here
 //   DEBUG_SHEETS=1 node marketing/twitter/build-pfp.mjs  # also pfp-preview.png (circle crops at timeline sizes)
 //
-// Uses the Playwright install the ops browser checks use (/tmp/saas-cooldown-browser). No network needed.
+// Uses the Playwright install the ops browser checks use (/opt/saas-browser-tools). No network needed.
 import {createRequire} from 'node:module';
 import {writeFileSync, mkdirSync, readFileSync} from 'node:fs';
 import {resolve, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-const require = createRequire('/tmp/saas-cooldown-browser/package.json');
+const require = createRequire('/opt/saas-browser-tools/package.json');
 const {chromium} = require('playwright');
 
 const HERE = dirname(fileURLToPath(import.meta.url));

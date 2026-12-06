@@ -225,6 +225,20 @@ class OpsTests(unittest.TestCase):
         self.assertEqual(copied.read_bytes(), check.read_bytes())
         self.assertEqual(self.ops.state.stat().st_mode & 0o777, 0o700)
 
+    def test_receipt_records_the_check_and_its_options(self):
+        check = self.root / "ops/checks/thing.mjs"
+        (check.parent / "thing-fixtures").mkdir(parents=True)
+        check.write_text("process.exit(0)")
+        (check.parent / "thing-fixtures/env.json").write_text("{}")
+        with patch.object(self.ops, "verify_container"):
+            self.ops.verify(RUN, check, fixtures=check.parent / "thing-fixtures", test_env=check.parent / "thing-fixtures/env.json",
+                            dependencies=["mongo", "redis", "mongo"])
+        recorded = self.saved()["check"]
+        self.assertEqual({key: recorded[key] for key in ("file", "dependencies", "fixtures", "test_env", "passed")},
+                         {"file": "ops/checks/thing.mjs", "dependencies": ["mongo", "redis"], "fixtures": "ops/checks/thing-fixtures",
+                          "test_env": "ops/checks/thing-fixtures/env.json", "passed": True})
+        self.assertGreater(recorded["started_at"], 1_700_000_000)
+
     def test_failed_behavior_check_cleans_up_and_blocks_deploy(self):
         check = self.root / "check.py"
         check.write_text("raise RuntimeError('test failure')")
@@ -792,6 +806,44 @@ class OpsTests(unittest.TestCase):
         self.assertEqual(self.saved()["status"], "verified")
         self.assertEqual((output / "index.html").read_text(), "old homepage")
         self.assertEqual(self.ops.calls, [])
+
+    def test_frontend_check_can_import_helpers_from_the_lib_folder_beside_it(self):
+        self.website()
+        (self.path / "bundle/index.html").write_text("<html>candidate</html>")
+        self.receipt["artifact_digest"] = mod.tree_hash(self.path / "bundle")
+        self.ops.save(self.path, self.receipt)
+        with tempfile.TemporaryDirectory() as checks:
+            checks = Path(checks)
+            (checks / "lib").mkdir()
+            (checks / "lib/helper.mjs").write_text("export const answer = 'first';\n")
+            check = checks / "page.mjs"
+            check.write_text(
+                "import { answer } from './lib/helper.mjs';\n"
+                "const html = await (await fetch(process.env.SAAS_PREVIEW_URL)).text();\n"
+                "if (!html.includes('candidate') || process.env.SAAS_TARGET !== 'site' || answer !== 'first') process.exit(1);\n")
+            self.ops.verify(RUN, check)
+            self.assertEqual(self.saved()["status"], "verified")
+            self.assertFalse((self.path / "lib").exists(), "the helper copy lives only while the check runs")
+            recorded = self.saved()["check"]
+            self.assertEqual((recorded["file"], recorded["dependencies"], recorded["fixtures"], recorded["test_env"], recorded["passed"]),
+                             (str(check.resolve()), [], None, None, True))
+            self.assertLess(recorded["seconds"], 60)
+            # A later verify uses the helpers as they are now, and a check without a lib folder leaves none behind.
+            (checks / "lib/helper.mjs").write_text("export const answer = 'second';\n")
+            with self.assertRaises(mod.OpsError):
+                self.ops.verify(RUN, check)
+            self.assertEqual(self.saved()["status"], "verify-failed")
+            self.assertFalse(self.saved()["check"]["passed"])
+            self.assertFalse((self.path / "lib").exists(), "removed after a failed check too")
+            # A symlink inside the helpers could load code from outside the copy: refused before the check runs.
+            (checks / "lib/outside.mjs").symlink_to(check)
+            check.write_text("process.exit(0);\n")
+            with self.assertRaises(mod.OpsError):
+                self.ops.verify(RUN, check)
+            self.assertEqual(self.saved()["status"], "verify-failed")
+            shutil.rmtree(checks / "lib")
+            self.ops.verify(RUN, check)
+            self.assertEqual(self.saved()["status"], "verified")
 
     def test_frontend_verify_rejects_missing_asset_returning_fallback_html(self):
         self.website()

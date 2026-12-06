@@ -2,7 +2,7 @@
  * mocked on api.domdimabot.com (built bundle) and localhost:3000 (dev server). Env: SAAS_PREVIEW_URL (default http://127.0.0.1:4310). */
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
-const { chromium } = await import(process.env.SAAS_PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.SAAS_PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL || 'http://127.0.0.1:4310';
 const artifacts = process.env.SAAS_UI_ARTIFACTS || '/tmp/admin-pet-diagnostics-browser';
 await mkdir(artifacts,{recursive:true});
@@ -55,7 +55,7 @@ try {
   assert.ok(await tile.getByText('0123456789abcdef01234567',{exact:true}).count()>=1);
   await tile.scrollIntoViewIfNeeded();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`overflow ${width} ${theme}`);
-  await page.addScriptTag({path:process.env.AXE_PATH||'/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js'});
+  await page.addScriptTag({path:process.env.AXE_PATH||'/opt/saas-browser-tools/node_modules/axe-core/axe.min.js'});
   const violations=await page.evaluate(async()=> (await axe.run(document.querySelector('app-pet-diagnostics'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}})).violations);
   assert.deepEqual(violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})),[],`${theme} ${width} accessibility`);
   await tile.screenshot({path:`${artifacts}/pet-${theme}-${width}.png`});

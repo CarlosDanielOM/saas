@@ -1,7 +1,7 @@
 import { openStudio, closeStudioMenus, switchStudioScene, studioSceneId, studioToggle } from '/root/saas/ops/checks/overlay-studio-ui-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
-const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base=process.env.SAAS_PREVIEW_URL;assert(base);const api='https://api.domdimabot.com', publicId='b'.repeat(48);
 const navToggle=async(p,which)=>{if(await p.locator('.studio-menu-btn').count()){const{studioToggle}=await import('/root/saas/ops/checks/overlay-studio-ui-helpers.mjs');return studioToggle(p,which);}const icon=`.auth-navbar__dropdown-item .auth-navbar__${which}-icon`;await p.evaluate(()=>document.querySelector('.auth-navbar__avatar-btn').click());await p.locator(icon).first().waitFor({state:'attached'});await p.evaluate(sel=>document.querySelector(sel).closest('button').click(),icon);};
 const browser=await chromium.launch({args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
@@ -98,7 +98,7 @@ try {
   await editor.setViewportSize({width,height:1000});await openStudio(editor,'overlay');await panel.scrollIntoViewIfNeeded();assert.equal(await editor.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`mobile overflow ${width}`);
   if(process.env.SAAS_SCREENSHOT_DIR){await mkdir(process.env.SAAS_SCREENSHOT_DIR,{recursive:true});await panel.screenshot({path:process.env.SAAS_SCREENSHOT_DIR+`/controls-${width}.png`});}
  }
- await editor.addScriptTag({path:'/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js'});
+ await editor.addScriptTag({path:'/opt/saas-browser-tools/node_modules/axe-core/axe.min.js'});
  const axe=async()=>{const result=await editor.evaluate(()=>window.axe.run(document.querySelector('app-overlay-queue'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}));assert.deepEqual(result.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})),[]);};await axe();
  failControl=true;await panel.getByRole('button',{name:'Pause queue',exact:true}).click();await panel.getByText('Control failed. Check the connection and try again.',{exact:true}).waitFor();failControl=false;
  failQueue=true;await panel.getByText('Could not load the live queue.',{exact:false}).waitFor();assert.equal(await panel.getByRole('button',{name:'Pause queue',exact:true}).isDisabled(),true);failQueue=false;await panel.getByRole('button',{name:'Retry',exact:true}).click();await until(async()=>!(await panel.getByRole('button',{name:'Pause queue',exact:true}).isDisabled()));

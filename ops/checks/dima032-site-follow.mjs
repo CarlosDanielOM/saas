@@ -4,10 +4,10 @@ import { readFile } from 'node:fs/promises';
 const fixtureDirectory = '/root/saas/dimabot/src/pets/fixtures';
 const mouthWav = await readFile(`${fixtureDirectory}/mock-reply.wav`);
 const mouthReference = JSON.parse(await readFile(`${fixtureDirectory}/mouth-curves-mock-reply.json`, 'utf8'));
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL; assert(base);
 const api = 'https://api.domdimabot.com', capability = 'a'.repeat(43);
-const axePath = process.env.AXE_PATH || '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js';
+const axePath = process.env.AXE_PATH || '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64');
 function wav(seconds) {
   const rate = 16000, samples = Math.floor(rate * seconds), data = Buffer.alloc(44 + samples * 2);

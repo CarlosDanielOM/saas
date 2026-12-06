@@ -2,7 +2,7 @@
 import { openStudio, closeStudioMenus, switchStudioScene, studioSceneId, studioToggle } from '/root/saas/ops/checks/overlay-studio-ui-helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
 const base = process.env.SAAS_PREVIEW_URL; assert(base);
 const navToggle=async(p,which)=>{if(await p.locator('.studio-menu-btn').count()){const{studioToggle}=await import('/root/saas/ops/checks/overlay-studio-ui-helpers.mjs');return studioToggle(p,which);}const icon=`.auth-navbar__dropdown-item .auth-navbar__${which}-icon`;await p.evaluate(()=>document.querySelector('.auth-navbar__avatar-btn').click());await p.locator(icon).first().waitFor({state:'attached'});await p.evaluate(sel=>document.querySelector(sel).closest('button').click(),icon);};
 const browser = await chromium.launch({ args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
@@ -83,7 +83,7 @@ try {
   catalogMode = 'ok'; nameA = 'Renamed horn'; await page.getByRole('button', { name: 'Retry loading triggers', exact: true }).click(); await page.getByLabel('Renamed horn', { exact: true }).waitFor(); assert(await page.getByLabel('Renamed horn', { exact: true }).isChecked());
   await page.getByText('Unavailable trigger (dddddd)', { exact: true }).waitFor(); await page.getByRole('button', { name: 'Remove unavailable trigger (dddddd)', exact: true }).click(); await save(); assert.deepEqual(state.scenes[0].widgets[0].triggerIds, [triggerA]);
   for (const width of [320, 375, 768, 1440]) { await page.setViewportSize({ width, height: 1000 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); if (shots && [375, 1440].includes(width)) { await mkdir(shots, { recursive: true }); const pane = page.locator('.properties'); /* The phone layout hides the pane behind a tab: capture the visible layout instead. */ if (await pane.isVisible()) await pane.screenshot({ path: `${shots}/trigger-filter-${width}.png` }); else await page.screenshot({ path: `${shots}/trigger-filter-${width}.png` }); } }
-  await page.addScriptTag({ path: '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js' });
+  await page.addScriptTag({ path: '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js' });
   const axe = async () => { const report = await page.evaluate(() => window.axe.run(document.querySelector('app-overlay-editor'), { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } })); assert.deepEqual(report.violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target) })), []); }; await axe();
   await navToggle(page,'lang'); await page.getByLabel('Recibir triggers', { exact: true }).waitFor(); await page.getByText('1 triggers seleccionados.', { exact: true }).waitFor(); await axe();
   await navToggle(page,'theme'); await axe();

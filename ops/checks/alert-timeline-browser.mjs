@@ -2,8 +2,8 @@
 // Every API and socket is mocked; nothing reaches production.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs');
-const AXE = process.env.AXE_MODULE || '/tmp/saas-cooldown-browser/node_modules/axe-core/axe.min.js';
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/opt/saas-browser-tools/node_modules/playwright/index.mjs');
+const AXE = process.env.AXE_MODULE || '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js';
 const base = process.env.SAAS_PREVIEW_URL; assert(base, 'SAAS_PREVIEW_URL required');
 const shots = process.env.SAAS_SCREENSHOT_DIR;
 const api = 'https://api.domdimabot.com';

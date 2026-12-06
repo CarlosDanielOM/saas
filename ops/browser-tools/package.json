@@ -1,0 +1,11 @@
+{
+  "name": "saas-browser-tools",
+  "private": true,
+  "description": "Playwright and axe for ops/checks browser checks. Installed once at /opt/saas-browser-tools by install.sh.",
+  "dependencies": {
+    "@axe-core/playwright": "4.13.0",
+    "axe-core": "4.13.0",
+    "playwright": "1.63.0",
+    "playwright-core": "1.63.0"
+  }
+}

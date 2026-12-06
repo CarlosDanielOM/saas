@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdirSync} from 'node:fs';
-const require=createRequire((process.env.SAAS_BROWSER_TOOLS??'/tmp/saas-cooldown-browser')+'/package.json');
+const require=createRequire((process.env.SAAS_BROWSER_TOOLS??'/opt/saas-browser-tools')+'/package.json');
 const {chromium}=require('playwright'),AxeBuilder=require('@axe-core/playwright').default;
 const base=process.env.SAAS_PREVIEW_URL;assert(base);const evidence=process.env.SAAS_SCREENSHOT_DIR??'/tmp/widgets-hub-evidence';mkdirSync(evidence,{recursive:true});
 const browser=await chromium.launch({executablePath:process.env.SAAS_CHROMIUM_PATH || chromium.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage']});

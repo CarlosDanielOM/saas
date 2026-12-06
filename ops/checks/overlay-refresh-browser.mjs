@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chromium } from '/tmp/saas-cooldown-browser/node_modules/playwright/index.mjs';
+import { chromium } from '/opt/saas-browser-tools/node_modules/playwright/index.mjs';
 const base=process.env.SAAS_PREVIEW_URL;assert(base);const publicId='d'.repeat(48), ns='/overlay-studio/'+publicId;
 const browser=await chromium.launch({args:['--no-sandbox']});
 try {
