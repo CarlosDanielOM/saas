@@ -50,11 +50,8 @@ interface OAuthAuthorizeRequest {
     action?: 'activate' | 'reauthenticate' | 'update';
 }
 
+/** The site still sends id, name, login and email; they are ignored (the identity comes from Twitch). */
 interface LoginRequestBody {
-    name?: string;
-    login?: string;
-    id?: string;
-    email?: string;
     referralCode?: string;
     language?: string;
 }
@@ -119,6 +116,12 @@ function resolveSessionLanguage(language?: string | null): 'en' | 'es' | null {
     }
 
     return null;
+}
+
+function bearerToken(req: Request): string {
+    const header = req.headers.authorization;
+    if (typeof header !== 'string') return '';
+    return header.startsWith('Bearer ') ? header.slice(7) : header;
 }
 
 function normalizeTwitchLogin(value?: string | null): string {
@@ -954,16 +957,21 @@ router.get('/access/:channelID', authMiddleware as any, async (req: any, res: Re
         }
     });
 
-router.post('/login', async (req: Request, res: Response) => {
-        const body = req.body as LoginRequestBody;
-        const { name, login, id, email, referralCode, language } = body;
-        const normalizedLogin = normalizeTwitchLogin(login || name);
+// Who is logging in comes from Twitch, through the access token the browser just received, never
+// from the request body: a body can name anyone (security report 2026-11, H1). authMiddleware checks
+// the token with Twitch for our application and gives the Twitch id and login.
+router.post('/login', authMiddleware as any, async (req: any, res: Response) => {
+        const body = (req.body ?? {}) as LoginRequestBody;
+        const { referralCode, language } = body;
+        const id = String(req.user?.id || '');
+        const normalizedLogin = normalizeTwitchLogin(req.user?.login);
 
         if (!id) {
-            return res.status(400).json({
+            return res.status(401).json({
                 error: true,
-                message: 'Missing id',
-                status: 400
+                message: 'No token provided',
+                status: 401,
+                type: 'no_token'
             });
         }
 
@@ -1026,6 +1034,24 @@ router.post('/login', async (req: Request, res: Response) => {
                     }
                 });
             }
+
+            // A new account: its email is the one Twitch has for this token. No answer from Twitch is
+            // not the same as "no email": the visitor can simply try again.
+            const twitchProfile = await getTwitchUserFromToken(bearerToken(req));
+            if (!twitchProfile || twitchProfile.id !== id) {
+                console.warn('[AUTH/LOGIN] Twitch gave no profile for a new account', {
+                    twitchUserId: id,
+                    answered: Boolean(twitchProfile),
+                    timestamp: new Date().toISOString()
+                });
+                return res.status(503).json({
+                    error: true,
+                    message: 'Twitch did not answer. Please try again.',
+                    status: 503,
+                    type: 'twitch_unavailable'
+                });
+            }
+            const email = String(twitchProfile.email || '').trim();
 
             if (!normalizedLogin || !email) {
                 const reason = !email ? 'email_denied' : 'missing_name';

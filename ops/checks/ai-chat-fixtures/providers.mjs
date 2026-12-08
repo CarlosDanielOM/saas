@@ -38,6 +38,27 @@ globalThis.fetch = async (input, init = {}) => {
             : { collections: [] };
         return json({ status: 'ok', time: 0, result });
     }
+    const method = init.method || (input instanceof Request ? input.method : 'GET');
+    // Login check (ops/checks/login-identity-api.mjs): Twitch knows one new viewer by this token,
+    // and Polar accepts the customer made for a new account.
+    if (url.hostname === 'api.twitch.tv' && url.pathname === '/helix/users') {
+        const sent = new Headers(init.headers || (input instanceof Request ? input.headers : {})).get('authorization');
+        if (sent === 'Bearer login-check-new-viewer') {
+            return json({ data: [{ id: '900000777', login: 'newviewer', display_name: 'NewViewer', email: 'real-from-twitch@example.invalid' }] });
+        }
+        // A Twitch account that shares no email.
+        if (sent === 'Bearer login-check-no-email') return json({ data: [{ id: '900000888', login: 'noemail', display_name: 'NoEmail' }] });
+        // Twitch is having a bad moment for this one.
+        if (sent === 'Bearer login-check-nobody') return new Response('{"error":"Service Unavailable","status":503}', { status: 503, headers: { 'content-type': 'application/json' } });
+    }
+    if (/^(sandbox-)?api\.polar\.sh$/.test(url.hostname) && /^\/v1\/customers\/?$/.test(url.pathname) && method === 'POST') {
+        record({ provider: 'polar', path: url.pathname, body });
+        const now = new Date().toISOString();
+        return new Response(JSON.stringify({ id: '00000000-0000-4000-8000-000000000777', created_at: now, modified_at: null, metadata: body.metadata || {},
+            external_id: body.external_id ?? null, email: body.email, email_verified: false, type: 'individual', name: body.name ?? null,
+            billing_address: null, tax_id: null, locale: null, organization_id: '00000000-0000-4000-8000-000000000001', deleted_at: null,
+            avatar_url: 'https://avatar.invalid/a.png' }), { status: 201, headers: { 'content-type': 'application/json' } });
+    }
     if (url.hostname === 'api.twitch.tv') {
         record({ provider: 'twitch', path: url.pathname, method: init.method || 'GET', body });
         if (init.method === 'PATCH') return new Response(null, { status: 204 });
