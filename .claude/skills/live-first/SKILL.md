@@ -415,7 +415,7 @@ Landing / tip / similar:
 | Site metrics + live board | `SiteAnalyticsService` → `api.domdimabot.com` analytics SSE |
 | Dashboard bootstrap / live / AI / chat | `DashboardApiService` |
 | Twitch avatar by login | `GET {API}/users?username=` → `profile_image_url` |
-| Dev mock login | `environment.development.ts` `MOCK_LOGIN_TOKEN` → `POST /auth/mock-login` (never production) |
+| Logged-in preview | `node scripts/owner-session.mjs http://127.0.0.1:<port>` writes a Playwright storage state with the owner's session (rules in `ops/checks/lib/owner-session.mjs`); the old mock login button is gone |
 
 ---
 
