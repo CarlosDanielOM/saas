@@ -58,6 +58,8 @@ for (const path of pages) {
   const metas = [...head.matchAll(/<meta\b[^>]*>/g)].map((m) => m[0]);
   assert.equal(metas.filter((tag) => attr(tag, 'property') === 'og:image').length, 1, `${path} one og:image`);
   assert.equal(metas.filter((tag) => attr(tag, 'name') === 'twitter:image').length, 1, `${path} one twitter:image`);
+  assert.deepEqual(metas.filter((tag) => attr(tag, 'name') === 'twitter:site').map((tag) => attr(tag, 'content')), [spanish ? '@domdimabotes' : '@domdimabot'], `${path} X account for its language`);
+  assert.ok(byType.Organization.sameAs?.includes('https://x.com/domdimabot') && byType.Organization.sameAs.includes('https://x.com/domdimabotes'), `${path} Organization sameAs X accounts`);
   const hreflang = Object.fromEntries([...head.matchAll(/<link\b[^>]*>/g)].map((m) => m[0])
     .filter((tag) => attr(tag, 'rel') === 'alternate' && attr(tag, 'hreflang')).map((tag) => [attr(tag, 'hreflang'), attr(tag, 'href')]));
   const english = ORIGIN + path.replace(/^\/es(\/|$)/, '/');

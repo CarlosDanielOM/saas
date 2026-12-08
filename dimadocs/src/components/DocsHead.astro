@@ -18,6 +18,7 @@ const organization = {
   name: 'DomDimaBot',
   url: 'https://domdimabot.com/',
   logo: 'https://domdimabot.com/apple-touch-icon.png',
+  sameAs: ['https://x.com/domdimabot', 'https://x.com/domdimabotes', 'https://www.twitch.tv/domdimabot'],
 };
 const website = {
   '@type': 'WebSite',
@@ -44,6 +45,7 @@ const page = home
 const jsonLd = JSON.stringify({ '@context': 'https://schema.org', '@graph': [organization, website, page] }).replace(/</g, '\\u003c');
 ---
 <Head />
+<meta name="twitter:site" content={spanish ? '@domdimabotes' : '@domdimabot'} />
 {!notFound && <link rel="alternate" hreflang="x-default" href={englishUrl} />}
 <link rel="describedby" href={new URL(spanish ? '/es/llms.txt' : '/llms.txt', Astro.site)} type="text/plain" />
 <link rel="alternate" href={new URL(textPath(entry.id), Astro.site)} type="text/plain" title="Markdown" />
