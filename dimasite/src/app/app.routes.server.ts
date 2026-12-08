@@ -1,5 +1,7 @@
 import { RenderMode, ServerRoute } from '@angular/ssr';
 
+import { COMPETITORS } from './features/compare/compare-data';
+
 /**
  * Hybrid rendering route modes.
  *
@@ -20,6 +22,12 @@ export const serverRoutes: ServerRoute[] = [
   { path: 'es', renderMode: RenderMode.Prerender },
   { path: 'accessibility', renderMode: RenderMode.Prerender },
   { path: 'download', renderMode: RenderMode.Prerender },
+  { path: 'vs', renderMode: RenderMode.Prerender },
+  { path: 'es/vs', renderMode: RenderMode.Prerender },
+  ...COMPETITORS.flatMap(({ slug }): ServerRoute[] => [
+    { path: `vs/${slug}`, renderMode: RenderMode.Prerender },
+    { path: `es/vs/${slug}`, renderMode: RenderMode.Prerender }
+  ]),
 
   // Application routes, auth flows, dynamic public pages (tip/:streamer,
   // commands/:streamer), design mocks and status pages — client-side rendering.

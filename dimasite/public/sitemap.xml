@@ -21,4 +21,64 @@
   <url>
     <loc>https://domdimabot.com/accessibility</loc>
   </url>
+  <url>
+    <loc>https://domdimabot.com/vs</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://domdimabot.com/vs"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://domdimabot.com/es/vs"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://domdimabot.com/vs"/>
+  </url>
+  <url>
+    <loc>https://domdimabot.com/es/vs</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://domdimabot.com/vs"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://domdimabot.com/es/vs"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://domdimabot.com/vs"/>
+  </url>
+  <url>
+    <loc>https://domdimabot.com/vs/nightbot</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://domdimabot.com/vs/nightbot"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://domdimabot.com/es/vs/nightbot"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://domdimabot.com/vs/nightbot"/>
+  </url>
+  <url>
+    <loc>https://domdimabot.com/es/vs/nightbot</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://domdimabot.com/vs/nightbot"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://domdimabot.com/es/vs/nightbot"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://domdimabot.com/vs/nightbot"/>
+  </url>
+  <url>
+    <loc>https://domdimabot.com/vs/streamelements</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://domdimabot.com/vs/streamelements"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://domdimabot.com/es/vs/streamelements"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://domdimabot.com/vs/streamelements"/>
+  </url>
+  <url>
+    <loc>https://domdimabot.com/es/vs/streamelements</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://domdimabot.com/vs/streamelements"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://domdimabot.com/es/vs/streamelements"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://domdimabot.com/vs/streamelements"/>
+  </url>
+  <url>
+    <loc>https://domdimabot.com/vs/fossabot</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://domdimabot.com/vs/fossabot"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://domdimabot.com/es/vs/fossabot"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://domdimabot.com/vs/fossabot"/>
+  </url>
+  <url>
+    <loc>https://domdimabot.com/es/vs/fossabot</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://domdimabot.com/vs/fossabot"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://domdimabot.com/es/vs/fossabot"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://domdimabot.com/vs/fossabot"/>
+  </url>
+  <url>
+    <loc>https://domdimabot.com/vs/streamer-bot</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://domdimabot.com/vs/streamer-bot"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://domdimabot.com/es/vs/streamer-bot"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://domdimabot.com/vs/streamer-bot"/>
+  </url>
+  <url>
+    <loc>https://domdimabot.com/es/vs/streamer-bot</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://domdimabot.com/vs/streamer-bot"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://domdimabot.com/es/vs/streamer-bot"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://domdimabot.com/vs/streamer-bot"/>
+  </url>
 </urlset>

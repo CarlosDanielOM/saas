@@ -18,6 +18,8 @@ const STREAMER = 'test';
 const PUBLIC = [
   '/', '/es', '/login', `/commands/${STREAMER}`, `/tip/${STREAMER}`, '/download', '/observability', '/accessibility',
   '/401', '/403', '/404', '/500', '/503',
+  // Bot comparison pages: the hub and every competitor, in both languages.
+  ...['', '/nightbot', '/streamelements', '/fossabot', '/streamer-bot'].flatMap((page) => [`/vs${page}`, `/es/vs${page}`]),
 ];
 /** Pages of the streamer dashboard, under /<streamer>/. */
 const DASHBOARD = [
@@ -237,8 +239,8 @@ async function checkPage(view, layout, path) {
       if (!skip.isSkip) failures.push(`${label}: the first Tab does not reach the skip link`);
       else {
         if (!skip.visible) failures.push(`${label}: the focused skip link is not on screen`);
-        // /es is the Spanish landing page: its skip link is Spanish whatever the stored language.
-        if (skip.text !== (path === '/es' ? 'Saltar al contenido principal' : 'Skip to main content')) failures.push(`${label}: skip link text is "${skip.text}"`);
+        // /es and /es/... are Spanish pages: their skip link is Spanish whatever the stored language.
+        if (skip.text !== (path === '/es' || path.startsWith('/es/') ? 'Saltar al contenido principal' : 'Skip to main content')) failures.push(`${label}: skip link text is "${skip.text}"`);
         const before = page.url();
         await page.keyboard.press('Enter');
         await page.waitForTimeout(150);

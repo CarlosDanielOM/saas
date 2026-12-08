@@ -160,6 +160,8 @@ export class LandingPageComponent implements OnInit {
 
   readonly otherLanguage = computed(() => (this.languageService.currentLanguage() === 'en' ? 'es' : 'en'));
   readonly otherLanguagePath = computed(() => (this.otherLanguage() === 'es' ? '/es' : '/'));
+  /** Bot comparison pages in the reader's language. */
+  readonly comparePath = computed(() => (this.languageService.currentLanguage() === 'es' ? '/es/vs' : '/vs'));
 
   /** Docs link in the reader's language. */
   docsUrl(path: string): string {

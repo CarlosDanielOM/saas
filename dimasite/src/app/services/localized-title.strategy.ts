@@ -32,6 +32,6 @@ export class LocalizedTitleStrategy extends TitleStrategy {
       return;
     }
     const translated = this.language.translate(routeTitle);
-    this.title.setTitle(routeTitle === 'pageTitles.landing' ? translated : `${translated} | DomDimaBot`);
+    this.title.setTitle(routeTitle === 'pageTitles.landing' || translated.includes('DomDimaBot') ? translated : `${translated} | DomDimaBot`);
   }
 }

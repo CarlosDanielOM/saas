@@ -326,6 +326,7 @@
   <footer class="lf-footer">
     <span>{{ t('landing.footer.copyright') }}</span>
     <a class="lf-footer__a11y" routerLink="/accessibility">{{ t('landing.footer.accessibility') }}</a>
+    <a class="lf-footer__a11y" [routerLink]="comparePath()">{{ t('landing.footer.compare') }}</a>
     <nav class="lf-footer__links" [attr.aria-label]="t('landing.footer.documentation')">
       <a [href]="docsUrl('/')">{{ t('landing.footer.docs') }}</a>
       <a [href]="docsUrl('/getting-started/')">{{ t('landing.footer.gettingStarted') }}</a>

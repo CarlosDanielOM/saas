@@ -2,7 +2,7 @@
 // verify: scripts/saas-ops verify site-<run> --check ops/checks/seo-site.mjs
 //
 // Raw HTML (no JavaScript, like most crawlers and AI fetchers):
-// - Every prerendered public page (/, /es, /accessibility, /download) is complete HTML with "index, follow",
+// - Every prerendered public page (/, /es, /accessibility, /download, /vs…, /es/vs…) is complete HTML with "index, follow",
 //   one canonical to its own https://domdimabot.com URL, a matching og:url, its own title and description.
 // - / and /es carry hreflang en/es/x-default, the right <html lang>, the landing text in their language, and an
 //   FAQ whose FAQPage structured data matches the visible questions one for one.
@@ -20,7 +20,8 @@ assert.equal(process.env.SAAS_TARGET || 'site', 'site', 'this check runs against
 
 const base = previewUrl().replace(/\/$/, '');
 const ORIGIN = 'https://domdimabot.com';
-const PUBLIC = ['/', '/es', '/accessibility', '/download'];
+const COMPARE = ['', '/nightbot', '/streamelements', '/fossabot', '/streamer-bot'].flatMap((page) => [`/vs${page}`, `/es/vs${page}`]);
+const PUBLIC = ['/', '/es', '/accessibility', '/download', ...COMPARE];
 const CLIENT_ONLY = ['/login', '/overlays/abc123', '/pet/talk', '/someone/dashboard', '/zz-no-such-page-123'];
 const FAQ_COUNT = 8;
 
@@ -105,7 +106,7 @@ for (const path of CLIENT_ONLY) {
 const sitemap = (await get('/sitemap.xml')).html;
 const locs = all(sitemap, /<loc>([^<]+)<\/loc>/g).map((m) => m[1]);
 assert.deepEqual([...locs].sort(), PUBLIC.map((path) => ORIGIN + path).sort(), 'sitemap lists exactly the prerendered pages');
-assert.equal(all(sitemap, /hreflang="(en|es|x-default)"/g).length, 6, 'sitemap hreflang for / and /es');
+assert.equal(all(sitemap, /hreflang="(en|es|x-default)"/g).length, 3 * (2 + COMPARE.length), 'sitemap hreflang for /, /es and the comparison pages');
 const robots = (await get('/robots.txt')).html;
 for (const line of ['Sitemap: https://domdimabot.com/sitemap.xml', 'Sitemap: https://docs.domdimabot.com/sitemap-index.xml', 'Disallow: /overlays/', 'Disallow: /pet/', 'Disallow: /mocks']) {
   assert.ok(robots.split('\n').includes(line), `robots.txt has "${line}"`);
@@ -179,7 +180,7 @@ await withBrowser(async (browser) => {
     assert.equal((await headState(view.page)).lang, 'es-MX', `${label} Forward to /es → Spanish`);
 
     // Client navigation to another public page updates the head.
-    await view.page.locator('a.lf-footer__a11y').click();
+    await view.page.locator('a.lf-footer__a11y[href="/accessibility"]').click();
     await view.page.waitForURL((url) => url.pathname.startsWith('/accessibility'), { timeout: 5000 });
     await view.page.waitForTimeout(300);
     state = await headState(view.page);

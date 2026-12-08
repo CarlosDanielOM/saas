@@ -2,6 +2,7 @@ import { DOCUMENT, PlatformLocation, isPlatformBrowser } from '@angular/common';
 import { Injectable, PLATFORM_ID, afterNextRender, effect, inject, signal } from '@angular/core';
 
 import enDictionary from '../../assets/i18n/en.json';
+import { COMPETITORS } from '../features/compare/compare-data';
 
 export type SupportedLanguage = 'en' | 'es';
 type TranslationLeaf = string | number | boolean | readonly unknown[];
@@ -105,7 +106,9 @@ export class LanguageService {
       : ready;
     return wait.then(() => {
       clearTimeout(timer);
-      this.currentLanguage.set(language);
+      // A newer navigation (Back while the dictionary loads) or an explicit choice owns the
+      // language now: a late answer from this one must not overwrite it.
+      if (this.pinnedLanguage === language) this.currentLanguage.set(language);
       return language;
     });
   }
@@ -213,6 +216,11 @@ export class LanguageService {
   }
 
   private languageFromPath(pathname: string): SupportedLanguage | null {
+    // Only the real language pages pin: /es, and the comparison pages /vs… (English) and /es/vs…
+    // (Spanish). A mistyped URL under them ends on /404, which never releases a pin, so it must not
+    // set one. Keep in step with pageLanguage() routes in app.routes.ts.
+    const match = /^(\/es)?\/vs(?:\/([a-z-]+))?\/?$/.exec(pathname);
+    if (match && (!match[2] || COMPETITORS.some(({ slug }) => slug === match[2]))) return match[1] ? 'es' : 'en';
     return pathname === '/es' || pathname === '/es/' ? 'es' : null;
   }
 

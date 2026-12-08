@@ -1,0 +1,164 @@
+<div class="lf">
+  <header class="lf-nav">
+    <a class="lf-brand" [routerLink]="homePath()" [attr.aria-label]="t('errors.brandHome')">
+      <app-brand-logo />
+    </a>
+    <div class="lf-nav__actions">
+      <!-- A real link, so crawlers find the other language's page. -->
+      <a
+        class="lf-btn lf-btn--ghost lf-btn--tool"
+        [attr.href]="otherLanguagePath()"
+        [attr.hreflang]="spanish() ? 'en' : 'es'"
+        (click)="switchLanguage($event)"
+        [attr.aria-label]="languageLabel() + ': ' + t('commands.public.languageToggle')"
+      >
+        {{ languageLabel() }}
+      </a>
+      <button
+        type="button"
+        class="lf-btn lf-btn--ghost lf-btn--tool"
+        (click)="toggleTheme()"
+        [attr.aria-label]="isDarkMode() ? t('landing.theme.darkActive') : t('landing.theme.lightActive')"
+      >
+        <lucide-icon [name]="isDarkMode() ? icons.Moon : icons.Sun" [size]="16" aria-hidden="true" />
+        <span class="lf-btn__label">{{ isDarkMode() ? t('landing.theme.dark') : t('landing.theme.light') }}</span>
+      </button>
+      <!-- Phones get the sign-in button at the end of the page instead (the nav has no room for it). -->
+      <button type="button" class="lf-btn lf-btn--primary lf-nav__login" (click)="loginWithTwitch()">
+        {{ t('landing.hero.loginWith') }}
+      </button>
+    </div>
+  </header>
+
+  <main class="lf-main">
+    @if (competitor; as rival) {
+      <nav class="lf-crumbs" [attr.aria-label]="t('compare.crumbs')">
+        <a [routerLink]="prefix() + '/vs'">{{ t('compare.hub.short') }}</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">DomDimaBot vs {{ rival.name }}</span>
+      </nav>
+
+      <div class="lf-intro">
+        <p class="lf-kicker">{{ t('compare.kicker') }}</p>
+        <h1 class="lf-title">DomDimaBot vs {{ rival.name }}</h1>
+        <p class="lf-lead"><strong>{{ t('compare.shortAnswer') }}</strong> {{ c('summary') }}</p>
+        <p class="lf-note">
+          <time [attr.datetime]="updatedIso">{{ t('compare.updated', { date: updatedDate() }) }}</time>.
+          {{ t('compare.checked', { name: rival.name, date: checkedDate() }) }}
+        </p>
+      </div>
+
+      <section class="lf-section" aria-labelledby="cmp-table-title">
+        <h2 id="cmp-table-title" class="lf-h2">{{ t('compare.table.title') }}</h2>
+        <!-- Explicit roles keep the table's meaning for screen readers when phones restack it as rows. -->
+        <table class="cmp-table" role="table">
+          <caption class="sr-only">{{ t('compare.table.caption', { name: rival.name }) }}</caption>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">{{ t('compare.table.feature') }}</th>
+              <th scope="col" role="columnheader" class="cmp-us">DomDimaBot</th>
+              <th scope="col" role="columnheader">{{ rival.name }}</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            @for (row of rows(); track row.id) {
+              <tr role="row">
+                <th scope="row" role="rowheader">{{ row.label }}</th>
+                <td role="cell" class="cmp-us"><span class="cmp-who" aria-hidden="true">DomDimaBot</span>{{ row.ours }}</td>
+                <td role="cell" [class.cmp-unknown]="!row.confirmed"><span class="cmp-who" aria-hidden="true">{{ rival.name }}</span>{{ row.theirs }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <div class="lf-grid lf-section">
+        <section class="lf-tile" aria-labelledby="cmp-them">
+          <h2 id="cmp-them" class="lf-h3">{{ t('compare.pickThem', { name: rival.name }) }}</h2>
+          <ul class="lf-list">
+            @for (n of pickItems; track n) {
+              <li>{{ c('pickThem.' + n) }}</li>
+            }
+          </ul>
+        </section>
+        <section class="lf-tile lf-tile--us" aria-labelledby="cmp-us">
+          <h2 id="cmp-us" class="lf-h3">{{ t('compare.pickUs') }}</h2>
+          <ul class="lf-list">
+            @for (n of pickItems; track n) {
+              <li>{{ c('pickUs.' + n) }}</li>
+            }
+          </ul>
+        </section>
+      </div>
+
+      <section class="lf-section" aria-labelledby="cmp-faq">
+        <h2 id="cmp-faq" class="lf-h2">{{ t('compare.faqTitle') }}</h2>
+        <div class="cmp-faq">
+          @for (item of faq(); track item.questionKey) {
+            <details class="lf-tile cmp-faq__item">
+              <summary class="cmp-faq__q">{{ t(item.questionKey) }}</summary>
+              <p class="cmp-faq__a">{{ t(item.answerKey) }}</p>
+            </details>
+          }
+        </div>
+      </section>
+
+      <section class="lf-section" aria-labelledby="cmp-others">
+        <h2 id="cmp-others" class="lf-h2">{{ t('compare.others') }}</h2>
+        <ul class="cmp-links">
+          @for (other of others; track other.slug) {
+            <li><a [routerLink]="prefix() + '/vs/' + other.slug">DomDimaBot vs {{ other.name }}</a></li>
+          }
+        </ul>
+      </section>
+
+      <section class="lf-section" aria-labelledby="cmp-sources">
+        <h2 id="cmp-sources" class="lf-h2">{{ t('compare.sources') }}</h2>
+        <p class="lf-note">{{ t('compare.sourcesNote', { name: rival.name }) }}</p>
+        <ul class="cmp-sources">
+          @for (source of rival.sources; track source.url) {
+            <li><a [href]="source.url" rel="noopener" target="_blank"><span [attr.lang]="spanish() ? 'en' : null">{{ source.label }}</span><lucide-icon class="cmp-ext" [name]="icons.ExternalLink" [size]="13" aria-hidden="true" /><span class="sr-only"> {{ t('compare.newTab') }}</span></a></li>
+          }
+          <li><a [href]="docsBase() + '/'" rel="noopener" target="_blank">{{ t('compare.ourDocs') }}<lucide-icon class="cmp-ext" [name]="icons.ExternalLink" [size]="13" aria-hidden="true" /><span class="sr-only"> {{ t('compare.newTab') }}</span></a></li>
+        </ul>
+        <p class="lf-note">{{ t('compare.fairUse', { name: rival.name }) }}</p>
+        <p class="lf-note">{{ t('compare.correction') }} <a [href]="correctionMailto(rival.name)">{{ t('compare.correctionLink') }}</a>.</p>
+      </section>
+    } @else {
+      <div class="lf-intro">
+        <p class="lf-kicker">{{ t('compare.kicker') }}</p>
+        <h1 class="lf-title">{{ t('compare.hub.title') }}</h1>
+        <p class="lf-lead">{{ t('compare.hub.lead') }}</p>
+        <p class="lf-note">{{ t('compare.hub.checked', { date: checkedDate(), updated: updatedDate() }) }}</p>
+      </div>
+
+      <ul class="cmp-hub">
+        @for (rival of all; track rival.slug) {
+          <li>
+            <a class="lf-tile cmp-hub__card" [routerLink]="prefix() + '/vs/' + rival.slug">
+              <span class="cmp-hub__name">DomDimaBot vs {{ rival.name }}</span>
+              <span class="cmp-hub__copy">{{ t('compare.' + rival.slug + '.hub') }}</span>
+            </a>
+          </li>
+        }
+      </ul>
+    }
+
+    <section class="lf-tile cmp-cta" aria-labelledby="cmp-cta">
+      <div>
+        <h2 id="cmp-cta" class="lf-h2">{{ t('compare.cta.title') }}</h2>
+        <p class="lf-copy">{{ t('compare.cta.copy') }}</p>
+      </div>
+      <div class="cmp-cta__actions">
+        <button type="button" class="lf-btn lf-btn--primary" (click)="loginWithTwitch()">{{ t('landing.hero.loginWith') }}</button>
+        <a class="lf-btn" [href]="docsBase() + '/getting-started/'">{{ t('compare.cta.docs') }}</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="lf-footer">
+    <a [routerLink]="homePath()">DomDimaBot</a>
+    <a [routerLink]="prefix() + '/vs'">{{ t('compare.hub.short') }}</a>
+    <a routerLink="/accessibility">{{ t('landing.footer.accessibility') }}</a>
+  </footer>
+</div>

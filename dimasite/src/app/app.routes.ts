@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import { Routes } from '@angular/router';
+import { CanDeactivateFn, Routes } from '@angular/router';
 
 import { authenticatedGuard } from './guards/authenticated.guard';
 import { dashboardAccessGuard } from './guards/dashboard-access.guard';
@@ -8,8 +8,10 @@ import { streamerRouteShapeGuard, validStreamerGuard } from './guards/streamer-r
 import { overlayDraftGuard } from './features/overlays/overlay-draft.guard';
 import { triggerLookLeaveGuard } from './features/triggers/trigger-look-leave.guard';
 import { petPlanGuard } from './features/pet/pet-plan.guard';
-import { LanguageService } from './services/language.service';
+import { LanguageService, type SupportedLanguage } from './services/language.service';
 import type { SeoRouteData } from './services/seo.service';
+import { LANDING_FAQ } from './features/landing/landing-faq';
+import { COMPARE_UPDATED, COMPETITORS, compareFaq } from './features/compare/compare-data';
 
 // Error pages load on demand like every other page; keeping them out of the startup
 // bundle also keeps the icon library out of it.
@@ -21,6 +23,56 @@ const loadLandingPage = () =>
 
 /** The landing page in each language (hreflang). */
 const LANDING_ALTERNATES = { en: '/', es: '/es' } as const;
+
+/** Language-pinned URL families: /es and /es/… are Spanish, /vs and /vs/… are English. */
+const PAGE_FAMILY: Record<SupportedLanguage, RegExp> = { es: /^\/es(?:[/?#]|$)/, en: /^\/vs(?:[/?#]|$)/ };
+
+/**
+ * A page whose URL sets its language (the server renders it in that language too). Leaving the
+ * family (login, dashboard, a page in the other language) shows the visitor's own language again.
+ */
+function pageLanguage(language: SupportedLanguage) {
+  return {
+    resolve: { language: () => inject(LanguageService).useRouteLanguage(language) },
+    canDeactivate: [((_component, _route, _state, next) => {
+      if (!PAGE_FAMILY[language].test(next.url)) inject(LanguageService).releaseRouteLanguage();
+      return true;
+    }) as CanDeactivateFn<unknown>]
+  };
+}
+const SPANISH_PAGE = pageLanguage('es');
+
+const loadComparePage = () =>
+  import('./features/compare/compare-page.component').then((m) => m.ComparePageComponent);
+
+/** "DomDimaBot vs …" pages in English and Spanish; prerendered (app.routes.server.ts) and in sitemap.xml. */
+const COMPARE_ROUTES: Routes = [
+  ...(['en', 'es'] as const).map((language) => ({
+    path: language === 'es' ? 'es/vs' : 'vs',
+    pathMatch: 'full' as const,
+    loadComponent: loadComparePage,
+    title: 'pageTitles.compare',
+    ...pageLanguage(language),
+    data: { seo: { path: language === 'es' ? '/es/vs' : '/vs', alternates: { en: '/vs', es: '/es/vs' }, descriptionKey: 'compare.hub.description', updated: COMPARE_UPDATED } satisfies SeoRouteData }
+  })),
+  ...COMPETITORS.flatMap(({ slug }) => (['en', 'es'] as const).map((language) => ({
+    path: language === 'es' ? `es/vs/${slug}` : `vs/${slug}`,
+    pathMatch: 'full' as const,
+    loadComponent: loadComparePage,
+    title: `pageTitles.vs.${slug}`,
+    ...pageLanguage(language),
+    data: {
+      competitor: slug,
+      seo: {
+        path: language === 'es' ? `/es/vs/${slug}` : `/vs/${slug}`,
+        alternates: { en: `/vs/${slug}`, es: `/es/vs/${slug}` },
+        descriptionKey: `compare.${slug}.description`,
+        faq: compareFaq(slug),
+        updated: COMPARE_UPDATED
+      } satisfies SeoRouteData
+    }
+  })))
+];
 
 /** Pages no person uses (OBS browser sources, the demo-video recorder): the root component shows no skip link there. */
 const NO_SKIP_LINK = { skipLink: false };
@@ -43,7 +95,7 @@ export const routes: Routes = [
     loadComponent: loadLandingPage,
     title: 'pageTitles.landing',
     resolve: { language: () => inject(LanguageService).releaseRouteLanguage() },
-    data: { seo: { path: '/', alternates: LANDING_ALTERNATES, descriptionKey: 'seo.landing', faq: true } satisfies SeoRouteData }
+    data: { seo: { path: '/', alternates: LANDING_ALTERNATES, descriptionKey: 'seo.landing', faq: LANDING_FAQ, product: true } satisfies SeoRouteData }
   },
   {
     // Spanish landing: its own URL so Spanish searches find a Spanish page.
@@ -52,11 +104,10 @@ export const routes: Routes = [
     pathMatch: 'full',
     loadComponent: loadLandingPage,
     title: 'pageTitles.landing',
-    resolve: { language: () => inject(LanguageService).useRouteLanguage('es') },
-    // Leaving /es (login, dashboard, any page) shows the visitor's own language again.
-    canDeactivate: [() => { inject(LanguageService).releaseRouteLanguage(); return true; }],
-    data: { seo: { path: '/es', alternates: LANDING_ALTERNATES, descriptionKey: 'seo.landing', faq: true } satisfies SeoRouteData }
+    ...SPANISH_PAGE,
+    data: { seo: { path: '/es', alternates: LANDING_ALTERNATES, descriptionKey: 'seo.landing', faq: LANDING_FAQ, product: true } satisfies SeoRouteData }
   },
+  ...COMPARE_ROUTES,
   // === Design Mocks (public, no auth) ===
   {
     path: 'mock',

@@ -1,5 +1,12 @@
 {
   "pageTitles": {
+    "compare": "Compare DomDimaBot with other Twitch bots",
+    "vs": {
+      "nightbot": "DomDimaBot vs Nightbot: Twitch chatbot comparison",
+      "streamelements": "DomDimaBot vs StreamElements: Twitch bot comparison",
+      "fossabot": "DomDimaBot vs Fossabot: Twitch chatbot comparison",
+      "streamer-bot": "DomDimaBot vs Streamer.bot: cloud bot or Windows app"
+    },
     "accessibility": "Accessibility",
     "chatSound": "Chat Sound",
     "chatSoundOverlay": "Chat Sound",
@@ -5050,6 +5057,237 @@
       "copy": "We checked the site ourselves: automated axe-core scans with the WCAG 2.2 A and AA rules, plus keyboard testing. The site is built with HTML, CSS, JavaScript and WAI-ARIA."
     }
   },
+  "compare": {
+    "kicker": "Compare",
+    "crumbs": "Breadcrumb",
+    "shortAnswer": "Short answer:",
+    "updated": "Last updated {{date}}",
+    "checked": "Facts about {{name}} were checked on its own website and docs on {{date}}. Features and prices change, so confirm anything important on their site.",
+    "fairUse": "{{name}} is a trademark of its owner. This is DomDimaBot's own comparison; it is not affiliated with or endorsed by {{name}}.",
+    "correction": "Spotted something wrong or out of date?",
+    "correctionLink": "Email us and we'll correct it",
+    "correctionSubject": "Correction: DomDimaBot vs {{name}}",
+    "notConfirmed": "Not confirmed on its official pages",
+    "table": {
+      "title": "Side by side",
+      "caption": "DomDimaBot and {{name}} compared feature by feature",
+      "feature": "Feature"
+    },
+    "rows": {
+      "price": "Price",
+      "setup": "How it runs",
+      "platforms": "Platforms",
+      "commands": "Commands and code",
+      "tts": "Text to speech",
+      "ai": "AI features",
+      "moderation": "Moderation",
+      "overlays": "Alerts and overlays",
+      "rewards": "Channel Points",
+      "extras": "Games and extras",
+      "spanish": "Spanish"
+    },
+    "us": {
+      "price": "Free plan with 25,000 AI credits a month; Premium $6 a month; Pro $15 a month",
+      "setup": "In the cloud: sign in with Twitch, nothing to install, and chat keeps working when your PC is off",
+      "platforms": "Twitch",
+      "commands": "Custom commands, keyword replies and timers; AST Blocks add counters, per-viewer values, conditions and loops",
+      "tts": "Built in on every plan, no points economy needed: viewers type !s; the Standard voice speaks English, Spanish and six more languages and keeps talking even when AI credits run out; cloned AI Voices",
+      "ai": "AI chat personality with memories, stream summaries and clip recommendations; every plan includes monthly AI credits (25,000 on Free)",
+      "moderation": "AI chat protection on every plan: after “Activate Bot”, it checks each new chatter's first 1 to 3 messages (by plan) for spam, scams and ads and bans on a match, with no credits spent; rules for caps, links, emote spam and blocked words; Follow Defense against follow bots",
+      "overlays": "Overlay Studio, free on every plan: editable alerts and widgets for OBS, and it imports your StreamElements custom widgets; Triggers play sounds, pictures and videos",
+      "rewards": "Create and manage Channel Points rewards from the dashboard; a reward can play a Trigger",
+      "extras": "Prize roulette, chat duels, a stream pet (Premium and Pro), Twitch polls and predictions in overlays; no loyalty points or song requests",
+      "spanish": "Built for English and Spanish: dashboard, docs, default alerts, text to speech and bot replies in both"
+    },
+    "pickThem": "Pick {{name}} if…",
+    "pickUs": "Pick DomDimaBot if…",
+    "faqTitle": "Questions",
+    "others": "Other comparisons",
+    "sources": "Sources",
+    "sourcesNote": "Facts about {{name}} come from these official pages. Facts about DomDimaBot come from our docs.",
+    "newTab": "(opens in a new tab)",
+    "ourDocs": "DomDimaBot docs",
+    "cta": {
+      "title": "Try DomDimaBot on your channel",
+      "copy": "The Free plan costs $0, and setup takes about 10 minutes.",
+      "docs": "Read the setup guide"
+    },
+    "hub": {
+      "short": "Comparisons",
+      "title": "DomDimaBot compared with other Twitch bots",
+      "lead": "DomDimaBot puts chat commands, text to speech, OBS alerts and AI chat protection in one dashboard, in English and Spanish. Here is how it compares with Nightbot, StreamElements, Fossabot and Streamer.bot, and when each one is the better pick.",
+      "checked": "Every fact about another product comes from its own website and docs, checked on {{date}}. Last updated {{updated}}.",
+      "description": "Compare DomDimaBot with Nightbot, StreamElements, Fossabot and Streamer.bot: price, platforms, text to speech, moderation, overlays and Spanish support."
+    },
+    "nightbot": {
+      "summary": "Choose DomDimaBot if you want chat commands, text to speech, OBS alerts and AI chat protection in one dashboard, in English and Spanish, starting with a free plan. Nightbot is a long-running cloud chatbot for commands, timers, filters and song requests on Twitch, YouTube and SOOP.",
+      "description": "DomDimaBot vs Nightbot: price, platforms, commands, text to speech, moderation, overlays and Spanish support compared, with sources from each official site.",
+      "hub": "Commands, timers, filters and song requests on Twitch, YouTube and SOOP.",
+      "rows": {
+        "price": "?",
+        "setup": "In the cloud, nothing to install",
+        "platforms": "Twitch, YouTube and SOOP",
+        "commands": "Custom commands with permissions, cooldowns and variables; timers; $(eval) runs short JavaScript and $(urlfetch) calls outside URLs",
+        "tts": "?",
+        "ai": "?",
+        "moderation": "Automatic filters for caps, links, symbols and a custom blacklist",
+        "overlays": "A separate app writes the current song to a text file for OBS; built-in alerts not confirmed",
+        "rewards": "?",
+        "extras": "Song requests from YouTube and SoundCloud; giveaways; !winner picks a random active chatter",
+        "spanish": "?"
+      },
+      "pickThem": {
+        "1": "You also stream on YouTube or SOOP and want one bot for both.",
+        "2": "You want song requests from YouTube or SoundCloud.",
+        "3": "You like writing command logic in JavaScript with $(eval)."
+      },
+      "pickUs": {
+        "1": "You want text to speech, alerts and overlays in the same dashboard as your commands.",
+        "2": "You want AI to catch spam, scams and ads from new chatters.",
+        "3": "You or your community speak Spanish."
+      },
+      "faq": {
+        "1": {
+          "q": "Is DomDimaBot a Nightbot alternative?",
+          "a": "Yes, for Twitch channels. DomDimaBot runs custom commands, timers and moderation rules like Nightbot, and also includes text to speech, Overlay Studio alerts, Channel Points rewards and AI chat protection. It does not work on YouTube or SOOP, and it has no song requests."
+        },
+        "2": {
+          "q": "Can I use DomDimaBot and Nightbot together?",
+          "a": "Yes. Each bot is its own account in your chat, so you can keep Nightbot for song requests and use DomDimaBot for text to speech, alerts and AI moderation. Give each chat command to one bot only so viewers don't get two replies."
+        },
+        "3": {
+          "q": "Does DomDimaBot have song requests?",
+          "a": "No, not today. If song requests matter most on your stream, keep Nightbot or another bot for them alongside DomDimaBot."
+        }
+      }
+    },
+    "streamelements": {
+      "summary": "Choose DomDimaBot if you want text to speech that viewers use with !s instead of spending points, AI that screens new chatters for spam and scams, and editable alerts that can import your StreamElements widgets, in English and Spanish. StreamElements is a broad cloud platform with a chatbot, alerts, overlays, tipping and loyalty points on Twitch, YouTube and Kick (its tools vary by platform, and loyalty is not available on YouTube).",
+      "description": "DomDimaBot vs StreamElements: chatbot, text to speech, alerts, overlays, loyalty, moderation and Spanish support compared, with sources from each official site.",
+      "hub": "A broad platform with alerts, tipping, loyalty points and a chatbot.",
+      "rows": {
+        "price": "Overlays, alerts and widgets are free; full price list not confirmed",
+        "setup": "In the cloud; overlays load in OBS as a browser source",
+        "platforms": "Twitch, YouTube and Kick; TikTok sign-in too; tools vary by platform",
+        "commands": "Custom commands with variables and regex triggers; timers and modules; custom code for overlay widgets",
+        "tts": "Alerts can read sub, tip and cheer messages aloud; viewers can also buy text to speech in the Stream Store with loyalty points",
+        "ai": "?",
+        "moderation": "Filters for banned words and regex, caps, emotes, links, repetition, symbols and 75 detected languages",
+        "overlays": "Built-in alerts and overlays for OBS, plus custom code widgets",
+        "rewards": "Stream Store rewards use its own loyalty points; the activity feed shows Twitch Channel Points",
+        "extras": "Loyalty points, Stream Store, contests, giveaways, chat games and song requests",
+        "spanish": "?"
+      },
+      "pickThem": {
+        "1": "You want a loyalty points economy with a Stream Store, contests and giveaways.",
+        "2": "You take tips through the same platform as your alerts.",
+        "3": "You also stream on YouTube or Kick."
+      },
+      "pickUs": {
+        "1": "You want viewers to use text to speech with !s, without running a points economy.",
+        "2": "You want AI to check new chatters for spam, scams and ads.",
+        "3": "You have StreamElements custom widgets and want to bring them: Overlay Studio imports most of them."
+      },
+      "faq": {
+        "1": {
+          "q": "Is DomDimaBot a StreamElements alternative?",
+          "a": "For Twitch chat and overlays, yes. DomDimaBot has custom commands, timers, moderation, text to speech and editable OBS alerts in Overlay Studio, plus AI chat protection. It has no loyalty points, tipping or song requests, and it works only on Twitch."
+        },
+        "2": {
+          "q": "Can I move my StreamElements widgets to DomDimaBot?",
+          "a": "Most custom code widgets, yes: Overlay Studio imports StreamElements custom widgets and runs their onWidgetLoad and onEventReceived code. StreamElements-only APIs and tip events don't work there. Alerts are set up again in Overlay Studio, which starts with editable default alerts."
+        },
+        "3": {
+          "q": "Can I use DomDimaBot and StreamElements together?",
+          "a": "Yes. You can keep StreamElements for tips and loyalty points and use DomDimaBot for commands, text to speech and AI moderation. Give each chat command to one bot only so viewers don't get two replies."
+        }
+      }
+    },
+    "fossabot": {
+      "summary": "Choose DomDimaBot if you want more than filters: text to speech, OBS alerts and overlays, Channel Points rewards and AI that screens new chatters, in one dashboard in English and Spanish. Fossabot is a free cloud chatbot known for deep moderation filters and a shared moderator dashboard, on Twitch, YouTube, Kick and X.",
+      "description": "DomDimaBot vs Fossabot: price, platforms, moderation filters, text to speech, overlays and Spanish support compared, with sources from each official site.",
+      "hub": "A free cloud bot with deep moderation filters on four platforms.",
+      "rows": {
+        "price": "Free to use, according to its FAQ",
+        "setup": "In the cloud; keeps working when your PC is off",
+        "platforms": "Twitch, YouTube, Kick and X",
+        "commands": "Custom commands with global and per-user cooldowns and variables; timers with live and offline schedules",
+        "tts": "?",
+        "ai": "?",
+        "moderation": "15 filters (links, caps, symbols, repetition and more), blocked phrases, regex and lookalike characters; shared mod team with a change history",
+        "overlays": "Event alerts in chat, imported from StreamElements if you like; OBS alerts not confirmed",
+        "rewards": "?",
+        "extras": "Media request queue with a backup playlist",
+        "spanish": "Website in Spanish and many other languages; Spanish dashboard and docs not confirmed"
+      },
+      "pickThem": {
+        "1": "Fine-grained chat filters are your top priority: regex, lookalike characters, message height.",
+        "2": "Your mod team wants shared access with a change history.",
+        "3": "You also stream on YouTube, Kick or X."
+      },
+      "pickUs": {
+        "1": "You want text to speech and OBS alerts in the same place as your commands.",
+        "2": "You want AI to judge new chatters' first messages, not only fixed filters.",
+        "3": "You want Channel Points rewards, Triggers and overlays without extra tools."
+      },
+      "faq": {
+        "1": {
+          "q": "Is DomDimaBot a Fossabot alternative?",
+          "a": "Yes, for Twitch. DomDimaBot covers custom commands, timers and moderation rules, and adds text to speech, Overlay Studio alerts, Channel Points rewards and AI chat protection. Fossabot offers more filter types and works on more platforms."
+        },
+        "2": {
+          "q": "Is DomDimaBot free like Fossabot?",
+          "a": "DomDimaBot has a Free plan at $0 with custom commands, text to speech, Triggers, Overlay Studio and moderation, plus 25,000 AI credits a month. Premium ($6 a month) and Pro ($15 a month) add more AI credits and features such as Analytics."
+        },
+        "3": {
+          "q": "Can I use DomDimaBot and Fossabot together?",
+          "a": "Yes. You can keep Fossabot's filters and add DomDimaBot for text to speech, alerts and Channel Points rewards. Give each chat command to one bot only so viewers don't get two replies."
+        }
+      }
+    },
+    "streamer-bot": {
+      "summary": "Choose DomDimaBot if you want a bot in the cloud with nothing to install: chat commands and moderation keep working when your PC is off, and text to speech, alerts and AI chat protection are built in, in English and Spanish. Streamer.bot is a free Windows app for deep, event-driven automation: it controls OBS and other software on your PC and runs your own C# code.",
+      "description": "DomDimaBot vs Streamer.bot: cloud bot vs Windows app, price, platforms, code, text to speech, OBS control and Spanish support compared, with official sources.",
+      "hub": "A free Windows app for deep automation and OBS control with your own code.",
+      "rows": {
+        "price": "Free app; supporter perks such as cloud backups through Patreon",
+        "setup": "Windows app that stays open on your PC; Linux and macOS only through unsupported workarounds",
+        "platforms": "Twitch, YouTube and Kick",
+        "commands": "Commands, timed triggers and chained actions; runs C# inside the app, and Python, JavaScript or PowerShell from actions",
+        "tts": "Through the separate Speaker.bot app, with several voice engines",
+        "ai": "?",
+        "moderation": "Moderation tools and slash commands in its combined chat",
+        "overlays": "Controls OBS scenes and sources; its chat works as an overlay or OBS dock",
+        "rewards": "Actions can change Twitch Channel Points rewards and react to redemptions",
+        "extras": "Build your own with triggers, variables and code",
+        "spanish": "?"
+      },
+      "pickThem": {
+        "1": "You want to control OBS scenes, sources and other software on your PC.",
+        "2": "You enjoy building automations from actions and C# code.",
+        "3": "You also stream on YouTube or Kick."
+      },
+      "pickUs": {
+        "1": "You want a bot that runs in the cloud, with nothing to install or keep open.",
+        "2": "You want built-in text to speech, alerts and AI moderation without connecting extra apps.",
+        "3": "You use a Mac or Linux, or set things up from your phone."
+      },
+      "faq": {
+        "1": {
+          "q": "Is DomDimaBot a Streamer.bot alternative?",
+          "a": "For chat commands, text to speech, alerts and Channel Points rewards, yes, and it runs in the cloud instead of on your PC. Streamer.bot goes further with local automation: it controls OBS scenes and other apps and runs your own C# code."
+        },
+        "2": {
+          "q": "Does DomDimaBot need my PC to be on?",
+          "a": "No. DomDimaBot runs on our servers, so commands, timers and moderation work even when your PC is off. Alerts, overlays and text to speech play in OBS through a browser source while you stream."
+        },
+        "3": {
+          "q": "Can I use DomDimaBot and Streamer.bot together?",
+          "a": "Yes. You can keep Streamer.bot for OBS scene control and use DomDimaBot for chat, text to speech and alerts. Give each chat command to one bot only so viewers don't get two replies."
+        }
+      }
+    }
+  },
   "seo": {
     "landing": "Start with commands and TTS, then add stronger moderation and deeper analytics as your channel grows. Built for English and Spanish streams. Free, $6, or $15.",
     "accessibility": "DomDimaBot's accessibility statement: our WCAG 2.2 AA target, what we check today and how to report a barrier.",
@@ -5268,7 +5506,8 @@
       "commands": "Commands",
       "advancedCommands": "Advanced commands",
       "tts": "TTS",
-      "accessibility": "Accessibility"
+      "accessibility": "Accessibility",
+      "compare": "Compare bots"
     },
     "theme": {
       "dark": "Dark",

@@ -5,13 +5,14 @@ import { ActivatedRouteSnapshot, NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
 
 import { LanguageService, SupportedLanguage } from './language.service';
-import { LANDING_FAQ } from '../features/landing/landing-faq';
 
 const ORIGIN = 'https://domdimabot.com';
 const OG_LOCALE: Record<SupportedLanguage, string> = { en: 'en_US', es: 'es_MX' };
 /** Our X accounts: English and Spanish. */
 const X_ACCOUNT: Record<SupportedLanguage, string> = { en: '@domdimabot', es: '@domdimabotes' };
 const FAQ_SCRIPT_ID = 'ld-faq';
+/** WebPage with dateModified, for pages that say when they were last updated. */
+const PAGE_SCRIPT_ID = 'ld-page';
 /** The product and its monthly prices (src/index.html holds Organization + WebSite). Landing pages only. */
 const APP_SCRIPT_ID = 'ld-app';
 const monthly = (name: string, price: string) => ({
@@ -31,6 +32,11 @@ const APP_DATA = {
   offers: [{ '@type': 'Offer', name: 'Free', price: '0', priceCurrency: 'USD' }, monthly('Premium', '6'), monthly('Pro', '15')]
 };
 
+export interface SeoFaqEntry {
+  readonly questionKey: string;
+  readonly answerKey: string;
+}
+
 /**
  * Route data that makes a page indexable. Pages without it are app, OBS, auth or
  * utility pages: they keep the `noindex` that `src/index.html` ships with.
@@ -42,8 +48,12 @@ export interface SeoRouteData {
   readonly alternates?: Partial<Record<SupportedLanguage, string>>;
   /** Translation key of the page description. Without it the index.html default stays. */
   readonly descriptionKey?: string;
-  /** Adds FAQPage structured data built from the landing FAQ. */
-  readonly faq?: boolean;
+  /** FAQPage structured data; the same entries must be visible on the page. */
+  readonly faq?: readonly SeoFaqEntry[];
+  /** Adds the SoftwareApplication + prices data (landing pages). */
+  readonly product?: boolean;
+  /** Last content change (YYYY-MM-DD); adds WebPage data with dateModified. Show the same date on the page. */
+  readonly updated?: string;
 }
 
 /**
@@ -94,11 +104,21 @@ export class SeoService {
     this.setRobots(seo ? 'index, follow' : 'noindex');
     this.setCanonical(seo ? ORIGIN + seo.path : null);
     this.setAlternates(seo?.alternates ?? null);
-    this.setFaq(seo?.faq === true);
-    this.setAppScript(seo?.faq === true);
+    this.setFaq(seo?.faq ?? null);
+    this.setAppScript(seo?.product === true);
+    const title = seo ? this.pageTitle(titleKey) : null;
+    this.setJsonLd(PAGE_SCRIPT_ID, seo?.updated ? {
+      '@context': 'https://schema.org',
+      '@type': 'WebPage',
+      url: ORIGIN + seo.path,
+      name: title ?? undefined,
+      inLanguage: language === 'es' ? 'es-MX' : 'en',
+      dateModified: seo.updated,
+      isPartOf: { '@id': 'https://domdimabot.com/#website' },
+      publisher: { '@id': 'https://domdimabot.com/#organization' }
+    } : null);
     if (!seo) return;
 
-    const title = this.pageTitle(titleKey);
     const description = seo.descriptionKey ? this.language.translate(seo.descriptionKey) : null;
     this.meta.updateTag({ property: 'og:url', content: ORIGIN + seo.path });
     this.meta.updateTag({ property: 'og:locale', content: OG_LOCALE[language] });
@@ -122,7 +142,7 @@ export class SeoService {
     if (!titleKey) return null;
     if (!titleKey.startsWith('pageTitles.')) return titleKey;
     const translated = this.language.translate(titleKey);
-    return titleKey === 'pageTitles.landing' ? translated : `${translated} | DomDimaBot`;
+    return titleKey === 'pageTitles.landing' || translated.includes('DomDimaBot') ? translated : `${translated} | DomDimaBot`;
   }
 
   private setRobots(content: string): void {
@@ -176,12 +196,12 @@ export class SeoService {
     this.document.head.appendChild(script);
   }
 
-  private setFaq(enabled: boolean): void {
-    this.setJsonLd(FAQ_SCRIPT_ID, enabled ? {
+  private setFaq(entries: readonly SeoFaqEntry[] | null): void {
+    this.setJsonLd(FAQ_SCRIPT_ID, entries?.length ? {
       '@context': 'https://schema.org',
       '@type': 'FAQPage',
       inLanguage: this.language.currentLanguage() === 'es' ? 'es-MX' : 'en',
-      mainEntity: LANDING_FAQ.map((item) => ({
+      mainEntity: entries.map((item) => ({
         '@type': 'Question',
         name: this.language.translate(item.questionKey),
         acceptedAnswer: { '@type': 'Answer', text: this.language.translate(item.answerKey) }

@@ -1,0 +1,679 @@
+:host {
+  display: block;
+  --bg: #f4f5f8;
+  --tile: #ffffff;
+  --fg: #14151a;
+  --muted: #596273;
+  --line: rgba(15, 17, 21, 0.08);
+  --accent: #7c3aed;
+  --accent-soft: rgba(124, 58, 237, 0.12);
+  --ok: #166534;
+  --warn: #92400e;
+  --btn: #eef0f5;
+  --btn-border: rgba(15, 17, 21, 0.1);
+  --kicker: #6d28d9;
+  --nav-bg: rgba(244, 245, 248, 0.88);
+  --glow-a: rgba(124, 58, 237, 0.12);
+  --glow-b: rgba(239, 68, 68, 0.07);
+  --radius: 1.35rem;
+  --shadow: 0 10px 28px rgba(15, 15, 20, 0.08);
+  --font: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+}
+
+:host-context(html.dark) {
+  --bg: #0f1115;
+  --tile: #171a21;
+  --fg: #f5f7fb;
+  --muted: #a7b0c2;
+  --line: rgba(255, 255, 255, 0.07);
+  --accent: #a78bfa;
+  --accent-soft: rgba(139, 92, 246, 0.16);
+  --ok: #86efac;
+  --warn: #fbbf24;
+  --btn: #1d2230;
+  --btn-border: rgba(255, 255, 255, 0.07);
+  --kicker: #c4b5fd;
+  --nav-bg: rgba(15, 17, 21, 0.86);
+  --glow-a: rgba(139, 92, 246, 0.18);
+  --glow-b: rgba(239, 68, 68, 0.1);
+  --shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+}
+
+.lf {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(820px 380px at 80% -8%, var(--glow-a), transparent 55%),
+    radial-gradient(560px 300px at 6% 6%, var(--glow-b), transparent 50%),
+    var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+}
+
+.lf *,
+.lf *::before,
+.lf *::after {
+  box-sizing: border-box;
+}
+
+/* ---------- Nav ---------- */
+
+.lf-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 1rem;
+  background: var(--nav-bg);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--line);
+}
+
+.lf-brand {
+  display: inline-flex;
+  align-items: center;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.lf-nav__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+/* ---------- Buttons ---------- */
+
+.lf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0.7rem 1.2rem;
+  border: 1px solid var(--btn-border);
+  border-radius: 999px;
+  background: var(--btn);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 650;
+  cursor: pointer;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease;
+}
+
+.lf-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow);
+}
+
+.lf-btn:focus-visible,
+.lf-brand:focus-visible,
+.lf-footer a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.lf-btn--ghost {
+  background: transparent;
+}
+
+.lf-btn--tool {
+  min-height: 40px;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.lf-btn--primary {
+  border-color: #7c3aed;
+  background: #7c3aed;
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(124, 58, 237, 0.28);
+}
+
+.lf-btn--primary:hover {
+  background: #6d28d9;
+}
+
+/* Phones: the theme button shows only its icon and the sign-in button waits for the end of the page,
+   so the nav fits at 320px. */
+.lf-nav__actions > * {
+  flex: none;
+}
+
+.lf-nav__login {
+  display: none;
+}
+
+.lf-btn__label {
+  display: none;
+}
+
+/* ---------- Layout ---------- */
+
+.lf-main {
+  flex: 1;
+  display: grid;
+  gap: 0.85rem;
+  align-content: start;
+  width: 100%;
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 2.5rem;
+}
+
+.lf-intro {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.25rem 0 0.6rem;
+}
+
+.lf-kicker {
+  margin: 0;
+  color: var(--kicker);
+  font-size: 0.75rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.lf-title {
+  margin: 0;
+  font-size: clamp(1.9rem, 7vw, 2.6rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+}
+
+.lf-lead {
+  margin: 0;
+  max-width: 44rem;
+  font-size: 1.05rem;
+  line-height: 1.55;
+}
+
+.lf-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.lf-grid {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.lf-tile {
+  display: grid;
+  gap: 0.6rem;
+  align-content: start;
+  padding: 1.15rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--tile);
+  box-shadow: var(--shadow);
+}
+
+.lf-h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.lf-copy {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.lf-list {
+  display: grid;
+  gap: 0.7rem;
+  margin: 0.15rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lf-list li {
+  position: relative;
+  padding-left: 1.1rem;
+  line-height: 1.55;
+}
+
+.lf-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.6em;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.lf-h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.lf-tile--us {
+  background:
+    linear-gradient(135deg, var(--accent-soft), transparent 70%),
+    var(--tile);
+}
+
+.lf-section {
+  display: grid;
+  gap: 0.7rem;
+  margin-top: 0.6rem;
+}
+
+.lf-main a:not(.lf-btn):not(.cmp-hub__card) {
+  color: var(--kicker);
+  text-underline-offset: 0.2em;
+}
+
+.lf-main a:focus-visible,
+.cmp-faq__q:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.3rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- Breadcrumbs ---------- */
+
+.lf-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.lf-crumbs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+/* ---------- Table ----------
+   Phones: every row is a card (feature name, then one labelled line per bot).
+   From 720px: a normal three-column table. */
+
+.cmp-table {
+  display: block;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+/* Phones: the header row is for screen readers only (each card labels its answers). */
+.cmp-table thead {
+  display: block;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.cmp-table tbody {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.cmp-table tbody tr {
+  display: grid;
+  gap: 0.55rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 1.1rem;
+  background: var(--tile);
+}
+
+.cmp-table th,
+.cmp-table td {
+  display: block;
+  padding: 0;
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.5;
+}
+
+.cmp-table tbody th {
+  font-size: 0.98rem;
+  font-weight: 750;
+}
+
+.cmp-who {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+td.cmp-us .cmp-who {
+  color: var(--kicker);
+}
+
+.cmp-unknown {
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* ---------- FAQ ---------- */
+
+.cmp-faq {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.lf-tile.cmp-faq__item {
+  padding: 0;
+  gap: 0;
+}
+
+.cmp-faq__q {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 44px;
+  padding: 0.95rem 1.15rem;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+  list-style: none;
+}
+
+.cmp-faq__q::-webkit-details-marker {
+  display: none;
+}
+
+.cmp-faq__q::after {
+  content: '+';
+  /* Decoration only: not part of the question's accessible name. */
+  content: '+' / '';
+  flex: none;
+  color: var(--kicker);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.cmp-faq__item[open] .cmp-faq__q::after {
+  content: '−';
+  content: '−' / '';
+}
+
+.cmp-faq__a {
+  margin: 0;
+  padding: 0 1.15rem 1.05rem;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+/* ---------- Link lists ---------- */
+
+.cmp-links,
+.cmp-sources {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cmp-links a,
+.cmp-sources a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  overflow-wrap: anywhere;
+}
+
+.cmp-links a {
+  font-weight: 650;
+}
+
+.cmp-sources {
+  font-size: 0.9rem;
+}
+
+/* Visible "opens in a new tab" cue (screen readers get the text instead). */
+.cmp-ext {
+  display: inline-flex;
+  flex: none;
+  margin-left: 0.3rem;
+}
+
+/* ---------- Hub ---------- */
+
+.cmp-hub {
+  display: grid;
+  gap: 0.85rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cmp-hub__card {
+  height: 100%;
+  color: var(--fg);
+  text-decoration: none;
+  transition: transform 160ms ease, border-color 160ms ease;
+}
+
+.cmp-hub__card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+}
+
+.cmp-hub__card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cmp-hub__name {
+  font-size: 1.1rem;
+  font-weight: 750;
+}
+
+.cmp-hub__copy {
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+/* ---------- Call to action ---------- */
+
+.cmp-cta {
+  margin-top: 1rem;
+  background:
+    linear-gradient(135deg, var(--accent-soft), transparent 70%),
+    var(--tile);
+}
+
+.cmp-cta__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* ---------- Footer ---------- */
+
+.lf-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem 1rem;
+  width: 100%;
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: 0.5rem 1rem 2rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.lf-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
+.lf-footer a:hover {
+  color: var(--fg);
+}
+
+/* ---------- Larger screens ---------- */
+
+@media (min-width: 480px) {
+  .lf-btn__label {
+    display: inline;
+  }
+}
+
+@media (min-width: 560px) {
+  .lf-nav__login {
+    display: inline-flex;
+  }
+}
+
+@media (min-width: 640px) {
+  .lf-main {
+    padding: 2.25rem 1.5rem 3rem;
+  }
+
+  .lf-tile {
+    padding: 1.4rem 1.5rem;
+  }
+}
+
+@media (min-width: 720px) {
+  .cmp-table thead {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
+    white-space: normal;
+  }
+
+  .cmp-table {
+    display: table;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--tile);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+
+  .cmp-table thead {
+    display: table-header-group;
+  }
+
+  .cmp-table tbody {
+    display: table-row-group;
+  }
+
+  .cmp-table tbody tr {
+    display: table-row;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .cmp-table th,
+  .cmp-table td {
+    display: table-cell;
+    padding: 0.85rem 1rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .cmp-table thead th {
+    border-top: 0;
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 750;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .cmp-table thead th.cmp-us {
+    color: var(--kicker);
+  }
+
+  .cmp-table tbody th {
+    width: 22%;
+    font-size: 0.92rem;
+  }
+
+  .cmp-table td {
+    width: 39%;
+    font-size: 0.92rem;
+  }
+
+  td.cmp-us {
+    background: var(--accent-soft);
+  }
+
+  .cmp-who {
+    display: none;
+  }
+
+  .cmp-hub {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cmp-cta {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
+
+@media (min-width: 960px) {
+  .lf-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lf-btn {
+    transition: none;
+  }
+
+  .lf-btn:hover,
+  .cmp-hub__card:hover {
+    transform: none;
+  }
+
+  .cmp-hub__card {
+    transition: none;
+  }
+}
