@@ -175,6 +175,26 @@ try {
     await page.locator('.lf-err__actions .lf-btn--primary').click();
     await page.waitForTimeout(800);
     assert.ok(page.url().startsWith(origin), '500 retry ignores off-site `from`');
+    // Disguised off-site addresses (security report 2026-11, M8): a tab or line break the browser
+    // drops, a backslash it reads as a slash, a protocol-relative address. Any request that leaves
+    // for evil.example is caught and fails the check.
+    const escaped = [];
+    await context.route((url) => url.hostname.endsWith('evil.example'), (route) => { escaped.push(route.request().url()); return route.abort(); });
+    for (const from of ['/%09/evil.example', '/%0A/evil.example', '/%0D/evil.example/x', '%09//evil.example', '//evil.example', '/%5Cevil.example',
+      '/%5C%5Cevil.example', '%5C%5Cevil.example', '/%09%09/evil.example', '/x/..%09//evil.example', 'https:evil.example', 'javascript:alert(1)']) {
+      for (const code of ['503', '500']) {
+        await page.goto(`${base}/${code}?from=${from}`);
+        await page.locator('app-error-page h1').waitFor();
+        await page.locator('.lf-err__actions .lf-btn--primary').click();
+        await page.waitForTimeout(500);
+        assert.ok(page.url().startsWith(origin), `/${code} retry stays on the site for from=${from} (went to ${page.url()})`);
+      }
+    }
+    assert.deepEqual(escaped, [], 'no retry ever asked for another site');
+    // A normal path with a query string and fragment still works.
+    await page.goto(`${base}/500?from=${encodeURIComponent('/404?x=1#top')}`);
+    await page.locator('.lf-err__actions .lf-btn--primary').click();
+    await page.waitForURL(/\/404\?x=1#top$/, { timeout: 15000 });
     await context.close();
   }
 

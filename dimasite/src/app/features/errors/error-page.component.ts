@@ -273,10 +273,23 @@ export class ErrorPageComponent {
     return ERROR_CODES.includes(code) ? code : '404';
   }
 
-  /** Only same-site paths, so `from` can't be used as an open redirect. */
+  /**
+   * Only same-site paths, so `from` can't be used as an open redirect. Browsers drop tabs and line
+   * breaks inside an address and read `\` as `/`, so "/<tab>/evil.example" would open
+   * "//evil.example": those characters are refused, and the path must still resolve to this site.
+   */
   private safeInternalPath(value: string | null): string {
     const path = value?.trim() ?? '';
-    return path.startsWith('/') && !path.startsWith('//') && !path.startsWith('/\\') ? path : '';
+    if (!path.startsWith('/') || /[\u0000-\u001f\u007f\\]/.test(path)) {
+      return '';
+    }
+    try {
+      const site = 'https://same-site.invalid';
+      const resolved = new URL(path, site);
+      return resolved.origin === site ? `${resolved.pathname}${resolved.search}${resolved.hash}` : '';
+    } catch {
+      return '';
+    }
   }
 
   private resolveDashboardName(streamer: string): string {
