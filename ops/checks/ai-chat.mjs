@@ -24,6 +24,10 @@ if (process.env.SAAS_TARGET === 'bot') {
         if (!ready) await pause(500);
     }
     assert.ok(ready, 'actual bot entrypoint rejects unsigned webhook requests');
+    for (const [path, method] of [['/eventsub', 'POST'], ['/eventsub', 'GET'], ['/nothing-here', 'GET']]) {
+        const answer = await fetch(`http://127.0.0.1:3333${path}`, { method, ...(method === 'POST' ? { body: '{}', headers: { 'content-type': 'application/json' } } : {}) });
+        assert.equal(answer.headers.get('x-powered-by'), null, `the webhook listener does not name its framework: ${method} ${path}`);
+    }
 }
 if (process.env.SAAS_TARGET === 'api') {
     assert.equal((await fetch('http://127.0.0.1:3000/config/site/analytics')).status, 200);

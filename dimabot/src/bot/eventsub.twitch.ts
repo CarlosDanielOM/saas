@@ -60,6 +60,7 @@ export function createTwitchEventsubApp({
         throw new Error('TWITCH_EVENTSUB_SECRET is not set');
     }
     const app = express();
+    app.disable('x-powered-by');
     app.use(httpTelemetry);
 
     const TWITCH_MESSAGE_ID = 'Twitch-Eventsub-Message-Id'.toLocaleLowerCase();
