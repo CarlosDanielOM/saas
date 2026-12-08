@@ -28,6 +28,21 @@ if (process.env.SAAS_TARGET === 'bot') {
         const answer = await fetch(`http://127.0.0.1:3333${path}`, { method, ...(method === 'POST' ? { body: '{}', headers: { 'content-type': 'application/json' } } : {}) });
         assert.equal(answer.headers.get('x-powered-by'), null, `the webhook listener does not name its framework: ${method} ${path}`);
     }
+    // Requests that used to stop the whole bot process (security report 2026-11, H2): no JSON body, and a
+    // signature with the right number of characters but more bytes. The real entrypoint must refuse them and live.
+    const webhook = (init) => fetch('http://127.0.0.1:3333/eventsub', { method: 'POST', ...init });
+    for (let round = 0; round < 3; round++) {
+        assert.equal((await webhook({})).status, 400, 'a request with no body is refused');
+        assert.equal((await webhook({ body: '{}', headers: { 'content-type': 'text/plain' } })).status, 400, 'a body that is not JSON is refused');
+        assert.equal((await webhook({ body: '{}', headers: { 'content-type': 'application/json', 'twitch-eventsub-message-id': 'm',
+            'twitch-eventsub-message-timestamp': new Date().toISOString(), 'twitch-eventsub-message-signature': `sha256=${'é'.repeat(64)}` } })).status, 403,
+            'a signature with non-ASCII characters is only a wrong signature');
+        // The telemetry middleware compares this header with a 64-character value: same characters, more bytes.
+        assert.equal((await webhook({ body: '{}', headers: { 'content-type': 'application/json', traceparent: `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01`,
+            'x-observability-signature': 'é'.repeat(64) } })).status, 403, 'a trace signature with non-ASCII characters is ignored, not an error');
+    }
+    await pause(500);
+    assert.equal((await webhook({ body: '{}', headers: { 'content-type': 'application/json' } })).status, 403, 'the bot is still running and answering after them');
 }
 if (process.env.SAAS_TARGET === 'api') {
     assert.equal((await fetch('http://127.0.0.1:3000/config/site/analytics')).status, 200);
