@@ -8,7 +8,9 @@ export const authHeaderInterceptor: HttpInterceptorFn = (req, next) => {
   // Attaching credentials must not subscribe the caller's effect to session metadata.
   const token = untracked(() => sessionAuth.getSessionSnapshot()?.token);
 
-  if (!token) {
+  // A request that brings its own token keeps it: login sends the token Twitch just issued while
+  // an older session (maybe another account's) can still be stored.
+  if (!token || req.headers.has('Authorization')) {
     return next(req);
   }
 

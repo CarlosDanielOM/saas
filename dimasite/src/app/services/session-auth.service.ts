@@ -280,7 +280,12 @@ export class SessionAuthService {
     });
   }
 
-  loginWithTwitchUser(twitchUser: TwitchUserProfile): Observable<ApiEnvelope<AppLoginData>> {
+  /**
+   * The API learns who is logging in from Twitch, through `accessToken` (the token Twitch just
+   * issued), not from this request's body. The session is not stored yet at this point, so the
+   * token is attached here and the interceptor leaves it alone.
+   */
+  loginWithTwitchUser(twitchUser: TwitchUserProfile, accessToken: string): Observable<ApiEnvelope<AppLoginData>> {
     const referralCode = this.checkoutIntent.getPendingReferralCode();
     const normalizedLogin = (twitchUser.login || '').trim().toLowerCase();
 
@@ -291,6 +296,8 @@ export class SessionAuthService {
       email: twitchUser.email,
       language: this.languageService.getCurrentLanguage(),
       referralCode: referralCode || undefined
+    }, {
+      headers: { Authorization: `Bearer ${accessToken}` }
     }).pipe(
       map((response) => {
         if (response.error || !response.data) {

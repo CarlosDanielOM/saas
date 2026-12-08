@@ -15,7 +15,9 @@
  *  - the observability page's sign-in returns to /observability (old one-off flag replaced);
  *  - admin hand-off: only https://admin.domdimabot.com receives the token; a lookalike returnTo
  *    (https://evil.example/admin.domdimabot.com) starts no Twitch login and never reaches that site;
- *    a forged admin callback without this tab's state is refused.
+ *    a forged admin callback without this tab's state is refused;
+ *  - every /auth/login request carries the token Twitch just issued (the mocked API answers 401
+ *    without it, like the real one), also when an older session's token is still stored.
  */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -32,6 +34,8 @@ const shots = process.env.SAAS_SCREENSHOT_DIR || '';
 const KEY = 'dimasite.login-return.v1';
 const ID = '123456789';
 const OTHER = '555000111';
+/** What the mocked code exchange hands out; the stored (older) session uses 'test-only'. */
+const FRESH_TOKEN = 'fresh-from-twitch';
 const TWITCH = { id: ID, login: 'test', display_name: 'Test Streamer', profile_image_url: '' };
 const APP = {
   name: 'Test Streamer', email: 'test@example.invalid', language: 'en', plan_tier: 'free', actived: true,
@@ -82,7 +86,7 @@ async function newContext(browser, { width = 390, height = 844, session = false,
     }).observe(document, { subtree: true, childList: true, characterData: true });
   }, { twitch: TWITCH, app: APP, session });
 
-  const state = { expired, twitchRedirects: 0, offsite: [] };
+  const state = { expired, twitchRedirects: 0, offsite: [], loginAuth: [] };
   await context.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.origin === origin) return route.continue();
@@ -104,9 +108,18 @@ async function newContext(browser, { width = 390, height = 844, session = false,
     }
     if (path === '/auth/exchange-code') {
       state.expired = false;
-      return route.fulfill({ json: env({ access_token: 'test-only', twitch_user: TWITCH }) });
+      return route.fulfill({ json: env({ access_token: FRESH_TOKEN, twitch_user: TWITCH }) });
     }
-    if (path === '/auth/login') return route.fulfill({ json: env(APP) });
+    if (path === '/auth/login') {
+      // Like the real API: the identity comes from the token Twitch just issued, so no token, or
+      // an older stored one, is refused.
+      const sent = route.request().headers().authorization || '';
+      state.loginAuth.push(sent);
+      if (sent !== `Bearer ${FRESH_TOKEN}`) {
+        return route.fulfill({ status: 401, json: { error: true, status: 401, message: 'No token provided', type: 'no_token' } });
+      }
+      return route.fulfill({ json: env(APP) });
+    }
     const access = path.match(/^\/auth\/access\/([^/]+)$/);
     if (access) {
       const allowed = access[1] === ID;
@@ -388,6 +401,21 @@ try {
     }
     await context.close();
     passed.push('admin hand-off: exact origin only, lookalike + forged callback refused');
+  }
+
+  // ---------- Signing in again while an older session is stored sends the new token ----------
+  {
+    const { context, state } = await newContext(browser, { session: true });
+    const { page } = await openPage(context);
+    await page.goto(`${base}/`, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => localStorage.setItem('dimasite.oauth.state', 'second-sign-in'));
+    await page.goto(`${base}/login?code=test-code&state=second-sign-in`);
+    await page.waitForURL(/\/test\/dashboard/, { timeout: 25000 });
+    assert.deepEqual(state.loginAuth, [`Bearer ${FRESH_TOKEN}`], 'the login request carries the new token, not the stored one');
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('dimasite.session.v1')).token);
+    assert.equal(stored, FRESH_TOKEN, 'the new session replaces the old one');
+    await context.close();
+    passed.push('login sends the token Twitch just issued, also over an older session');
   }
 
   console.log(`PASS login return: ${passed.join('; ')}`);

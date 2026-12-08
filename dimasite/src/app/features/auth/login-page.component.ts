@@ -385,7 +385,7 @@ export class LoginPageComponent implements OnInit {
 
       this.stage.set('syncing');
       const loginResult = await firstValueFrom(
-        this.sessionAuth.loginWithTwitchUser(exchange.data.twitch_user)
+        this.sessionAuth.loginWithTwitchUser(exchange.data.twitch_user, exchange.data.access_token)
       );
       if (loginResult.error || !loginResult.data) {
         throw new Error(loginResult.message || this.t('login.errors.syncFailed'));
@@ -536,7 +536,7 @@ export class LoginPageComponent implements OnInit {
 
       this.stage.set('syncing');
       const loginResult = await firstValueFrom(
-        this.sessionAuth.loginWithTwitchUser(exchange.data.twitch_user)
+        this.sessionAuth.loginWithTwitchUser(exchange.data.twitch_user, exchange.data.access_token)
       );
       if (loginResult.error || !loginResult.data) {
         throw new Error(loginResult.message || this.t('login.errors.syncFailed'));
