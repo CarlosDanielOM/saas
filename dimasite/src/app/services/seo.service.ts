@@ -9,6 +9,8 @@ import { LANDING_FAQ } from '../features/landing/landing-faq';
 
 const ORIGIN = 'https://domdimabot.com';
 const OG_LOCALE: Record<SupportedLanguage, string> = { en: 'en_US', es: 'es_MX' };
+/** Our X accounts: English and Spanish. */
+const X_ACCOUNT: Record<SupportedLanguage, string> = { en: '@domdimabot', es: '@domdimabotes' };
 const FAQ_SCRIPT_ID = 'ld-faq';
 /** The product and its monthly prices (src/index.html holds Organization + WebSite). Landing pages only. */
 const APP_SCRIPT_ID = 'ld-app';
@@ -100,6 +102,7 @@ export class SeoService {
     const description = seo.descriptionKey ? this.language.translate(seo.descriptionKey) : null;
     this.meta.updateTag({ property: 'og:url', content: ORIGIN + seo.path });
     this.meta.updateTag({ property: 'og:locale', content: OG_LOCALE[language] });
+    this.meta.updateTag({ name: 'twitter:site', content: X_ACCOUNT[language] });
     this.meta.updateTag({ property: 'og:locale:alternate', content: OG_LOCALE[language === 'en' ? 'es' : 'en'] });
     if (title) {
       this.meta.updateTag({ property: 'og:title', content: title });

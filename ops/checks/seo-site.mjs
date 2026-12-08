@@ -73,6 +73,7 @@ for (const [path, lang, h1, question] of [['/', 'en', /Twitch chatbot/, /What is
   const hreflang = Object.fromEntries(links(html, 'alternate').filter((tag) => attr(tag, 'hreflang')).map((tag) => [attr(tag, 'hreflang'), attr(tag, 'href')]));
   assert.deepEqual(hreflang, { en: `${ORIGIN}/`, es: `${ORIGIN}/es`, 'x-default': `${ORIGIN}/` }, `${path} hreflang`);
   assert.deepEqual(metaContent(html, 'property', 'og:locale'), [lang === 'en' ? 'en_US' : 'es_MX'], `${path} og:locale`);
+  assert.deepEqual(metaContent(html, 'name', 'twitter:site'), [lang === 'en' ? '@domdimabot' : '@domdimabotes'], `${path} X account for its language`);
   const faq = jsonLd(html).filter((data) => data['@type'] === 'FAQPage');
   assert.equal(faq.length, 1, `${path} one FAQPage`);
   const questions = faq[0].mainEntity.map((entry) => entry.name);
@@ -84,6 +85,8 @@ for (const [path, lang, h1, question] of [['/', 'en', /Twitch chatbot/, /What is
   assert.deepEqual(answers, faq[0].mainEntity.map((entry) => entry.acceptedAnswer.text), `${path} FAQ answers match`);
   const types = jsonLd(html).flatMap((data) => data['@graph'] ?? [data]).map((data) => data['@type']);
   for (const type of ['SoftwareApplication', 'Organization', 'WebSite', 'FAQPage']) assert.ok(types.includes(type), `${path} has ${type}`);
+  const org = jsonLd(html).flatMap((data) => data['@graph'] ?? [data]).find((data) => data['@type'] === 'Organization');
+  for (const url of ['https://x.com/domdimabot', 'https://x.com/domdimabotes']) assert.ok(org.sameAs.includes(url), `${path} Organization sameAs ${url}`);
 }
 assert.match((await get('/')).html, /<a[^>]*href="\/es"[^>]*hreflang="es"/, '/ links to /es in raw HTML');
 assert.match((await get('/es')).html, /<a[^>]*href="\/"[^>]*hreflang="en"/, '/es links to / in raw HTML');
