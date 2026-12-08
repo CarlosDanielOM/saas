@@ -126,6 +126,7 @@ These rules apply to every orchestrator. Model names are fixed here; provider an
 ### Reviews
 
 - **A reviewer is a coworker, not the boss; the owner is the boss.** Findings are input, not authority: verify them and decide on evidence (code, reproductions, checks). Tell the owner what you took, what you set aside and why; when you still disagree on something that matters, give both views and let the owner decide.
+- **GPT-6.2 Sol leans over-cautious** (owner, 2026-12-08): it tends to over-engineer and to block on cases that may never happen. Weigh each finding by how likely and how harmful it really is; a far-fetched or unreasonable blocker (say, one exact random chat text that would expose an AI sandbox's logs) can be set aside or noted as a follow-up. Say so in the report.
 - Reviewers read and report. They never edit files, deploy, commit or run `scripts/dima-update`. Give them the brief and the code, not your conclusion, and ask them to hunt for problems, not to confirm.
 - Review plans before large work, and every non-trivial diff before it is deployed or reported done, even when every check passes. Small changes skip review (fast lane).
 - Gemini 4 Neon reviews every non-trivial change. GPT-6.2 Sol (fast mode) also reviews, with the same brief and without seeing Neon's findings, when **more than 30% of the weekly GPT limit is left, or the weekly reset is less than 24 hours away** (unused quota is lost at the reset). Otherwise Sol skips the code review. `scripts/agent-limits.mjs` prints which case applies.
