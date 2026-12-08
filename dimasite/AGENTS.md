@@ -281,6 +281,16 @@ location / {
   Keep this list in sync when adding an error route.
 - Edit the bind-mounted `nginx.conf` in place (same inode); tools that replace
   the file (e.g. `sed -i`) leave the container reading the old copy.
+- Security headers (2026-12-08): every answer carries `X-Content-Type-Options`,
+  `Referrer-Policy` and `Content-Security-Policy: frame-ancestors 'self'`, repeated in
+  each `location` that has its own `add_header`. The OBS pages (`pet/…` and
+  `overlays/…` routes marked `NO_SKIP_LINK` in `app.routes.ts`) are left out of the
+  framing rule by the `$frame_policy` map so a streamer can nest them in another tool:
+  **a new OBS route goes into that map too**, and OBS pages must never link into the
+  app. Check: `ops/checks/security-headers.mjs` (with `origin-cache-headers.mjs`).
+  Open gap: an OBS address with a broken `#fragment` makes the app fall back to the
+  landing page without the rule; nginx cannot see fragments, so closing it needs a
+  guard in the app that refuses non-OBS routes while framed by another site.
 
 `dimasite/nginx.conf` is bind-mounted into the `dimabot-site` container
 (`nginx:alpine`, stock image — there is no custom image to rebuild) as
