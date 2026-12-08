@@ -24,6 +24,45 @@ export const TWITCH_ONLY_REWARD_FIELDS = [
     'userInput'
 ] as const;
 
+/**
+ * The only fields a reward update may store. Not on the list, on purpose: the keys that say whose
+ * reward the row is (`channelID`, `rewardID`, `channel`, `eventsubID`), `type`, `createdFrom`,
+ * `createdFor` and the availability state.
+ */
+export const STORED_REWARD_UPDATE_FIELDS = [
+    'title',
+    'prompt',
+    'message',
+    'cost',
+    'originalCost',
+    'costChange',
+    'returnToOriginalCost',
+    'isEnabled',
+    'duration',
+    'cooldown',
+    'backgroundColor'
+] as const;
+
+/**
+ * What a reward update writes to our database: the listed fields with plain values, set explicitly.
+ * Everything else in the request is dropped, including update operators (`$set`, `$rename`, ...)
+ * and objects where a value belongs. Returns null when there is nothing to store.
+ */
+export function storedRewardUpdate(body: unknown): { $set: Record<string, string | number | boolean> } | null {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return null;
+    }
+    const fields: Record<string, string | number | boolean> = {};
+    for (const key of STORED_REWARD_UPDATE_FIELDS) {
+        if (!Object.hasOwn(body, key)) continue;
+        const value = (body as Record<string, unknown>)[key];
+        if (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) {
+            fields[key] = value;
+        }
+    }
+    return Object.keys(fields).length > 0 ? { $set: fields } : null;
+}
+
 function toLimit(value: unknown): number {
     const n = Math.round(Number(value));
     return Number.isFinite(n) && n > 0 ? n : 0;

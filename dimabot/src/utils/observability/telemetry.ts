@@ -123,7 +123,9 @@ export function httpTelemetry(req: Request, res: Response, next: NextFunction): 
     const incoming = String(req.headers.traceparent || '');
     const signature = String(req.headers['x-observability-signature'] || '');
     const expected = process.env.SECRET_KEY ? createHmac('sha256', process.env.SECRET_KEY).update(incoming).digest('hex') : '';
-    const trusted = expected.length > 0 && signature.length === expected.length && timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+    // Byte lengths: timingSafeEqual throws when a non-ASCII header has the same characters but more bytes.
+    const signatureBytes = Buffer.from(signature), expectedBytes = Buffer.from(expected);
+    const trusted = expectedBytes.length > 0 && signatureBytes.length === expectedBytes.length && timingSafeEqual(signatureBytes, expectedBytes);
     const match = trusted ? /^00-([a-f0-9]{32})-([a-f0-9]{16})-(0[01])$/.exec(incoming) : null;
     const run = () => {
         const span = beginSpan('http', req.method);

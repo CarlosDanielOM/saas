@@ -71,8 +71,23 @@ export const websocket = async (app: any): Promise<HttpServer | null> => {
         registerDimafxOverlay(io);
         registerStudio(io);
 
+        // socket.io does not catch a failed async connection handler. A failure here (the cache
+        // dropping while an OBS page connects, say) must not leave the page connected and half set up:
+        // close its connection so it reconnects and the setup runs again. Closing the transport, not
+        // socket.disconnect(): a client does not reconnect by itself after a server-side disconnect.
+        const onConnection = <S extends { nsp: { name: string }; conn: { close(): void } }>(setup: (socket: S) => Promise<void>) => (socket: S): void => {
+            setup(socket).catch((error: unknown) => {
+                console.error('Socket setup failed; closing it so the page reconnects:', {
+                    namespace: socket.nsp.name.replace(/\d{4,}/g, ':id'),
+                    error: error instanceof Error ? error.message : String(error),
+                    timestamp: new Date().toISOString()
+                });
+                try { socket.conn.close(); } catch { /* already gone */ }
+            });
+        };
+
         //? Clip Namespace with heartbeat mechanism
-        io.of(/^\/clip\/\w+$/).on('connection', async (socket) => {
+        io.of(/^\/clip\/\w+$/).on('connection', onConnection(async (socket) => {
             const channelID = socket.nsp.name.split('/')[2];
 
             const account = await TwitchStreamers.getTwitchAccountById(channelID);
@@ -158,10 +173,10 @@ export const websocket = async (app: any): Promise<HttpServer | null> => {
                 await cacheClient!.set(`twitch:${channelID}:clips:timeouts:default`, timeoutParam);
                 console.log(`Set clip timeout for channel ${channelID} to ${timeoutParam}s`);
             }
-        });
+        }));
 
         //? Site Global Data Analytics
-        io.of(/^\/site\/analytics\/[\w-]+$/).on('connection', async (socket) => {
+        io.of(/^\/site\/analytics\/[\w-]+$/).on('connection', onConnection(async (socket) => {
             const type = socket.nsp.name.split('/')[3];
 
             if (type === 'live-channels') {
@@ -182,10 +197,10 @@ export const websocket = async (app: any): Promise<HttpServer | null> => {
             socket.on('disconnect', () => {
                 // No cleanup needed
             });
-        });
+        }));
 
         //? Dashboard Namespace
-        io.of(/^\/dashboard\/\w+$/).on('connection', async (socket) => {
+        io.of(/^\/dashboard\/\w+$/).on('connection', onConnection(async (socket) => {
             const channelID = socket.nsp.name.split('/')[2];
 
             const account = await TwitchStreamers.getTwitchAccountById(channelID);
@@ -234,10 +249,10 @@ export const websocket = async (app: any): Promise<HttpServer | null> => {
                 clearInterval(liveStatusInterval);
                 console.log(`${account.name} (${channelID}) disconnected from dashboard`);
             });
-        });
+        }));
 
         //? Overlay Triggers
-        io.of(/^\/overlays\/triggers\/\w+$/).on('connection', async (socket) => {
+        io.of(/^\/overlays\/triggers\/\w+$/).on('connection', onConnection(async (socket) => {
             const channelID = socket.nsp.name.split('/')[3];
             const timeoutKey = `triggers:${channelID}`;
 
@@ -290,10 +305,10 @@ export const websocket = async (app: any): Promise<HttpServer | null> => {
 
                 disconnectTimeouts.set(timeoutKey, timeout);
             });
-        });
+        }));
 
         //? Speech Namespace
-        io.of(/^\/speech\/\w+$/).on('connection', async (socket) => {
+        io.of(/^\/speech\/\w+$/).on('connection', onConnection(async (socket) => {
             const channelID = socket.nsp.name.split('/')[2];
             socket.data.ttsReady = false;
             // What the page says about itself (visible, in OBS, can play sound) picks where TTS plays.
@@ -355,7 +370,7 @@ export const websocket = async (app: any): Promise<HttpServer | null> => {
                 disconnectTimeouts.set(`speech:${channelID}`, timeout);
             });
             await ttsQueueHandler.resumeIfIdle(channelID);
-        });
+        }));
 
         // Setup stale connection cleanup job - only clean up truly stale connections
         setInterval(async () => {

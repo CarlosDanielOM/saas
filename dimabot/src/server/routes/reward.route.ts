@@ -6,7 +6,7 @@ import { getTwitchHelixUrl } from '../../utils/links.js';
 import { authMiddleware } from '../../middleware/auth.middleware.js';
 import { getChannelAccessContext } from '../../middleware/admin.middleware.js';
 import { createRewardWithEventsub, patchTwitchReward } from '../services/reward_creation.service.js';
-import { isTwitchOnlyRewardUpdate, validateRewardSettings } from '../../utils/twitch_reward_body.util.js';
+import { isTwitchOnlyRewardUpdate, storedRewardUpdate, validateRewardSettings } from '../../utils/twitch_reward_body.util.js';
 
 const router = express.Router();
 
@@ -360,11 +360,16 @@ router.patch('/:channelID/:id', authMiddleware as any, async (req: Request, res:
         }
 
         try {
-            let updatedRewardDB = await RedemptionRewardSchema.findOneAndUpdate(
-                { channelID: channelIdStr, rewardID: rewardIdStr },
-                body,
-                { new: true }
-            );
+            // Never the raw body: it could move this row onto another channel's reward
+            // (`channelID`, `rewardID`) or carry update operators.
+            const stored = storedRewardUpdate(body);
+            let updatedRewardDB = stored
+                ? await RedemptionRewardSchema.findOneAndUpdate(
+                    { channelID: channelIdStr, rewardID: rewardIdStr },
+                    stored,
+                    { new: true }
+                )
+                : reward;
 
             return res.status(200).json({
                 error: false,

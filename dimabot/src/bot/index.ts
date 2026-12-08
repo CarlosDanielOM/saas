@@ -17,6 +17,7 @@ import { startBotRuntimeMetricsLoop } from '../utils/observability/bot_runtime_m
 import startSDKLogger from '../utils/opentelemetry_posthog.js';
 import { startAstTimerScheduler } from '../utils/ast_timer_runtime.js';
 import { ensureAstCatalogVectors } from '../utils/ai/ast_catalog/index.js';
+import { keepRunningOnUnhandledRejection } from '../utils/process_guards.js';
 //? TODO: Add other eventsub imports
 
 const isDev = process.env.NODE_ENV !== 'production';
@@ -48,6 +49,10 @@ await TwitchStreamers.getTwitchAccountsFromDB();
 await startAstTimerScheduler();
 
 twitchEventsub();
+
+// From here on a stray failed promise is logged instead of stopping the bot for every channel.
+// (Startup above still exits on failure, so Docker restarts a bot that could not start.)
+keepRunningOnUnhandledRejection('bot');
 
 // Warm the AST command catalog vector index in the background (ast_docs).
 // Never blocks boot; searches degrade to keyword matching until it is ready.

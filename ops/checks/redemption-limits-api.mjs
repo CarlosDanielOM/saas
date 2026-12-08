@@ -146,4 +146,36 @@ r = await api('PATCH', `/rewards/${channelID}/missing-reward`, { isPaused: true 
 assert.equal(r.status, 404);
 console.log('PASS outsiders blocked, unknown rewards 404');
 
+// 9. An update can never move a reward row to another channel or reward (security report 2026-11, H8).
+// Another channel has a reward of its own; the owner of ours tries to plant a reply on it.
+const victimChannel = outsiderID, victimReward = 'victim-reward-1';
+await rewardsCol.insertOne({ eventsubID: 'victim-sub', channelID: victimChannel, channel: 'limits_outsider', rewardID: victimReward,
+  title: 'Victim reward', type: 'custom', prompt: '', originalCost: 100, cost: 100, isEnabled: true, message: 'the real reply' });
+const mine = await rewardsCol.findOne({ channelID, rewardID });
+const victimBefore = await rewardsCol.findOne({ channelID: victimChannel, rewardID: victimReward });
+const plants = [
+  { message: 'planted', channelID: victimChannel, rewardID: victimReward },
+  { message: 'planted', channel: 'limits_outsider', eventsubID: 'victim-sub', type: 'x', createdFrom: 'x', createdFor: 'x' },
+  { $set: { channelID: victimChannel, rewardID: victimReward, message: 'planted by $set' } },
+  { $rename: { message: 'gone' }, $unset: { rewardID: 1 }, title: 'Hydrate now' },
+  { channelID: victimChannel, rewardID: victimReward },
+  { message: { $ne: '' }, title: 'Hydrate now' },
+];
+for (const body of plants) {
+  r = await api('PATCH', `/rewards/${channelID}/${rewardID}`, body);
+  assert.equal(r.status, 200, `${JSON.stringify(body)} -> ${JSON.stringify(r.body)}`);
+  const row = await rewardsCol.findOne({ _id: mine._id });
+  for (const key of ['channelID', 'rewardID', 'channel', 'eventsubID', 'type', 'createdFrom', 'createdFor']) {
+    assert.equal(row[key], mine[key], `${key} cannot be changed by ${JSON.stringify(body)}`);
+  }
+  assert.equal(typeof row.message, 'string', 'the reply stays text');
+  assert.equal('gone' in row, false, 'update operators are not run');
+  assert.equal(r.body.data.channelID, channelID, 'the answer is still our own reward');
+  assert.deepEqual(await rewardsCol.findOne({ channelID: victimChannel, rewardID: victimReward }), victimBefore, 'the other channel keeps its own reward');
+  assert.equal(await rewardsCol.countDocuments({ channelID: victimChannel }), 1, 'no second row appears on the other channel');
+}
+assert.equal((await rewardsCol.findOne({ _id: mine._id })).message, 'planted', 'the allowed part of an update (the reply text) is still saved');
+assert.equal(await rewardsCol.countDocuments({ channelID }), 1);
+console.log('PASS a reward update cannot move the row to another channel or reward, nor run update operators');
+
 process.exit(0);

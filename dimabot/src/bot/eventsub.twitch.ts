@@ -106,7 +106,13 @@ export function createTwitchEventsubApp({
         }
     }
 
-    app.post('/eventsub', async (req, res) => {
+    const receiveEventsub = async (req: express.Request, res: express.Response) => {
+        // Only a JSON body arrives as bytes (express.raw above). Anything else cannot be a signed
+        // Twitch message, and hashing it would throw.
+        if (!Buffer.isBuffer(req.body)) {
+            res.sendStatus(400);
+            return;
+        }
         const messageId = String(req.headers[TWITCH_MESSAGE_ID] || '');
         const messageTimestamp = String(req.headers[TWITCH_MESSAGE_TIMESTAMP] || '');
         const messageSignature = String(req.headers[TWITCH_MESSAGE_SIGNATURE] || '');
@@ -280,6 +286,21 @@ export function createTwitchEventsubApp({
             console.log('403 Forbidden');
             res.sendStatus(403);
         }
+    };
+
+    // Express 4 does not catch a rejected async handler: without this, one request that makes the
+    // handler throw would end the bot process for every channel.
+    app.post('/eventsub', (req, res) => {
+        receiveEventsub(req, res).catch((error: unknown) => {
+            console.error('EventSub webhook request failed:', {
+                error: error instanceof Error ? error.message : String(error),
+                stack: error instanceof Error ? error.stack : undefined,
+                timestamp: new Date().toISOString()
+            });
+            if (!res.headersSent) {
+                res.sendStatus(500);
+            }
+        });
     });
 
     function getSecret(): string {
@@ -295,10 +316,14 @@ export function createTwitchEventsubApp({
     }
 
     function verifyMessage(hmac: string, verifySignature: string): boolean {
-        if (!hmac || !verifySignature || hmac.length !== verifySignature.length) {
+        if (!hmac || !verifySignature) {
             return false;
         }
-        return crypto.timingSafeEqual(Buffer.from(hmac), Buffer.from(verifySignature));
+        // Compare byte lengths, not string lengths: a header with non-ASCII characters can have the
+        // same number of characters and more bytes, and timingSafeEqual throws on unequal lengths.
+        const expected = Buffer.from(hmac);
+        const received = Buffer.from(verifySignature);
+        return expected.length === received.length && crypto.timingSafeEqual(expected, received);
     }
 
     return app;

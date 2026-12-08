@@ -15,8 +15,12 @@ mock.module('../utils/databases/dragonfly.database.js', { namedExports: {
 } });
 // Raid configuration eligibility is a separate database-backed boundary. These
 // transport/journal fixtures cover already-eligible incoming notifications.
+let raidLookupFails = false;
 mock.module('../utils/raid_subscriptions.js', { namedExports: {
-    acceptsRaidNotification: async () => true
+    acceptsRaidNotification: async () => {
+        if (raidLookupFails) throw new Error('raid lookup is down');
+        return true;
+    }
 } });
 
 function signedHeaders(body: string, options?: {
@@ -123,6 +127,54 @@ test('EventSub webhook validates transport before notification processing', asyn
             body
         });
         assert.equal(response.status, 403);
+    });
+
+    // Each of these used to make the handler throw; with no listener for the failed promise the
+    // whole bot process ended (security report 2026-11, H2).
+    await context.test('refuses requests that cannot be hashed or compared, and keeps answering', async () => {
+        const noBody = await fetch(endpoint, { method: 'POST' });
+        assert.equal(noBody.status, 400, 'no body');
+        const text = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' });
+        assert.equal(text.status, 400, 'a body that is not JSON bytes');
+        const form = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'a=1' });
+        assert.equal(form.status, 400, 'a form body');
+
+        // Same number of characters as a real signature, more bytes: é is two bytes in UTF-8.
+        const body = JSON.stringify({});
+        const real = signedHeaders(body)['twitch-eventsub-message-signature'];
+        const sameLength = `sha256=${'é'.repeat(real.length - 'sha256='.length)}`;
+        assert.equal(sameLength.length, real.length);
+        assert.notEqual(Buffer.byteLength(sameLength), Buffer.byteLength(real));
+        // fetch refuses non-Latin-1 header values, and é is Latin-1: Node delivers it as one character.
+        const odd = await fetch(endpoint, { method: 'POST', headers: signedHeaders(body, { signature: sameLength }), body });
+        assert.equal(odd.status, 403, 'a signature with non-ASCII characters is just a wrong signature');
+
+        const after = await fetch(endpoint, { method: 'POST', headers: signedHeaders(body, { messageType: 'webhook_callback_verification' }),
+            body: JSON.stringify({ challenge: 'still-here', subscription: { type: 'stream.online', version: '1' } }) });
+        assert.equal(after.status, 403, 'the listener still answers (this body does not match its signature)');
+    });
+
+    await context.test('a failure after the signature check answers 500 and the listener keeps running', async (t) => {
+        // Nothing inside the handler catches this lookup: before the handler's promise was caught,
+        // the failure had no listener and ended the process. 500 makes Twitch send the message again.
+        raidLookupFails = true;
+        t.after(() => { raidLookupFails = false; });
+        const body = JSON.stringify({
+            subscription: { type: 'channel.raid', version: '1', condition: { to_broadcaster_user_id: 'channel' } },
+            event: { from_broadcaster_user_id: 'raider', to_broadcaster_user_id: 'channel', viewers: 3 }
+        });
+        const failed = await fetch(endpoint, { method: 'POST', headers: signedHeaders(body, { messageId: 'raid-lookup-down' }), body });
+        assert.equal(failed.status, 500);
+        const after = await fetch(endpoint, { method: 'POST', headers: signedHeaders('{}', { signature: 'sha256=invalid' }), body: '{}' });
+        assert.equal(after.status, 403, 'still answering');
+    });
+
+    await context.test('a trace signature with non-ASCII characters is ignored, not an error', async () => {
+        // httpTelemetry compares this header with a 64-character hex value: same characters, more bytes.
+        const body = JSON.stringify({});
+        const response = await fetch(endpoint, { method: 'POST', body, headers: { ...signedHeaders(body, { signature: 'sha256=invalid' }),
+            traceparent: `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01`, 'x-observability-signature': 'é'.repeat(64) } });
+        assert.equal(response.status, 403, 'the request is handled normally (it used to be a 500 from the telemetry middleware)');
     });
 
     await context.test('rejects a stale message timestamp', async () => {

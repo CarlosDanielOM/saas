@@ -9,6 +9,9 @@
 // 2. There is no list of every channel's commands; a channel's own list is capped at 1000 rows.
 // 3. Responses do not name the framework.
 // 4. The AI has no code-running tool and the image has no Deno (removed 2026-12-08).
+// 5. Only the creator or a super admin can change the global chat-event catalog (H6).
+// 6. Bot and API keep running when a promise fails with nobody listening (H2).
+// 7. The five socket rooms whose setup is now wrapped still connect and answer.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -16,6 +19,8 @@ import { networkInterfaces } from 'node:os';
 import { request as httpRequest } from 'node:http';
 import { getMongoDBConnection } from '/app/dist/utils/databases/mongodb.database.js';
 import { CommandsSchema } from '/app/dist/schemas/commands.schema.js';
+import { getDragonflyClient } from '/app/dist/utils/databases/dragonfly.database.js';
+import { EventSchema } from '/app/dist/schemas/event.schema.js';
 
 const LOCAL = 'http://127.0.0.1:3000';
 const token = process.env.MOCK_LOGIN_TOKEN;
@@ -141,5 +146,111 @@ const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
 const startsDeno = walk('/app/dist').filter(file => /\b(?:spawn|exec|fork)\w*\(\s*['"`]deno\b/.test(readFileSync(file, 'utf8')));
 assert.deepEqual(startsDeno, [], 'no compiled file starts deno');
 
-console.log('PASS mock login only from this machine with the token; no all-channels command list; channel list capped at 1000; no framework header; no code-running tool and no deno');
+// 5. The chat-event catalog.
+const mongo = await getMongoDBConnection('open-routes-check');
+const redis = await getDragonflyClient('open-routes-check');
+const people = { streamer: '99004401', support: '99004402', superAdmin: '99004403', creator: '533538623' };
+for (const [name, id] of Object.entries(people)) {
+  await redis.hSet(`token:catalog-${name}-token`, { id, login: `catalog_${name}`, display_name: `catalog_${name}` });
+}
+await mongo.connection.db.collection('users').insertMany(Object.entries(people).map(([name, id]) =>
+  ({ accounts: [{ type: 'twitch', id, name: `catalog_${name}`, has_permissions: true, actived: true }] })));
+// A channel-level or support admin is not enough; only the global roles are.
+await mongo.connection.db.collection('admins').insertMany([
+  { adminID: people.support, role: 'support', actived: true, channelID: '', permissions: [] },
+  { adminID: people.superAdmin, role: 'super', actived: true, channelID: '', permissions: [] },
+]);
+const catalog = async (method, path, body, who) => {
+  const response = await fetch(`${LOCAL}/site${path}`, { method,
+    headers: { 'content-type': 'application/json', ...(who ? { authorization: `Bearer catalog-${who}-token` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: response.status, body: await response.json().catch(() => null) };
+};
+const eventBody = (type) => ({ name: 'Saas check event', type, icon: 'star', color: '#000000', textColor: '#ffffff', plan_tier: 'pro',
+  description: { EN: 'Check', ES: 'Prueba' }, config: [{ id: 'message', label: { EN: 'Message', ES: 'Mensaje' }, type: 'text', value: 'hi' }],
+  condition: {}, tierLimits: { free: 1, premium: 2, pro: 3 } });
+const seeded = await EventSchema.create(eventBody('saas.check.seeded'));
+const stored = () => EventSchema.findById(seeded._id).lean();
+const original = await stored();
+const eventId = String(seeded._id);
+
+// Reading is unchanged: any logged-in account, nobody without a login.
+assert.equal((await catalog('GET', '/events', undefined, 'streamer')).status, 200, 'a streamer still reads the catalog');
+assert.equal((await catalog('GET', '/events')).status, 401, 'reading needs a login');
+// Writing: not without a login, not as an ordinary account, not as a support admin.
+for (const who of [undefined, 'streamer', 'support']) {
+  const refused = who ? 403 : 401;
+  for (const body of [{ plan_tier: 'free' }, { tierLimits: { free: 999, premium: 999, pro: 999 } }, { enabled: false, name: 'Hacked' }, { $set: { plan_tier: 'free' } }]) {
+    assert.equal((await catalog('PATCH', `/events/${eventId}`, body, who)).status, refused, `${who ?? 'nobody'} cannot change an event: ${JSON.stringify(body)}`);
+  }
+  assert.equal((await catalog('POST', '/events', eventBody(`saas.check.by-${who ?? 'nobody'}`), who)).status, refused, `${who ?? 'nobody'} cannot add an event`);
+  assert.deepEqual(await stored(), original, 'the catalog is untouched');
+}
+assert.equal(await EventSchema.countDocuments({ type: /^saas\.check\.by-/ }), 0, 'no event was added');
+// The creator and a super admin can, with listed fields only.
+for (const who of ['creator', 'superAdmin']) {
+  const tier = who === 'creator' ? 'premium' : 'free';
+  const changed = await catalog('PATCH', `/events/${eventId}`, { plan_tier: tier, _id: '000000000000000000000000', createdAt: '2000-01-01', nonsense: 1 }, who);
+  assert.equal(changed.status, 200, `${who} changes an event: ${JSON.stringify(changed.body)}`);
+  const row = await stored();
+  assert.equal(row.plan_tier, tier);
+  assert.equal(String(row._id), eventId, 'the id cannot be rewritten');
+  assert.equal(new Date(row.createdAt).getTime(), new Date(original.createdAt).getTime(), 'timestamps cannot be rewritten');
+  assert.equal('nonsense' in row, false);
+  assert.equal((await catalog('PATCH', `/events/${eventId}`, { $set: { plan_tier: 'pro' } }, who)).status, 400, 'update operators are not fields');
+  assert.equal((await catalog('PATCH', `/events/${eventId}`, { plan_tier: 'gold' }, who)).status, 400, 'an unknown plan is refused');
+  assert.equal((await stored()).plan_tier, tier, 'refused updates change nothing');
+}
+assert.equal((await catalog('POST', '/events', eventBody('saas.check.by-creator'), 'creator')).status, 201, 'the creator adds an event');
+
+// 6. Bot and API install the guard after startup, and the compiled guard works in a real process.
+for (const [file, call, after] of [['/app/dist/server/index.js', "keepRunningOnUnhandledRejection('api')", 'listen(3000'],
+  ['/app/dist/bot/index.js', "keepRunningOnUnhandledRejection('bot')", 'twitchEventsub()']]) {
+  const source = readFileSync(file, 'utf8');
+  assert.ok(source.includes(call), `${file} installs the guard`);
+  assert.ok(source.indexOf(call) > source.indexOf(after) && source.indexOf(after) > 0, `${file} installs it only after startup (${after})`);
+}
+assert.ok(!readFileSync('/app/dist/workers/cron.index.js', 'utf8').includes('keepRunningOnUnhandledRejection'), 'cron workers still exit on failure so the supervisor restarts them');
+const failingProcess = (guarded) => spawnSync(process.execPath, ['--input-type=module', '-e', `
+  ${guarded ? "const { keepRunningOnUnhandledRejection } = await import('/app/dist/utils/process_guards.js'); keepRunningOnUnhandledRejection('check');" : ''}
+  Promise.reject(new Error('one bad request'));
+  setTimeout(() => { console.log('STILL RUNNING'); process.exit(0); }, 300);`], { encoding: 'utf8' });
+assert.notEqual(failingProcess(false).status, 0, 'without the guard a failed promise ends the process');
+const guardedRun = failingProcess(true);
+assert.equal(guardedRun.status, 0, guardedRun.stderr);
+assert.match(guardedRun.stdout, /STILL RUNNING/);
+assert.match(guardedRun.stderr, /Unhandled promise rejection \(process kept running\)/);
+
+// The trace-signature comparison runs on every API request: same number of characters, more bytes, used to throw (H2).
+{
+    const answer = await fetch(`${LOCAL}/nothing-here`, { headers: { traceparent: `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01`, 'x-observability-signature': 'é'.repeat(64) } });
+    assert.equal(answer.status, 404, 'a trace signature with non-ASCII characters is ignored, not an error');
+}
+
+// 7. Sockets. Each room's setup now runs inside a wrapper that closes the connection when the setup fails;
+// here each one must still connect and send its first answer (an unknown channel is told so).
+async function firstSocketEvent(namespace) {
+    const ws = new WebSocket('ws://127.0.0.1:3000/socket.io/?EIO=4&transport=websocket');
+    try {
+        return await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error(`${namespace}: no answer in 8 s`)), 8000);
+            ws.addEventListener('close', () => reject(new Error(`${namespace}: closed before its first answer`)));
+            ws.addEventListener('error', () => reject(new Error(`${namespace}: connection error`)));
+            ws.addEventListener('message', event => {
+                const raw = String(event.data);
+                if (raw.startsWith('0')) ws.send(`40${namespace},`);
+                else if (raw === '2') ws.send('3');
+                else if (raw.startsWith(`42${namespace},`)) { clearTimeout(timer); resolve(JSON.parse(raw.slice(`42${namespace},`.length))); }
+            });
+        });
+    } finally { ws.close(); }
+}
+for (const namespace of ['/clip/900000001', '/dashboard/900000001', '/overlays/triggers/900000001', '/speech/900000001']) {
+    const [name, payload] = await firstSocketEvent(namespace);
+    assert.equal(name, 'error', `${namespace} answers`);
+    assert.equal(payload?.status, 404, `${namespace} says the channel is unknown`);
+}
+assert.equal((await firstSocketEvent('/site/analytics/live-channels'))[0], 'live-channels', 'the public counter socket answers');
+
+console.log('PASS mock login only from this machine with the token; no all-channels command list; channel list capped at 1000; no framework header; no code-running tool and no deno; catalog writes only for the creator or a super admin; bot and API survive a failed promise; the five wrapped socket rooms answer');
 process.exit(0);

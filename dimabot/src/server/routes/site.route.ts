@@ -6,6 +6,30 @@ import { authMiddleware } from '../../middleware/auth.middleware.js';
 import { error } from '../../utils/logger.js';
 import { canonicalizeEventsubType, getEquivalentEventsubTypes } from '../../utils/eventsub.js';
 import { getBuiltinChatEvent, withBuiltinChatEvents } from '../../utils/chat_event_catalog.js';
+import { getGlobalAdminRole } from '../../middleware/admin.middleware.js';
+
+/** Catalog fields an update may change (everything in the schema except ids and timestamps). */
+const EVENT_UPDATE_FIELDS = [
+    'name', 'type', 'version', 'condition', 'icon', 'color', 'textColor', 'releaseStage',
+    'enabled', 'plan_tier', 'description', 'config', 'tierLimits'
+] as const;
+
+/**
+ * The chat-event catalog is global: every channel reads its plan tiers, limits and texts.
+ * Reading it needs a login; changing it needs the creator or a super admin (looked up by Twitch id).
+ */
+async function ensureCatalogAdmin(req: Request, res: Response): Promise<boolean> {
+    const role = await getGlobalAdminRole((req as Request & { user?: { id?: string } }).user?.id);
+    if (!role) {
+        res.status(403).json({
+            error: true,
+            message: 'You do not have permission to change the event catalog',
+            status: 403
+        });
+        return false;
+    }
+    return true;
+}
 
 const router = express.Router();
 
@@ -65,6 +89,7 @@ router.get('/', authMiddleware as any, async (req: Request, res: Response) => {
 
 router.post('/events', authMiddleware as any, async (req: Request, res: Response) => {
     try {
+        if (!(await ensureCatalogAdmin(req, res))) return;
         const eventData = req.body;
         const eventType = canonicalizeEventsubType(eventData.type);
         eventData.type = eventType;
@@ -226,9 +251,15 @@ router.get('/events/:type', authMiddleware as any, async (req: Request, res: Res
 router.patch('/events/:id', authMiddleware as any, async (req: Request, res: Response) => {
     let event;
     try {
+        if (!(await ensureCatalogAdmin(req, res))) return;
         const { id } = req.params;
         const idStr = Array.isArray(id) ? id[0] : id;
-        const body = { ...req.body } as Record<string, unknown>;
+        // Only the listed fields, set explicitly: never the raw body (update operators, `_id`).
+        const sent = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as Record<string, unknown> : {};
+        const body: Record<string, unknown> = {};
+        for (const field of EVENT_UPDATE_FIELDS) {
+            if (Object.hasOwn(sent, field) && sent[field] !== undefined) body[field] = sent[field];
+        }
 
         if (typeof body.type === 'string') {
             body.type = canonicalizeEventsubType(body.type);
@@ -242,7 +273,15 @@ router.patch('/events/:id', authMiddleware as any, async (req: Request, res: Res
             });
         }
 
-        event = await EventSchema.findByIdAndUpdate(idStr, body, { new: true }).lean();
+        if (Object.keys(body).length === 0) {
+            return res.status(400).json({
+                error: true,
+                message: 'Nothing to update',
+                status: 400
+            });
+        }
+
+        event = await EventSchema.findByIdAndUpdate(idStr, { $set: body }, { new: true, runValidators: true }).lean();
 
         if (!event) {
             return res.status(404).json({
@@ -270,6 +309,14 @@ router.patch('/events/:id', authMiddleware as any, async (req: Request, res: Res
             return res.status(400).json({
                 error: true,
                 message: 'Invalid ID',
+                status: 400
+            });
+        }
+
+        if (err instanceof Error && err.name === 'ValidationError') {
+            return res.status(400).json({
+                error: true,
+                message: 'Invalid event fields',
                 status: 400
             });
         }

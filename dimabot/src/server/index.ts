@@ -30,6 +30,7 @@ import startSDKLogger from '../utils/opentelemetry_posthog.js';
 import { initializeOAuth } from './oauth/service.js';
 import { startDesktopAiRuntime } from '../desktop_ai/service.js';
 import { startSiteAgentRuntime } from '../site_agent/runner.js';
+import { keepRunningOnUnhandledRejection } from '../utils/process_guards.js';
 
 startTelemetry();
 instrumentFetch();
@@ -131,6 +132,9 @@ if (websocketServer) {
     websocketServer.listen(3000, () => {
         info({ message: 'Server listening on port 3000' }, { destination: 'console' });
     });
+    // From here on a stray failed promise (Express 4 does not catch a rejected async route) is logged
+    // instead of stopping the API, its sockets and every overlay. Startup above still exits on failure.
+    keepRunningOnUnhandledRejection('api');
 } else {
     await error({ message: 'Failed to initialize websocket server' }, { destination: 'both' });
     process.exit(1);
