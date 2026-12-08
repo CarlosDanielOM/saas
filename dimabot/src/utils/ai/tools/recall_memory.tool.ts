@@ -3,7 +3,7 @@ import { ChannelAIMemorySchema, type MemoryRisk, type MemoryStatus, type MemoryS
 import { ChannelAIPersonalitySchema } from '../../../schemas/channel_ai_personality.schema.js';
 import { selectValidatedRecallMemories, type IMemoryPolicySettings } from '../memory/memory_policy.js';
 import { retrieveChannelMemoryContext } from '../../qdrant/functions/memory/retrieve_memory_context.qdrant.js';
-import type { IStreamerData } from './code_execution.tool.js';
+import type { IStreamerData } from './tool_types.js';
 
 export interface RecallMemoryArgs {
     mode?: 'overview' | 'search';

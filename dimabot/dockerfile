@@ -9,12 +9,6 @@ FROM node:24-alpine
 RUN apk add --no-cache python3 py3-pip ffmpeg build-base g++ gcompat libstdc++
 
 # ---------------------------------------------------------------------
-# 2. Install Deno (Added Step)
-# We use the binary from the official Deno image.
-# ---------------------------------------------------------------------
-COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
-
-# ---------------------------------------------------------------------
 # 3. Install yt-dlp (Twitch Clip Downloader)
 # We switched from twitch-dl to yt-dlp because twitch-dl uses hardcoded
 # Twitch GQL persisted query hashes that Twitch rotates periodically,

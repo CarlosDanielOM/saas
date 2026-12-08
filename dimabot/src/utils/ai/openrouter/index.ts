@@ -8,9 +8,6 @@ export type {
     IAIDecision,
     IToolContext,
     ISearchResult,
-    ICodePlanResult, 
-    ICodeGenerationResult, 
-    ISandboxExecutionResult,
     SearchResult,
     SearchToolResult
 } from './ai.js';

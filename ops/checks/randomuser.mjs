@@ -32,7 +32,7 @@ if (process.env.SAAS_TARGET === 'api') {
   }
   let ready = false;
   for (let i = 0; i < 60; i++) {
-    try { await fetch('http://127.0.0.1:3000/commands?limit=1'); ready = true; break; } catch {}
+    try { await fetch('http://127.0.0.1:3000/config/site/analytics'); ready = true; break; } catch {}
     await new Promise(resolve => setTimeout(resolve, 500));
   }
   assert.ok(ready, 'API ready');

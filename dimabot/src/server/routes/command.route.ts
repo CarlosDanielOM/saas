@@ -67,49 +67,24 @@ function sendMutationError(res: Response, error: CommandMutationError) {
     });
 }
 
-router.get('/', async (req: Request, res: Response) => {
-        try {
-            const query = req.query;
-            const limit = parseInt((query.limit as string) || '100');
-            const skip = parseInt((query.skip as string) || '0');
+// There is no list of every channel's commands: `GET /commands` was open to anyone and is gone.
 
-            const commands = await CommandsSchema.find(activationFilter(query.activation)).skip(skip).limit(limit).lean();
+/** The commands page loads a channel's whole list in one request and asks for 1000. */
+const MAX_COMMANDS_PAGE = 1000;
 
-            const commandsWithMode = commands.map((command) => ({
-                ...presentCommand(command),
-                permissionMode: permissionModeFor(command)
-            }));
-
-            res.send({
-                error: false,
-                message: 'Commands fetched',
-                commands: commandsWithMode,
-                status: 200,
-                total: commandsWithMode.length
-            });
-        } catch (error) {
-            console.error('Error in GET /:', {
-                query: req.query,
-                error: error instanceof Error ? error.message : String(error),
-                stack: error instanceof Error ? error.stack : undefined,
-                timestamp: new Date().toISOString()
-            });
-
-            res.status(500).send({
-                error: true,
-                message: 'Error fetching commands',
-                status: 500
-            });
-        }
-    });
+/** A whole number from the query between `min` and `max`; anything else gives `fallback`. */
+function pageNumber(value: unknown, fallback: number, min: number, max: number): number {
+    const parsed = typeof value === 'string' && /^\d+$/.test(value) ? Number.parseInt(value, 10) : NaN;
+    return Number.isSafeInteger(parsed) && parsed >= min ? Math.min(parsed, max) : fallback;
+}
 
 router.get('/:channelID', async (req: Request, res: Response) => {
         try {
             const { channelID } = req.params;
             const channelIdStr = Array.isArray(channelID) ? channelID[0] : channelID;
             const query = req.query;
-            const limit = parseInt((query.limit as string) || '100');
-            const skip = parseInt((query.skip as string) || '0');
+            const limit = pageNumber(query.limit, 100, 1, MAX_COMMANDS_PAGE);
+            const skip = pageNumber(query.skip, 0, 0, Number.MAX_SAFE_INTEGER);
             const language = typeof query.language === 'string' ? query.language : undefined;
 
             const owner = await UsersSchema.findOne({

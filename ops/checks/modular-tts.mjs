@@ -16,7 +16,7 @@ const redis = await getDragonflyClient('modular-tts-check');
 let apiReady = false, botReady = false;
 const cronReady = readFileSync('/proc/1/cmdline', 'utf8').includes('dist/workers/cron.index.js');
 for (let n = 0; n < 60; n++) {
-  try { apiReady = (await fetch('http://127.0.0.1:3000/commands')).ok; } catch {}
+  try { apiReady = (await fetch('http://127.0.0.1:3000/config/site/analytics')).ok; } catch {}
   try { botReady = (await fetch('http://127.0.0.1:3333/eventsub', { method:'POST', headers:{'Content-Type':'application/json'},body:'{}' })).status === 403; } catch {}
   if (apiReady || botReady || cronReady) break;
   await new Promise(r => setTimeout(r, 500));

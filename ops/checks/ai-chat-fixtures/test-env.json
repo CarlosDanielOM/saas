@@ -19,5 +19,6 @@
   "LFM2_EMBEDDINGS_URL": "http://embeddings.test/v1/embeddings",
   "OPENROUTER_API_KEY": "dummy",
   "RESEND_API_KEY": "re_dummy",
-  "FREE_CREDIT_RESET_ENABLED": "false"
+  "FREE_CREDIT_RESET_ENABLED": "false",
+  "MOCK_LOGIN_TOKEN": "fixture-mock-login-533538623"
 }

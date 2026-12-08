@@ -6,7 +6,7 @@
 
 import toolsJson from '../tools.json' with { type: 'json' };
 import { execute as searchExecute, type SearchToolResult } from './search.tool.js';
-import { execute as codeExecutionExecute, type CodeExecutionToolResult, type IStreamerData } from './code_execution.tool.js';
+import type { IStreamerData } from './tool_types.js';
 import { execute as astParserExecute, type ASTParserToolResult } from './ast_parser.tool.js';
 import { execute as astDocsExecute, type AstDocsToolResult } from './ast_docs.tool.js';
 import { execute as createMemoryExecute, type CreateMemoryToolResult } from './create_memory.tool.js';
@@ -74,7 +74,7 @@ export interface ToolContext {
 /**
  * Union type for all tool results
  */
-export type ToolResult = SearchToolResult | CodeExecutionToolResult | ASTParserToolResult | AstDocsToolResult | CreateMemoryToolResult | RecallMemoryToolResult | ChatSummaryToolResult | StreamStatsToolResult;
+export type ToolResult = SearchToolResult | ASTParserToolResult | AstDocsToolResult | CreateMemoryToolResult | RecallMemoryToolResult | ChatSummaryToolResult | StreamStatsToolResult;
 
 // ============================================================================
 // TOOL REGISTRY
@@ -85,7 +85,6 @@ export type ToolResult = SearchToolResult | CodeExecutionToolResult | ASTParserT
  */
 const toolExecutors: Record<string, (args: any, context: ToolContext) => Promise<ToolResult>> = {
     search: searchExecute,
-    code_execution: codeExecutionExecute,
     AST_PARSER: astParserExecute,
     ast_docs: astDocsExecute,
     create_memory: createMemoryExecute,
@@ -116,10 +115,18 @@ export function getToolNames(): string[] {
 }
 
 /**
+ * Names of every tool that can run. Checks compare it with the offered definitions.
+ */
+export function getRegisteredToolNames(): string[] {
+    return Object.keys(toolExecutors);
+}
+
+/**
  * Check if a tool exists in the registry
  */
 export function hasTool(name: string): boolean {
-    return name in toolExecutors;
+    // Own names only: `in` would also accept `constructor`, `toString` and other inherited names a model could ask for.
+    return Object.hasOwn(toolExecutors, name);
 }
 
 /**
@@ -146,7 +153,7 @@ export async function executeTool(
 // ============================================================================
 
 export { type SearchToolResult, type SearchResult, type ISearchResult } from './search.tool.js';
-export { type CodeExecutionToolResult, type IStreamerData, type IToolContext, type ICodePlanResult, type ICodeGenerationResult, type ISandboxExecutionResult } from './code_execution.tool.js';
+export { type IStreamerData, type IToolContext } from './tool_types.js';
 export { type ASTParserToolResult } from './ast_parser.tool.js';
 export { type AstDocsToolResult, type AstDocsArgs } from './ast_docs.tool.js';
 export { type CreateMemoryToolResult } from './create_memory.tool.js';

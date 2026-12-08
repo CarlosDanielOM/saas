@@ -66,13 +66,6 @@ export const TOKEN_LIMITS = {
   default: 25000,
 } as const;
 
-export const CODING_MODELS = {
-  pro: "google/gemini-2.5-flash-lite",
-  premium: "google/gemini-2.5-flash-lite",
-  free: "z-ai/glm-4.5-air:nitro",
-  exhausted: "z-ai/glm-4.5-air",
-} as const;
-
 // MiniMax (Anthropic-compatible API). M3.1-Flash is the only model we use:
 // 1M context, always thinks, effort low|medium|high|xhigh|max.
 export const MINIMAX_MODEL = "MiniMax-M3.1-Flash";

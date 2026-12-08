@@ -54,6 +54,8 @@ const __dirname = getDirname(import.meta.url);
 export const server = async (): Promise<Express.Application> => {
     try {
         let app = express();
+        // Do not advertise the framework in every response.
+        app.disable('x-powered-by');
         app.use(httpTelemetry);
         // MCP host (mcp.domdimabot.com): its own router, ahead of every webhook, parser and CORS policy.
         app.use(mcpHostBoundary);

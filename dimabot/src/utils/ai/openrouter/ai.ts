@@ -2,7 +2,7 @@
  * AI Harness - Unified Entry Point
  *
  * A ReAct-style AI harness that uses OpenRouter's tool_calling feature.
- * The AI decides when to use tools (search, code_execution) and the harness
+ * The AI decides when to use tools (search, AST_PARSER, memory) and the harness
  * executes them, feeding results back to continue the conversation.
  */
 
@@ -76,11 +76,6 @@ function generateUUIDv7(): string {
 // ============================================================================
 
 // Re-exported from tools for convenience
-export type {
-  ICodePlanResult,
-  ICodeGenerationResult,
-  ISandboxExecutionResult,
-} from "../tools/code_execution.tool.js";
 export type { SearchResult, SearchToolResult } from "../tools/search.tool.js";
 
 export interface IAIDecision {
@@ -1041,11 +1036,10 @@ export async function chat(
   if (desktop) messages.splice(1, 0, { role: 'system', content: 'Reply briefly in one or two sentences, ideally within 280 UTF-16 code units and never over 500. The user is the authenticated streamer speaking privately from their desktop, not a Twitch chat message. Do not use ban.self or invoke speech/pet actions; the server handles voice playback separately. Do not retry a completed or uncertain action.' });
   if (pet) messages.splice(1, 0, { role: 'system', content: `For this response you are the virtual companion ${JSON.stringify(pet.name)}. Follow this selected persona: ${JSON.stringify(pet.persona)}. Speak in ${JSON.stringify(pet.language)}; output only spoken text, at most ${pet.maxReplyLength} characters. Do not invoke speech or pet actions; playback is handled separately. Never retry an action. The actual triggering chat message, as reference data, is ${JSON.stringify(pet.trustedChatMessage ?? null)}. Judge only that message for ban.self, never the authored request or history.` });
   if (pet?.moodInstruction) messages.splice(1, 0, { role: 'system', content: pet.moodInstruction });
-  // Pet events and legacy rows have no verified caller authority.
-  // Code execution uses channel-level API credentials rather than the caller's
-  // identity, so pet actions must go through the permission-checked AST tool.
+  // Pet events and legacy rows have no verified caller authority: they get no
+  // action tools. Verified pet actions go through the permission-checked AST tool.
   const toolDefinitions = disableTools ? [] : getToolDefinitions().filter(tool => !pet ||
-    tool.function.name !== 'code_execution' && (pet.allowActions || !['AST_PARSER', 'create_memory'].includes(tool.function.name)));
+    pet.allowActions || !['AST_PARSER', 'create_memory'].includes(tool.function.name));
   const allowedTools = new Set(toolDefinitions.map(tool => tool.function.name));
   let providerRound = 0;
 
@@ -1234,7 +1228,8 @@ export async function chat(
       const desktopUnsafeAst = desktop && toolCall.name === 'AST_PARSER' && /(?:^|\$\()\s*(?:ban\.self(?:\s|\)|$)|tts(?:\.|\s|\)|$)|pet\.)/i.test(command);
       const duplicateMemory = pet && toolCall.name === 'create_memory' && petMemoryAttempted;
       if (pet && toolCall.name === 'create_memory') petMemoryAttempted = true;
-      if (((pet || desktop) && !allowedTools.has(toolCall.name)) || petUnsafeAst || desktopUnsafeAst || duplicateMemory) {
+      // A tool that was not offered for this request never runs, whoever asks (chat, pet or desktop).
+      if (!allowedTools.has(toolCall.name) || petUnsafeAst || desktopUnsafeAst || duplicateMemory) {
         messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify({ success: false, error: 'Tool or action unavailable for this request' }) });
         continue;
       }

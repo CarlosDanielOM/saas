@@ -11,7 +11,7 @@ import { parseAndEvaluate } from '../../ast_parser/index.js';
 import { findAstCatalogEntry } from '../ast_catalog/index.js';
 import type { AstCatalogEntry } from '../ast_catalog/types.js';
 import TwitchStreamers from '../../../classes/twitch_streamers.class.js';
-import type { IStreamerData } from './code_execution.tool.js';
+import type { IStreamerData } from './tool_types.js';
 import type { IUsersCache } from '../../../interfaces/cache/users.cache.interface.js';
 
 export interface ASTParserToolResult {

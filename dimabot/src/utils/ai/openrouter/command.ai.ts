@@ -2,7 +2,7 @@
  * AI Command Handler for $(ai) Commands
  * 
  * Handles one-off AI command executions with tiered model selection.
- * Now uses the main chat harness which includes tool calling (AST_PARSER, search, code_execution).
+ * Now uses the main chat harness which includes tool calling (AST_PARSER, search).
  */
 
 import { chat, type IRouterResponse } from './ai.js';
@@ -64,7 +64,7 @@ export function sanitizeOutput(output: unknown): string {
 
 /**
  * Executes an AI command for $(ai prompt) syntax.
- * Uses the main chat harness which supports tool calling (AST_PARSER, search, code_execution).
+ * Uses the main chat harness which supports tool calling (AST_PARSER, search).
  * 
  * @param streamer - Streamer object from cache
  * @param userContext - User context object

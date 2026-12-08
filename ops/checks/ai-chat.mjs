@@ -82,7 +82,9 @@ for (const [tier, expected] of [['free', 10], ['premium', 40], ['pro', 100]]) {
     assert.match(request.messages[0].content, /Dry humor in Spanish/);
     assert.doesNotMatch(request.messages[0].content, /Ambient 99/);
     assert.equal(JSON.parse(request.messages.at(-1).content).message, 'CURRENT_TEST_MESSAGE');
-    assert.equal(request.tools.length, 8, 'all existing action tools remain available');
+    // 7 since 2026-12-08: the code-running tool (code_execution) was removed with its Deno sandbox.
+    assert.equal(request.tools.length, 7, 'all existing action tools remain available');
+    assert.ok(request.tools.every(tool => tool.function.name !== 'code_execution'), 'no code-running tool is offered');
 
     if (tier === 'free') {
         const mention = {
@@ -126,7 +128,7 @@ for (const [tier, expected] of [['free', 10], ['premium', 40], ['pro', 100]]) {
     assert.equal(exhausted.error, false, `${tier} exhausted AI command returns text`);
     const exhaustedRequest = calls().filter(call => call.provider === 'openrouter').at(-1).body;
     assert.equal(exhaustedRequest.model, 'meta/muse-spark-1.3-contributor');
-    assert.equal(exhaustedRequest.tools.length, 8, 'fallback retains the normal tool definitions');
+    assert.equal(exhaustedRequest.tools.length, 7, 'fallback retains the normal tool definitions');
 
     // Direct replies can be disabled without disabling command/template AI.
     const personalityKey = `twitch:${channelID}:chatbot:personality`;
@@ -147,7 +149,7 @@ for (const [tier, expected] of [['free', 10], ['premium', 40], ['pro', 100]]) {
         assert.equal(generated.message, '@Alice Fixture response.');
         const request = calls().filter(call => call.provider === 'openrouter').at(-1).body;
         assert.match(request.messages[0].content, /Dry humor in Spanish/);
-        assert.equal(request.tools.length, disableTools ? 0 : 8);
+        assert.equal(request.tools.length, disableTools ? 0 : 7);
         assert.equal(request.model, 'meta/muse-spark-1.3-contributor', 'exhausted credit routing is retained');
     }
     const disabledTemplate = await parseSpecialCommands('$(ai Congratulate $(user)!)', {

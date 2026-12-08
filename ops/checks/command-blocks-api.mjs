@@ -36,7 +36,7 @@ for (const [id, name] of [[paid, 'blockspaid'], [free, 'blocksfree']]) {
 }
 
 let up = false;
-for (let i = 0; i < 60; i++) { try { await fetch('http://127.0.0.1:3000/commands?limit=1'); up = true; break; } catch { await sleep(500); } }
+for (let i = 0; i < 60; i++) { try { await fetch('http://127.0.0.1:3000/config/site/analytics'); up = true; break; } catch { await sleep(500); } }
 assert.ok(up, 'api ready');
 
 const call = async (method, path, body, token = 'blk-paid') => {
@@ -93,12 +93,12 @@ assert.equal(listed.message, '');
 assert.equal(listed.authoring, 'blocks');
 assert.equal(listed.blocks.root.children[1].name, 'user', 'viewers get the read-only blocks');
 assert.ok(!publicList.text.includes('%(*deaths)'), 'public list never includes the compiled text');
-const everyChannel = await call('GET', '/commands?limit=1000', null, null);
-const leaked = everyChannel.json.commands.filter(c => String(c.message).includes('%(*deaths)') || 'blocks' in c);
-assert.deepEqual(leaked.map(c => ({ cmd: c.cmd, authoring: c.authoring, hasBlocks: 'blocks' in c })), [], 'all-channels list: no text, no blocks');
-for (const needle of ['%(*deaths)', '"blocks":']) {
-    const at = everyChannel.text.indexOf(needle);
-    assert.equal(at, -1, `all-channels list contains ${needle}: …${everyChannel.text.slice(Math.max(0, at - 160), at + 60)}…`);
+// The all-channels list is gone (2026-12): it must not answer, with or without a session.
+for (const token of [null, 'blk-mod']) {
+    const everyChannel = await fetch('http://127.0.0.1:3000/commands?limit=1000', { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    assert.equal(everyChannel.status, 404, 'all-channels list is removed');
+    const text = await everyChannel.text();
+    for (const needle of ['%(*deaths)', '"blocks":', '"commands":']) assert.ok(!text.includes(needle), `removed list contains ${needle}`);
 }
 const duplicate = await call('POST', `/commands/${paid}`, { ...base, cmd: 'blk', message: 'dup' });
 assert.equal(duplicate.status, 409);

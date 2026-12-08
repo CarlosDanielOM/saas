@@ -16,7 +16,7 @@ await mongo.connection.db.collection('users').insertOne({ accounts: [{ type: 'tw
 await redis.hSet('token:cmd-perm-owner', { id: channel, login: 'cmdperm', display_name: 'CmdPerm' });
 
 let up = false;
-for (let i = 0; i < 60; i++) { try { await fetch('http://127.0.0.1:3000/commands'); up = true; break; } catch { await sleep(500); } }
+for (let i = 0; i < 60; i++) { try { await fetch('http://127.0.0.1:3000/config/site/analytics'); up = true; break; } catch { await sleep(500); } }
 assert.ok(up, 'api ready');
 
 const api = (method, path, body) => fetch(`http://127.0.0.1:3000${path}`, {

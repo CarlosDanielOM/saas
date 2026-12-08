@@ -8,7 +8,7 @@
 
 import { getLiveSessionMetrics } from '../../stream_analytics.js';
 import { getCachedLiveStatus } from '../../siteanalytics.js';
-import type { IStreamerData } from './code_execution.tool.js';
+import type { IStreamerData } from './tool_types.js';
 
 export interface StreamStatsToolResult {
     success: boolean;

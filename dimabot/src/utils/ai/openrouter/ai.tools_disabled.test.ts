@@ -35,7 +35,7 @@ const providerResponse = async (_url: string, _init: RequestInit) => new Respons
 const provider = mock.fn(providerResponse);
 mock.module('../fetch.utils.js', { namedExports: { createFetchWithRetry: () => provider } });
 const executeTool = mock.fn(async (..._args: unknown[]) => ({ success: true, data: {} }));
-const definitions = ['AST_PARSER', 'code_execution'].map(name => ({ type: 'function', function: { name, parameters: { type: 'object' } } }));
+const definitions = ['AST_PARSER', 'create_memory'].map(name => ({ type: 'function', function: { name, parameters: { type: 'object' } } }));
 mock.module('../tools/index.js', { namedExports: { executeTool, getToolDefinitions: () => definitions } });
 mock.module('../../../functions/moderation/index.js', { namedExports: {
     ban: async () => assert.fail('No moderation while generating an insult')
@@ -95,6 +95,20 @@ test('ordinary chat retains tool execution', async () => {
     assert.equal(executeTool.mock.callCount(), 1);
     assert.equal(provider.mock.callCount(), 2);
     assert.deepEqual(result, { error: false, message: 'Final reply' });
+});
+
+test('ordinary chat never runs a tool it was not offered', async () => {
+    // The model asks for a tool that is not in the definitions (the retired code_execution, or any invented name).
+    for (const name of ['code_execution', 'constructor', 'search']) {
+        assistantMessage = { role: 'assistant', content: null, tool_calls: [{ id: 'x', type: 'function', function: { name, arguments: '{"code":"return 1"}' } }] };
+        const result = await chat(options);
+        assert.equal(executeTool.mock.callCount(), 0, `${name} was not offered and must not run`);
+        assert.deepEqual(result, { error: false, message: 'Final reply' });
+        const refusal = JSON.parse(String(provider.mock.calls[1].arguments[1]?.body)).messages.at(-1);
+        assert.equal(refusal.role, 'tool');
+        assert.match(refusal.content, /unavailable/);
+        provider.mock.resetCalls();
+    }
 });
 
 const roastMessages = [
@@ -324,7 +338,7 @@ test('aborted pet request does not reach provider or tools', async () => {
     assert.equal(executeTool.mock.callCount(), 0);
 });
 
-test('pet cannot bypass caller permissions through channel-authenticated code execution', async () => {
+test('a pet never runs a tool it was not offered (the retired code_execution)', async () => {
     let round = 0;
     const fetchMock = mock.method(globalThis, 'fetch', async () => Response.json({ choices: [{ message: round++ === 0
         ? { role: 'assistant', tool_calls: [{ id: 'code', type: 'function', function: { name: 'code_execution', arguments: '{"code":"return 1"}' } }] }

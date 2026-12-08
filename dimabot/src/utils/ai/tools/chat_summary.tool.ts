@@ -7,7 +7,7 @@
  */
 
 import ChatHistory from '../../../classes/chat_history.js';
-import type { IStreamerData } from './code_execution.tool.js';
+import type { IStreamerData } from './tool_types.js';
 
 export interface ChatSummaryToolResult {
     success: boolean;

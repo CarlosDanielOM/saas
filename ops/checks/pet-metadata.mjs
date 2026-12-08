@@ -8,7 +8,7 @@ assert.equal(process.env.KOKORO_TTS_URL, 'http://pet-kokoro.test');
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const sourcePath = '/app/src/utils/ai/ast_catalog/ast-catalog.json';
 const compiledPath = '/app/dist/utils/ai/ast_catalog/ast-catalog.json';
-const docPath = '/app/src/utils/ai/sandbox/doc-ast.txt'; // code_execution.tool's existing read-only reference path
+const docPath = '/app/src/utils/ai/sandbox/doc-ast.txt'; // generated authoring reference (path kept from the retired code_execution tool)
 const sourceBytes = await readFile(sourcePath), compiledBytes = await readFile(compiledPath), docBytes = await readFile(docPath);
 assert.equal(digest(sourceBytes), '97e3b47776e97352733da9f589ffd9e8300f85f99bb6872a53deeacc503d5fb4');
 assert.equal(digest(docBytes), '8a199d72469f0b950e8273253527073ecb428eb0b3cf99d95c917f8bc7cd6418');

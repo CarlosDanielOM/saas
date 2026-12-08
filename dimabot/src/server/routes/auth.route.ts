@@ -18,8 +18,8 @@ import { TriggerSchema } from "../../schemas/trigger.schema.js";
 import { TriggerFileSchema } from "../../schemas/trigger_file.schema.js";
 import { RedemptionRewardSchema } from "../../schemas/redemption_reward.schema.js";
 import { CommandUserVariablesSchema } from "../../schemas/command_user_variables.schema.js";
-import { timingSafeEqual } from "node:crypto";
 import { authMiddleware } from "../../middleware/auth.middleware.js";
+import { mockAuthGate } from "../services/mock_auth_gate.js";
 import {
     getChannelAccessContext,
     getChannelAccessDecisions,
@@ -345,17 +345,6 @@ async function resolveOAuthUser(accessToken: string): Promise<{
         user: null,
         twitchUser
     };
-}
-
-function mockLoginTokensMatch(provided: string, expected: string): boolean {
-    const providedBuffer = Buffer.from(provided);
-    const expectedBuffer = Buffer.from(expected);
-    if (providedBuffer.length !== expectedBuffer.length) {
-        timingSafeEqual(expectedBuffer, expectedBuffer);
-        return false;
-    }
-
-    return timingSafeEqual(providedBuffer, expectedBuffer);
 }
 
 function resolveMockLoginChannelID(token: string): string | null {
@@ -1165,8 +1154,10 @@ router.post('/login', async (req: Request, res: Response) => {
     });
 
 router.post('/mock-login', async (req: Request<{}, {}, MockLoginRequestBody>, res: Response) => {
-        const expectedToken = process.env.MOCK_LOGIN_TOKEN?.trim() || '';
-        if (!expectedToken) {
+        // Same-machine callers only, with the token (see mock_auth_gate.ts).
+        const providedToken = typeof req.body?.token === 'string' ? req.body.token : '';
+        const gate = mockAuthGate(req, providedToken);
+        if (gate === 'not-found') {
             return res.status(404).json({
                 error: true,
                 message: 'Not found',
@@ -1174,8 +1165,7 @@ router.post('/mock-login', async (req: Request<{}, {}, MockLoginRequestBody>, re
             });
         }
 
-        const providedToken = typeof req.body?.token === 'string' ? req.body.token : '';
-        if (!providedToken || !mockLoginTokensMatch(providedToken, expectedToken)) {
+        if (gate === 'unauthorized') {
             return res.status(401).json({
                 error: true,
                 message: 'Unauthorized',
@@ -1280,7 +1270,18 @@ router.post('/mock-login', async (req: Request<{}, {}, MockLoginRequestBody>, re
     });
 
 router.get('/mock-register', async (req: Request<{}, {}, {}, OAuthCallbackRequest>, res: Response) => {
-        const username = req.query.state;
+        // Same gate as mock login: same-machine callers only, token in the `x-mock-login-token` header.
+        const gate = mockAuthGate(req, req.get('x-mock-login-token'));
+        if (gate === 'not-found') {
+            return res.status(404).json({ error: true, message: 'Not found', status: 404 });
+        }
+
+        if (gate === 'unauthorized') {
+            return res.status(401).json({ error: true, message: 'Unauthorized', status: 401 });
+        }
+
+        // A plain string only: a query object (`?state[$ne]=x`) must never reach the database filter.
+        const username = typeof req.query.state === 'string' ? req.query.state : '';
 
         if (!username) {
             return res.status(400).json({ error: true, message: 'Missing username' });

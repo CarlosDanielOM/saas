@@ -122,9 +122,9 @@ export function buildEntryEmbeddingText(entry: AstCatalogEntry): string {
 }
 
 /**
- * Renders the authoring reference (doc-ast.txt) used by the code_execution
- * planner: the static grammar header plus every authoring-surface function
- * grouped by category, in the same comment style as doc-llm.txt.
+ * Renders the authoring reference (doc-ast.txt): the static grammar header plus
+ * every authoring-surface function grouped by category. (It was written for the
+ * retired code_execution tool; the file is still generated and checked.)
  */
 export function renderAuthoringDocs(catalog: AstCatalog, grammarText: string): string {
     const lines: string[] = [
