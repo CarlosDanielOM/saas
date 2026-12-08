@@ -1,3 +1,4 @@
+import { inject } from '@angular/core';
 import { Routes } from '@angular/router';
 
 import { authenticatedGuard } from './guards/authenticated.guard';
@@ -7,17 +8,25 @@ import { streamerRouteShapeGuard, validStreamerGuard } from './guards/streamer-r
 import { overlayDraftGuard } from './features/overlays/overlay-draft.guard';
 import { triggerLookLeaveGuard } from './features/triggers/trigger-look-leave.guard';
 import { petPlanGuard } from './features/pet/pet-plan.guard';
+import { LanguageService } from './services/language.service';
+import type { SeoRouteData } from './services/seo.service';
 
 // Error pages load on demand like every other page; keeping them out of the startup
 // bundle also keeps the icon library out of it.
 const loadErrorPage = () =>
   import('./features/errors/error-page.component').then((m) => m.ErrorPageComponent);
 
+const loadLandingPage = () =>
+  import('./features/landing/landing-page.component').then((m) => m.LandingPageComponent);
+
+/** The landing page in each language (hreflang). */
+const LANDING_ALTERNATES = { en: '/', es: '/es' } as const;
+
 /** Pages no person uses (OBS browser sources, the demo-video recorder): the root component shows no skip link there. */
 const NO_SKIP_LINK = { skipLink: false };
 
 export const routes: Routes = [
-  { path: 'download', loadComponent: () => import('./features/dima-app-downloads/dima-app-downloads.component').then(m => m.DimaAppDownloadsComponent), title: 'pageTitles.dimaApp' },
+  { path: 'download', loadComponent: () => import('./features/dima-app-downloads/dima-app-downloads.component').then(m => m.DimaAppDownloadsComponent), title: 'pageTitles.dimaApp', data: { seo: { path: '/download', descriptionKey: 'seo.download' } satisfies SeoRouteData } },
   { path: 'pet/:capability', data: NO_SKIP_LINK, loadComponent: () => import('./features/pet/pet-runtime.component').then(m => m.PetRuntimeComponent), title: 'pageTitles.pet' },
   { path: 'oauth/authorize', loadComponent: () => import('./features/auth/oauth-page.component').then(m => m.OAuthPageComponent), title: 'pageTitles.connectApplication' },
   { path: 'oauth/connections', loadComponent: () => import('./features/auth/oauth-page.component').then(m => m.OAuthPageComponent), title: 'pageTitles.connectedApplications' },
@@ -30,9 +39,23 @@ export const routes: Routes = [
   { path: 'overlays/chat-sound/:channelID', data: NO_SKIP_LINK, loadComponent: () => import('./features/chat-sound/chat-sound-overlay.component').then(m => m.ChatSoundOverlayComponent), title: 'pageTitles.chatSoundOverlay' },
   {
     path: '',
-    loadComponent: () =>
-      import('./features/landing/landing-page.component').then((m) => m.LandingPageComponent),
-    title: 'pageTitles.landing'
+    pathMatch: 'full',
+    loadComponent: loadLandingPage,
+    title: 'pageTitles.landing',
+    resolve: { language: () => inject(LanguageService).releaseRouteLanguage() },
+    data: { seo: { path: '/', alternates: LANDING_ALTERNATES, descriptionKey: 'seo.landing', faq: true } satisfies SeoRouteData }
+  },
+  {
+    // Spanish landing: its own URL so Spanish searches find a Spanish page.
+    // Twitch logins are at least 4 characters, so it never shadows a /:streamer route.
+    path: 'es',
+    pathMatch: 'full',
+    loadComponent: loadLandingPage,
+    title: 'pageTitles.landing',
+    resolve: { language: () => inject(LanguageService).useRouteLanguage('es') },
+    // Leaving /es (login, dashboard, any page) shows the visitor's own language again.
+    canDeactivate: [() => { inject(LanguageService).releaseRouteLanguage(); return true; }],
+    data: { seo: { path: '/es', alternates: LANDING_ALTERNATES, descriptionKey: 'seo.landing', faq: true } satisfies SeoRouteData }
   },
   // === Design Mocks (public, no auth) ===
   {
@@ -217,7 +240,8 @@ export const routes: Routes = [
     path: 'accessibility',
     loadComponent: () =>
       import('./features/accessibility/accessibility-page.component').then((m) => m.AccessibilityPageComponent),
-    title: 'pageTitles.accessibility'
+    title: 'pageTitles.accessibility',
+    data: { seo: { path: '/accessibility', descriptionKey: 'seo.accessibility' } satisfies SeoRouteData }
   },
   {
     path: 'tip/:streamer',

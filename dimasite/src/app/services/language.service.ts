@@ -1,4 +1,4 @@
-import { DOCUMENT, isPlatformBrowser } from '@angular/common';
+import { DOCUMENT, PlatformLocation, isPlatformBrowser } from '@angular/common';
 import { Injectable, PLATFORM_ID, afterNextRender, effect, inject, signal } from '@angular/core';
 
 import enDictionary from '../../assets/i18n/en.json';
@@ -23,6 +23,13 @@ export class LanguageService {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly document = inject(DOCUMENT);
   private readonly isBrowser = isPlatformBrowser(this.platformId);
+  private readonly platformLocation = inject(PlatformLocation);
+  /**
+   * Set when the URL itself names the language (`/es`): that page renders in its
+   * language on the server and in the browser, and the stored or detected language
+   * does not override it after hydration.
+   */
+  private pinnedLanguage: SupportedLanguage | null = null;
   private readonly storageKey = 'userLanguage';
   private readonly defaultLanguage: SupportedLanguage = 'en';
 
@@ -46,6 +53,7 @@ export class LanguageService {
       this.document.documentElement.lang = this.currentLanguage() === 'es' ? 'es-MX' : 'en';
     });
     afterNextRender(() => {
+      if (this.pinnedLanguage) return;
       const initialLanguage = this.getStoredLanguage() ?? this.detectBrowserLanguage();
       void this.loadDictionary(initialLanguage);
       this.currentLanguage.set(initialLanguage);
@@ -58,6 +66,12 @@ export class LanguageService {
    * itself still switches after hydration, as before.
    */
   preloadInitialLanguage(): Promise<void> {
+    const pathLanguage = this.languageFromPath(this.platformLocation.pathname);
+    if (pathLanguage) {
+      // Server and browser both render a language URL in its language from the first
+      // render, so the prerendered HTML is Spanish and hydration matches it.
+      return this.useRouteLanguage(pathLanguage).then(() => undefined);
+    }
     if (!this.isBrowser) {
       return Promise.resolve();
     }
@@ -74,6 +88,39 @@ export class LanguageService {
         resolve();
       });
     });
+  }
+
+  /**
+   * Shows a language URL (`/es`) in its language without saving it as the visitor's
+   * choice. Used by the app initializer and by the route resolver for in-app navigation.
+   */
+  useRouteLanguage(language: SupportedLanguage): Promise<SupportedLanguage> {
+    this.pinnedLanguage = language;
+    const ready = this.loadDictionary(language);
+    // Never block a browser start on a slow chunk (same 4 s rule as above); the server
+    // always waits so the prerendered page is complete.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = this.isBrowser
+      ? Promise.race([ready, new Promise<void>((resolve) => { timer = setTimeout(resolve, 4000); })])
+      : ready;
+    return wait.then(() => {
+      clearTimeout(timer);
+      this.currentLanguage.set(language);
+      return language;
+    });
+  }
+
+  /**
+   * Leaving a language URL for a page without one (Back from /es to /): show the
+   * visitor's own language again, as on a fresh visit.
+   */
+  releaseRouteLanguage(): void {
+    if (!this.pinnedLanguage) return;
+    this.pinnedLanguage = null;
+    if (!this.isBrowser) return;
+    const language = this.getStoredLanguage() ?? this.detectBrowserLanguage();
+    void this.loadDictionary(language);
+    this.currentLanguage.set(language);
   }
 
   translate(key: string, params?: Record<string, string | number>, language?: SupportedLanguage): string {
@@ -106,6 +153,7 @@ export class LanguageService {
   }
 
   setLanguage(language: SupportedLanguage): void {
+    this.pinnedLanguage = null;
     void this.loadDictionary(language);
     this.currentLanguage.set(language);
     this.saveLanguage(language);
@@ -162,6 +210,10 @@ export class LanguageService {
     }, dictionary);
 
     return typeof value === 'string' ? value : null;
+  }
+
+  private languageFromPath(pathname: string): SupportedLanguage | null {
+    return pathname === '/es' || pathname === '/es/' ? 'es' : null;
   }
 
   private detectBrowserLanguage(): SupportedLanguage {

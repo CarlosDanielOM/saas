@@ -374,7 +374,7 @@ export class AnalyticsService {
   }
 
   private resolvePageCategory(url: string): string {
-    if (!url || url === '/') {
+    if (!url || url === '/' || url === '/es' || url === '/es/') {
       return 'landing';
     }
 

@@ -13,5 +13,12 @@ Disallow: /404
 Disallow: /500
 Disallow: /503
 
+# OBS browser sources, the pet runtime, OAuth consent and internal pages are not
+# content for search results (they also say noindex).
+Disallow: /overlays/
+Disallow: /pet/
+Disallow: /oauth/
+Disallow: /observability
+
 Sitemap: https://domdimabot.com/sitemap.xml
 Sitemap: https://docs.domdimabot.com/sitemap-index.xml

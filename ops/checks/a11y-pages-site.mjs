@@ -16,7 +16,7 @@ assert.equal(process.env.SAAS_TARGET || 'site', 'site', 'this check runs against
 const STREAMER = 'test';
 /** Pages without a login. */
 const PUBLIC = [
-  '/', '/login', `/commands/${STREAMER}`, `/tip/${STREAMER}`, '/download', '/observability', '/accessibility',
+  '/', '/es', '/login', `/commands/${STREAMER}`, `/tip/${STREAMER}`, '/download', '/observability', '/accessibility',
   '/401', '/403', '/404', '/500', '/503',
 ];
 /** Pages of the streamer dashboard, under /<streamer>/. */
@@ -192,7 +192,8 @@ async function checkPage(view, layout, path) {
     const consoleBefore = view.consoleErrors.length;
     await view.goto(path);
     await settle(page);
-    const landed = new URL(page.url()).pathname;
+    // Prerendered pages are folders (es/index.html): the verify server adds a trailing slash, nginx does not.
+    const landed = new URL(page.url()).pathname.replace(/(.)\/$/, '$1');
     const ready = READY[path.split('?')[0]];
     if (ready && !(await page.locator(ready).first().isVisible())) failures.push(`${label}: ${ready} is not on screen, so the loaded page was not scanned (check its FIXTURES)`);
     // A redirect means another page was scanned in this one's place.
@@ -236,7 +237,8 @@ async function checkPage(view, layout, path) {
       if (!skip.isSkip) failures.push(`${label}: the first Tab does not reach the skip link`);
       else {
         if (!skip.visible) failures.push(`${label}: the focused skip link is not on screen`);
-        if (skip.text !== 'Skip to main content') failures.push(`${label}: skip link text is "${skip.text}"`);
+        // /es is the Spanish landing page: its skip link is Spanish whatever the stored language.
+        if (skip.text !== (path === '/es' ? 'Saltar al contenido principal' : 'Skip to main content')) failures.push(`${label}: skip link text is "${skip.text}"`);
         const before = page.url();
         await page.keyboard.press('Enter');
         await page.waitForTimeout(150);

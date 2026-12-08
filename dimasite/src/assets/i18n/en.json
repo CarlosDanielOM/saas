@@ -5050,7 +5050,49 @@
       "copy": "We checked the site ourselves: automated axe-core scans with the WCAG 2.2 A and AA rules, plus keyboard testing. The site is built with HTML, CSS, JavaScript and WAI-ARIA."
     }
   },
+  "seo": {
+    "landing": "Start with commands and TTS, then add stronger moderation and deeper analytics as your channel grows. Built for English and Spanish streams. Free, $6, or $15.",
+    "accessibility": "DomDimaBot's accessibility statement: our WCAG 2.2 AA target, what we check today and how to report a barrier.",
+    "download": "Download Dima App, the DomDimaBot desktop companion for Windows and Linux: connect your Live2D pet to VTube Studio and bring pet audio to your computer."
+  },
   "landing": {
+    "faq": {
+      "kicker": "FAQ",
+      "title": "Questions streamers ask",
+      "readMore": "Read the full guide",
+      "what": {
+        "q": "What is DomDimaBot?",
+        "a": "DomDimaBot is a Twitch chatbot for streamers. It runs custom commands and timers, reads chat aloud with text to speech, plays alerts and overlays in OBS, handles channel point rewards, and protects chat with AI moderation and follow-bot defense. It is built for English and Spanish streams."
+      },
+      "free": {
+        "q": "Is DomDimaBot free?",
+        "a": "Yes. The Free plan costs $0 and includes custom commands, text to speech, Triggers, Overlay Studio, chat moderation and most modules, plus 25,000 AI credits a month. Premium costs $6 a month and comes with 200,000 AI credits a month, Analytics and the Follow Ledger. Pro costs $15 a month and comes with 800,000 AI credits a month and the shortest command cooldowns."
+      },
+      "setup": {
+        "q": "How do I add DomDimaBot to my Twitch channel?",
+        "a": "Sign in at domdimabot.com with the Twitch account that owns the channel, then select “Turn the bot on” in the dashboard. The bot joins your chat right away, and custom commands and text to speech work from the start. Select “Activate Bot” when you also want alerts, channel point rewards, chat protection, built-in moderator commands and follower stats. Setup takes about 10 minutes."
+      },
+      "tts": {
+        "q": "Does DomDimaBot have text to speech for Twitch chat?",
+        "a": "Yes. Viewers type !s and a message, and it plays through a browser source in OBS. The Standard voice comes with every plan, speaks English, Spanish and six more languages, costs 1 AI credit per 15 characters and keeps speaking even when credits run out. AI Voices adds cloned voices for 1.5 credits per character."
+      },
+      "spanish": {
+        "q": "Does DomDimaBot work in Spanish?",
+        "a": "Yes. DomDimaBot is built for English and Spanish streams: the dashboard, the docs, the default alerts, text to speech and the bot's built-in replies all come in both languages."
+      },
+      "obs": {
+        "q": "Can I use DomDimaBot alerts and overlays in OBS?",
+        "a": "Yes. Text to speech, Overlay Studio and widgets each give you a link that you add to OBS as a browser source. Overlay Studio is free and starts with editable alerts for follows, subs, gifted subs, Bits, raids, watch streaks and mod anniversaries."
+      },
+      "moderation": {
+        "q": "Does DomDimaBot moderate Twitch chat with AI?",
+        "a": "Yes, once you select “Activate Bot”. Chat protection then checks each new chatter's first messages for spam, scams and ads, and bans on a match: one message on Free, two on Premium and three on Pro, with no AI credits spent. You can add your own rules for caps, links, emote spam and blocked words, and Follow Defense watches for sudden follow spikes from follow bots or hate raids on every plan."
+      },
+      "credits": {
+        "q": "What are AI credits?",
+        "a": "AI credits pay for DomDimaBot's AI features, such as AI chat, memories, text to speech and clip tools. Every plan includes a monthly amount: 25,000 on Free, 200,000 on Premium and 800,000 on Pro. Your balance is under “Credit usage” in the dashboard, and you can buy more from the profile menu without upgrading."
+      }
+    },
     "pricingMatrix": {
       "aiShort": "AI",
       "item1": "Free",

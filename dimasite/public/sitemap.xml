@@ -1,10 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <!-- Canonical public/indexable routes only. Dashboard, settings, admin,
-       auth-only, callback, mock and utility routes are intentionally excluded. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <!-- Prerendered public pages only (dimasite/src/app/app.routes.server.ts). Keep in
+       step with the routes' `seo` data. Docs pages are in the docs sitemap. -->
   <url>
     <loc>https://domdimabot.com/</loc>
-    <changefreq>weekly</changefreq>
-    <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://domdimabot.com/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://domdimabot.com/es"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://domdimabot.com/"/>
+  </url>
+  <url>
+    <loc>https://domdimabot.com/es</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://domdimabot.com/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://domdimabot.com/es"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://domdimabot.com/"/>
+  </url>
+  <url>
+    <loc>https://domdimabot.com/download</loc>
+  </url>
+  <url>
+    <loc>https://domdimabot.com/accessibility</loc>
   </url>
 </urlset>

@@ -8,7 +8,7 @@ import {
   inject,
   signal
 } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   LucideAngularModule,
   Activity,
@@ -21,6 +21,7 @@ import {
   Sun
 } from 'lucide-angular';
 
+import { LANDING_FAQ } from './landing-faq';
 import { BrandLogoComponent } from '../../shared/brand-logo/brand-logo.component';
 import { CountUpDirective } from '../../shared/directives/count-up.directive';
 import { twitchAvatarUrl } from '../../shared/utils/twitch-avatar.util';
@@ -150,6 +151,25 @@ export class LandingPageComponent implements OnInit {
       ...feature,
       href: `https://docs.domdimabot.com${prefix}${feature.path}`
     }));
+  });
+
+  /** True on the Spanish landing URL (/es). */
+  private readonly onSpanishUrl = inject(ActivatedRoute).snapshot.routeConfig?.path === 'es';
+  /** In-page link to the top; stays on /es there (the document base is /). */
+  readonly homeHref = this.onSpanishUrl ? '/es#home' : '#home';
+
+  readonly otherLanguage = computed(() => (this.languageService.currentLanguage() === 'en' ? 'es' : 'en'));
+  readonly otherLanguagePath = computed(() => (this.otherLanguage() === 'es' ? '/es' : '/'));
+
+  /** Docs link in the reader's language. */
+  docsUrl(path: string): string {
+    const prefix = this.languageService.currentLanguage() === 'es' ? '/es' : '';
+    return `https://docs.domdimabot.com${prefix}${path}`;
+  }
+
+  readonly faqItems = computed(() => {
+    const prefix = this.languageService.currentLanguage() === 'es' ? '/es' : '';
+    return LANDING_FAQ.map((item) => ({ ...item, href: `https://docs.domdimabot.com${prefix}${item.docsPath}` }));
   });
 
   readonly pricingTiers = computed<PricingTier[]>(() => [
@@ -325,6 +345,20 @@ export class LandingPageComponent implements OnInit {
     this.languageService.currentLanguage() === 'en' ? 'EN' : 'ES'
   );
 
+  /**
+   * The language link moves between / and /es and keeps the choice for later visits.
+   * A plain href (not routerLink) so the path is read before the language changes;
+   * modified clicks (new tab, new window) keep the browser's default.
+   */
+  switchLanguage(event: MouseEvent): void {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const path = this.otherLanguagePath();
+    this.languageService.setLanguage(this.otherLanguage());
+    void this.router.navigateByUrl(path);
+  }
+
+  /** Design mocks that extend this page keep an in-place language switch. */
   toggleLanguage(): void {
     this.languageService.toggleLanguage();
   }

@@ -1,6 +1,6 @@
 <div class="lf" [class.lf--live]="liveChannels().length > 0">
   <header class="lf-nav" [class.lf-nav--scrolled]="navScrolled()">
-    <a class="lf-brand" href="#home" [attr.aria-label]="t('common.sliceAccessibility.home')">
+    <a class="lf-brand" [attr.href]="homeHref" [attr.aria-label]="t('common.sliceAccessibility.home')">
       <app-brand-logo />
     </a>
 
@@ -8,20 +8,22 @@
       <button type="button" (click)="scrollTo('features')">{{ t('landing.nav.features') }}</button>
       <button type="button" (click)="scrollTo('pricing')">{{ t('landing.nav.pricing') }}</button>
       <button type="button" (click)="scrollTo('live')">{{ t('landing.nav.live') }}</button>
-      <a href="https://docs.domdimabot.com/">{{ t('landing.nav.docs') }}</a>
+      <a [href]="docsUrl('/')">{{ t('landing.nav.docs') }}</a>
       <a routerLink="/download">{{ t('landing.nav.desktopApp') }}</a>
     </nav>
 
     <div class="lf-nav__actions">
-      <button
-        type="button"
+      <!-- A real link, so crawlers find the other language's landing page. -->
+      <a
         class="lf-btn lf-btn--ghost lf-btn--tool"
-        (click)="toggleLanguage()"
+        [attr.href]="otherLanguagePath()"
+        [attr.hreflang]="otherLanguage()"
+        (click)="switchLanguage($event)"
         [attr.aria-label]="languageLabel() + ': ' + t('commands.public.languageToggle')"
         [title]="t('commands.public.languageToggle')"
       >
         {{ languageLabel() }}
-      </button>
+      </a>
       <button
         type="button"
         class="lf-btn lf-btn--ghost lf-btn--tool lf-btn--theme"
@@ -294,6 +296,22 @@
       </div>
     </section>
 
+    <section id="faq" class="lf-section" aria-labelledby="lf-faq-title">
+      <div class="lf-section__head">
+        <p class="lf-kicker">{{ t('landing.faq.kicker') }}</p>
+        <h2 class="lf-h2" id="lf-faq-title">{{ t('landing.faq.title') }}</h2>
+      </div>
+      <div class="lf-faq">
+        @for (item of faqItems(); track item.id) {
+          <details class="lf-tile lf-faq__item">
+            <summary class="lf-faq__q">{{ t(item.questionKey) }}</summary>
+            <p class="lf-faq__a">{{ t(item.answerKey) }}</p>
+            <a class="lf-text-link lf-faq__link" [href]="item.href" [attr.aria-label]="t('landing.faq.readMore') + ': ' + t(item.questionKey)">{{ t('landing.faq.readMore') }}</a>
+          </details>
+        }
+      </div>
+    </section>
+
     <section class="lf-tile lf-cta" [attr.aria-label]="t('common.sliceAccessibility.callToAction')">
       <div>
         <h2 class="lf-h2">{{ t('landing.callToAction.title') }}</h2>
@@ -309,11 +327,11 @@
     <span>{{ t('landing.footer.copyright') }}</span>
     <a class="lf-footer__a11y" routerLink="/accessibility">{{ t('landing.footer.accessibility') }}</a>
     <nav class="lf-footer__links" [attr.aria-label]="t('landing.footer.documentation')">
-      <a href="https://docs.domdimabot.com/">{{ t('landing.footer.docs') }}</a>
-      <a href="https://docs.domdimabot.com/getting-started/">{{ t('landing.footer.gettingStarted') }}</a>
-      <a href="https://docs.domdimabot.com/commands/">{{ t('landing.footer.commands') }}</a>
-      <a href="https://docs.domdimabot.com/commands/advanced/">{{ t('landing.footer.advancedCommands') }}</a>
-      <a href="https://docs.domdimabot.com/tts/">{{ t('landing.footer.tts') }}</a>
+      <a [href]="docsUrl('/')">{{ t('landing.footer.docs') }}</a>
+      <a [href]="docsUrl('/getting-started/')">{{ t('landing.footer.gettingStarted') }}</a>
+      <a [href]="docsUrl('/commands/')">{{ t('landing.footer.commands') }}</a>
+      <a [href]="docsUrl('/commands/advanced/')">{{ t('landing.footer.advancedCommands') }}</a>
+      <a [href]="docsUrl('/tts/')">{{ t('landing.footer.tts') }}</a>
     </nav>
   </footer>
 </div>

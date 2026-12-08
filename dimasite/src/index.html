@@ -6,15 +6,17 @@
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Start with commands and TTS, then add stronger moderation and deeper analytics as your channel grows. Built for English and Spanish streams. Free, $6, or $15.">
-  <meta name="robots" content="index, follow">
-  <link rel="canonical" href="https://domdimabot.com/">
+  <!-- Pages are noindex unless SeoService marks them indexable. Prerendered public
+       pages (/, /es, /accessibility, /download) get "index, follow", their canonical
+       and hreflang links at build time; app, OBS and auth pages served from the
+       client-only fallback stay noindex. -->
+  <meta name="robots" content="noindex">
 
   <!-- Open Graph -->
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="DomDimaBot">
   <meta property="og:title" content="DomDimaBot — A Twitch chatbot that grows with you">
   <meta property="og:description" content="Start with commands and TTS, then add stronger moderation and deeper analytics as your channel grows. Built for English and Spanish streams. Free, $6, or $15.">
-  <meta property="og:url" content="https://domdimabot.com/">
   <meta property="og:image" content="https://domdimabot.com/og-image-v2.jpg">
   <meta property="og:image:secure_url" content="https://domdimabot.com/og-image-v2.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -34,17 +36,24 @@
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "name": "DomDimaBot",
-    "url": "https://domdimabot.com/",
-    "applicationCategory": "MultimediaApplication",
-    "operatingSystem": "Web",
-    "inLanguage": ["en", "es"],
-    "description": "Start with commands and TTS, then add stronger moderation and deeper analytics as your channel grows. Built for English and Spanish streams. Free, $6, or $15.",
-    "offers": [
-      { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      { "@type": "Offer", "price": "6", "priceCurrency": "USD" },
-      { "@type": "Offer", "price": "15", "priceCurrency": "USD" }
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://domdimabot.com/#organization",
+        "name": "DomDimaBot",
+        "url": "https://domdimabot.com/",
+        "logo": "https://domdimabot.com/apple-touch-icon.png",
+        "email": "support@domdimabot.com",
+        "sameAs": ["https://www.twitch.tv/domdimabot", "https://docs.domdimabot.com/"]
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://domdimabot.com/#website",
+        "name": "DomDimaBot",
+        "url": "https://domdimabot.com/",
+        "inLanguage": ["en", "es"],
+        "publisher": { "@id": "https://domdimabot.com/#organization" }
+      }
     ]
   }
   </script>

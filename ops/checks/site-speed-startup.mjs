@@ -209,7 +209,7 @@ try {
   // 3. Landing (English, dark, desktop): logo copies, avatars, PostHog after load, $pageview queued.
   {
     const { context, page, state } = await open({ width: 1280 });
-    await page.getByRole('button', { name: T.toggleEn }).waitFor();
+    await page.getByRole('link', { name: T.toggleEn }).waitFor();
     await page.locator('#live .lf-spotlight__main img').waitFor();
     const brand = [...new Set(state.requests.map((r) => r.url).filter((u) => u.includes('/assets/brand/')).map((u) => u.split('/').pop()))].sort();
     assert.deepEqual(brand, ['mark-on-dark.png', 'wordmark-on-dark.png'], `dark desktop must fetch only the dark logo, got ${brand}`);
@@ -236,7 +236,7 @@ try {
   // Light theme, desktop: only the light copies, before and after hydration.
   {
     const { context, page, state } = await open({ width: 1280, theme: 'light' });
-    await page.getByRole('button', { name: T.toggleEn }).waitFor();
+    await page.getByRole('link', { name: T.toggleEn }).waitFor();
     await page.waitForTimeout(500);
     const brand = [...new Set(state.requests.map((r) => r.url).filter((u) => u.includes('/assets/brand/')).map((u) => u.split('/').pop()))].sort();
     assert.deepEqual(brand, ['mark-on-light.png', 'wordmark-on-light.png'], `light desktop must fetch only the light logo, got ${brand}`);
@@ -259,7 +259,7 @@ try {
   // Light theme, phone: only the light mark (wordmark hidden under 400 px).
   {
     const { context, page, state } = await open({ width: 390, theme: 'light' });
-    await page.getByRole('button', { name: T.toggleEn }).waitFor();
+    await page.getByRole('link', { name: T.toggleEn }).waitFor();
     await page.waitForTimeout(500);
     const brand = [...new Set(state.requests.map((r) => r.url).filter((u) => u.includes('/assets/brand/')).map((u) => u.split('/').pop()))].sort();
     assert.deepEqual(brand, ['mark-on-light.png'], `light phone must fetch only the light mark, got ${brand}`);
@@ -276,10 +276,10 @@ try {
   };
   {
     const { context, page, state } = await open({ path: '/' });
-    await page.getByRole('button', { name: T.toggleEn }).waitFor();
+    await page.getByRole('link', { name: T.toggleEn }).waitFor();
     await page.waitForTimeout(800);
     assert.equal(await spanishChunk(state), null, 'English reader must not download Spanish before toggling');
-    await page.getByRole('button', { name: T.toggleEn }).click();
+    await page.getByRole('link', { name: T.toggleEn }).click();
     await page.getByText(T.heroLoginEs, { exact: true }).first().waitFor();
     assert.ok(await spanishChunk(state), 'Spanish dictionary must load when toggled');
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'es-MX');

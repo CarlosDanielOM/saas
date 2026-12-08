@@ -5050,7 +5050,49 @@
       "copy": "Revisamos el sitio por nuestra cuenta: pruebas automáticas con axe-core y las reglas de WCAG 2.2 A y AA, más pruebas con teclado. El sitio está hecho con HTML, CSS, JavaScript y WAI-ARIA."
     }
   },
+  "seo": {
+    "landing": "Empieza con comandos y TTS, y suma moderación más fuerte y analíticas más completas a medida que crece tu canal. Hecho para transmisiones en inglés y español. Gratis, $6 o $15 USD.",
+    "accessibility": "Declaración de accesibilidad de DomDimaBot: nuestra meta WCAG 2.2 AA, qué revisamos hoy y cómo reportar una barrera.",
+    "download": "Descarga Dima App, el complemento de escritorio de DomDimaBot para Windows y Linux: conecta tu mascota Live2D a VTube Studio y lleva el audio de la mascota a tu computadora."
+  },
   "landing": {
+    "faq": {
+      "kicker": "Preguntas frecuentes",
+      "title": "Lo que preguntan los streamers",
+      "readMore": "Leer la guía completa",
+      "what": {
+        "q": "¿Qué es DomDimaBot?",
+        "a": "DomDimaBot es un chatbot de Twitch para streamers. Ejecuta comandos personalizados y temporizadores, lee el chat en voz alta con texto a voz, muestra alertas y overlays en OBS, maneja las recompensas de puntos del canal y protege el chat con moderación con IA y defensa contra bots de follows. Está hecho para transmisiones en inglés y español."
+      },
+      "free": {
+        "q": "¿DomDimaBot es gratis?",
+        "a": "Sí. El plan Gratis cuesta $0 e incluye comandos personalizados, texto a voz, Triggers, Overlay Studio, moderación del chat y la mayoría de los módulos, más 25,000 créditos de IA al mes. Premium cuesta $6 USD al mes e incluye 200,000 créditos de IA al mes, Analíticas y el Registro de follows. Pro cuesta $15 USD al mes e incluye 800,000 créditos de IA al mes y los tiempos de espera de comandos más cortos."
+      },
+      "setup": {
+        "q": "¿Cómo agrego DomDimaBot a mi canal de Twitch?",
+        "a": "Inicia sesión en domdimabot.com con la cuenta de Twitch dueña del canal y selecciona «Encender el bot» en el panel. El bot entra a tu chat al instante, y los comandos personalizados y el texto a voz funcionan desde el inicio. Selecciona «Activar bot» cuando también quieras alertas, recompensas de puntos del canal, protección del chat, comandos integrados de moderación y estadísticas de seguidores. La configuración toma unos 10 minutos."
+      },
+      "tts": {
+        "q": "¿DomDimaBot tiene texto a voz para el chat de Twitch?",
+        "a": "Sí. Los espectadores escriben !s y un mensaje, y se reproduce en una fuente de navegador en OBS. La voz Estándar viene en todos los planes, habla inglés, español y seis idiomas más, cuesta 1 crédito de IA por cada 15 caracteres y sigue hablando aunque se acaben los créditos. Voces IA agrega voces clonadas por 1.5 créditos por carácter."
+      },
+      "spanish": {
+        "q": "¿DomDimaBot funciona en español?",
+        "a": "Sí. DomDimaBot está hecho para transmisiones en inglés y español: el panel, la documentación, las alertas predeterminadas, el texto a voz y las respuestas integradas del bot vienen en los dos idiomas."
+      },
+      "obs": {
+        "q": "¿Puedo usar las alertas y overlays de DomDimaBot en OBS?",
+        "a": "Sí. El texto a voz, Overlay Studio y los widgets te dan cada uno un enlace que agregas a OBS como fuente de navegador. Overlay Studio es gratis y empieza con alertas editables para follows, suscripciones, suscripciones de regalo, Bits, raids, rachas de visualización y aniversarios de moderador."
+      },
+      "moderation": {
+        "q": "¿DomDimaBot modera el chat de Twitch con IA?",
+        "a": "Sí, en cuanto seleccionas «Activar bot». A partir de ahí, la protección del chat revisa los primeros mensajes de cada persona nueva en el chat en busca de spam, estafas y anuncios, y banea si encuentra una coincidencia: un mensaje en Gratis, dos en Premium y tres en Pro, sin gastar créditos de IA. Puedes agregar tus propias reglas para mayúsculas, enlaces, spam de emotes y palabras bloqueadas, y la Defensa contra follows vigila picos repentinos de follows de bots o hate raids en todos los planes."
+      },
+      "credits": {
+        "q": "¿Qué son los créditos de IA?",
+        "a": "Los créditos de IA pagan las funciones de IA de DomDimaBot, como el chat con IA, las memorias, el texto a voz y las herramientas de clips. Cada plan incluye una cantidad mensual: 25,000 en Gratis, 200,000 en Premium y 800,000 en Pro. Tu saldo está en «Uso de créditos» en el panel, y puedes comprar más desde el menú de perfil sin cambiar de plan."
+      }
+    },
     "pricingMatrix": {
       "aiShort": "IA",
       "item1": "Gratis",
