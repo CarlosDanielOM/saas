@@ -3,7 +3,48 @@ import Head from '@astrojs/starlight/components/Head.astro';
 import { textPath } from '../lib/markdown.mjs';
 const { entry } = Astro.locals.starlightRoute;
 const spanish = entry.id === 'es' || entry.id.startsWith('es/');
+const home = ['/', '/es', '/es/'].includes(Astro.url.pathname);
+// The 404 page is not a guide: no structured data, no language alternates.
+const notFound = entry.id === '404' || entry.id.endsWith('/404');
+
+// Structured data for search engines and AI assistants: every guide is a TechArticle
+// in the docs WebSite, published by the DomDimaBot Organization (same @id as
+// domdimabot.com). No BreadcrumbList: sidebar groups have no pages of their own.
+const url = new URL(Astro.url.pathname, Astro.site).href;
+const englishUrl = new URL(Astro.url.pathname.replace(/^\/es(\/|$)/, '/'), Astro.site).href;
+const organization = {
+  '@type': 'Organization',
+  '@id': 'https://domdimabot.com/#organization',
+  name: 'DomDimaBot',
+  url: 'https://domdimabot.com/',
+  logo: 'https://domdimabot.com/apple-touch-icon.png',
+};
+const website = {
+  '@type': 'WebSite',
+  '@id': new URL('/#website', Astro.site).href,
+  name: 'DomDimaBot Docs',
+  url: new URL('/', Astro.site).href,
+  inLanguage: ['en', 'es'],
+  publisher: { '@id': organization['@id'] },
+};
+const page = home
+  ? { '@type': 'WebPage', '@id': url, url, name: entry.data.title, description: entry.data.description, inLanguage: spanish ? 'es' : 'en', isPartOf: { '@id': website['@id'] } }
+  : {
+      '@type': 'TechArticle',
+      '@id': url,
+      url,
+      headline: entry.data.title,
+      description: entry.data.description,
+      inLanguage: spanish ? 'es' : 'en',
+      isPartOf: { '@id': website['@id'] },
+      publisher: { '@id': organization['@id'] },
+      about: { '@type': 'SoftwareApplication', name: 'DomDimaBot', url: 'https://domdimabot.com/', applicationCategory: 'MultimediaApplication' },
+    };
+// Escape "<" so no title or description can close the script element.
+const jsonLd = JSON.stringify({ '@context': 'https://schema.org', '@graph': [organization, website, page] }).replace(/</g, '\\u003c');
 ---
 <Head />
+{!notFound && <link rel="alternate" hreflang="x-default" href={englishUrl} />}
 <link rel="describedby" href={new URL(spanish ? '/es/llms.txt' : '/llms.txt', Astro.site)} type="text/plain" />
 <link rel="alternate" href={new URL(textPath(entry.id), Astro.site)} type="text/plain" title="Markdown" />
+{!notFound && <script type="application/ld+json" set:html={jsonLd} />}
