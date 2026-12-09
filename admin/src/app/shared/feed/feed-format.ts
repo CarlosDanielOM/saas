@@ -33,6 +33,7 @@ export const FEED_KIND_LABEL: Record<FeedKind, { one: string; many: string; icon
   docs: { one: 'Docs AI', many: 'Docs AI', icon: 'book' },
   credits: { one: 'Credits', many: 'Credits', icon: 'credits' },
   system: { one: 'System', many: 'System', icon: 'settings' },
+  account: { one: 'Account', many: 'Accounts', icon: 'user' },
 };
 
 /** Plain names for Twitch event types: "a follow", used as "Follow alert sent", "New follower". */
@@ -144,6 +145,15 @@ const REASON: Record<string, string> = {
   queue_error: 'the TTS queue hit an error',
   suppression_unavailable: 'the speech slot was busy',
   outcome_unknown: 'the bot lost track of it',
+  // Sign-ups and Twitch approvals (account rows).
+  email_denied: "they didn't share an email on Twitch",
+  missing_name: 'Twitch gave no username',
+  billing_error: "the billing account couldn't be created",
+  no_account: 'they have no account here yet',
+  mod_failed: "the bot couldn't be made a moderator",
+  chat_permission_missing: "Twitch hasn't allowed the bot in their chat yet",
+  chat_join_failed: 'Twitch refused the bot for their chat',
+  chat_check_failed: "Twitch's approval couldn't be checked",
 };
 export function reasonText(reason: string | null | undefined): string | null {
   if (!reason) return null;
@@ -373,6 +383,7 @@ export function feedLine(item: FeedItem): FeedLine {
       const amount = item.credits ?? 0;
       return { ...base, tone: 'gold', title: amount <= 0 ? `Credits added (${type})` : `Credits removed (${type})` };
     }
+    case 'account': return { ...base, quote: null, ...accountLine(item) };
     case 'system': {
       if (item.name === 'media_copy') return { ...base, ...copyLine(item) };
       if (item.name === 'eventsub.revoked') {
@@ -380,6 +391,60 @@ export function feedLine(item: FeedItem): FeedLine {
       }
       return { ...base, title: `${item.name.replace(/[._]/g, ' ')}${item.outcome === 'ok' ? '' : because(item)}` };
     }
+  }
+}
+
+/** "signed up 94 days ago" from an account row's `accountDays`; null when unknown. */
+function signedUpAgo(days: number | null): string | null {
+  if (days === null) return null;
+  if (days === 0) return 'signed up today';
+  if (days === 1) return 'signed up yesterday';
+  if (days < 60) return `signed up ${days} days ago`;
+  if (days < 730) return `signed up ${Math.round(days / 30.44)} months ago`;
+  return `signed up ${Math.round(days / 365.25)} years ago`;
+}
+
+/**
+ * Sign-ups, sign-ins, Twitch approvals and the bot switched on or off (dimabot/ADMIN_CONSOLE.md → Activity log):
+ * "luna_plays turned the bot back on", then "approved again after turning it off · signed up 5 months ago · free plan".
+ */
+function accountLine(item: FeedItem): Pick<FeedLine, 'icon' | 'tone' | 'title' | 'detail'> {
+  const data = item.data || {};
+  const name = item.actor?.name || item.actor?.login || item.text || 'Someone';
+  const plan = text(data['plan']);
+  const age = join(signedUpAgo(num(data['accountDays'])), plan ? `${plan} plan` : null);
+  const forChannel = data['forChannel'] === true ? ' for this channel' : '';
+  switch (item.name) {
+    case 'signup': {
+      if (item.outcome !== 'ok') return { icon: 'user', tone: toneFor(item.outcome), title: `${name} couldn't sign up${because(item)}`, detail: null };
+      const referral = text(data['referral']);
+      return { icon: 'user', tone: 'accent', title: `${name} signed up`, detail: join(data['language'] === 'es' ? 'Spanish' : null, referral ? `referral code ${referral}` : null) };
+    }
+    case 'signin':
+      return { icon: 'user', tone: 'ok', title: `${name} signed in`, detail: join(age, data['botOn'] === true ? 'bot on' : data['botOn'] === false ? 'bot off' : null) };
+    case 'access': {
+      if (item.outcome !== 'ok') return { icon: 'twitch', tone: toneFor(item.outcome), title: `Twitch approval for ${name} didn't finish${because(item)}`, detail: null };
+      switch (text(data['change'])) {
+        case 'returned': return { icon: 'power', tone: 'accent', title: `${name} turned the bot back on`, detail: join('approved again after turning it off', age) };
+        case 'repaired': return { icon: 'twitch', tone: 'ok', title: `${name} reconnected Twitch`, detail: join('the old approval had stopped working', age) };
+        case 'updated': return { icon: 'twitch', tone: 'ok', title: `${name} approved the new Twitch permissions`, detail: age };
+        case 'renewed': return { icon: 'twitch', tone: 'ok', title: `${name} reconnected Twitch`, detail: age };
+        // "first" only means no approval was on file: a permission reset clears it too, so the age says which.
+        default: return { icon: 'power', tone: 'accent', title: `${name} gave the bot full access`, detail: join('no earlier approval on file', age) };
+      }
+    }
+    case 'bot':
+      return { icon: 'power', tone: data['on'] === false ? 'muted' : 'ok', title: `${name} turned the bot ${data['on'] === false ? 'off' : 'on'}${forChannel}`, detail: null };
+    case 'chat': {
+      const on = data['on'] !== false;
+      // Done by an admin: the actor is the admin, so name the channel, not them.
+      const whose = data['forChannel'] === true ? (item.channel ? `${item.channel}'s` : 'this') : `${name}'s`;
+      if (item.outcome !== 'ok') return { icon: 'message', tone: toneFor(item.outcome), title: `The bot couldn't ${on ? 'join' : 'leave'} ${whose} chat${because(item)}`, detail: null };
+      return { icon: 'message', tone: on ? 'ok' : 'muted', title: on ? `${name} added the bot to chat${forChannel}` : `${name} removed the bot from chat${forChannel}`,
+        detail: on && data['fullAccess'] === false ? 'without full access' : null };
+    }
+    default:
+      return { icon: 'user', tone: toneFor(item.outcome), title: `${item.name.replace(/[._]/g, ' ')}${item.outcome === 'ok' ? '' : because(item)}`, detail: null };
   }
 }
 
@@ -459,6 +524,8 @@ const DATA_LABEL: Record<string, string> = {
   app: 'App', appId: 'App id', toolKind: 'Tool type', role: 'Acting as', changeId: 'Change', late: 'Late write',
   kind: 'Copy', file: 'File', triggerID: 'Trigger', eventId: 'Event', stepDowns: 'Copies given up', loadMs: 'Loaded in', startMs: 'Started in', stalls: 'Stalls',
   stallMs: 'Stalled for', dropped: 'Dropped frames', frames: 'Frames shown', hw: 'Hardware decode (browser check)',
+  change: 'What it was', via: 'From', signedUp: 'Signed up', accountDays: 'Days since sign-up', plan: 'Plan', botOn: 'Bot was on',
+  inChat: 'Bot was in chat', on: 'Turned on', forChannel: 'Done by an admin', fullAccess: 'Had full access', language: 'Language', referral: 'Referral code',
 };
 
 /** Internal values the operator should read in plain words. */
@@ -476,6 +543,10 @@ const VALUE: Record<string, Record<string, string>> = {
   late: { pending: 'Still finishing', applied: 'Landed later', failed: 'Never landed' },
   kind: COPY_LABEL,
   page: COPY_PAGE,
+  change: { first: 'Full access, no earlier approval on file', returned: 'Back after turning the bot off', repaired: 'Reconnected after the approval stopped working',
+    updated: 'Approved new permissions', renewed: 'Reconnected Twitch' },
+  via: { register: 'Activate button', reconnect: 'Reconnect Twitch link' },
+  language: { en: 'English', es: 'Spanish' },
 };
 const ZERO_HIDDEN = new Set(['stepDowns', 'stalls', 'stallMs', 'dropped', 'frames']);
 /** Keys the row's sentence already covers, or that only mean something to the code. */

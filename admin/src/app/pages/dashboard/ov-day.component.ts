@@ -9,7 +9,7 @@ import { IconComponent } from '../../shared/icon/icon.component';
 import { SkeletonComponent } from '../../shared/skeleton/skeleton.component';
 
 /** The kinds the 24-hour grid shows, in this order, with how "did not go as planned" reads for each. */
-const KINDS: Array<{ kind: FeedKind; problem: string; always?: boolean }> = [
+const KINDS: Array<{ kind: FeedKind; problem: string; always?: boolean; openAll?: boolean }> = [
   { kind: 'command', problem: "didn't answer", always: true },
   { kind: 'bot_message', problem: 'not sent' },
   { kind: 'twitch_event', problem: 'not handled', always: true },
@@ -20,6 +20,8 @@ const KINDS: Array<{ kind: FeedKind; problem: string; always?: boolean }> = [
   { kind: 'assistant', problem: "didn't finish" },
   { kind: 'mcp', problem: 'refused or failed' },
   { kind: 'docs', problem: 'not answered' },
+  // Opens every account row: the owner comes here to see who came back, not only what failed.
+  { kind: 'account', problem: "didn't finish", always: true, openAll: true },
 ];
 
 interface DayStat {
@@ -88,7 +90,7 @@ export class OvDayComponent {
     if (!day) return [];
     const counts = new Map(day.kinds.map((count) => [count.kind, count]));
     const stats: DayStat[] = [];
-    for (const { kind, problem, always } of KINDS) {
+    for (const { kind, problem, always, openAll } of KINDS) {
       const count = counts.get(kind) ?? { kind, total: 0, problems: 0, failed: 0 };
       if (!count.total && !always) continue;
       const label = FEED_KIND_LABEL[kind];
@@ -103,7 +105,7 @@ export class OvDayComponent {
         const allFailed = count.failed >= count.problems;
         note = `${formatNumber(count.problems)} ${allFailed ? 'failed' : problem}`;
         tone = allFailed ? 'danger' : 'warn';
-        query['outcome'] = 'problems';
+        if (!openAll) query['outcome'] = 'problems';
       }
       stats.push({ kind, label: label.many, icon: label.icon, value: formatNumber(count.total), note, tone, query });
     }

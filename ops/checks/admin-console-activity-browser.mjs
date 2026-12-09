@@ -68,6 +68,13 @@ const DIAGNOSTICS = [
     data: { kind: null, page: 'studio', file: 'Moon_meme', eventId: 'alert-2', stepDowns: 2, loadMs: null, startMs: null, stalls: 0, stallMs: 0, dropped: 0, frames: 0, hw: null } }),
   row(13, 'system', { name: 'media_copy', actor: null,
     data: { kind: 'h264', page: 'trigger', file: 'Moon_meme', stepDowns: 1, loadMs: 0, startMs: 0, stalls: 0, stallMs: 0, dropped: 0, frames: 300, hw: false } }),
+  // Accounts: an old account back after turning the bot off, a sign-up with no email (no channel), a cancelled approval.
+  row(14, 'account', { name: 'access', actor: { id: '700000001', login: 'pixel_harbor', name: 'Pixel_Harbor' }, ref: { type: 'activity', id: 'acc1' },
+    data: { change: 'returned', via: 'register', signedUp: '2026-07-12', accountDays: 150, plan: 'free' } }),
+  row(15, 'account', { name: 'signup', channelIndex: null, outcome: 'blocked', reason: 'email_denied',
+    actor: { id: '910000003', login: 'quiet_owl', name: null } }),
+  row(16, 'account', { name: 'access', actor: { id: '700000001', login: 'pixel_harbor', name: 'Pixel_Harbor' },
+    data: { change: 'first', via: 'register', signedUp: '2026-09-01', accountDays: 99, plan: 'free' } }),
 ];
 const PAGE2 = [FIRST[5], ...Array.from({ length: 12 }, (_, i) => row(60 * 3 + i * 20, i % 2 ? 'command' : 'twitch_event', { name: i % 2 ? '!lurk' : 'channel.cheer', data: i % 2 ? {} : { amount: 100 } }))];
 const SUMMARY = {
@@ -410,6 +417,9 @@ try {
     'Moon_meme · WebM copy',
     "Moon_meme didn't play",
     'Moon_meme · H.264 copy',
+    'Pixel_Harbor turned the bot back on',
+    "quiet_owl couldn't sign up: they didn't share an email on Twitch",
+    'Pixel_Harbor gave the bot full access',
   ]);
   const details = await page.locator('[data-feed-row]').evaluateAll((els) => els.map((el) => el.querySelector('.feed-row__detail')?.textContent?.trim() ?? null));
   assert.equal(details[1], 'The bot replied how to use it');
@@ -419,6 +429,8 @@ try {
   assert.equal(details[10], 'loaded in 0.9 s · started in 0.4 s · 2 stalls (1.3 s) · 3% frames dropped · Overlay Studio');
   assert.equal(details[11], 'tried 3 copies · Overlay Studio');
   assert.equal(details[12], 'no hardware decode (browser check) · switched copy once · Trigger page');
+  assert.equal(details[13], 'approved again after turning it off · signed up 5 months ago · free plan');
+  assert.equal(details[15], 'no earlier approval on file · signed up 3 months ago · free plan');
   const open = async (index) => {
     await rows.nth(index).locator('summary').click();
     const body = rows.nth(index).locator('[data-feed-body]');
@@ -434,7 +446,12 @@ try {
   assert.match(await open(5), /Ended as\s+couldn't start the sound/);
   // Tone: a failure is red, a setting at work (turned off, usage) is muted, a played message is ok.
   const tones = await rows.evaluateAll((els) => els.map((el) => el.dataset.tone));
-  assert.deepEqual(tones, ['danger', 'muted', 'muted', 'danger', 'ok', 'danger', 'muted', 'warn', 'accent', 'danger', 'warn', 'danger', 'ok']);
+  assert.deepEqual(tones, ['danger', 'muted', 'muted', 'danger', 'ok', 'danger', 'muted', 'warn', 'accent', 'danger', 'warn', 'danger', 'ok', 'accent', 'warn', 'accent']);
+  const back = await open(13);
+  assert.match(back, /What it was\s+Back after turning the bot off/);
+  assert.match(back, /From\s+Activate button/);
+  assert.match(back, /Days since sign-up\s+150/);
+  assert.equal(await rows.nth(14).locator('.feed-row__quote, .feed-body__quote').count(), 0, 'a refused sign-up shows no quote');
   const copy = await open(10);
   assert.match(copy, /Copy\s+WebM/);
   assert.match(copy, /Page\s+Overlay Studio/);

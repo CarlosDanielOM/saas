@@ -185,10 +185,12 @@ try {
     const stats = page.locator('app-ov-day .lf-stat');
     assert.match(await page.locator('[data-ov-day-line]').innerText(), /^38 channels active · 131,400 credits used \(≈ \$1\.31\) · \$0\.431 paid to AI providers$/);
     assert.deepEqual(await stats.evaluateAll((list) => list.map((stat) => stat.dataset.kind)),
-        ['command', 'bot_message', 'twitch_event', 'alert', 'protection', 'voice', 'assistant'], 'empty AI and Docs AI kinds are hidden; credits is not a 24-hour stat');
+        ['command', 'bot_message', 'twitch_event', 'alert', 'protection', 'voice', 'assistant', 'account'], 'empty AI and Docs AI kinds are hidden; credits is not a 24-hour stat; accounts always show');
+    assert.match(await page.locator('app-ov-day .lf-stat[data-kind="account"]').innerText(), /Accounts\s+0\s+None yet/);
     const stat = (kind) => page.locator(`app-ov-day .lf-stat[data-kind="${kind}"]`);
     assert.match(await stat('command').innerText(), /Commands\s+1,482\s+96 didn't answer/);
     assert.equal(await hrefOf(stat('command')), '/activity?kinds=command&range=24h&outcome=problems');
+    assert.equal(await hrefOf(stat('account')), '/activity?kinds=account&range=24h', 'Accounts opens every account row');
     assert.match(await stat('alert').innerText(), /41 not sent/);
     assert.match(await stat('voice').innerText(), /6 failed/);
     assert.ok(await stat('voice').locator('.lf-stat__note--danger').count(), 'all-failed is shown in the danger style');
@@ -245,7 +247,7 @@ try {
     await page.locator('[data-ov-refresh]').click();
     await page.locator('[data-ov-stale]').waitFor();
     assert.match(await page.locator('[data-ov-stale]').innerText(), /Couldn't refresh\. Showing the numbers from/);
-    assert.equal(await stats.count(), 7, 'the last numbers stay on screen');
+    assert.equal(await stats.count(), 8, 'the last numbers stay on screen');
     await until(async () => (await allRows()) === 9, '9 attention rows');
     state.overviewFail = false;
     state.overviewDelay = 1200;
@@ -261,7 +263,7 @@ try {
     // ---------- Auto-refresh every 30 s, paused while the tab is hidden ----------
     await page.clock.install();
     await open();
-    await until(async () => (await stats.count()) === 7, 'loaded under a fake clock');
+    await until(async () => (await stats.count()) === 8, 'loaded under a fake clock');
     let count = overviewCalls();
     await page.clock.runFor(30_500);
     await until(async () => overviewCalls() === count + 1, 'refreshes after 30 seconds');
@@ -305,7 +307,7 @@ try {
     assert.match(await answer.innerText(), /Everything looks good[\s\S]*Checked failures, Twitch deliveries, billing, usage imports, gifted credits, AI credits, the review queue, 167 bots and Twitch access\./);
     assert.ok(await answer.evaluate((el) => el.classList.contains('lf-status--ok')));
     await until(async () => (await allRows()) === 0, '0 attention rows');
-    assert.deepEqual(await stats.evaluateAll((list) => list.map((stat) => stat.dataset.kind)), ['command', 'twitch_event', 'protection'], 'the expected kinds stay even at zero');
+    assert.deepEqual(await stats.evaluateAll((list) => list.map((stat) => stat.dataset.kind)), ['command', 'twitch_event', 'protection', 'account'], 'the expected kinds stay even at zero');
     assert.match(await stat('command').innerText(), /Commands\s+0\s+None yet/);
     assert.match(await page.locator('[data-ov-day-line]').innerText(), /0 channels active · no credits used · \$0 paid to AI providers/);
     await page.getByText('Nothing recorded yet.', { exact: false }).waitFor();
@@ -322,7 +324,7 @@ try {
     await open();
     assert.match(await page.locator('[data-ov-partial]').innerText(), /^Usage numbers, chat protection numbers and some of the "needs you" checks couldn't be loaded\./);
     assert.match(await answer.innerText(), /Couldn't check some queues and billing right now\./);
-    assert.equal(await stats.count(), 7, 'the rest still renders');
+    assert.equal(await stats.count(), 8, 'the rest still renders');
 
     // ---------- The overview failing must not hide health and live numbers ----------
     state.overview = fullOverview();
@@ -346,7 +348,7 @@ try {
     await open();
     await until(async () => (await allRows()) === 7, 'overview rows without the users summary');
     assert.match(await answer.innerText(), /7 things need you[\s\S]*Couldn't check bots and Twitch access right now\./);
-    assert.equal(await stats.count(), 7);
+    assert.equal(await stats.count(), 8);
     await page.getByText("Couldn't load who's live.").waitFor();
     state.usersFail = false;
     await answer.getByRole('button', { name: 'Try again' }).click();

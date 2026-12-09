@@ -18,6 +18,7 @@ const PROBLEM: Partial<Record<FeedKind, string>> = {
   assistant: 'not answered',
   mcp: 'refused or failed',
   docs: 'not answered',
+  account: "didn't finish",
 };
 
 interface DayStat {

@@ -11,7 +11,7 @@ import { Envelope, httpParams } from './api-util';
  * chat protection decisions, AI usage receipts, assistant turns, AI app (MCP) calls, docs answers).
  */
 export const FEED_KINDS = [
-  'command', 'bot_message', 'twitch_event', 'alert', 'protection', 'voice', 'ai', 'assistant', 'mcp', 'docs', 'credits', 'system',
+  'command', 'bot_message', 'twitch_event', 'alert', 'protection', 'voice', 'ai', 'assistant', 'mcp', 'docs', 'credits', 'system', 'account',
 ] as const;
 /**
  * - command: a chat command ran, or was refused (cooldown, permission, turned off).
@@ -27,6 +27,8 @@ export const FEED_KINDS = [
  * - docs: a question answered by the docs assistant.
  * - credits: credits added or removed (grants, packs, monthly reset).
  * - system: things the bot did on its own (a Twitch subscription was revoked, stream start/end steps).
+ * - account: a streamer signed up or in, approved the bot on Twitch (`data.change`: first, returned, updated, renewed),
+ *   or turned the bot / its chat presence on or off. `name` is signup, signin, access, bot or chat.
  */
 export type FeedKind = (typeof FEED_KINDS)[number];
 
