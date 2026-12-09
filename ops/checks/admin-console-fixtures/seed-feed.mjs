@@ -80,11 +80,14 @@ export async function seedFeed(db, redis, now, ObjectId) {
         // Settings at work, never problems: a viewer without the role, and a command that is turned off.
         activity(10, t(25), { channelID: A, kind: 'command', name: '!mod', outcome: 'blocked', reason: 'permission_denied', ...actor, text: '!mod' }),
         activity(11, t(30), { channelID: B, kind: 'command', name: '!s', outcome: 'skipped', reason: 'disabled', ...actor, text: '!s hi' }),
+        // An old account back after turning the bot off (kind `account`, written by the API's auth routes).
+        activity(12, t(35), { channelID: A, kind: 'account', name: 'access', actorID: A, actorLogin: FEED_LOGINS.alpha, actorName: FEED_LOGINS.alpha,
+            data: { change: 'returned', via: 'register', signedUp: '2026-07-12', accountDays: 150, plan: 'free' } }),
         activity(9, tooOld, { channelID: A, kind: 'command', name: '!old', ...actor })
     ];
     await db.collection('activity_logs').insertMany(activityRows);
     const actorOf = row => row.actorID ? { id: row.actorID, login: row.actorLogin } : null;
-    for (const row of activityRows.slice(0, 10)) expect(`activity:${row._id}`, row.at, row.kind, row.outcome, row.channelID || null, actorOf(row), { reason: row.reason || null });
+    for (const row of activityRows.slice(0, 11)) expect(`activity:${row._id}`, row.at, row.kind, row.outcome, row.channelID || null, actorOf(row), { reason: row.reason || null });
 
     // ---- domain_events (+ deliveries and the stream start receipt) ----
     const event = (n, eventKey, source, type, topic, channelID, occurredAt, payloadEvent, metadata = {}) => ({
@@ -315,7 +318,7 @@ export function expectedCounts(seed, query = {}) {
     return counts;
 }
 
-const KIND_ORDER = ['command', 'bot_message', 'twitch_event', 'alert', 'protection', 'voice', 'ai', 'assistant', 'mcp', 'docs', 'credits', 'system'];
+const KIND_ORDER = ['command', 'bot_message', 'twitch_event', 'alert', 'protection', 'voice', 'ai', 'assistant', 'mcp', 'docs', 'credits', 'system', 'account'];
 
 /**
  * Kinds the response must list in `partial` for a login that did not resolve: stores that cannot search

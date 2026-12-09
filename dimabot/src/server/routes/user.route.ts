@@ -11,6 +11,7 @@ import { error as logError } from "../../utils/logger.js";
 import { incrementSiteAnalytics, decrementSiteAnalytics } from "../../utils/siteanalytics.js";
 import EventsubSchema from "../../schemas/eventsub.schema.js";
 import { subscribeTwitchEvent, unsubscribeTwitchEvent } from "../../utils/eventsub.js";
+import { recordAccountActivity } from "../../utils/activity_account.js";
 
 interface UserRequest extends Request {
     user?: {
@@ -22,6 +23,12 @@ interface UserRequest extends Request {
 }
 
 const router = express.Router();
+
+/** The person who pressed the button, for the owner's activity feed (the streamer, or an admin for them). */
+function requesterActor(req: Request): { id: string | null; login: string | null; name: string | null } | null {
+    const user = (req as UserRequest).user;
+    return user?.id ? { id: String(user.id), login: user.login || null, name: user.display_name || null } : null;
+}
 
 router.get('/', async (req: Request, res: Response) => {
         try {
@@ -236,10 +243,17 @@ router.put('/active/:channelID', authMiddleware as any, async (req: Request, res
                 return res.status(400).json({ message: 'Active parameter must be a boolean', error: true });
             }
 
-            await UsersSchema.findOneAndUpdate(
+            const updated = await UsersSchema.findOneAndUpdate(
                 { 'accounts.id': channelIdStr },
                 { $set: { 'accounts.$.actived': active } }
             );
+
+            if (updated) {
+                recordAccountActivity({
+                    name: 'bot', channelID: channelIdStr, actor: requesterActor(req),
+                    data: { on: active, forChannel: requesterID !== channelIdStr }
+                });
+            }
 
             if (active) {
                 await incrementSiteAnalytics('active', 1);
@@ -333,6 +347,7 @@ router.post('/chat/:channelID', authMiddleware as any, async (req: UserRequest, 
                 }
 
                 if (eventsubRemovalFailed > 0) {
+                    recordAccountActivity({ name: 'chat', channelID: channelIdStr, outcome: 'failed', reason: 'twitch_rejected', actor: requesterActor(req), data: { on: false, forChannel: requesterID !== channelIdStr } });
                     return res.status(502).json({
                         message: 'Failed to remove one or more chat event subscriptions',
                         error: true,
@@ -372,6 +387,7 @@ router.post('/chat/:channelID', authMiddleware as any, async (req: UserRequest, 
                         const grants = await getScopes(channelIdStr);
                         if (grants.error || !Array.isArray(grants.data)) {
                             // Can't tell which side is missing: don't send the streamer through sign-in again.
+                            recordAccountActivity({ name: 'chat', channelID: channelIdStr, outcome: 'failed', reason: 'chat_check_failed', actor: requesterActor(req), data: { on: true, forChannel: requesterID !== channelIdStr } });
                             return res.status(503).json({
                                 message: 'Could not check the Twitch approval, please try again',
                                 error: true,
@@ -386,6 +402,7 @@ router.post('/chat/:channelID', authMiddleware as any, async (req: UserRequest, 
                                 message: (response as any)?.message,
                                 timestamp: new Date().toISOString()
                             });
+                            recordAccountActivity({ name: 'chat', channelID: channelIdStr, outcome: 'failed', reason: 'chat_join_failed', actor: requesterActor(req), data: { on: true, forChannel: requesterID !== channelIdStr } });
                             return res.status(502).json({
                                 message: 'Twitch refused the bot for this chat',
                                 error: true,
@@ -394,6 +411,7 @@ router.post('/chat/:channelID', authMiddleware as any, async (req: UserRequest, 
                             });
                         }
                         // The site asks the streamer to approve chat access on Twitch and tries again.
+                        recordAccountActivity({ name: 'chat', channelID: channelIdStr, outcome: 'blocked', reason: 'chat_permission_missing', actor: requesterActor(req), data: { on: true, forChannel: requesterID !== channelIdStr } });
                         return res.status(403).json({
                             message: 'Twitch has not allowed the bot in this chat yet',
                             error: true,
@@ -403,6 +421,7 @@ router.post('/chat/:channelID', authMiddleware as any, async (req: UserRequest, 
                     }
 
                     if ((response as any)?.error) {
+                        recordAccountActivity({ name: 'chat', channelID: channelIdStr, outcome: 'failed', reason: 'twitch_rejected', actor: requesterActor(req), data: { on: true, forChannel: requesterID !== channelIdStr } });
                         return res.status(400).json({
                             message: (response as any).message || 'Failed to create chat eventsub',
                             error: true,
@@ -423,6 +442,12 @@ router.post('/chat/:channelID', authMiddleware as any, async (req: UserRequest, 
             await cache.hSet(`accounts:twitch:${channelIdStr}:data`, 'chat_enabled', enabled ? 'true' : 'false');
 
             await TwitchStreamers.updateTwitchAccountsInCache();
+
+            const chatAccount = user.accounts.find((account) => account.type === 'twitch' && account.id === channelIdStr);
+            recordAccountActivity({
+                name: 'chat', channelID: channelIdStr, actor: requesterActor(req),
+                data: { on: enabled, fullAccess: Boolean(chatAccount?.actived), forChannel: requesterID !== channelIdStr }
+            });
 
             if (enabled) {
                 // Without full access, add the defaults that need no Twitch approval

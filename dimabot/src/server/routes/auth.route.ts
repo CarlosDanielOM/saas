@@ -37,6 +37,7 @@ import { deleteAccountPermanently } from "../../utils/account_deletion.js";
 import { buildExpectedEventsubCondition } from '../../utils/eventsub_condition.js';
 import { raidDirection } from '../../utils/raid_direction.js';
 import { shouldRepairRaid } from '../../utils/raid_subscriptions.js';
+import { accessChange, accountAge, recordAccountActivity } from '../../utils/activity_account.js';
 
 const __dirname = getDirname(import.meta.url);
 
@@ -506,7 +507,8 @@ async function activateFromOAuth(
     twitchUser: Awaited<ReturnType<typeof resolveOAuthUser>>['twitchUser'],
     access_token: string,
     refresh_token: string,
-    expires_in: number
+    expires_in: number,
+    via: 'register' | 'reconnect'
 ): Promise<Response | void> {
     const twitchAccountIndex = user.accounts.findIndex(acc => acc.type === 'twitch');
     if (twitchAccountIndex === -1) {
@@ -516,6 +518,9 @@ async function activateFromOAuth(
     const twitchAccount = user.accounts[twitchAccountIndex];
     const channelID = twitchAccount.id;
     const wasFirstActivation = !twitchAccount.actived;
+    // Read before the tokens are stored: what this approval meant for the owner's activity feed.
+    const change = accessChange(twitchAccount);
+    const streamerActor = { id: channelID, login: twitchUser?.login || twitchAccount.name, name: twitchUser?.display_name || null };
 
     const updatedUser = await updateUserDataTokens(
         user._id.toString(),
@@ -593,6 +598,10 @@ async function activateFromOAuth(
                 channelID,
                 timestamp: new Date().toISOString()
             });
+            recordAccountActivity({
+                name: 'access', channelID, outcome: 'failed', reason: 'mod_failed', actor: streamerActor,
+                data: { change, via, ...accountAge(user.created_at, user._id), plan: user.plan_tier || 'free' }
+            });
             return res.status(addedModerator.status).json(addedModerator);
         }
 
@@ -608,7 +617,34 @@ async function activateFromOAuth(
 
     await incrementSiteAnalytics('active', 1);
 
+    recordAccountActivity({
+        name: 'access', channelID, actor: streamerActor,
+        data: { change, via, ...accountAge(user.created_at, user._id), plan: user.plan_tier || 'free' }
+    });
+
     return res.redirect(`https://domdimabot.com/login`);
+}
+
+/**
+ * A Twitch approval that broke after Twitch told us who it was. Failures before that (a cancel, a bad code)
+ * are not written: the only name there is the `state` the browser sent, which anyone can make up.
+ */
+function recordVerifiedError(twitchUser: { id?: string; login?: string; display_name?: string } | null, via: 'register' | 'reconnect'): void {
+    if (!twitchUser?.id) return;
+    recordAccountActivity({
+        name: 'access', channelID: twitchUser.id, outcome: 'failed', reason: 'error',
+        actor: { id: twitchUser.id, login: twitchUser.login || null, name: twitchUser.display_name || null },
+        data: { via }
+    });
+}
+
+/** Twitch approved someone who has no account here (they never signed in on the site first). */
+function recordNoAccount(twitchUser: { id?: string; login?: string; display_name?: string } | null, via: 'register' | 'reconnect'): void {
+    recordAccountActivity({
+        name: 'access', outcome: 'failed', reason: 'no_account',
+        actor: twitchUser?.id ? { id: twitchUser.id, login: twitchUser.login || null, name: twitchUser.display_name || null } : null,
+        data: { via }
+    });
 }
 
 const router = express.Router();
@@ -650,6 +686,8 @@ router.get('/register', async (req: Request<{}, {}, {}, OAuthCallbackRequest>, r
             return res.status(400).send('Missing token or username');
         }
 
+        // Who Twitch says this is, once known: an error after that point is still tied to them.
+        let verified: { id?: string; login?: string; display_name?: string } | null = null;
         try {
             const host = req.get('host') || 'api.domdimabot.com';
             const protocol = host.includes('localhost') ? 'http' : 'https';
@@ -667,14 +705,17 @@ router.get('/register', async (req: Request<{}, {}, {}, OAuthCallbackRequest>, r
             const { access_token, refresh_token, expires_in } = oauthResult;
 
             const { user, twitchUser } = await resolveOAuthUser(access_token);
+            verified = user ? twitchUser : null;
 
             if (!user) {
+                recordNoAccount(twitchUser, 'register');
                 return res.status(404).send('User not found');
             }
 
-            return await activateFromOAuth(res, user, twitchUser, access_token, refresh_token, expires_in);
+            return await activateFromOAuth(res, user, twitchUser, access_token, refresh_token, expires_in, 'register');
 
         } catch (error) {
+            recordVerifiedError(verified, 'register');
             console.error('Error in /auth/register:', {
                 error: error instanceof Error ? error.message : String(error),
                 stack: error instanceof Error ? error.stack : undefined,
@@ -694,6 +735,7 @@ router.get('/reauthenticate', async (req: Request<{}, {}, {}, OAuthCallbackReque
             return res.status(400).send('Missing token or username');
         }
 
+        let verified: { id?: string; login?: string; display_name?: string } | null = null;
         try {
             const host = req.get('host') || 'api.domdimabot.com';
             const protocol = host.includes('localhost') ? 'http' : 'https';
@@ -711,15 +753,19 @@ router.get('/reauthenticate', async (req: Request<{}, {}, {}, OAuthCallbackReque
             const { access_token, refresh_token, expires_in } = oauthResult;
 
             const { user, twitchUser } = await resolveOAuthUser(access_token);
+            verified = user ? twitchUser : null;
 
             if (!user) {
+                recordNoAccount(twitchUser, 'reconnect');
                 return res.status(404).send('User not found');
             }
 
+            const accountBefore = user.accounts.find((acc) => acc.type === 'twitch');
+
             // A "Reconnect Twitch" link used before full access: the verified account never
             // activated, so run the full activation instead of only storing tokens.
-            if (!user.accounts.find((acc) => acc.type === 'twitch')?.actived) {
-                return await activateFromOAuth(res, user, twitchUser, access_token, refresh_token, expires_in);
+            if (!accountBefore?.actived) {
+                return await activateFromOAuth(res, user, twitchUser, access_token, refresh_token, expires_in, 'reconnect');
             }
 
             const updatedUser = await updateUserDataTokens(
@@ -749,11 +795,18 @@ router.get('/reauthenticate', async (req: Request<{}, {}, {}, OAuthCallbackReque
                     await syncAccountName(user._id, 'twitch', twitchAccount.id, twitchUser.login, twitchAccount.name);
                     twitchAccount.name = twitchUser.login;
                 }
+
+                recordAccountActivity({
+                    name: 'access', channelID: twitchAccount.id,
+                    actor: { id: twitchAccount.id, login: twitchUser?.login || twitchAccount.name, name: twitchUser?.display_name || null },
+                    data: { change: accessChange(accountBefore), via: 'reconnect', ...accountAge(user.created_at, user._id), plan: user.plan_tier || 'free' }
+                });
             }
 
             return res.redirect(`https://domdimabot.com/login`);
 
         } catch (error) {
+            recordVerifiedError(verified, 'reconnect');
             console.error('Error in /auth/reauthenticate:', {
                 error: error instanceof Error ? error.message : String(error),
                 stack: error instanceof Error ? error.stack : undefined,
@@ -1014,6 +1067,17 @@ router.post('/login', authMiddleware as any, async (req: any, res: Response) => 
 
                 await cleanupLegacyBitsSubscriptions(twitchAccount.id);
 
+                recordAccountActivity({
+                    name: 'signin', channelID: twitchAccount.id,
+                    actor: { id, login: normalizedLogin || twitchAccount.name, name: req.user?.display_name || null },
+                    data: {
+                        ...accountAge(existingUser.created_at, existingUser._id),
+                        plan: existingUser.plan_tier || 'free',
+                        botOn: Boolean(twitchAccount.actived),
+                        inChat: Boolean(twitchAccount.chat_enabled)
+                    }
+                });
+
                 const administrating = await getAdministratingChannels(id);
 
                 return res.status(200).json({
@@ -1060,6 +1124,11 @@ router.post('/login', authMiddleware as any, async (req: any, res: Response) => 
                     hasEmail: Boolean(email),
                     hasName: Boolean(normalizedLogin),
                     timestamp: new Date().toISOString()
+                });
+                // No account yet, so no channel: the actor names the Twitch account instead.
+                recordAccountActivity({
+                    name: 'signup', outcome: 'blocked', reason,
+                    actor: { id, login: normalizedLogin || twitchProfile.login || null, name: twitchProfile.display_name || null }
                 });
                 return res.status(400).json({
                     error: true,
@@ -1116,9 +1185,10 @@ router.post('/login', authMiddleware as any, async (req: any, res: Response) => 
                 await newUser.save();
 
                 const normalizedReferralCode = String(referralCode || '').trim().toLowerCase();
+                let referralApplied = false;
                 if (normalizedReferralCode) {
                     try {
-                        await applyReferralCode(newUser._id, normalizedReferralCode);
+                        referralApplied = await applyReferralCode(newUser._id, normalizedReferralCode);
                     } catch (referralError) {
                         console.error('[AUTH/LOGIN] Failed to apply referral code during user creation', {
                             referralCode: normalizedReferralCode,
@@ -1133,6 +1203,13 @@ router.post('/login', authMiddleware as any, async (req: any, res: Response) => 
                 const administrating = await getAdministratingChannels(id);
 
                 await incrementSiteAnalytics('registered', 1);
+
+                recordAccountActivity({
+                    name: 'signup', channelID: id,
+                    actor: { id, login: normalizedLogin, name: twitchProfile.display_name || null },
+                    // Only a code that worked: anything else is just text someone typed.
+                    data: { language: persistedLanguage, referral: referralApplied ? normalizedReferralCode : null }
+                });
 
                 return res.status(201).json({
                     error: false,
@@ -1153,6 +1230,10 @@ router.post('/login', authMiddleware as any, async (req: any, res: Response) => 
                 });
 
             } catch (polarshError) {
+                recordAccountActivity({
+                    name: 'signup', outcome: 'failed', reason: 'billing_error',
+                    actor: { id, login: normalizedLogin, name: twitchProfile.display_name || null }
+                });
                 console.error('[AUTH/LOGIN] PolarSH customer creation failed', {
                     error: polarshError,
                     timestamp: new Date().toISOString(),

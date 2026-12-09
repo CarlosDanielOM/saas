@@ -45,7 +45,7 @@ describe('activity source', () => {
         assert.deepEqual(activityItem({ ...row, kind: 'alert', ref: 'speech-1' }).ref, { type: 'activity', id: 'a1' });
     });
     it('filters by kind, channel, chatter and outcome with index-friendly predicates', () => {
-        assert.deepEqual(activityFilter(scope, ['command', 'bot_message', 'twitch_event', 'alert', 'voice', 'system']), {});
+        assert.deepEqual(activityFilter(scope, ['command', 'bot_message', 'twitch_event', 'alert', 'voice', 'system', 'account']), {});
         assert.deepEqual(activityFilter({ ...scope, channelID: '1', actorLogin: 'x', outcome: 'failed' }, ['alert']), {
             kind: 'alert', channelID: '1', actorLogin: 'x', outcome: { $in: ['skipped', 'blocked', 'failed'], $eq: 'failed' }
         });

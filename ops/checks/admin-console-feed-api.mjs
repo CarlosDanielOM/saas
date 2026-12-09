@@ -109,6 +109,7 @@ try {
         { kinds: ['protection'] }, { kinds: ['voice', 'ai', 'credits'] }, { kinds: ['twitch_event'] }, { kinds: ['twitch_event', 'alert'], channel: A },
         { kinds: ['docs'] }, { kinds: ['assistant'] }, { kinds: ['mcp'] }, { kinds: ['mcp'], outcome: 'problems' }, { kinds: ['mcp'], channel: B }, { outcome: 'problems' }, { outcome: 'failed' }, { outcome: 'problems', channel: A },
         { outcome: 'failed', actor: X.id }, { kinds: ['command'], outcome: 'problems' }, { kinds: ['voice'], channel: B }, { kinds: ['credits'] }, { kinds: ['system', 'bot_message'] },
+        { kinds: ['account'] }, { kinds: ['account'], channel: A }, { kinds: ['account'], channel: B },
         { actor: X.id, kinds: ['twitch_event'] }, { actorLogin: X.login, outcome: 'problems' }, { actorLogin: X.login, kinds: ['voice', 'command'] }, { actorLogin: FEED_UNKNOWN_LOGIN }
     ];
     for (const query of cases) assert.deepEqual((await all(query, 2)).map(item => item.id), expectIds(query), JSON.stringify(query));
@@ -171,7 +172,7 @@ try {
         const summary = await read(`feed/summary?${qs({ ...window, ...query, kinds: 'docs', outcome: 'failed' })}`);
         assert.deepEqual(Object.keys(summary).sort(), ['from', 'kinds', 'partial', 'to']);
         assert.deepEqual(summary.partial, expectedPartial(expectation(query)), `summary partial ${JSON.stringify(query)}`);
-        assert.equal(summary.kinds.length, 12);
+        assert.equal(summary.kinds.length, 13);
         const expected = expectedCounts(seed, expectation(query));
         for (const row of summary.kinds) {
             assert.deepEqual({ total: row.total, problems: row.problems, failed: row.failed }, expected[row.kind] || { total: 0, problems: 0, failed: 0 }, `${JSON.stringify(query)} ${row.kind}`);

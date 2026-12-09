@@ -9,7 +9,7 @@ import { Schema, model } from 'mongoose';
  * Bounded on purpose: short text previews, a flat `data` object, 30 days. Written through
  * `utils/activity_log.ts`, never directly.
  */
-export const ACTIVITY_KINDS = ['command', 'bot_message', 'twitch_event', 'alert', 'voice', 'system'] as const;
+export const ACTIVITY_KINDS = ['command', 'bot_message', 'twitch_event', 'alert', 'voice', 'system', 'account'] as const;
 export type ActivityKind = typeof ACTIVITY_KINDS[number];
 /**
  * ok: it happened. skipped: deliberately not done (cooldown, alert turned off). blocked: refused

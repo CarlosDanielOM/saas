@@ -4,11 +4,22 @@ const realFetch = globalThis.fetch;
 const json = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
 const record = value => fs.appendFileSync('/tmp/saas-fixtures/calls.jsonl', `${JSON.stringify(value)}\n`);
 
+const ACCOUNT_CHECK_USERS = {
+    'acct-check-new': { id: '910000001', login: 'acct_new', display_name: 'Acct_New', email: 'acct-new@example.invalid' },
+    'acct-check-noemail': { id: '910000003', login: 'acct_noemail', display_name: 'Acct_NoEmail' },
+    'acct-check-back': { id: '910000002', login: 'acct_back', display_name: 'Acct_Back', email: 'acct-back@example.invalid' },
+    'acct-new': { id: '910000001', login: 'acct_new', display_name: 'Acct_New', email: 'acct-new@example.invalid' },
+    'acct-back': { id: '910000002', login: 'acct_back', display_name: 'Acct_Back', email: 'acct-back@example.invalid' },
+    'acct-ghost': { id: '910000009', login: 'acct_ghost', display_name: 'Acct_Ghost', email: 'ghost@example.invalid' },
+};
+
 globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
     if (url.hostname === '127.0.0.1') return realFetch(input, init);
     const raw = init.body ?? (input instanceof Request ? await input.clone().text() : '{}');
-    const body = JSON.parse(String(raw || '{}'));
+    // Form bodies (Twitch's OAuth token exchange) are read as fields, everything else as JSON.
+    let body;
+    try { body = JSON.parse(String(raw || '{}')); } catch { body = Object.fromEntries(new URLSearchParams(String(raw))); }
     if (url.hostname === 'openrouter.ai') {
         record({ provider: 'openrouter', body });
         const last = body.messages.at(-1);
@@ -50,6 +61,14 @@ globalThis.fetch = async (input, init = {}) => {
         if (sent === 'Bearer login-check-no-email') return json({ data: [{ id: '900000888', login: 'noemail', display_name: 'NoEmail' }] });
         // Twitch is having a bad moment for this one.
         if (sent === 'Bearer login-check-nobody') return new Response('{"error":"Service Unavailable","status":503}', { status: 503, headers: { 'content-type': 'application/json' } });
+        // Account activity check (ops/checks/account-activity-api.mjs): who each token belongs to.
+        const accountUser = ACCOUNT_CHECK_USERS[String(sent || '').replace(/^Bearer /, '')];
+        if (accountUser) return json({ data: [accountUser] });
+    }
+    // Account activity check: a Twitch approval code becomes a user token; `account-check-bad` is refused.
+    if (url.hostname === 'id.twitch.tv' && url.pathname === '/oauth2/token' && typeof body.code === 'string' && body.code.startsWith('account-check-')) {
+        if (body.code === 'account-check-bad') return json({ status: 400, message: 'Invalid authorization code', error: 'invalid_grant' });
+        return json({ access_token: `acct-${body.code.slice('account-check-'.length)}`, refresh_token: 'fixture-refresh', expires_in: 14400, scope: [], token_type: 'bearer' });
     }
     if (/^(sandbox-)?api\.polar\.sh$/.test(url.hostname) && /^\/v1\/customers\/?$/.test(url.pathname) && method === 'POST') {
         record({ provider: 'polar', path: url.pathname, body });
