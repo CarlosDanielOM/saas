@@ -2,7 +2,7 @@
 // Read-only pacing check for agents (AGENTS.md -> "Subagents and Reviews" -> "Quota and fast mode").
 // Asks this host's Codex account for its GPT usage limits through a short `codex app-server`
 // session (account/rateLimits/read), reads host load and memory, and prints which pacing,
-// fast-mode and Sol-review rules apply right now. It changes nothing.
+// fast-mode and Astra-review rules apply right now. It changes nothing.
 import { spawn } from 'node:child_process';
 import { loadavg } from 'node:os';
 import { readFileSync } from 'node:fs';
@@ -134,8 +134,8 @@ function paceAdvice(pace) {
 }
 
 const UNKNOWN_RULES = [
-  'Sol second review: no (reading unknown): Neon reviews alone; say why in the report.',
-  'Sol worker fast mode: no (reading unknown): use serviceTier default.',
+  'Astra second review: no (reading unknown): Neon reviews alone; say why in the report.',
+  'Astra worker fast mode: no (reading unknown): use serviceTier default.',
 ];
 
 const gpt = await readGptLimits();
@@ -161,14 +161,14 @@ if (gpt.error) {
   }
   if (blockedNow) {
     console.log(`GPT limit reached now${gpt.limits.rateLimitReachedType ? ` (${gpt.limits.rateLimitReachedType})` : ''}: new GPT tasks will fail until the reset.`);
-    console.log('Sol second review: no (GPT limit reached now): Neon reviews alone; say why in the report.');
-    console.log('Sol worker fast mode: no (GPT limit reached now).');
+    console.log('Astra second review: no (GPT limit reached now): Neon reviews alone; say why in the report.');
+    console.log('Astra worker fast mode: no (GPT limit reached now).');
   } else if (weekly) {
     const solReview = weekly.left > 30
       ? 'yes (more than 30% left)'
       : weekly.hours < 24 ? 'yes (30% or less left, but the reset is less than 24 h away)' : 'no (30% or less left and the reset is 24 h or more away): Neon reviews alone';
-    console.log(`Sol second review: ${solReview}`);
-    console.log(`Sol worker fast mode: ${weekly.left > 60 ? 'allowed, not required (more than 60% left)' : 'no (60% or less left): use serviceTier default'}`);
+    console.log(`Astra second review: ${solReview}`);
+    console.log(`Astra worker fast mode: ${weekly.left > 60 ? 'allowed, not required (more than 60% left)' : 'no (60% or less left): use serviceTier default'}`);
   } else {
     console.log('GPT weekly window unknown.');
     for (const line of UNKNOWN_RULES) console.log(line);
