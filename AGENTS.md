@@ -98,20 +98,20 @@ These rules apply to every orchestrator. Model names are fixed here; provider an
 
 | Role | Model | Settings (T3 provider / model on this host) |
 |---|---|---|
-| Orchestrator | Whoever the owner talks to: Claude Opus 5.5, Claude Fable 5.2, Claude Mythos 5.2, GPT-6.2 Sol or GPT-6.2 Astra | Set by the owner's session |
+| Orchestrator | Whoever the owner talks to: Claude Opus 5.5, Claude Fable 5.2, Claude Mythos 5.2 or GPT-6.3 Astra | Set by the owner's session |
 | Worker | Claude Opus 5.5 | effort `high` or `xhigh` (`claudeAgent` / `claude-opus-5-5`) |
-| Worker | GPT-6.2 Sol | `reasoningEffort` `high` or `xhigh` (`codex` / `gpt-6.2-sol`) |
+| Worker | GPT-6.3 Astra | `reasoningEffort` `high` or `xhigh` (`codex` / `gpt-6.3-astra`) |
 | Main reviewer | Gemini 4 Neon | `thought_level: high` (`antigravity` / `gemini-4-neon`) |
-| Second reviewer | GPT-6.2 Sol | `reasoningEffort: high`, always `serviceTier: priority` (fast mode) |
+| Second reviewer | GPT-6.3 Astra | `reasoningEffort: high`, always `serviceTier: priority` (fast mode) |
 | Documentation | GPT-6.1 Terra | `reasoningEffort: high`, `serviceTier: default` (`codex` / `gpt-6.1-terra`) |
 | Accessibility reviewer | GPT-6.1 Terra | `reasoningEffort: high`, always `serviceTier: priority` (fast mode) |
 | Research (read-only) | GPT-6 Luna, Claude Haiku 5.5 or a native Claude explorer for routine exploration; GPT-6.1 Terra for source-backed research | Terra on `high`, others to fit the job |
 
-- Claude Fable 5.2, Claude Mythos 5.2 (Fable with cyber capability) and GPT-6.2 Astra are orchestrators, not subagents, unless the owner asks for one as a subagent. They do work themselves when no subagent is needed and give bigger jobs to Opus 5.5 or Sol workers.
-- **UI and UX** are created or changed only by Claude Opus 5.5, or by Claude Fable 5.2 or Claude Mythos 5.2 when the owner talks to it directly. Any other orchestrator (GPT-6.2 Sol, GPT-6.2 Astra) gives even small UI changes to an Opus 5.5 worker. Other models may read, test, review and report on UI code. Design decisions stay with the Claude agent unless the owner says otherwise.
+- Claude Fable 5.2 and Claude Mythos 5.2 (Fable with cyber capability) serve only as orchestrators unless the owner asks for one as a subagent. Orchestrators handle small jobs themselves and give bigger jobs to Opus 5.5 or Astra workers.
+- **UI and UX** are created or changed only by Claude Opus 5.5, or by Claude Fable 5.2 or Claude Mythos 5.2 when the owner talks to it directly. A GPT-6.3 Astra orchestrator gives even small UI changes to an Opus 5.5 worker. Other models may read, test, review and report on UI code. Design decisions stay with the Claude agent unless the owner says otherwise.
 - Use exactly the model and settings the owner names for a task. If a model is missing, call `orchestrator_capabilities` again, then tell the owner. Never swap in another model quietly.
 - When the catalog offers a newer version of a model named here, use it and update every guide that names it (this file, `CLAUDE.md`, `orchestrator-notes/README.md`); keep dated evidence as recorded.
-- Set every option explicitly: effort (Sol and Terra default to `low`) and `serviceTier` on every GPT task. Never invent an option or value the catalog does not list: use the closest one and report the gap.
+- Set effort explicitly and specify `serviceTier` on every GPT task. Never invent an option or value the catalog does not list: use the closest one and report the gap.
 
 ### Working with subagents
 
@@ -126,12 +126,12 @@ These rules apply to every orchestrator. Model names are fixed here; provider an
 ### Reviews
 
 - **A reviewer is a coworker, not the boss; the owner is the boss.** Findings are input, not authority: verify them and decide on evidence (code, reproductions, checks). Tell the owner what you took, what you set aside and why; when you still disagree on something that matters, give both views and let the owner decide.
-- **GPT-6.2 Sol leans over-cautious** (owner, 2026-12-08): it tends to over-engineer and to block on cases that may never happen. Weigh each finding by how likely and how harmful it really is; a far-fetched or unreasonable blocker (say, one exact random chat text that would expose an AI sandbox's logs) can be set aside or noted as a follow-up. Say so in the report.
+- **Watch for over-engineering in second reviews** (owner, 2026-12-08). Weigh each finding by how likely and how harmful it really is; a far-fetched or unreasonable blocker (say, one exact random chat text that would expose an AI sandbox's logs) can be set aside or noted as a follow-up. Say so in the report.
 - Reviewers read and report. They never edit files, deploy, commit or run `scripts/dima-update`. Give them the brief and the code, not your conclusion, and ask them to hunt for problems, not to confirm.
 - Review plans before large work, and every non-trivial diff before it is deployed or reported done, even when every check passes. Small changes skip review (fast lane).
-- Gemini 4 Neon reviews every non-trivial change. GPT-6.2 Sol (fast mode) also reviews, with the same brief and without seeing Neon's findings, when **more than 30% of the weekly GPT limit is left, or the weekly reset is less than 24 hours away** (unused quota is lost at the reset). Otherwise Sol skips the code review. `scripts/agent-limits.mjs` prints which case applies.
+- Gemini 4 Neon reviews every non-trivial change. GPT-6.3 Astra (fast mode) also reviews, with the same brief and without seeing Neon's findings, when **more than 30% of the weekly GPT limit is left, or the weekly reset is less than 24 hours away** (unused quota is lost at the reset). Otherwise Astra skips the code review. `scripts/agent-limits.mjs` prints which case applies.
 - Every non-trivial UI change also gets an accessibility review from GPT-6.1 Terra (fast mode, owner 2026-12-06): WCAG 2.2 AA, keyboard-only use and screen-reader names, in one capped browser on the preview or candidate the brief names. If Terra cannot run (GPT limit, unavailable), the report says so. Rules: UI rules for every site.
-- If Neon is unavailable, say so in the report; Sol still reviews under its own rule. If neither can run, ask the owner before deploying a non-trivial change: the one exception to "proceed without asking". Never swap in another model for a reviewer unless the owner says so.
+- If Neon is unavailable, say so in the report; Astra still reviews under its own rule. If neither can run, ask the owner before deploying a non-trivial change: the one exception to "proceed without asking". Never swap in another model for a reviewer unless the owner says so.
 - Each new review round is a new task with the brief, the earlier findings and your objections. Fix small findings yourself, without a new delegate.
 - Credit reviewers on an `Agent:` line when their review shaped the change.
 
@@ -186,10 +186,10 @@ Code: `dimabot/src/utils/polarsh.ts` (`ingestPolarSHEvent`), `dimabot/src/utils/
 
 ## GPT quota and fast mode
 
-- `node scripts/agent-limits.mjs` (read-only, about a second) prints the GPT weekly limit, its pace, host load and free memory, and which Sol-review and fast-mode rules apply right now. Run it before a batch of subagents and before a Sol review. The Claude limit has no reading on this host. A reading older than one hour counts as unknown.
+- `node scripts/agent-limits.mjs` (read-only, about a second) prints the GPT weekly limit, its pace, host load and free memory, and which Astra review and fast-mode rules apply right now. Run it before a batch of subagents and before an Astra review. The Claude limit has no reading on this host. A reading older than one hour counts as unknown.
 - Pace = percent of the limit left ÷ percent of the week left. 1.5 or more: go hard. 1 to under 1.5: work normally. 0.5 to under 1: smaller batches. Under 0.5: only essential work, and tell the owner.
-- GPT fast mode (`serviceTier: priority`) costs twice the quota. The Sol reviewer always uses it. Sol workers use `default`; `priority` is allowed while more than 60% of the weekly GPT limit is left. Terra and Luna use `default`, except Terra as accessibility reviewer: always `priority`.
-- When the reading is unknown or a GPT limit is reached: Sol does not review (Neon reviews alone), Sol workers use `default`, and the report says why.
+- GPT fast mode (`serviceTier: priority`) costs twice the quota. The Astra reviewer always uses it. Astra workers use `default`; `priority` is allowed while more than 60% of the weekly GPT limit is left. Terra and Luna use `default`, except Terra as accessibility reviewer: always `priority`.
+- When the reading is unknown or a GPT limit is reached: Astra does not review (Neon reviews alone), Astra workers use `default`, and the report says why.
 - Subagents use host memory too: check `free -m` before a batch and start none at the overload limits (Host resource safety rule 5).
 
 ## UI rules for every site

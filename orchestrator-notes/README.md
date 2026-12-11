@@ -2,18 +2,18 @@
 
 Read this before choosing between models for a job. The team and every rule live in [`AGENTS.md` → Subagents and Reviews](../AGENTS.md#subagents-and-reviews); this page only records which model fits which job and why. Provider and model IDs come from the live `orchestrator_capabilities` catalog, not from here. Keep this page to about one page: details go in dated files in this folder.
 
-## Choosing a worker (Claude Opus 5.5 or GPT-6.2 Sol)
+## Choosing a worker (Claude Opus 5.5 or GPT-6.3 Astra)
 
 | Job | First choice | Why, confidence |
 |---|---|---|
 | Any UI or UX, however small | Claude Opus 5.5 | Owner rule (2026-11-21): only Claude Opus 5.5, or Claude Fable 5.2 or Claude Mythos 5.2 (added 2026-12-06) when the owner talks to it, creates or changes UI. |
-| Server logic with tricky state or concurrency | GPT-6.2 Sol | Fastest, smallest change to risky code, strictest checks. Opus 5.5 is a sound second and gave the most candid report. Low to medium: one job in the owner's Dima Agent project (2026-11-20, same brief and thinking level for Sol, Opus and Gemini 4 Neon, black-box tests plus a blind review by all three). |
-| Multi-file backend integration | GPT-6.2 Sol | Sol (6.1 at the time) led several stateful integrations here in October and November; reviews caught defaults and edge cases before acceptance. Medium for similar work. [History](2026-11-21-routing-history.md) |
+| Server logic with tricky state or concurrency | GPT-6.3 Astra | Owner choice. The [earlier comparison](2026-12-11-astra.md) covered the previous worker. |
+| Multi-file backend integration | GPT-6.3 Astra | Owner choice. The [integration history](2026-11-21-routing-history.md) predates this model. |
 
 ## Reviews
 
 - Gemini 4 Neon is the main reviewer: it found the most real defects in the 2026-11-20 comparison, and a second model still found things it missed. Low to medium: one comparison.
-- GPT-6.2 Sol is the second reviewer under the quota rule in `AGENTS.md`. Its reviews here found a missed TTS queue path and a whitespace bypass of disabled tags (`a761ad09`, 6.1 Sol) and shaped poll snapshot ordering and cancel/claim/delete handling (`5e0bf24c`, 6.1 Sol).
+- GPT-6.3 Astra is the second reviewer under the quota rule in `AGENTS.md`. See the [earlier review findings](2026-12-11-astra.md).
 - GPT-6.1 Terra (fast mode) reviews accessibility on non-trivial UI changes: owner's choice on 2026-12-06, because GPT models drive a browser well and Terra is cheap and fast. First review (2026-12-06, skip link + WCAG 2.2 sweep, high, fast mode): found a real keyboard bug the axe sweep missed (the command dialog left focus on the page behind it); one false alarm (it measured the roulette slider's own outline, but the ring is drawn on the thumb); it could not test Overlay Studio because the brief's fixtures did not load it. One task: low confidence.
 - Same-family reviewers go easy on their own family's code, which is why the main reviewer is a different family from both workers.
 - Gemini 4 Neon as a worker is not on the team. In the 2026-11-20 comparison its build was correct but about 60% larger, added state that one code path forgot to update, and had a loop that could run forever.
