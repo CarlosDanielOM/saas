@@ -15,7 +15,10 @@ Read this before choosing between models for a job. The team and every rule live
 - Gemini 4 Neon is the main reviewer: it found the most real defects in the 2026-11-20 comparison, and a second model still found things it missed. Low to medium: one comparison.
 - GPT-6.1 Terra (fast mode) reviews accessibility on non-trivial UI changes: owner's choice on 2026-12-06, because GPT models drive a browser well and Terra is cheap and fast. First review (2026-12-06, skip link + WCAG 2.2 sweep, high, fast mode): found a real keyboard bug the axe sweep missed (the command dialog left focus on the page behind it); one false alarm (it measured the roulette slider's own outline, but the ring is drawn on the thumb); it could not test Overlay Studio because the brief's fixtures did not load it. One task: low confidence.
 - Same-family reviewers go easy on their own family's code, which is why the main reviewer is a different family from both workers.
-- Gemini 4 Neon as a worker is not on the team. In the 2026-11-20 comparison its build was correct but about 60% larger, added state that one code path forgot to update, and had a loop that could run forever.
+
+## Performance experiments
+
+Neon can explore optimizations in the background without delaying publication. Opus 5.5 or GPT-6.3 Astra turns proven ideas into maintainable code (owner, 2026-12-12). In the 2026-11-20 comparison Neon's build was correct but about 60% larger, added state that one code path forgot to update, and had a loop that could run forever.
 
 ## Open: where DeepSeek V4.1 Flash fits
 

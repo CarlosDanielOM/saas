@@ -1,6 +1,6 @@
 # SaaS Workspace Agent Guide
 
-All agents read this file first. It holds every shared rule; `CLAUDE.md` imports it (`@AGENTS.md`) and adds only Claude notes, so change shared rules here, never in a copy. It holds only what an agent cannot learn from the code. Keep it short: Antigravity (Gemini 4 Neon, the main reviewer) loads only about the first 23.8 KB (measured 2026-12-06), which ends after Documentation Work, so a Neon brief names any later section it needs (GPT quota, UI rules, cron workers, demo videos). Codex loads 96 KiB shared with the subfolder's own `AGENTS.md`.
+All agents read this file first. It holds every shared rule; `CLAUDE.md` imports it (`@AGENTS.md`) and adds only Claude notes, so change shared rules here, never in a copy. It holds only what an agent cannot learn from the code. Keep it short: Antigravity (Gemini 4 Neon, the main reviewer) loads only about the first 23.8 KB (measured 2026-12-06), so a Neon brief names any section it needs from Polar Usage Events onward (including docs, GPT quota, UI rules, cron workers and demo videos). Codex loads 96 KiB shared with the subfolder's own `AGENTS.md`.
 
 ## Production Host & Delivery Workflow
 
@@ -102,6 +102,7 @@ These rules apply to every orchestrator. Model names are fixed here; provider an
 | Worker | Claude Opus 5.5 | effort `high` or `xhigh` (`claudeAgent` / `claude-opus-5-5`) |
 | Worker | GPT-6.3 Astra | `reasoningEffort` `high` or `xhigh` (`codex` / `gpt-6.3-astra`) |
 | Main reviewer | Gemini 4 Neon | `thought_level: high` (`antigravity` / `gemini-4-neon`) |
+| Performance experiments (optional) | Gemini 4 Neon | `thought_level: high` (`antigravity` / `gemini-4-neon`) |
 | Documentation | GPT-6.1 Terra | `reasoningEffort: high`, `serviceTier: default` (`codex` / `gpt-6.1-terra`) |
 | Accessibility reviewer | GPT-6.1 Terra | `reasoningEffort: high`, always `serviceTier: priority` (fast mode) |
 | Research (read-only) | GPT-6 Luna, Claude Haiku 5.5 or a native Claude explorer for routine exploration; GPT-6.1 Terra for source-backed research | Terra on `high`, others to fit the job |
@@ -122,6 +123,12 @@ These rules apply to every orchestrator. Model names are fixed here; provider an
 - Antigravity (Neon) has no `auto` mode: from a parent in `auto` it runs in `auto-accept-edits` and asks the owner to approve every command. From a full-access parent pass `runtimeMode: 'full-access'`; otherwise warn the owner that prompts are coming and keep the brief to a few combined read-only commands. Start Neon through `antigravity`, not `cursor` (it refused Neon on 2026-11-21).
 - When another session is working on this checkout (its `saas-ops`, build or preview shows in `ps`), message it before building, deploying or committing in a shared area (T3: `t3_thread_list` and `t3_thread_send`; Claude Code also has `ListAgents` and `SendMessage`): say which commit is live and agree who goes first.
 
+### Performance experiments
+
+- Give Neon a separate background task in an isolated worktree. Main implementation and publishing never wait for it. Defer benchmarks whenever they would compete with delivery or exceed host limits. Neon's required read-only review stays separate.
+- Neon may prototype in its worktree. Give it a measurable goal (e.g. 80% less peak memory or 10× faster) and define what quality must hold. Ask for the approach, reproducible before/after measurements on the same inputs, quality checks and trade-offs.
+- Keep the prototype out of production. For promising results, have Opus 5.5 or GPT-6.3 Astra inspect the prototype, reproduce the gains and implement the idea cleanly as a separate follow-up. Recheck performance and quality on that implementation and follow the usual UI, review and release rules.
+
 ### Reviews
 
 - **A reviewer is a coworker, not the boss; the owner is the boss.** Findings are input, not authority: verify them and decide on evidence (code, reproductions, checks). Tell the owner what you took, what you set aside and why; when you still disagree on something that matters, give both views and let the owner decide.
@@ -129,7 +136,7 @@ These rules apply to every orchestrator. Model names are fixed here; provider an
 - Reviewers read and report. They never edit files, deploy, commit or run `scripts/dima-update`. Give them the brief and the code, not your conclusion, and ask them to hunt for problems, not to confirm.
 - Gemini 4 Neon reviews plans before large work and every non-trivial diff before deployment or completion, even when every check passes. Small changes skip review (fast lane).
 - Every non-trivial UI change also gets an accessibility review from GPT-6.1 Terra (fast mode, owner 2026-12-06): WCAG 2.2 AA, keyboard-only use and screen-reader names, in one capped browser on the preview or candidate the brief names. If Terra cannot run (GPT limit, unavailable), the report says so. Rules: UI rules for every site.
-- If Neon is unavailable, report it and ask the owner before deploying a non-trivial change. Never swap in another model for a reviewer unless the owner says so.
+- If Neon is unavailable for required review, report it and ask the owner before deploying a non-trivial change. Never swap in another model for a reviewer unless the owner says so.
 - Each new review round is a new task with the brief, the earlier findings and your objections. Fix small findings yourself, without a new delegate.
 - Credit reviewers on an `Agent:` line when their review shaped the change.
 
