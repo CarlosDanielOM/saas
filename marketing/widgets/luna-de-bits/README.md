@@ -15,6 +15,15 @@ widget (`engine: "dima"`, `uses: ["goals", "alerts"]`). It doesn't load StreamEl
 - The layout fits any layer box. Boxes wider than 2.2:1 get a horizontal bar; others, including Studio's default
   480×640, get a stacked card.
 
+## Performance
+
+One clock drives the widget. With no goal to display, it stops requesting frames and cancels pending effects.
+While a goal is visible, the slow motion runs at 30 frames per second. The nebula updates five times per second.
+Cheers, progress changes, the finale, shooting stars and the visible sweep of the sheen run at the display rate.
+
+Browsers without canvas conic gradients use the CSS border animation while the goal is visible. The widget follows
+its own animation setting in both Studio and OBS.
+
 ## Data
 
 - **Goal:** the first Bits goal (`metric: 'bits'`) in `Dima.state('goals')`, active before reached/scheduled/ended. The
@@ -35,4 +44,7 @@ In Overlay Studio, import a zip of the six files (`widget.json`, `html.txt`, `cs
 cd dimabot && node --import tsx ../marketing/widgets/luna-de-bits/preview/build.mts ../marketing/widgets/luna-de-bits /tmp/luna-preview.html
 # Behaviour checks (Playwright): no repeat celebrations, test cheers expire and don't leak across goals, overlapping cheers
 cd marketing && node widgets/luna-de-bits/preview/checks.mjs /tmp/luna-preview.html
+# Frame pacing and goal rules, offline (Node only, fake DOM and a virtual 60 Hz clock): frames per second when hidden,
+# idle, cheering and celebrating, plus the same goal-rule cases as checks.mjs
+node marketing/widgets/luna-de-bits/preview/pacing.mjs
 ```

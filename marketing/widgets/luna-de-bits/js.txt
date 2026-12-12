@@ -1,9 +1,16 @@
 // Luna de Bits: a celestial Bits goal made with the Dima SDK (v1).
 // Data: Dima.state('goals') (Goals page or Twitch goals, as the layer's "Goal data" says) and Dima.on('alert') for cheers.
 // The bar and the moon follow the goal; each cheer arrives as a shooting star; a reached goal bursts into stars.
+//
+// One clock moves everything. While nothing happens it ticks 30 times a second (the slow ambient motion: moon, halo,
+// orbit, tip star, stardust, nebula, stars, border starlight); cheers, bar moves, background shooting stars, the sheen's
+// pass over the bar and the finale run at the display rate. With no goal shown the clock stops and nothing runs.
 
 const $ = id => document.getElementById(id);
-const sky = $('sky'), card = $('card'), icon = $('icon'), track = $('track'), tip = $('tip'), litPath = $('litPath');
+const sky = $('sky'), card = $('card'), icon = $('icon'), halo = $('halo'), orbit = $('orbit'), track = $('track');
+const fill = $('fill'), fillGlow = $('fillGlow'), dust = $('dust'), sheen = $('sheen'), tip = $('tip'), tipSpin = $('tipSpin');
+const litPath = $('litPath'), starIcon = $('starIcon'), starFront = $('starFront'), starBack = $('starBack');
+const dots = orbit.children;
 const cosmosCanvas = $('cosmos'), fxCanvas = $('fx');
 const cosmos = cosmosCanvas.getContext('2d'), fx = fxCanvas.getContext('2d');
 const ui = { title: $('title'), current: $('current'), target: $('target'), unit: $('unit'), percent: $('percent'), note: $('note'), marks: $('marks') };
@@ -17,11 +24,14 @@ const MILESTONES = [25, 50, 75];
 const STATUS_ORDER = { active: 0, reached: 1, scheduled: 2, ended: 3 };
 const TEST_SHOWN_MS = 20000;   // a test cheer stays on the bar this long (tests never change real data)
 const COMET_MS = 1150;
+const AMBIENT_MS = 1000 / 30;  // the slow ambient motion's frame time
 const numbers = new Intl.NumberFormat('es-MX');
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const easeOut = t => 1 - Math.pow(1 - t, 3);
 const SPARKLE = 'M0 -48 Q 5 -5 48 0 Q 5 5 0 48 Q -5 5 -48 0 Q -5 -5 0 -48 Z';
+const SPARK_PATH = new Path2D('M0 -1 Q 0.1 -0.1 1 0 Q 0.1 0.1 0 1 Q -0.1 0.1 -1 0 Q -0.1 -0.1 0 -1 Z');   // unit sparkle
+const CONIC = typeof cosmos.createConicGradient === 'function';
 
 let settings = {};
 let motion = MOTION.normal;
@@ -33,8 +43,33 @@ let testOffset = 0, testTimer = 0;
 let lastCheer = null;
 let shownId = null;
 let landAt = 0;              // a shooting star is on its way: the bar moves when it lands
+let isReady = false, reached = false, panelOn = true, starfieldOn = true, estrella = false;
 // floor: progress up to which milestones/completion were already seen (or are old news), so they never fire twice.
 const view = { value: 0, from: 0, to: 0, start: 0, duration: 0, target: 1, floor: Infinity, dirty: true };
+
+// Writes an inline style only when its text changes, so values that didn't move cost no style work.
+function put(element, property, value) {
+  const key = '_' + property;
+  if (element[key] !== value) { element[key] = value; element.style[property] = value; }
+}
+
+// CSS ease-in-out (cubic-bezier(0.42, 0, 0.58, 1)), so the script's motion keeps the timing the CSS animations had.
+function easeInOut(x) {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  let t = x;
+  for (let i = 0; i < 6; i++) {
+    const u = 1 - t, error = 1.26 * u * u * t + 1.74 * u * t * t + t * t * t - x;
+    if (Math.abs(error) < 1e-6) break;
+    t -= error / (1.26 * u * u + 0.96 * u * t + 1.26 * t * t);
+  }
+  return t * t * (3 - 2 * t);
+}
+// Keyframes "0%, 100% { A } 50% { B }" with ease-in-out: 0 at A, 1 at B. `ahead` is a negative animation-delay (ms).
+function swing(time, period, ahead) {
+  const u = ((time + (ahead || 0)) / period) % 1;
+  return easeInOut(u < 0.5 ? u * 2 : 2 - u * 2);
+}
 
 // ---------- Colours and fonts ----------
 const colorProbe = document.createElement('canvas').getContext('2d');
@@ -49,6 +84,7 @@ function rgbOf(color, fallback) {
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 const css = rgb => rgb.join(', ');
 let palette = { glow: [56, 189, 248], light: [199, 236, 255] };
+let colors = {};             // colour strings for the canvases, made once per palette
 
 let fontName = null, fontLink = null;
 function loadFont(name) {
@@ -74,11 +110,13 @@ function loadFont(name) {
 // ---------- Settings ----------
 function applySettings(next) {
   settings = next || {};
+  const before = motion;
   motion = MOTION[settings.motion] || MOTION.normal;
   const skyRgb = rgbOf(settings.skyColor, '#071a46');
   const glow = rgbOf(settings.glowColor, '#38bdf8');
   const light = rgbOf(settings.lightColor, '#c7ecff');
   palette = { glow, light };
+  colors = makeColors();
   const root = document.documentElement.style;
   root.setProperty('--sky-rgb', css(skyRgb));
   root.setProperty('--sky2-rgb', css(mix(skyRgb, [0, 0, 8], 0.55)));
@@ -87,13 +125,21 @@ function applySettings(next) {
   root.setProperty('--deep-rgb', css(mix(glow, [40, 60, 200], 0.6)));
   root.setProperty('--text', `rgb(${css(rgbOf(settings.textColor, '#f0f9ff'))})`);
   loadFont(settings.font);
-  sky.dataset.theme = settings.theme === 'estrella' ? 'estrella' : 'luna';
-  sky.dataset.panel = settings.panel === false ? 'off' : 'on';
-  sky.dataset.starfield = settings.starfield === false || settings.panel === false ? 'off' : 'on';
+  estrella = settings.theme === 'estrella';
+  panelOn = settings.panel !== false;
+  starfieldOn = settings.starfield !== false && panelOn;
+  sky.dataset.theme = estrella ? 'estrella' : 'luna';
+  sky.dataset.panel = panelOn ? 'on' : 'off';
+  sky.dataset.starfield = starfieldOn ? 'on' : 'off';
+  sky.classList.toggle('css-orbit', !CONIC);
   ui.unit.textContent = String(settings.unit ?? 'bits');
   sprites = makeSprites();
+  nebulaAt = -Infinity;
+  nextAmbient = 0;
   layout();
+  if (motion !== before && cosmosW) makeStars();   // "Animaciones" changes how many stars there are
   render();
+  wake();
 }
 
 // ---------- Which goal ----------
@@ -122,22 +168,27 @@ function goalTitle(goal) {
 // ---------- Rendering ----------
 function render() {
   const goal = shownGoal();
-  sky.dataset.state = goal ? 'ready' : goals === null ? 'loading' : 'empty';
-  if (!goal) return;
-  const fresh = goal.id !== shownId;
+  const state = goal ? 'ready' : goals === null ? 'loading' : 'empty';
+  if (sky.dataset.state !== state) sky.dataset.state = state;
+  const wasReady = isReady;
+  isReady = !!goal;
+  if (!goal) { if (wasReady) sleep(); return; }
+  const fresh = !wasReady || goal.id !== shownId;
   if (fresh) {
     // Another goal: test cheers and shooting stars of the previous one don't carry over.
-    testOffset = 0; clearTimeout(testTimer); comets = []; landAt = 0;
+    resetEffects();
   }
   shownId = goal.id;
   const target = Number(goal.target);
   const value = Math.max(0, Number(goal.current) || 0) + testOffset;
   const targetChanged = target !== view.target;
-  ui.title.textContent = goalTitle(goal);
-  ui.target.textContent = numbers.format(target);
+  const title = goalTitle(goal), targetText = numbers.format(target);
+  if (ui.title.textContent !== title) ui.title.textContent = title;
+  if (ui.target.textContent !== targetText) ui.target.textContent = targetText;
   if (targetChanged) { view.target = target; view.dirty = true; }
   tweenTo(value, fresh, fresh || targetChanged);
   updateNote(goal);
+  wake();
 }
 function tweenTo(value, intro, quiet) {
   const now = performance.now();
@@ -153,50 +204,88 @@ function tweenTo(value, intro, quiet) {
   const change = Math.abs(value - from) / view.target;
   view.duration = intro ? 2400 : value < from ? 700 : clamp(1000 + change * 2600, 1000, 2800);
 }
-function moonPath(f) {
+
+let shownP = -1, glowP = -1, moonKey = '', marksMask = -1, shownCurrent = null, shownPercent = null;
+let moonStep = 0.5, iconPx = 56;   // terminator step in moon units (about a third of a screen pixel); icon size
+function applyProgress(p) {
+  shownP = p;
+  put(fill, 'clipPath', `inset(0 ${(100 - p * 100).toFixed(3)}% 0 0 round 999px)`);
+  put(tip, 'left', (p * 100).toFixed(3) + '%');
+  put(tip, 'opacity', Math.min(1, 0.45 + p * 6).toFixed(3));
+  put(halo, 'opacity', (0.2 + p * 0.8).toFixed(3));
+  put(orbit, 'opacity', orbitOpacity().toFixed(3));
+  put(starIcon, 'transform', `scale(${(0.55 + p * 0.45).toFixed(4)})`);
   // Waxing moon lit on the right: right half disc, closed by the terminator (an ellipse of width |1 - 2f|).
-  const r = 50, rx = (Math.abs(1 - 2 * f) * r).toFixed(2);
-  return `M 0 ${-r} A ${r} ${r} 0 0 1 0 ${r} A ${rx} ${r} 0 0 ${f < 0.5 ? 0 : 1} 0 ${-r} Z`;
-}
-function stepProgress(now) {
-  const t = view.duration ? clamp((now - view.start) / view.duration, 0, 1) : 1;
-  const value = view.from + (view.to - view.from) * easeOut(t);
-  if (value === view.value && !view.dirty) return;
-  const before = view.value / view.target, after = value / view.target;
-  view.value = value;
-  view.dirty = false;
-  const p = clamp(after, 0, 1);
-  sky.style.setProperty('--p', p.toFixed(4));
-  ui.current.textContent = numbers.format(Math.round(value));
-  ui.percent.textContent = Math.floor(after * 100) + '%';
-  litPath.setAttribute('d', moonPath(0.04 + 0.96 * p));
-  for (const mark of ui.marks.children) mark.classList.toggle('on', after * 100 >= Number(mark.dataset.at));
-  const reached = after >= 1;
-  if ((sky.dataset.reached === 'true') !== reached) { sky.dataset.reached = String(reached); updateNote(shownGoal()); }
-  if (now >= view.start && after > before) {
-    for (const at of MILESTONES) if (before * 100 < at && after * 100 >= at && view.floor * 100 < at) milestone(at);
-    if (before < 1 && after >= 1 && view.floor < 1) celebrate();
+  // Only redrawn when the terminator moves by a visible step (the lit moon's glow is costly to repaint).
+  const f = 0.04 + 0.96 * p, rx = (Math.round(Math.abs(1 - 2 * f) * 50 / moonStep) * moonStep).toFixed(2);
+  const key = rx + (f < 0.5 ? 0 : 1);
+  if (key !== moonKey) {
+    moonKey = key;
+    litPath.setAttribute('d', `M 0 -50 A 50 50 0 0 1 0 50 A ${rx} 50 0 0 ${f < 0.5 ? 0 : 1} 0 -50 Z`);
   }
 }
+const orbitOpacity = () => clamp(shownP * 1.25 - 0.15, 0, 1);
+function stepProgress(now, ambientFrame) {
+  const t = view.duration ? clamp((now - view.start) / view.duration, 0, 1) : 1;
+  const value = t === 1 ? view.to : view.from + (view.to - view.from) * easeOut(t);
+  if (value !== view.value || view.dirty) {
+    const before = view.value / view.target, after = value / view.target;
+    view.value = value;
+    view.dirty = false;
+    const p = clamp(after, 0, 1);
+    if (p !== shownP) applyProgress(p);
+    const current = numbers.format(Math.round(value));
+    if (current !== shownCurrent) ui.current.textContent = shownCurrent = current;
+    const percent = Math.floor(after * 100) + '%';
+    if (percent !== shownPercent) ui.percent.textContent = shownPercent = percent;
+    let mask = 0;
+    for (let i = 0; i < MILESTONES.length; i++) if (after * 100 >= MILESTONES[i]) mask |= 1 << i;
+    if (mask !== marksMask) {
+      marksMask = mask;
+      for (const mark of ui.marks.children) mark.classList.toggle('on', after * 100 >= Number(mark.dataset.at));
+    }
+    if (reached !== after >= 1) setReached(after >= 1);
+    if (now >= view.start && after > before) {
+      for (const at of MILESTONES) if (before * 100 < at && after * 100 >= at && view.floor * 100 < at) milestone(at);
+      if (before < 1 && after >= 1 && view.floor < 1) celebrate();
+    }
+  }
+  // The blurred glow under the bar is costly to repaint: it follows at the ambient rate (it sits under the tip star).
+  if (glowP !== shownP && (ambientFrame || t >= 1)) { glowP = shownP; put(fillGlow, 'width', (shownP * 100).toFixed(3) + '%'); }
+}
+function setReached(value) {
+  reached = value;
+  sky.dataset.reached = String(value);
+  if (!value) { put(ui.title, 'backgroundPosition', ''); put(fillGlow, 'opacity', ''); }
+  updateNote(shownGoal());
+}
+let noteKey = null;
 function updateNote(goal) {
   if (!goal) return;
-  const note = ui.note;
-  note.className = 'note';
-  note.textContent = '';
-  if (sky.dataset.reached === 'true') {
-    note.classList.add('reached');
-    note.append(star(), String(settings.reachedText || '¡Meta cumplida!'));
+  const parts = [];
+  let className = 'note';
+  if (reached) {
+    className = 'note reached';
+    parts.push(star(), String(settings.reachedText || '¡Meta cumplida!'));
   } else if (lastCheer && settings.showCheerer !== false) {
     const name = document.createElement('b');
     name.textContent = lastCheer.name;   // viewer names are text, never HTML
-    note.append(star(), `${String(settings.lastLabel || 'Último cheer')}: `, name, ` · ${numbers.format(lastCheer.amount)}`);
+    parts.push(star(), `${String(settings.lastLabel || 'Último cheer')}: `, name, ` · ${numbers.format(lastCheer.amount)}`);
   } else if (goal.demo) {
-    note.textContent = goalSource === 'twitch' ? 'Ejemplo · crea una meta de Bits en Twitch' : 'Ejemplo · crea una meta de Bits en Metas';
+    parts.push(goalSource === 'twitch' ? 'Ejemplo · crea una meta de Bits en Twitch' : 'Ejemplo · crea una meta de Bits en Metas');
   } else if (goal.status === 'scheduled') {
-    note.textContent = 'Empieza pronto';
+    parts.push('Empieza pronto');
   } else if (goal.status === 'ended') {
-    note.textContent = 'Terminó';
+    parts.push('Terminó');
   }
+  // Same text as shown: leave the footer alone (no relayout, and a running pop isn't cut).
+  const key = className + '|' + parts.map(part => typeof part === 'string' ? part : part.outerHTML).join('');
+  if (key === noteKey) return;
+  noteKey = key;
+  const note = ui.note;
+  note.className = className;
+  note.textContent = '';
+  note.append(...parts);
 }
 function star() {
   const span = document.createElement('span');
@@ -204,12 +293,23 @@ function star() {
   span.textContent = '✦';
   return span;
 }
+// Timed effects belong to a single goal. Changing goals cancels delayed bursts and removes active flashes.
+const effects = new Map();
+let testGoalTimer = 0;
+function later(fn, ms, cleanup) {
+  const id = setTimeout(() => { effects.delete(id); fn(); }, ms);
+  effects.set(id, cleanup);
+  return id;
+}
 function pop(element, className, ms) {
   element.classList.remove(className);
   void element.offsetWidth;
   element.classList.add(className);
-  clearTimeout(element[className + 'Timer']);
-  element[className + 'Timer'] = setTimeout(() => element.classList.remove(className), ms);
+  const previous = element[className + 'Timer'];
+  clearTimeout(previous);
+  effects.delete(previous);
+  const remove = () => element.classList.remove(className);
+  element[className + 'Timer'] = later(remove, ms, remove);
 }
 function buildMarks() {
   ui.marks.textContent = '';
@@ -225,23 +325,26 @@ function buildMarks() {
 
 // ---------- Cheers ----------
 function cheer({ name, amount, test, finale }) {
-  if (sky.dataset.state !== 'ready') return;
+  if (!isReady) return;
   const goal = shownGoal();
   const flies = settings.celebrate !== false && amount >= (Number(settings.minBits) || 1);
   const landed = () => {
     lastCheer = { name, amount };
+    updateNote(shownGoal());   // first: a new footer text resets its class, which would cancel the pop below
     floater('+' + numbers.format(amount));
     pop(tip, 'flare', 900);
+    put(tipSpin, 'transform', 'none');   // the flare replaces the tip's own motion while it plays
     pop(track, 'bump', 600);
     pop(icon, 'ping', 900);
     pop(ui.note, 'pop', 800);
-    burst(tipPoint(), 18, 1);
-    ring(tipPoint(), 34, 700);
+    const point = tipPoint();
+    burst(point, 18, 1);
+    ring(point, 34, 700);
     boostUntil = performance.now() + 1600;
-    updateNote(shownGoal());
-    if (finale) celebrate();
+    if (finale && reached) celebrate();
+    wake();
   };
-  if (flies) launchComet(landed); else landed();
+  if (flies) launchComet(landed, { name, amount }); else landed();
   // Real cheers move the bar when DomDimaBot sends the new total (about a second later).
   // Tests (Studio, "Test in OBS", the buttons) and the Studio example show the cheer for a while, never saved.
   if (test || (goal && goal.demo)) {
@@ -250,6 +353,7 @@ function cheer({ name, amount, test, finale }) {
     testTimer = setTimeout(() => { testOffset = 0; render(); }, TEST_SHOWN_MS);
     render();
   }
+  wake();
 }
 
 // ---------- Effects (canvas) ----------
@@ -268,11 +372,26 @@ function sprite(rgb) {
   return canvas;
 }
 function makeSprites() { return { glow: sprite(palette.glow), light: sprite(palette.light), white: sprite([255, 255, 255]) }; }
+function makeColors() {
+  const { glow, light } = palette, rgba = (rgb, a) => `rgba(${css(rgb)},${+a.toFixed(4)})`;
+  // The border starlight as CSS drew it: transparent 0-240deg, glow .35 at 290deg, white .95 at 336deg, transparent at
+  // 360deg. CSS mixes premultiplied colours; canvas gradients don't, so the glow-to-white part gets in-between stops.
+  const border = [[0, rgba(glow, 0)], [240 / 360, rgba(glow, 0)]];
+  for (let i = 0; i <= 4; i++) {
+    const k = i / 4, a = 0.35 * (1 - k) + 0.95 * k;
+    const rgb = glow.map((v, j) => Math.round((v * 0.35 * (1 - k) + 255 * 0.95 * k) / a));
+    border.push([(290 + 46 * k) / 360, rgba(rgb, a)]);
+  }
+  border.push([1, rgba([255, 255, 255], 0)]);
+  return { light: `rgb(${css(light)})`, lightCss: css(light), glowCss: css(glow), border };
+}
 
-let dpr = 1, frameW = 0, frameH = 0, cosmosW = 0, cosmosH = 0;
+let dpr = 1, frameW = 0, frameH = 0, cosmosW = 0, cosmosH = 0, cardRadius = 0;
 let rects = { track: null, icon: null, card: null };
 let stars = [], shooting = [], particles = [], rings = [], comets = [];
-let nextShootAt = 0, boostUntil = 0, sparkDebt = 0;
+let nextShootAt = 0, boostUntil = 0, gloryUntil = 0, sparkDebt = 0, burstLive = 0;
+const nebula = document.createElement('canvas'), nebulaCtx = nebula.getContext('2d');
+let nebulaAt = -Infinity;
 
 // Everything is sized in em: measure the card at 20px, then pick the size that fits the layer box.
 function layout() {
@@ -288,16 +407,36 @@ function layout() {
 }
 const MAX_CANVAS_PIXELS = 4e6;   // a huge layer gets softer effects instead of a huge canvas
 function measure() {
-  dpr = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, frameW * frameH)));
-  fxCanvas.width = Math.round(frameW * dpr); fxCanvas.height = Math.round(frameH * dpr);
+  const nextDpr = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, frameW * frameH)));
+  const fxW = Math.round(frameW * nextDpr), fxH = Math.round(frameH * nextDpr);
+  if (fxW !== fxCanvas.width || fxH !== fxCanvas.height) { fxCanvas.width = fxW; fxCanvas.height = fxH; fxClean = true; }
   const bg = cosmosCanvas.parentElement.getBoundingClientRect();
   const width = Math.round(bg.width), height = Math.round(bg.height);
-  if (width !== cosmosW || height !== cosmosH) {
-    cosmosW = width; cosmosH = height;
-    cosmosCanvas.width = Math.round(width * dpr); cosmosCanvas.height = Math.round(height * dpr);
+  const radius = parseFloat(getComputedStyle(card).borderTopLeftRadius) || 0;
+  if (width !== cosmosW || height !== cosmosH || nextDpr !== dpr || radius !== cardRadius) {
+    dpr = nextDpr; cosmosW = width; cosmosH = height; cardRadius = radius;
+    cosmosCanvas.width = nebula.width = Math.round(width * dpr); cosmosCanvas.height = nebula.height = Math.round(height * dpr);
+    nebulaAt = -Infinity;
+    nextAmbient = 0;
     makeStars();
   }
+  dpr = nextDpr;
   rects = { track: track.getBoundingClientRect(), icon: icon.getBoundingClientRect(), card: card.getBoundingClientRect() };
+  // A third of a pixel, in moon units (the moon's viewBox is 120 units across the icon).
+  iconPx = icon.offsetWidth || 56;
+  moonStep = clamp(0.35 * 120 / iconPx, 0.05, 1);
+  if (shownP >= 0) { const p = shownP; shownP = -1; moonKey = ''; applyProgress(p); }
+  wake();
+}
+function roundRect(ctx, x, y, w, h, r) {
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
 function makeStars() {
   const count = Math.min(220, Math.round(cosmosW * cosmosH / 1900 * motion.stars));
@@ -315,13 +454,15 @@ function particle(point, options) {
   const angle = options.angle ?? rand(0, Math.PI * 2), speed = options.speed ?? rand(40, 160);
   particles.push({ x: point.x, y: point.y, vx: Math.cos(angle) * speed + (options.vx || 0), vy: Math.sin(angle) * speed + (options.vy || 0),
     age: 0, life: options.life ?? rand(0.6, 1.4), size: options.size ?? rand(1.4, 3.2), drag: options.drag ?? 0.94,
-    kind: options.kind || (Math.random() < 0.35 ? 'sparkle' : 'dot'), rot: rand(0, Math.PI), spin: rand(-3, 3), tint: options.tint || (Math.random() < 0.5 ? 'light' : 'glow') });
+    kind: options.kind || (Math.random() < 0.35 ? 'sparkle' : 'dot'), rot: rand(0, Math.PI), spin: rand(-3, 3), tint: options.tint || (Math.random() < 0.5 ? 'light' : 'glow'),
+    spark: !!options.spark });
+  if (!options.spark) burstLive++;
 }
 function burst(point, count, power) {
   const n = Math.round(count * motion.burst);
   for (let i = 0; i < n; i++) particle(point, { speed: rand(40, 190) * power, life: rand(0.6, 1.5) });
 }
-function ring(point, radius, ms, rgb) { rings.push({ x: point.x, y: point.y, radius, born: performance.now(), ms, rgb: rgb || palette.light }); }
+function ring(point, radius, ms, rgb) { rings.push({ x: point.x, y: point.y, radius, born: performance.now(), ms, color: `rgb(${css(rgb || palette.light)})` }); }
 function floater(text) {
   const point = tipPoint();
   const element = document.createElement('div');
@@ -332,12 +473,12 @@ function floater(text) {
   element.addEventListener('animationend', () => element.remove());
   sky.append(element);
 }
-function launchComet(onLand) {
+function launchComet(onLand, from) {
   const end = tipPoint();
   const start = { x: clamp(end.x - rand(0.35, 0.6) * frameW, -40, frameW * 0.45), y: -frameH * 0.12 };
   const control = { x: (start.x + end.x) / 2 + rand(-0.06, 0.06) * frameW, y: start.y + (end.y - start.y) * 0.15 };
   const born = performance.now();
-  comets.push({ start, control, born, trail: [], onLand });
+  comets.push({ start, control, born, trail: [], onLand, from });
   landAt = Math.max(landAt, born + COMET_MS);
 }
 function milestone(at) {
@@ -346,88 +487,156 @@ function milestone(at) {
   const point = rects.track ? { x: rects.track.left + rects.track.width * at / 100, y: rects.track.top + rects.track.height / 2 } : tipPoint();
   ring(point, 40, 800);
   burst(point, 16, 0.9);
+  wake();
 }
 function celebrate() {
   pop(icon, 'supernova', 1600);
-  pop(card, 'glory', 3200);
+  if (!CONIC) pop(card, 'glory', 3200);
+  const now = performance.now();
+  gloryUntil = now + 3200;   // the border starlight runs faster meanwhile
   const center = iconPoint();
-  [0, 180, 380].forEach((delay, i) => setTimeout(() => ring(center, (rects.icon ? rects.icon.width : 80) * (1.1 + i * 0.5), 1300, i === 1 ? palette.glow : palette.light), delay));
+  [0, 180, 380].forEach((delay, i) => later(() => {
+    if (!isReady) return;
+    ring(center, (rects.icon ? rects.icon.width : 80) * (1.1 + i * 0.5), 1300, i === 1 ? palette.glow : palette.light);
+    wake();
+  }, delay));
   burst(center, 70, 1.5);
   burst(tipPoint(), 34, 1.2);
-  for (let i = 0; i < 4; i++) setTimeout(() => shootingStar(true), 250 + i * 420);
-  boostUntil = performance.now() + 4000;
+  for (let i = 0; i < 4; i++) later(() => { if (isReady) { shootingStar(true); wake(); } }, 250 + i * 420);
+  boostUntil = now + 4000;
+  wake();
 }
 function shootingStar(bright) {
-  if (sky.dataset.starfield !== 'on' || !cosmosW) return;
+  if (!starfieldOn || !cosmosW) return;
   const angle = rand(0.38, 0.62);   // heading down-left
   const speed = rand(260, 420) * (bright ? 1.3 : 1);
   shooting.push({ x: rand(cosmosW * 0.25, cosmosW * 1.05), y: rand(-cosmosH * 0.25, cosmosH * 0.35), vx: -Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
     age: 0, life: rand(0.7, 1.15), length: rand(60, 120) * (bright ? 1.3 : 1) });
 }
 
-// Draws one sparkle (four-point star) path.
-function sparklePath(ctx, x, y, r, rotation) {
-  ctx.save(); ctx.translate(x, y); ctx.rotate(rotation);
-  ctx.beginPath(); ctx.moveTo(0, -r);
-  ctx.quadraticCurveTo(r * 0.1, -r * 0.1, r, 0); ctx.quadraticCurveTo(r * 0.1, r * 0.1, 0, r);
-  ctx.quadraticCurveTo(-r * 0.1, r * 0.1, -r, 0); ctx.quadraticCurveTo(-r * 0.1, -r * 0.1, 0, -r);
-  ctx.fill(); ctx.restore();
-}
-function drawCosmos(time, dt) {
-  if (sky.dataset.starfield !== 'on' || !cosmosW) return;
-  const ctx = cosmos;
+// Draws one sparkle (four-point star) of radius r: the unit path, scaled and turned by the transform.
+function sparkle(ctx, x, y, r, rotation) {
+  const c = Math.cos(rotation) * r * dpr, s = Math.sin(rotation) * r * dpr;
+  ctx.setTransform(c, s, -s, c, x * dpr, y * dpr);
+  ctx.fill(SPARK_PATH);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, cosmosW, cosmosH);
-  ctx.globalCompositeOperation = 'lighter';
-  for (const s of stars) {
-    s.x -= s.drift * dt;
-    if (s.x < -4) s.x += cosmosW + 8;
-    const alpha = s.a * (0.5 + 0.5 * Math.sin(time * 0.001 * s.speed + s.phase));
-    if (s.big) {
-      ctx.globalAlpha = alpha * 0.9;
-      const size = s.r * 9;
-      ctx.drawImage(sprites.light, s.x - size / 2, s.y - size / 2, size, size);
-      ctx.fillStyle = '#fff';
-      sparklePath(ctx, s.x, s.y, s.r * 3.4 * (0.7 + alpha * 0.4), 0);
-    } else {
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = '#fff';
-      ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+}
+
+// The card's night sky, at the ambient rate: nebula, twinkling stars, shooting stars and the starlight on the border.
+let lastCosmos = 0, borderTurn = 0;
+function drawCosmos(time) {
+  if (!panelOn || !cosmosW) { shooting.length = 0; return; }
+  const dt = lastCosmos ? clamp((time - lastCosmos) / 1000, 0, 0.1) : 0;
+  lastCosmos = time;
+  const ctx = cosmos;
+  // The nebula drifts a few pixels a second as soft clouds: it is redrawn 5 times a second and copied in between
+  // (pixel for pixel, replacing the last frame, so no clearing is needed).
+  if (time - nebulaAt >= 200) drawNebula(time);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'copy';
+  ctx.drawImage(nebula, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!starfieldOn) shooting.length = 0;
+  else {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = '#fff';
+    const seconds = time * 0.001;
+    for (const s of stars) {
+      s.x -= s.drift * dt;
+      if (s.x < -4) s.x += cosmosW + 8;
+      const alpha = s.a * (0.5 + 0.5 * Math.sin(seconds * s.speed + s.phase));
+      if (s.big) {
+        ctx.globalAlpha = alpha * 0.9;
+        const size = s.r * 9;
+        ctx.drawImage(sprites.light, s.x - size / 2, s.y - size / 2, size, size);
+        sparkle(ctx, s.x, s.y, s.r * 3.4 * (0.7 + alpha * 0.4), 0);
+      } else {
+        ctx.globalAlpha = alpha;
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+      }
     }
+    // Shooting stars in the background.
+    if (settings.shooting !== false && time > nextShootAt) {
+      if (nextShootAt) shootingStar(false);
+      nextShootAt = time + rand(motion.shoot[0], motion.shoot[1]);
+    }
+    let kept = 0;
+    for (const s of shooting) {
+      s.age += dt; s.x += s.vx * dt; s.y += s.vy * dt;
+      if (s.age >= s.life) continue;
+      shooting[kept++] = s;
+      const k = s.age / s.life, fade = k < 0.2 ? k / 0.2 : 1 - (k - 0.2) / 0.8;
+      const speed = Math.hypot(s.vx, s.vy), tx = s.x - s.vx / speed * s.length, ty = s.y - s.vy / speed * s.length;
+      const gradient = ctx.createLinearGradient(s.x, s.y, tx, ty);
+      gradient.addColorStop(0, `rgba(255,255,255,${0.95 * fade})`);
+      gradient.addColorStop(0.25, `rgba(${colors.lightCss},${0.55 * fade})`);
+      gradient.addColorStop(1, `rgba(${colors.glowCss},0)`);
+      ctx.globalAlpha = 1; ctx.strokeStyle = gradient; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.globalAlpha = fade; ctx.drawImage(sprites.white, s.x - 7, s.y - 7, 14, 14);
+    }
+    shooting.length = kept;
   }
-  // Shooting stars in the background.
-  if (settings.shooting !== false && time > nextShootAt) {
-    if (nextShootAt) shootingStar(false);
-    nextShootAt = time + rand(motion.shoot[0], motion.shoot[1]);
+  // Starlight travelling around the border: one lap in 7 s (1.6 s during the finale).
+  if (CONIC) {
+    borderTurn = (borderTurn + dt * Math.PI * 2 / (time < gloryUntil ? 1.6 : 7)) % (Math.PI * 2);
+    const gradient = ctx.createConicGradient(borderTurn - Math.PI / 2, cosmosW / 2, cosmosH / 2);
+    for (const [offset, color] of colors.border) gradient.addColorStop(offset, color);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = gradient; ctx.lineWidth = 1.5;
+    roundRect(ctx, 0.75, 0.75, cosmosW - 1.5, cosmosH - 1.5, cardRadius - 0.75);
+    ctx.stroke();
   }
-  for (const s of shooting) {
-    s.age += dt; s.x += s.vx * dt; s.y += s.vy * dt;
-    const k = s.age / s.life, fade = k < 0.2 ? k / 0.2 : 1 - (k - 0.2) / 0.8;
-    const speed = Math.hypot(s.vx, s.vy), tx = s.x - s.vx / speed * s.length, ty = s.y - s.vy / speed * s.length;
-    const gradient = ctx.createLinearGradient(s.x, s.y, tx, ty);
-    gradient.addColorStop(0, `rgba(255,255,255,${0.95 * fade})`);
-    gradient.addColorStop(0.25, `rgba(${css(palette.light)},${0.55 * fade})`);
-    gradient.addColorStop(1, `rgba(${css(palette.glow)},0)`);
-    ctx.globalAlpha = 1; ctx.strokeStyle = gradient; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(tx, ty); ctx.stroke();
-    ctx.globalAlpha = fade; ctx.drawImage(sprites.white, s.x - 7, s.y - 7, 14, 14);
-  }
-  shooting = shooting.filter(s => s.age < s.life);
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+// The nebula: a box 1.8 times the card (centred on it) with three soft clouds, drifting over 26 s and back
+// (translate -7%,-4% to 7%,5%, rotate -4 to 8 degrees, scale 1 to 1.08, ease-in-out).
+function drawNebula(time) {
+  nebulaAt = time;
+  const ctx = nebulaCtx, w = cosmosW, h = cosmosH, bw = w * 1.8, bh = h * 1.8;
+  const u = (time / 26000) % 2, e = easeInOut(u < 1 ? u : 2 - u);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, nebula.width, nebula.height);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.translate(w / 2 + (-0.07 + 0.14 * e) * bw, h / 2 + (-0.04 + 0.09 * e) * bh);
+  ctx.rotate((-4 + 12 * e) * Math.PI / 180);
+  ctx.scale(1 + 0.08 * e, 1 + 0.08 * e);
+  ctx.translate(-bw / 2, -bh / 2);
+  // radial-gradient(closest-side at X Y, colour, transparent), bottom layer first.
+  for (const [x, y, rx, ry, rgb, alpha] of [
+    [0.52, 0.30, 0.48, 0.30, palette.light, 0.07],
+    [0.68, 0.62, 0.32, 0.38, [167, 139, 250], 0.13],
+    [0.32, 0.42, 0.32, 0.42, palette.glow, 0.16]
+  ]) {
+    ctx.save();
+    ctx.translate(x * bw, y * bh);
+    ctx.scale(rx * bw, ry * bh);
+    const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    gradient.addColorStop(0, `rgba(${css(rgb)},${alpha})`);
+    gradient.addColorStop(1, `rgba(${css(rgb)},0)`);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  }
 }
 function bezier(c, end, t) {
   const u = 1 - t;
   return { x: u * u * c.start.x + 2 * u * t * c.control.x + t * t * end.x, y: u * u * c.start.y + 2 * u * t * c.control.y + t * t * end.y };
 }
-let fxClean = true;
-function drawFx(time, dt) {
+// Sparks, cheer comets, rings and bursts above the card.
+let fxClean = true, lastFx = 0;
+function drawFx(time) {
   const ctx = fx;
-  const emitting = sky.dataset.state === 'ready' && view.value / view.target > 0.004;
+  const emitting = isReady && view.value / view.target > 0.004;
   // Nothing moving: leave the cleared canvas alone.
   if (!emitting && !particles.length && !comets.length && !rings.length) {
     if (!fxClean) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, fxCanvas.width, fxCanvas.height); fxClean = true; }
+    lastFx = 0;
     return;
   }
+  const dt = lastFx ? clamp((time - lastFx) / 1000, 0, 0.05) : 0;
+  lastFx = time;
   fxClean = false;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, frameW, frameH);
@@ -440,75 +649,185 @@ function drawFx(time, dt) {
     const at = tipPoint();
     while (sparkDebt >= 1) {
       sparkDebt -= 1;
-      particle({ x: at.x + rand(-2, 2), y: at.y + rand(-2, 2) }, { angle: Math.PI + rand(-0.9, 0.9), speed: rand(14, 60), vy: rand(-14, 6), life: rand(0.7, 1.5), size: rand(1, 2.4), drag: 0.97 });
+      particle({ x: at.x + rand(-2, 2), y: at.y + rand(-2, 2) }, { angle: Math.PI + rand(-0.9, 0.9), speed: rand(14, 60), vy: rand(-14, 6), life: rand(0.7, 1.5), size: rand(1, 2.4), drag: 0.97, spark: true });
     }
   }
 
-  for (const c of comets) {
-    const k = clamp((time - c.born) / COMET_MS, 0, 1), eased = k * k * (1.6 - 0.6 * k);
-    const head = bezier(c, tipPoint(), eased);   // aims at the tip as it is now (the bar may still be moving)
-    c.trail.push(head);
-    if (c.trail.length > 22) c.trail.shift();
-    for (let i = 1; i < c.trail.length; i++) {
-      const a = c.trail[i - 1], b = c.trail[i], w = i / c.trail.length;
-      ctx.globalAlpha = w * 0.9;
-      ctx.strokeStyle = i > c.trail.length - 5 ? '#ffffff' : `rgb(${css(palette.light)})`;
-      ctx.lineWidth = 0.6 + w * 4.2; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  if (comets.length) {
+    const end = tipPoint();   // aims at the tip as it is now (the bar may still be moving)
+    let kept = 0;
+    ctx.lineCap = 'round';
+    for (const c of comets) {
+      const k = clamp((time - c.born) / COMET_MS, 0, 1), eased = k * k * (1.6 - 0.6 * k);
+      const head = bezier(c, end, eased);
+      c.trail.push(head);
+      if (c.trail.length > 22) c.trail.shift();
+      const n = c.trail.length;
+      for (let i = 1; i < n; i++) {
+        const a = c.trail[i - 1], b = c.trail[i], w = i / n;
+        ctx.globalAlpha = w * 0.9;
+        ctx.strokeStyle = i > n - 5 ? '#ffffff' : colors.light;
+        ctx.lineWidth = 0.6 + w * 4.2;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      ctx.drawImage(sprites.glow, head.x - 26, head.y - 26, 52, 52);
+      ctx.drawImage(sprites.white, head.x - 11, head.y - 11, 22, 22);
+      if (Math.random() < 0.8) particle(head, { speed: rand(10, 50), life: rand(0.4, 0.9), size: rand(1, 2.2), tint: 'light' });
+      if (k >= 1) c.onLand(); else comets[kept++] = c;
     }
-    ctx.globalAlpha = 1;
-    ctx.drawImage(sprites.glow, head.x - 26, head.y - 26, 52, 52);
-    ctx.drawImage(sprites.white, head.x - 11, head.y - 11, 22, 22);
-    if (Math.random() < 0.8) particle(head, { speed: rand(10, 50), life: rand(0.4, 0.9), size: rand(1, 2.2), tint: 'light' });
-    if (k >= 1 && !c.done) { c.done = true; c.onLand(); }
+    // A landing can't add comets, but it may have emptied the list (a goal switch): keep what is still flying.
+    if (comets.length) comets.length = Math.min(kept, comets.length);
   }
-  comets = comets.filter(c => !c.done);
 
-  for (const r of rings) {
-    // rAF time can be slightly older than performance.now() at creation: start at 0, never negative.
-    const k = clamp((time - r.born) / r.ms, 0, 1);
-    if (k >= 1) continue;
-    ctx.globalAlpha = (1 - k) * 0.85;
-    ctx.strokeStyle = `rgb(${css(r.rgb)})`;
-    ctx.lineWidth = 2.6 * (1 - k) + 0.4;
-    ctx.beginPath(); ctx.arc(r.x, r.y, r.radius * easeOut(k), 0, Math.PI * 2); ctx.stroke();
+  if (rings.length) {
+    let kept = 0;
+    for (const r of rings) {
+      // rAF time can be slightly older than performance.now() at creation: start at 0, never negative.
+      const k = clamp((time - r.born) / r.ms, 0, 1);
+      if (time - r.born >= r.ms) continue;
+      rings[kept++] = r;
+      ctx.globalAlpha = (1 - k) * 0.85;
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = 2.6 * (1 - k) + 0.4;
+      ctx.beginPath(); ctx.arc(r.x, r.y, r.radius * easeOut(k), 0, Math.PI * 2); ctx.stroke();
+    }
+    rings.length = kept;
   }
-  rings = rings.filter(r => time - r.born < r.ms);
 
+  const slow = Math.pow(0.97, dt * 60), fast = Math.pow(0.94, dt * 60);
+  let kept = 0;
+  burstLive = 0;
+  ctx.fillStyle = '#fff';
   for (const q of particles) {
     q.age += dt;
-    q.vx *= Math.pow(q.drag, dt * 60); q.vy *= Math.pow(q.drag, dt * 60);
+    const drag = q.drag === 0.97 ? slow : q.drag === 0.94 ? fast : Math.pow(q.drag, dt * 60);
+    q.vx *= drag; q.vy *= drag;
     q.x += q.vx * dt; q.y += q.vy * dt; q.rot += q.spin * dt;
     const k = q.age / q.life;
     if (k >= 1) continue;
-    const alpha = k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85;
-    ctx.globalAlpha = alpha;
+    particles[kept++] = q;
+    if (!q.spark) burstLive++;
+    ctx.globalAlpha = k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85;
     if (q.kind === 'sparkle') {
       const size = q.size * 5;
       ctx.drawImage(sprites[q.tint], q.x - size / 2, q.y - size / 2, size, size);
-      ctx.fillStyle = '#fff';
-      sparklePath(ctx, q.x, q.y, q.size * 2.2, q.rot);
+      sparkle(ctx, q.x, q.y, q.size * 2.2, q.rot);
     } else {
       const size = q.size * 4;
       ctx.drawImage(sprites[q.tint], q.x - size / 2, q.y - size / 2, size, size);
     }
   }
-  particles = particles.filter(q => q.age < q.life);
+  particles.length = kept;
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
 
-let lastTime = 0;
+// ---------- Ambient motion (what the CSS animations used to do, with the same keyframes and timing) ----------
+const TWINKLE_AHEAD = [0, 700, 1300, 1900];
+let lastAmbient = 0, orbitTurn = 0, sheenOn = false;
+function ambient(time) {
+  const dt = lastAmbient ? clamp((time - lastAmbient) / 1000, 0, 0.1) : 0;
+  lastAmbient = time;
+  put(icon, 'transform', `translateY(${(-0.07 + 0.16 * swing(time, 7000)).toFixed(4)}em)`);   // float, 7 s
+  put(halo, 'transform', `scale(${(0.94 + 0.12 * swing(time, 5500)).toFixed(4)})`);             // breathe, 5.5 s
+  if (orbitOpacity() > 0) {
+    orbitTurn = (orbitTurn + dt * 360 / (reached ? 7 : 16)) % 360;                               // spin, 16 s (7 s reached)
+    put(orbit, 'transform', `rotate(${orbitTurn.toFixed(2)}deg)`);
+    for (let i = 0; i < dots.length; i++) put(dots[i], 'opacity', (0.35 + 0.65 * swing(time, 2600, TWINKLE_AHEAD[i])).toFixed(3));
+  }
+  // Tip star, 2.4 s; its flare replaces this motion while it plays.
+  const k = swing(time, 2400);
+  put(tipSpin, 'transform', tip.classList.contains('flare') ? 'none' : `scale(${(0.82 + 0.24 * k).toFixed(4)}) rotate(${(45 * k).toFixed(2)}deg)`);
+  if (shownP > 0) put(dust, 'transform', `translateX(${((time % 6000) / 6000 * 2.6).toFixed(4)}em)`);   // stardust, 6 s
+  if (estrella) { pulseStar(starFront, swing(time, 4500)); pulseStar(starBack, swing(time, 4500, 2200)); }
+  if (reached) {
+    put(ui.title, 'backgroundPosition', `${(-200 * ((time % 3200) / 3200)).toFixed(2)}% 0`);     // shimmer, 3.2 s
+    put(fillGlow, 'opacity', (0.6 + 0.4 * swing(time, 2400)).toFixed(3));                        // glow pulse, 2.4 s
+  }
+}
+// Star theme: the two stars pulse (scale .92 to 1.04, turn -6 to 6 degrees, 4.5 s). The icon's glow is repainted on
+// every change, so it only changes when the star's tips would move by about a third of a pixel.
+function pulseStar(element, k) {
+  const tipsPx = iconPx * 0.45 * (0.55 + 0.45 * Math.max(0, shownP)) * 0.33;
+  if (element._k !== undefined && Math.abs(k - element._k) * tipsPx < 0.33) return;
+  element._k = k;
+  put(element, 'transform', `scale(${(0.92 + 0.12 * k).toFixed(4)}) rotate(${(-6 + 12 * k).toFixed(2)}deg)`);
+}
+// The sheen sweeps the bar in 2.3 s of every 3.8 s (ease-in-out). It is fast, so it moves every frame, but only while
+// its bright band is over the filled part; the rest of the time it waits out of sight.
+function moveSheen(time) {
+  const u = (time % 3800) / 3800;
+  const x = u < 0.6 ? 1.3 - 2.6 * easeInOut(u / 0.6) : -1.3;   // background-position 130% to -130%
+  // Bright band: 38% to 62% of the 2.6x wide gradient, placed at -1.6 x (in bar widths).
+  sheenOn = shownP > 0 && x < 1.0075 && x > (0.988 - shownP) / 1.6;
+  put(sheen, 'transform', `translateX(${(-61.5385 * (sheenOn ? x : -1.3)).toFixed(3)}%)`);
+}
+
+// ---------- The clock ----------
+let rafId = 0, timerId = 0, nextAmbient = 0;
+// Moments that need every display frame (60 fps); otherwise the clock ticks at the ambient rate.
+const tweening = time => isReady && (view.dirty || (view.value !== view.to && time >= view.start));
+// The effects layer redraws every frame only while it has something fast: comets, bursts, rings, boosted sparks, a move.
+const fxBusy = time => comets.length > 0 || rings.length > 0 || burstLive > 0 || time < boostUntil || time < gloryUntil || tweening(time);
+const busy = time => fxBusy(time) || shooting.length > 0 || sheenOn;
 function frame(time) {
-  requestAnimationFrame(frame);   // first, so one bad frame never stops the widget
-  const dt = lastTime ? clamp((time - lastTime) / 1000, 0, 0.05) : 0;
-  lastTime = time;
+  rafId = 0;
   try {
-    if (sky.dataset.state === 'ready') stepProgress(time);
-  } catch (error) { Dima.log('progress', error); }
-  try {
-    if (sky.dataset.state === 'ready') drawCosmos(time, dt);
-    drawFx(time, dt);
-  } catch (error) { particles = []; rings = []; shooting = []; Dima.log('effects', error); }
+    if (time - nextAmbient > AMBIENT_MS) nextAmbient = time;   // first frame, or back from a pause
+    const ambientFrame = time >= nextAmbient - 4;
+    if (!ambientFrame && !busy(time)) return;                     // a fast display: wait for the ambient frame
+    if (ambientFrame) nextAmbient += AMBIENT_MS;
+    try {
+      if (isReady) stepProgress(time, ambientFrame);
+    } catch (error) { Dima.log('progress', error); }
+    try {
+      if (isReady) {
+        if (ambientFrame) ambient(time);
+        moveSheen(time);
+        if (ambientFrame || shooting.length || time < gloryUntil) drawCosmos(time);
+      }
+      if (ambientFrame || fxBusy(time)) drawFx(time);
+    } catch (error) { particles = []; rings = []; shooting = []; comets = []; landAt = burstLive = 0; Dima.log('effects', error); }
+  } finally {
+    schedule(time);
+  }
+}
+function schedule(time) {
+  if (rafId || timerId || (!isReady && fxClean)) return;
+  const wait = nextAmbient - performance.now();
+  if (busy(time) || wait < 6) rafId = requestAnimationFrame(frame);
+  // Wait until the ambient deadline. Waking early can deliver the previous vsync and double the callbacks.
+  else timerId = setTimeout(() => { timerId = 0; rafId = requestAnimationFrame(frame); }, Math.ceil(wait));
+}
+// Something happened (a goal, a cheer, a setting): run the next frame now.
+function wake() {
+  if (!isReady && fxClean) return;
+  if (timerId) { clearTimeout(timerId); timerId = 0; }
+  if (!rafId) rafId = requestAnimationFrame(frame);
+}
+// No goal shown: the widget fades out and stops completely. A shooting star in flight still counts as landed.
+function resetEffects() {
+  testOffset = 0;
+  clearTimeout(testTimer);
+  clearTimeout(testGoalTimer);
+  for (const [id, cleanup] of effects) { clearTimeout(id); cleanup?.(); }
+  effects.clear();
+  for (const child of Array.from(sky.children)) if (child.classList.contains('floater')) child.remove();
+  if (!fxClean) {
+    fx.setTransform(1, 0, 0, 1, 0, 0);
+    fx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+    fxClean = true;
+  }
+  gloryUntil = boostUntil = nextShootAt = sparkDebt = 0;
+  comets.length = 0; particles.length = 0; rings.length = 0; shooting.length = 0; burstLive = 0; landAt = 0; sheenOn = false;
+}
+function sleep() {
+  for (const c of comets) lastCheer = c.from;
+  resetEffects();
+  shownId = null;
+  if (timerId) { clearTimeout(timerId); timerId = 0; }
+  if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+  lastAmbient = lastCosmos = lastFx = 0;
 }
 
 // ---------- Wiring ----------
@@ -531,11 +850,12 @@ Dima.on('button', event => {
   if (!goal || !event) return;
   if (event.field === 'testCheer') cheer({ name: 'Luna', amount: [100, 250, 500, 1000][Math.floor(Math.random() * 4)], test: true });
   if (event.field === 'testGoal') {
+    clearTimeout(testGoalTimer);
     const own = view.to - testOffset;   // the goal's total without earlier tests
-    if (own >= view.target) { cheer({ name: 'Luna', amount: 100, test: true, finale: true }); return; }
+    if (own >= view.target) { if (!reached) return; cheer({ name: 'Luna', amount: 100, test: true, finale: true }); return; }
     const complete = () => cheer({ name: 'Luna', amount: Math.max(1, Math.ceil(view.target - view.to)), test: true });
     // A goal already completed by tests drops back first, so the finale can be seen again.
-    if (testOffset > 0) { testOffset = 0; clearTimeout(testTimer); render(); setTimeout(complete, 900); } else complete();
+    if (testOffset > 0) { testOffset = 0; clearTimeout(testTimer); render(); testGoalTimer = setTimeout(complete, 900); } else complete();
   }
 });
 
@@ -546,4 +866,3 @@ Dima.ready().then(context => {
   // Studio: show the example if the goals haven't arrived (the channel may have none yet).
   if (mode === 'editor') setTimeout(() => { if (goals === null) { goals = []; render(); } }, 1500);
 });
-requestAnimationFrame(frame);

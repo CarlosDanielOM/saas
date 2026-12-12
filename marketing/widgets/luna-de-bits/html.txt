@@ -1,12 +1,11 @@
 <main class="sky" id="sky" data-state="loading" data-layout="row" data-theme="luna" data-panel="on" data-starfield="on" data-reached="false">
   <section class="card" id="card">
     <div class="card__bg" aria-hidden="true">
-      <div class="nebula"></div>
       <canvas class="cosmos" id="cosmos"></canvas>
     </div>
 
     <div class="icon" id="icon" aria-hidden="true">
-      <div class="icon__halo"></div>
+      <div class="icon__halo" id="halo"></div>
       <div class="icon__body">
         <svg class="moon moon--base" viewBox="-60 -60 120 120">
           <defs>
@@ -50,7 +49,7 @@
             </g>
           </g>
         </svg>
-        <svg class="star-icon" viewBox="-60 -60 120 120">
+        <svg class="star-icon" id="starIcon" viewBox="-60 -60 120 120">
           <defs>
             <radialGradient id="starGrad" cx="0" cy="0" r="50" gradientUnits="userSpaceOnUse">
               <stop offset="0" class="stop-lit-1"/>
@@ -64,12 +63,12 @@
           </defs>
           <circle class="star-icon__glow" r="40"/>
           <g class="star-icon__rays"><line x1="-58" y1="0" x2="58" y2="0"/><line x1="0" y1="-58" x2="0" y2="58"/></g>
-          <g transform="rotate(45)"><path class="star-icon__back" d="M0 -34 Q 3 -3 34 0 Q 3 3 0 34 Q -3 3 -34 0 Q -3 -3 0 -34 Z"/></g>
-          <path class="star-icon__front" fill="url(#starGrad)" d="M0 -54 Q 5 -5 54 0 Q 5 5 0 54 Q -5 5 -54 0 Q -5 -5 0 -54 Z"/>
+          <g transform="rotate(45)"><path class="star-icon__back" id="starBack" d="M0 -34 Q 3 -3 34 0 Q 3 3 0 34 Q -3 3 -34 0 Q -3 -3 0 -34 Z"/></g>
+          <path class="star-icon__front" id="starFront" fill="url(#starGrad)" d="M0 -54 Q 5 -5 54 0 Q 5 5 0 54 Q -5 5 -54 0 Q -5 -5 0 -54 Z"/>
           <circle class="star-icon__core" r="6"/>
         </svg>
       </div>
-      <div class="orbit"><i></i><i></i><i></i><i></i></div>
+      <div class="orbit" id="orbit"><i></i><i></i><i></i><i></i></div>
     </div>
 
     <div class="info">
@@ -78,11 +77,11 @@
         <p class="count"><b id="current">0</b><span class="count__sep">/</span><span id="target">0</span><span class="unit" id="unit">bits</span></p>
       </header>
       <div class="track" id="track">
-        <div class="fill-glow"></div>
-        <div class="fill"></div>
+        <div class="fill-glow" id="fillGlow"></div>
+        <div class="fill" id="fill"><i class="fill__dust" id="dust"></i><i class="fill__sheen" id="sheen"></i></div>
         <div class="marks" id="marks"></div>
         <div class="tip" id="tip">
-          <svg viewBox="-50 -50 100 100"><path d="M0 -48 Q 5 -5 48 0 Q 5 5 0 48 Q -5 5 -48 0 Q -5 -5 0 -48 Z"/></svg>
+          <div class="tip__spin" id="tipSpin"><svg viewBox="-50 -50 100 100"><path d="M0 -48 Q 5 -5 48 0 Q 5 5 0 48 Q -5 5 -48 0 Q -5 -5 0 -48 Z"/></svg></div>
         </div>
       </div>
       <footer class="foot">
