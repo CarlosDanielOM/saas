@@ -1,11 +1,19 @@
 import type { CheerTier, ConfigControl } from './chat-events.model';
-import enDictionary from '../../../assets/i18n/en.json';
-import esDictionary from '../../../assets/i18n/es.json';
+
+// Saved defaults in either language mean “follow the channel language”. Keep this
+// synchronous subset in sync with assets/i18n via chat-events.contract.spec.ts
+// so the dashboard can count enabled events without loading another dictionary.
+const MODIVERSARY_DEFAULTS: readonly string[] = [
+  'Happy mod anniversary, $(user)! Thank you for $(twitch.modiversary) months of moderating!',
+  '¡Feliz aniversario de moderación, $(user)! ¡Gracias por tus $(twitch.modiversary) meses como moderador!'
+];
+const WATCH_STREAK_DEFAULTS: readonly string[] = [
+  '$(user) has a streak of $(twitch.streak) days!',
+  '¡$(user) tiene una racha de $(twitch.streak) días!'
+];
 
 export function normalizeChatNotificationMessage(value: ConfigControl['value'], key = 'message'): ConfigControl['value'] {
-  const defaults = key === 'modiversaryMessage'
-    ? [enDictionary.chatEvents.modiversary.defaultMessage, esDictionary.chatEvents.modiversary.defaultMessage]
-    : [enDictionary.chatEvents.watchStreak.defaultMessage, esDictionary.chatEvents.watchStreak.defaultMessage];
+  const defaults = key === 'modiversaryMessage' ? MODIVERSARY_DEFAULTS : WATCH_STREAK_DEFAULTS;
   return typeof value === 'string' && defaults.includes(value) ? '' : value;
 }
 

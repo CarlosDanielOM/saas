@@ -7,6 +7,8 @@ import { environment } from '../../environments/environment';
 import { AnalyticsFlushService } from './analytics-flush.service';
 import { CheckoutIntentService } from './checkout-intent.service';
 import { LinksService } from './links.service';
+import { OAUTH_STATE_KEY, storeOAuthState } from './login-intent';
+import { readStoredSession, SESSION_KEY, SESSION_TTL_MS } from './stored-session';
 import { LanguageService, type SupportedLanguage } from './language.service';
 import {
   resolveActiveChannelPlanTier,
@@ -75,16 +77,6 @@ interface MockLoginData {
   app: AppLoginData;
 }
 
-interface StoredSessionRecord {
-  version?: number;
-  token?: string;
-  createdAt?: string;
-  expiresAt?: string;
-  twitchUser?: TwitchUserProfile;
-  appUser?: AppLoginData;
-  permissions?: Record<string, boolean>;
-}
-
 export interface StoredSession {
   version: 2;
   token: string;
@@ -107,14 +99,11 @@ export class SessionAuthService {
   private leaving = false;
   private readonly platformId = inject(PLATFORM_ID);
   private readonly isBrowser = isPlatformBrowser(this.platformId);
-  private readonly storageKey = 'dimasite.session.v1';
   private readonly lastViewedStreamerKey = 'dimasite.last-viewed-streamer.v1';
-  private readonly oauthStateKey = 'dimasite.oauth.state';
-  private readonly sessionTtlMs = 230 * 60 * 1000;
   private readonly storageSyncHandler = (event: StorageEvent): void => {
     if (
       event.key !== null &&
-      event.key !== this.storageKey &&
+      event.key !== SESSION_KEY &&
       event.key !== this.lastViewedStreamerKey
     ) {
       return;
@@ -122,15 +111,15 @@ export class SessionAuthService {
 
     // A channel preference is not an authentication update. Recreating the session
     // here used to restart every request effect in other open channel tabs.
-    if (event.key === null || event.key === this.storageKey) {
-      this.session.set(this.readSession());
+    if (event.key === null || event.key === SESSION_KEY) {
+      this.session.set(readStoredSession());
     }
     if (event.key === null || event.key === this.lastViewedStreamerKey) {
       this.lastViewedStreamer.set(this.readLastViewedStreamer());
     }
   };
 
-  readonly session = signal<StoredSession | null>(this.readSession());
+  readonly session = signal<StoredSession | null>(this.isBrowser ? readStoredSession() : null);
   readonly lastViewedStreamer = signal<string | null>(this.readLastViewedStreamer());
   private readonly resolvedChannelPlanTiers = signal<Record<string, ActiveChannelPlanTier>>({});
   readonly token = computed(() => this.session()?.token ?? null);
@@ -197,8 +186,7 @@ export class SessionAuthService {
     if (this.leaving) {
       return;
     }
-    const state = this.createOAuthState();
-    localStorage.setItem(this.oauthStateKey, state);
+    const state = storeOAuthState();
     this.leaveFor(this.linksService.getTwitchAuthUrl(state));
   }
 
@@ -214,7 +202,7 @@ export class SessionAuthService {
       return;
     }
 
-    localStorage.setItem(this.oauthStateKey, state);
+    storeOAuthState(state);
     this.leaveFor(this.linksService.getTwitchAuthUrl(state));
   }
 
@@ -267,8 +255,8 @@ export class SessionAuthService {
   }
 
   consumeOAuthState(): string | null {
-    const value = localStorage.getItem(this.oauthStateKey);
-    localStorage.removeItem(this.oauthStateKey);
+    const value = localStorage.getItem(OAUTH_STATE_KEY);
+    localStorage.removeItem(OAUTH_STATE_KEY);
     return value;
   }
 
@@ -390,31 +378,40 @@ export class SessionAuthService {
       );
   }
 
-  resolveChannelID(streamerParam: string): Observable<string | null> {
+  knownChannelID(streamerParam: string): string | null {
     const normalizedParam = streamerParam.trim().toLowerCase();
     if (!normalizedParam) {
-      return of(null);
+      return null;
     }
 
     if (/^\d+$/.test(normalizedParam)) {
-      return of(normalizedParam);
+      return normalizedParam;
     }
 
     const current = this.getSessionSnapshot();
     if (current) {
       const ownLogin = (current.twitchUser.login || '').trim().toLowerCase();
       if (ownLogin && ownLogin === normalizedParam) {
-        return of(current.appUser.twitch_user_id);
+        return current.appUser.twitch_user_id;
       }
 
       for (const adminChannel of current.appUser.administrating) {
         const byName = (adminChannel.channelName || '').trim().toLowerCase();
         const byId = (adminChannel.channelID || '').trim().toLowerCase();
         if (byName === normalizedParam || byId === normalizedParam) {
-          return of(adminChannel.channelID);
+          return adminChannel.channelID;
         }
       }
     }
+
+    return null;
+  }
+
+  resolveChannelID(streamerParam: string): Observable<string | null> {
+    const normalizedParam = streamerParam.trim().toLowerCase();
+    if (!normalizedParam) return of(null);
+    const known = this.knownChannelID(normalizedParam);
+    if (known) return of(known);
 
     return this.http
       .get<ApiEnvelope<{ id: string; username: string }>>(
@@ -449,7 +446,7 @@ export class SessionAuthService {
       version: 2,
       token,
       createdAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + this.sessionTtlMs).toISOString(),
+      expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
       twitchUser,
       appUser,
       permissions: {}
@@ -470,7 +467,7 @@ export class SessionAuthService {
     this.session.set(null);
     this.lastViewedStreamer.set(null);
     this.resolvedChannelPlanTiers.set({});
-    localStorage.removeItem(this.storageKey);
+    localStorage.removeItem(SESSION_KEY);
     localStorage.removeItem(this.lastViewedStreamerKey);
   }
 
@@ -544,43 +541,9 @@ export class SessionAuthService {
     });
   }
 
-  private createOAuthState(): string {
-    return `${Date.now().toString(36)}-${crypto.randomUUID()}`;
-  }
-
-  private readSession(): StoredSession | null {
-    if (!this.isBrowser) {
-      return null;
-    }
-
-    const raw = localStorage.getItem(this.storageKey);
-    if (!raw) {
-      return null;
-    }
-
-    try {
-      const parsed = JSON.parse(raw) as StoredSessionRecord;
-      const normalized = this.normalizeStoredSession(parsed);
-
-      if (!normalized) {
-        localStorage.removeItem(this.storageKey);
-        return null;
-      }
-
-      if (parsed.version !== normalized.version || parsed.expiresAt !== normalized.expiresAt) {
-        localStorage.setItem(this.storageKey, JSON.stringify(normalized));
-      }
-
-      return normalized;
-    } catch {
-      localStorage.removeItem(this.storageKey);
-      return null;
-    }
-  }
-
   private persistSession(session: StoredSession): void {
     this.session.set(session);
-    localStorage.setItem(this.storageKey, JSON.stringify(session));
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   }
 
   private cachePermissionDecisions(channelID: string, decisions: Record<string, boolean>): void {
@@ -589,6 +552,9 @@ export class SessionAuthService {
       return;
     }
 
+    // Guards always ask the server. An unchanged answer need not wake every
+    // session consumer (or another tab) while the route is switching.
+    if (Object.entries(decisions).every(([name, allowed]) => existing.permissions[channelID + ':' + name] === allowed)) return;
     const entries = Object.entries(decisions).map(([permission, allowed]) => [`${channelID}:${permission}`, allowed]);
     this.persistSession({
       ...existing,
@@ -601,7 +567,7 @@ export class SessionAuthService {
 
   private cachePermissionDecision(key: string, allowed: boolean): void {
     const existing = this.session();
-    if (!existing) {
+    if (!existing || existing.permissions[key] === allowed) {
       return;
     }
 
@@ -627,32 +593,6 @@ export class SessionAuthService {
     if (language === 'en' || language === 'es') {
       this.languageService.setLanguage(language);
     }
-  }
-
-  private normalizeStoredSession(session: StoredSessionRecord): StoredSession | null {
-    if (!session.token || !session.createdAt || !session.twitchUser || !session.appUser) {
-      return null;
-    }
-
-    const createdAtMs = Date.parse(session.createdAt);
-    if (!Number.isFinite(createdAtMs)) {
-      return null;
-    }
-
-    const expiresAtMs = session.expiresAt ? Date.parse(session.expiresAt) : createdAtMs + this.sessionTtlMs;
-    if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) {
-      return null;
-    }
-
-    return {
-      version: 2,
-      token: session.token,
-      createdAt: session.createdAt,
-      expiresAt: new Date(expiresAtMs).toISOString(),
-      twitchUser: session.twitchUser,
-      appUser: session.appUser,
-      permissions: session.permissions ?? {}
-    };
   }
 
   private isSessionExpired(session: Pick<StoredSession, 'expiresAt'>): boolean {

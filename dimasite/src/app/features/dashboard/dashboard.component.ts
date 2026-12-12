@@ -1,23 +1,21 @@
 import {
   afterNextRender,
+  afterRenderEffect,
+  AfterRenderRef,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
+  ElementRef,
   inject,
+  Injector,
   OnDestroy,
   OnInit,
-  signal
+  signal,
+  viewChild
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import type { EChartsOption } from 'echarts';
-import { LineChart } from 'echarts/charts';
-import { AxisPointerComponent, GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
-import * as echarts from 'echarts/core';
-import { LegacyGridContainLabel } from 'echarts/features';
-import { CanvasRenderer } from 'echarts/renderers';
-import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import { distinctUntilChanged, map, of, shareReplay, Subscription, switchMap } from 'rxjs';
 
 import {
@@ -28,40 +26,29 @@ import type { ModerationActionLogEntry } from '../../models/moderation.model';
 import type { AiUsageSummaryData } from '../../models/usage.model';
 import { BotAccessService } from '../../services/bot-access.service';
 import { DashboardApiService } from '../../services/dashboard-api.service';
-import { DashboardChartConfigService } from '../../services/dashboard-chart-config.service';
 import { LanguageService } from '../../services/language.service';
 import { ModerationApiService } from '../../services/moderation-api.service';
 import { SessionAuthService } from '../../services/session-auth.service';
-import { ThemeService } from '../../services/theme.service';
 import { UsageApiService } from '../../services/usage-api.service';
 import { LfIconComponent, LfIconName } from '../../shared/lf-icon/lf-icon.component';
-import { LoadingIndicatorComponent } from '../../components/loading';
 import { ThrottleClickDirective } from '../../shared/directives/throttle-click.directive';
 import { getRouteParam, watchRouteParam } from '../../shared/utils/route-param.util';
 import { creditDisplay, usageCreditDisplay } from '../../shared/utils/credit-display.util';
-import {
-  ReferralPromoBannerComponent,
-  ReferralPromoReward
-} from '../../shared/referral-promo-banner/referral-promo-banner.component';
+import type { ReferralPromoReward } from '../../shared/referral-promo-banner/referral-promo-banner.component';
 import { environment } from '../../../environments/environment';
 import { ChatEventsService } from '../chat-events/chat-events.service';
-import { GoalsComponent } from './components/goals/goals.component';
+import { GoalsSectionComponent } from './components/goals/goals-section.component';
 import { DashboardModerationCardComponent, ModLoad } from './components/dashboard-moderation-card.component';
 import { compareWeeks, pctChange, summarizeAutomod } from './dashboard-week.util';
+import { dashboardFormatters, dashboardLocale, formatHours, toUtcDayKey } from './dashboard-format.util';
 import { DashboardUsageCardComponent } from './components/dashboard-usage-card.component';
 import { DashboardRaidCardComponent } from './components/dashboard-raid-card.component';
-
 import { DashboardInsightsCardComponent } from './components/dashboard-insights-card.component';
-
-echarts.use([
-  CanvasRenderer,
-  LineChart,
-  GridComponent,
-  TooltipComponent,
-  AxisPointerComponent,
-  LegendComponent,
-  LegacyGridContainLabel // Preserve the layout of grid.containLabel in ECharts 6.1.
-]);
+// Used only inside @defer blocks, so each downloads on first use (keep them out of
+// other code in this file, or they join the dashboard's first download again).
+import { DashboardHistoryChartComponent } from './components/dashboard-history-chart.component';
+import { LoadingIndicatorComponent } from '../../components/loading/loading-indicator.component';
+import { ReferralPromoBannerComponent } from '../../shared/referral-promo-banner/referral-promo-banner.component';
 
 type TimeRange = '7d' | '15d' | '30d';
 type Topic = 'tips' | 'games' | 'days' | 'raids' | 'moderation' | 'commands' | 'emotes';
@@ -82,16 +69,6 @@ const SOON_ICONS: Partial<Record<Topic, LfIconName>> & Record<'tips', LfIconName
   emotes: 'smile'
 };
 
-interface DailySeriesBucket {
-  bits: number;
-  donations: number;
-  subs: number;
-  hours: number;
-  follows: number;
-  viewersTotal: number;
-  viewersCount: number;
-}
-
 type DashboardViewerRole = 'owner' | 'admin' | 'viewer';
 
 interface WeekFact {
@@ -106,13 +83,13 @@ interface WeekFact {
  * Phones switch sides with two tabs and keep a one-line bot strip. "Show me"
  * chips choose the topics. Cards whose data isn't collected yet show as
  * "coming soon". The 30-day chart, stream list and goals sit in folded
- * sections at the bottom.
+ * sections at the bottom; their code and data load the first time they open.
  */
 @Component({
   selector: 'app-dashboard',
   imports: [
-    GoalsComponent,
-    NgxEchartsDirective,
+    GoalsSectionComponent,
+    DashboardHistoryChartComponent,
     ReferralPromoBannerComponent,
     LfIconComponent,
     DashboardModerationCardComponent,
@@ -125,48 +102,36 @@ interface WeekFact {
   ],
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.css',
-  providers: [provideEchartsCore({ echarts })],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class DashboardComponent implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
-  /** Links like Overlay Studio's "Open Goals" (#goals) open the folded Goals section and bring it into view. */
-  readonly goalsOpen = this.route.snapshot.fragment === 'goals';
-  private readonly showGoals = afterNextRender(() => {
-    if (this.goalsOpen) document.getElementById('goals')?.scrollIntoView({ block: 'start' });
-  });
+  /**
+   * Goals fold. Links like Overlay Studio's "Open Goals" (#goals) open it and bring it
+   * into view, on arrival or later. The goals code loads the first time it opens.
+   */
+  readonly goalsExpanded = signal(this.route.snapshot.fragment === 'goals');
+  readonly goalsLoaded = signal(this.goalsExpanded());
+  private readonly goalsFold = viewChild<ElementRef<HTMLDetailsElement>>('goalsFold');
+  /** Bumped for each #goals request (the first comes from the fragment on arrival). */
+  private readonly goalsScrollRequest = signal(0);
+  private goalsScrollHandled = 0;
+  /** Stream history fold: the chart and the stream rows render the first time it opens. */
+  readonly historyExpanded = signal(false);
+  readonly historyOpened = signal(false);
   private readonly dashboardApi = inject(DashboardApiService);
-  private readonly chartConfig = inject(DashboardChartConfigService);
   private readonly languageService = inject(LanguageService);
   private readonly sessionAuth = inject(SessionAuthService);
-  private readonly themeService = inject(ThemeService);
   private readonly moderationApi = inject(ModerationApiService);
   private readonly usageApi = inject(UsageApiService);
   private readonly chatEvents = inject(ChatEventsService);
   readonly botAccess = inject(BotAccessService);
-  private get numberFormatter() { return new Intl.NumberFormat(this.getDashboardLocale()); }
-  private get compactNumberFormatter() { return new Intl.NumberFormat(this.getDashboardLocale(), {
-    notation: 'compact',
-    maximumFractionDigits: 1
-  }); }
-  private get currencyFormatter() { return new Intl.NumberFormat(this.getDashboardLocale(), {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  }); }
-  private get compactCurrencyFormatter() { return new Intl.NumberFormat(this.getDashboardLocale(), {
-    style: 'currency',
-    currency: 'USD',
-    notation: 'compact',
-    maximumFractionDigits: 1
-  }); }
-  private get tableDateFormatter() { return new Intl.DateTimeFormat(this.getDashboardLocale(), {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC'
-  }); }
+  /** One formatter set per language: templates format dozens of numbers on every render. */
+  private readonly locale = computed(() => dashboardLocale(this.languageService.currentLanguage()));
+  private readonly formatters = computed(() => dashboardFormatters(this.locale()));
+  private readonly shortDateFormatter = computed(() =>
+    new Intl.DateTimeFormat(this.locale(), { month: 'short', day: 'numeric' })
+  );
   private readonly streamerParam$ = watchRouteParam(this.route, 'streamer').pipe(
     map((value) => (value ?? '').trim().toLowerCase()),
     distinctUntilChanged(),
@@ -176,13 +141,13 @@ export class DashboardComponent implements OnInit, OnDestroy {
   private dashboardLoadSub?: Subscription;
   private extrasSub = new Subscription();
   private timeContextInterval: number | null = null;
-  private overviewChartInstance: echarts.EChartsType | null = null;
-  private activeTooltipDataIndex: number | null = null;
   private viewportResizeHandler: (() => void) | null = null;
 
   readonly selectedTimeRange = signal<TimeRange>('30d');
   readonly timeRanges: TimeRange[] = ['7d', '15d', '30d'];
   readonly isMobileViewport = signal(false);
+  /** 960px and up: both panes show side by side (matches the stylesheet's breakpoint). */
+  readonly isWideLayout = signal(false);
   readonly streamer = toSignal(this.streamerParam$, {
     initialValue: (getRouteParam(this.route, 'streamer') ?? '').trim().toLowerCase()
   });
@@ -391,6 +356,14 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   // ----------------------------------------------------------- layout choices
   readonly pane = signal<Pane>('channel');
+  private readonly injector = inject(Injector);
+  private afterPaintRef: AfterRenderRef | null = null;
+  private afterPaintFrame: number | null = null;
+  private afterPaintTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Stops keeping the goals fold in view (see pinGoals). */
+  private goalsPinStop: (() => void) | null = null;
+  /** The bot pane is on screen: always from 960px up, on phones once its tab is picked. */
+  readonly botPaneShown = computed(() => this.isWideLayout() || this.pane() === 'bot');
   readonly topics = TOPICS;
   readonly chosenTopics = signal<Topic[]>(this.readTopics());
   readonly anyChannel = computed(() => CHANNEL_TOPICS.some((t) => this.chosenTopics().includes(t)));
@@ -402,8 +375,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
     { key: 'triggers', icon: 'play', path: 'triggers' },
     { key: 'moderation', icon: 'shield', path: 'moderation' }
   ];
-
-  readonly overviewChartOption = signal<EChartsOption>({});
 
   /**
    * Axis color guide shown under the chart on small screens, where the rotated
@@ -447,11 +418,18 @@ export class DashboardComponent implements OnInit, OnDestroy {
       }
     });
 
-    effect(() => {
-      this.themeService.isDarkMode();
-      this.languageService.currentLanguage();
-      this.isMobileViewport();
-      this.buildChart(this.streamHistoryData());
+    // #goals arriving later (a link while the dashboard is already open) opens the fold too.
+    this.route.fragment.pipe(takeUntilDestroyed()).subscribe((fragment) => {
+      if (fragment === 'goals') this.openGoals();
+    });
+
+    // Scrolls once the fold exists: on arrival the dashboard body renders only after its data loads.
+    afterRenderEffect(() => {
+      const request = this.goalsScrollRequest();
+      const fold = this.goalsFold()?.nativeElement;
+      if (!fold || request === this.goalsScrollHandled) return;
+      this.goalsScrollHandled = request;
+      this.pinGoals(fold);
     });
   }
 
@@ -503,10 +481,15 @@ export class DashboardComponent implements OnInit, OnDestroy {
             // Ignored if the streamer added/removed the bot after this request started.
             this.botAccess.syncChatEnabled(Boolean(response.data.channel.chatEnabled), bootstrapRequestedAt);
           }
-          this.dashboardApi.startLiveStatusPolling(channelID);
+          // Health numbers shown above the fold: their requests start now.
           this.dashboardApi.startAiCreditsPolling(channelID);
           this.loadExtras(channelID);
           this.checkAndShowReferralPromo();
+          // Bootstrap already carries live status; the socket starts once the summary has painted.
+          this.runAfterPaint(() => {
+            if (this.channelID() !== channelID) return;
+            this.dashboardApi.startLiveStatusPolling(channelID);
+          });
         },
         error: () => {
           this.errorMessage.set(this.t('dashboard.errors.loadFailed'));
@@ -515,6 +498,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.cancelAfterPaint();
+    this.stopGoalsPin();
     this.dashboardLoadSub?.unsubscribe();
     this.extrasSub.unsubscribe();
     this.dashboardApi.stopLiveStatusPolling();
@@ -578,9 +563,23 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   onHistoryToggle(event: Event): void {
-    if ((event.target as HTMLDetailsElement).open) {
-      this.scheduleChartResize();
-    }
+    const open = (event.target as HTMLDetailsElement).open;
+    this.historyExpanded.set(open);
+    if (open) this.historyOpened.set(true);
+  }
+
+  /** Follows the streamer's own open/close, so later updates never fight it. */
+  onGoalsToggle(event: Event): void {
+    const open = (event.target as HTMLDetailsElement).open;
+    this.goalsExpanded.set(open);
+    if (open) this.goalsLoaded.set(true);
+    else this.stopGoalsPin();
+  }
+
+  private openGoals(): void {
+    this.goalsExpanded.set(true);
+    this.goalsLoaded.set(true);
+    this.goalsScrollRequest.update((value) => value + 1);
   }
 
   // -------------------------------------------------------------- formatting
@@ -591,7 +590,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   shortDate(value: string | Date): string {
     const date = value instanceof Date ? value : new Date(value);
     if (Number.isNaN(date.getTime())) return '';
-    return date.toLocaleDateString(this.getDashboardLocale(), { month: 'short', day: 'numeric' });
+    return this.shortDateFormatter().format(date);
   }
 
   formatHistoryDate(value: string): string {
@@ -600,7 +599,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
       return value;
     }
 
-    return this.tableDateFormatter.format(date);
+    return this.formatters().tableDate.format(date);
   }
 
   isStreamLiveToday(stream: DashboardStreamHistoryPoint): boolean {
@@ -609,31 +608,19 @@ export class DashboardComponent implements OnInit, OnDestroy {
       return false;
     }
 
-    return this.toUtcDayKey(stream.date) === this.toUtcDayKey(new Date().toISOString());
+    return toUtcDayKey(stream.date) === toUtcDayKey(new Date().toISOString());
   }
 
   formatHours(hours: number): string {
-    const safeHours = Math.max(0, hours);
-    const wholeHours = Math.floor(safeHours);
-    const minutes = Math.round((safeHours - wholeHours) * 60);
-
-    if (wholeHours === 0 && minutes > 0) {
-      return `${minutes}m`;
-    }
-
-    if (minutes === 0) {
-      return `${wholeHours}h`;
-    }
-
-    return `${wholeHours}h ${minutes}m`;
+    return formatHours(hours);
   }
 
   formatNumber(value: number): string {
-    return this.numberFormatter.format(Math.max(0, Math.round(value)));
+    return this.formatters().number.format(Math.max(0, Math.round(value)));
   }
 
   formatCurrency(value: number): string {
-    return this.currencyFormatter.format(Math.max(0, value));
+    return this.formatters().currency.format(Math.max(0, value));
   }
 
   selectTimeRange(range: TimeRange): void {
@@ -677,418 +664,13 @@ export class DashboardComponent implements OnInit, OnDestroy {
       return false;
     }
 
-    const todayKey = this.toUtcDayKey(new Date().toISOString());
-    return this.toUtcDayKey(point.date) === todayKey;
+    const todayKey = toUtcDayKey(new Date().toISOString());
+    return toUtcDayKey(point.date) === todayKey;
   }
 
   timeRangeLabel(range: TimeRange): string {
     return this.t(`dashboard.timeRange.${range}`);
   }
-
-  private buildChart(history: DashboardStreamHistoryPoint[]): void {
-    const bucketByDay = new Map<string, DailySeriesBucket>();
-
-    // First, bucket the existing data by day
-    for (const point of history) {
-      const dayKey = this.toUtcDayKey(point.date);
-      const current = bucketByDay.get(dayKey) ?? {
-        bits: 0,
-        donations: 0,
-        subs: 0,
-        hours: 0,
-        follows: 0,
-        viewersTotal: 0,
-        viewersCount: 0
-      };
-
-      current.bits += point.bits;
-      current.donations += point.donations;
-      current.subs += point.subs;
-      current.hours += point.hours;
-      current.follows += point.follows;
-      current.viewersTotal += point.viewers;
-      current.viewersCount += 1;
-
-      bucketByDay.set(dayKey, current);
-    }
-
-    // Generate all days in the selected range
-    const range = this.selectedTimeRange();
-    const days = range === '7d' ? 7 : range === '15d' ? 15 : 30;
-    const allDays = this.buildUtcDayRange(days);
-
-    // Build data arrays with zeros for missing days
-    const labels = allDays.map((dayKey) => this.formatChartDate(dayKey));
-    const bits = allDays.map((dayKey) => Math.round(bucketByDay.get(dayKey)?.bits ?? 0));
-    const subs = allDays.map((dayKey) => Math.round(bucketByDay.get(dayKey)?.subs ?? 0));
-    const hours = allDays.map((dayKey) => Number((bucketByDay.get(dayKey)?.hours ?? 0).toFixed(1)));
-    const donations = allDays.map((dayKey) => Number((bucketByDay.get(dayKey)?.donations ?? 0).toFixed(2)));
-    const avgViewers = allDays.map((dayKey) => {
-      const bucket = bucketByDay.get(dayKey);
-      if (!bucket || bucket.viewersCount === 0) {
-        return 0;
-      }
-
-      return Math.round(bucket.viewersTotal / bucket.viewersCount);
-    });
-    const follows = allDays.map((dayKey) => Math.round(bucketByDay.get(dayKey)?.follows ?? 0));
-
-    const lineBase = this.chartConfig.getLineChartBase();
-    const isDark = this.themeService.isDarkMode();
-    const isMobile = this.isMobileViewport();
-    // On small screens the rotated y-axis names are dropped and replaced by the
-    // color chips under the chart, so neither the names nor the tick labels collide.
-    const gridLeft = isMobile ? 36 : 78;
-    const gridRight = isMobile ? 40 : 98;
-    const axisNameGap = 36;
-    const chartTop = isMobile ? 56 : 58;
-    const chartBottom = isMobile ? 40 : 44;
-    const innerAxisOffset = isMobile ? 34 : 58;
-    const primaryTickFont = isMobile ? 9 : 10;
-    const secondaryTickFont = isMobile ? 8 : 10;
-    const lineAxis = lineBase.xAxis as Record<string, unknown>;
-    const yAxis = lineBase.yAxis as Record<string, unknown>;
-    const bitsLabel = this.t('dashboard.charts.series.bits');
-    const subsLabel = this.t('dashboard.charts.series.subs');
-    const hoursLabel = this.t('dashboard.charts.series.hours');
-    const donationsLabel = this.t('dashboard.charts.series.donations');
-    const avgViewersLabel = this.t('dashboard.charts.series.avgViewers');
-    const followsLabel = this.t('dashboard.charts.series.follows');
-    const legendLabelBySeries = new Map<string, string>([
-      [bitsLabel, isMobile ? 'Bits' : bitsLabel],
-      [donationsLabel, isMobile ? 'Don.' : donationsLabel],
-      [hoursLabel, isMobile ? 'Hours' : hoursLabel],
-      [avgViewersLabel, isMobile ? 'Avg' : avgViewersLabel],
-      [followsLabel, isMobile ? 'Follows' : followsLabel],
-      [subsLabel, isMobile ? 'Subs' : subsLabel]
-    ]);
-    const engagementAxisLabel = this.t('dashboard.charts.axes.engagement');
-    const bitsAxisLabel = this.t('dashboard.charts.axes.bits');
-    const hoursAxisLabel = this.t('dashboard.charts.axes.hours');
-    const donationsAxisLabel = this.t('dashboard.charts.axes.donations');
-    const tooltipFormatter = (params: unknown): string => {
-      const entries = Array.isArray(params) ? params : [params];
-      const rows = entries
-        .map((entry) => {
-          if (!entry || typeof entry !== 'object') {
-            return '';
-          }
-
-          const item = entry as {
-            axisValueLabel?: unknown;
-            seriesName?: unknown;
-            marker?: unknown;
-            value?: unknown;
-          };
-          const seriesName = String(item.seriesName || '');
-          const numericValue = Number(item.value || 0);
-          return `${String(item.marker || '')}${seriesName}: ${this.formatTooltipMetricValue(seriesName, numericValue, {
-            bitsLabel,
-            donationsLabel,
-            hoursLabel
-          })}`;
-        })
-        .filter(Boolean)
-        .join('<br/>');
-
-      const first = entries[0] as { axisValueLabel?: unknown } | undefined;
-      return [`<strong>${String(first?.axisValueLabel || '')}</strong>`, rows].filter(Boolean).join('<br/>');
-    };
-
-    const nextOption: EChartsOption = {
-      ...lineBase,
-      grid: {
-        ...(lineBase.grid as Record<string, unknown>),
-        top: chartTop,
-        left: gridLeft,
-        right: gridRight,
-        bottom: chartBottom,
-        containLabel: true
-      },
-      legend: {
-        type: isMobile ? 'plain' : 'scroll',
-        top: 4,
-        left: 0,
-        right: 0,
-        itemWidth: isMobile ? 8 : 11,
-        itemHeight: isMobile ? 8 : 11,
-        pageIconSize: isMobile ? 10 : 12,
-        itemGap: isMobile ? 12 : 18,
-        textStyle: {
-          color: isDark ? '#d8ebff' : '#174069',
-          fontSize: isMobile ? 9 : 11,
-          fontWeight: 600
-        },
-        formatter: (name: string) => legendLabelBySeries.get(name) ?? name,
-        data: [bitsLabel, donationsLabel, hoursLabel, avgViewersLabel, followsLabel, subsLabel]
-      },
-      tooltip: {
-        ...(lineBase.tooltip as Record<string, unknown>),
-        trigger: 'axis',
-        confine: true,
-        formatter: tooltipFormatter,
-        backgroundColor: isDark ? 'rgba(8, 16, 30, 0.94)' : 'rgba(255, 255, 255, 0.96)',
-        borderColor: isDark ? 'rgba(35, 213, 255, 0.65)' : 'rgba(33, 132, 255, 0.42)',
-        borderWidth: 1,
-        position: this.getTooltipPosition,
-        textStyle: {
-          color: isDark ? '#e8f6ff' : '#15395f'
-        }
-      },
-      xAxis: {
-        ...lineAxis,
-        axisLabel: {
-          color: isDark ? '#8fb0d5' : '#325f89',
-          fontSize: isMobile ? 10 : 11,
-          margin: isMobile ? 10 : 12,
-          hideOverlap: true
-        },
-        boundaryGap: false,
-        axisLine: {
-          lineStyle: {
-            color: isDark ? 'rgba(90, 138, 184, 0.35)' : 'rgba(34, 84, 130, 0.25)'
-          }
-        },
-        data: labels
-      },
-      yAxis: [
-        {
-          ...yAxis,
-          type: 'value',
-          position: 'left',
-          scale: true,
-          minInterval: 1,
-          name: isMobile ? '' : engagementAxisLabel,
-          nameGap: axisNameGap,
-          nameRotate: 90,
-          nameLocation: 'middle',
-          nameTextStyle: {
-            color: isDark ? '#8fb0d5' : '#325f89',
-            fontSize: 10,
-            fontWeight: 700
-          },
-          axisLabel: {
-            color: isDark ? '#8fb0d5' : '#325f89',
-            fontSize: primaryTickFont,
-            formatter: (value: number) => this.formatCompactNumber(value)
-          },
-          splitLine: {
-            lineStyle: {
-              color: isDark ? 'rgba(90, 138, 184, 0.16)' : 'rgba(34, 84, 130, 0.12)',
-              type: 'dashed'
-            }
-          }
-        },
-        {
-          ...yAxis,
-          type: 'value',
-          position: 'right',
-          scale: true,
-          minInterval: 1,
-          name: isMobile ? '' : bitsAxisLabel,
-          nameGap: axisNameGap,
-          nameRotate: -90,
-          nameLocation: 'middle',
-          nameTextStyle: {
-            color: '#ffd166',
-            fontSize: 10,
-            fontWeight: 700
-          },
-          axisLabel: {
-            color: '#ffd166',
-            fontSize: primaryTickFont,
-            formatter: (value: number) => this.formatCompactNumber(value)
-          },
-          splitLine: { show: false }
-        },
-        {
-          ...yAxis,
-          type: 'value',
-          position: 'left',
-          offset: innerAxisOffset,
-          scale: true,
-          name: isMobile ? '' : hoursAxisLabel,
-          nameGap: axisNameGap,
-          nameRotate: 90,
-          nameLocation: 'middle',
-          nameTextStyle: {
-            color: '#7c3aed',
-            fontSize: 10,
-            fontWeight: 700
-          },
-          axisLabel: {
-            color: '#7c3aed',
-            fontSize: secondaryTickFont,
-            formatter: (value: number) => this.formatHourAxisLabel(value)
-          },
-          splitLine: { show: false }
-        },
-        {
-          ...yAxis,
-          type: 'value',
-          position: 'right',
-          offset: innerAxisOffset,
-          scale: true,
-          name: isMobile ? '' : donationsAxisLabel,
-          nameGap: axisNameGap,
-          nameRotate: -90,
-          nameLocation: 'middle',
-          nameTextStyle: {
-            color: '#ff5cf2',
-            fontSize: 10,
-            fontWeight: 700
-          },
-          axisLabel: {
-            color: '#ff5cf2',
-            fontSize: secondaryTickFont,
-            formatter: (value: number) => this.formatCompactCurrency(value)
-          },
-          splitLine: { show: false }
-        }
-      ],
-      series: [
-        {
-          name: bitsLabel,
-          type: 'line',
-          smooth: true,
-          symbol: 'none',
-          yAxisIndex: 1,
-          data: bits,
-          lineStyle: { width: 2.5, color: '#f59e0b' }
-        },
-        {
-          name: donationsLabel,
-          type: 'line',
-          smooth: true,
-          symbol: 'none',
-          yAxisIndex: 3,
-          data: donations,
-          lineStyle: { width: 2.5, color: '#ec4899' }
-        },
-        {
-          name: subsLabel,
-          type: 'line',
-          smooth: true,
-          symbol: 'none',
-          yAxisIndex: 0,
-          data: subs,
-          lineStyle: { width: 2.5, color: '#22c55e' }
-        },
-        {
-          name: hoursLabel,
-          type: 'line',
-          smooth: true,
-          symbol: 'none',
-          yAxisIndex: 2,
-          data: hours,
-          lineStyle: { width: 2.5, color: '#7c3aed' }
-        },
-        {
-          name: avgViewersLabel,
-          type: 'line',
-          smooth: true,
-          symbol: 'none',
-          yAxisIndex: 0,
-          data: avgViewers,
-          lineStyle: { width: 2.5, color: '#8b5cf6' }
-        },
-        {
-          name: followsLabel,
-          type: 'line',
-          smooth: true,
-          symbol: 'none',
-          yAxisIndex: 0,
-          data: follows,
-          lineStyle: { width: 2.5, color: '#a78bfa' }
-        }
-      ]
-    };
-
-    if (!this.overviewChartInstance) {
-      this.overviewChartOption.set(nextOption);
-      return;
-    }
-
-    const tooltipIndex = this.activeTooltipDataIndex;
-    this.overviewChartInstance.setOption(nextOption, { notMerge: false, lazyUpdate: true });
-    this.scheduleChartResize();
-
-    if (tooltipIndex !== null && labels.length > 0) {
-      const nextIndex = Math.min(Math.max(tooltipIndex, 0), labels.length - 1);
-      setTimeout(() => {
-        this.overviewChartInstance?.dispatchAction({
-          type: 'showTip',
-          seriesIndex: 0,
-          dataIndex: nextIndex
-        });
-      }, 0);
-    }
-  }
-
-  onOverviewChartInit(chart: unknown): void {
-    const chartInstance = chart as echarts.EChartsType;
-    this.overviewChartInstance = chartInstance;
-    this.scheduleChartResize();
-
-    chartInstance.on('showTip', (...args: unknown[]) => {
-      const [event] = args;
-      const dataIndex =
-        event && typeof event === 'object' && 'dataIndex' in event
-          ? (event as { dataIndex?: unknown }).dataIndex
-          : undefined;
-      this.activeTooltipDataIndex = typeof dataIndex === 'number' ? dataIndex : null;
-    });
-
-    chartInstance.on('hideTip', () => {
-      this.activeTooltipDataIndex = null;
-    });
-
-    chartInstance.getZr().on('globalout', () => {
-      this.activeTooltipDataIndex = null;
-    });
-
-    const currentOption = this.overviewChartOption();
-    if (Object.keys(currentOption).length > 0) {
-      chartInstance.setOption(currentOption, { notMerge: false, lazyUpdate: true });
-    }
-  }
-
-  private readonly getTooltipPosition = (
-    point: number[],
-    _params: unknown,
-    _dom: unknown,
-    _rect: unknown,
-    size: { contentSize: number[]; viewSize: number[] }
-  ): [number, number] => {
-    const [pointX, pointY] = point;
-    const [contentWidth, contentHeight] = size.contentSize;
-    const [viewWidth, viewHeight] = size.viewSize;
-    const padding = 12;
-    const gap = viewWidth <= 720 ? 10 : 16;
-    const isMobile = viewWidth <= 720;
-
-    let x = isMobile ? pointX - contentWidth * 0.5 : pointX - contentWidth / 2;
-    x = Math.min(Math.max(padding, x), Math.max(padding, viewWidth - contentWidth - padding));
-
-    let y = pointY - contentHeight - gap;
-    const belowY = pointY + gap;
-    const canFitAbove = y >= padding;
-    const canFitBelow = belowY + contentHeight <= viewHeight - padding;
-
-    if (!canFitAbove && canFitBelow) {
-      y = belowY;
-    } else if (!canFitAbove && !canFitBelow) {
-      const availableAbove = pointY - padding;
-      const availableBelow = viewHeight - pointY - padding;
-      y = availableAbove >= availableBelow
-        ? Math.max(padding, pointY - contentHeight - gap)
-        : Math.min(viewHeight - contentHeight - padding, belowY);
-    }
-
-    y = Math.min(Math.max(padding, y), Math.max(padding, viewHeight - contentHeight - padding));
-
-    return [Math.round(x), Math.round(y)];
-  };
 
   private filterByTimeRange<T extends { date: string }>(source: T[]): T[] {
     if (source.length === 0) {
@@ -1100,51 +682,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
     return [...source]
       .sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime())
       .slice(-days);
-  }
-
-  private formatChartDate(value: string): string {
-    const date = this.parseUtcDayKey(value);
-    if (Number.isNaN(date.getTime())) {
-      return value;
-    }
-
-    return new Intl.DateTimeFormat(this.getDashboardLocale(), {
-      month: 'short',
-      day: 'numeric',
-      timeZone: 'UTC'
-    }).format(date);
-  }
-
-  private toUtcDayKey(value: string): string {
-    const date = new Date(value);
-    const year = date.getUTCFullYear();
-    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-    const day = String(date.getUTCDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  }
-
-  private buildUtcDayRange(days: number): string[] {
-    const allDays: string[] = [];
-    const today = new Date();
-    const utcCursor = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
-
-    for (let i = days - 1; i >= 0; i--) {
-      const date = new Date(utcCursor);
-      date.setUTCDate(utcCursor.getUTCDate() - i);
-      allDays.push(this.toUtcDayKey(date.toISOString()));
-    }
-
-    return allDays;
-  }
-
-  private parseUtcDayKey(value: string): Date {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-    if (!match) {
-      return new Date(value);
-    }
-
-    const [, year, month, day] = match;
-    return new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
   }
 
   private startTimeContextClock(): void {
@@ -1164,29 +701,13 @@ export class DashboardComponent implements OnInit, OnDestroy {
     }
 
     const updateViewport = () => {
-      const isMobile = window.innerWidth <= 720;
-      this.isMobileViewport.set(isMobile);
-      this.scheduleChartResize();
+      this.isMobileViewport.set(window.innerWidth <= 720);
+      this.isWideLayout.set(window.innerWidth >= 960);
     };
 
     this.viewportResizeHandler = updateViewport;
     updateViewport();
     window.addEventListener('resize', updateViewport, { passive: true });
-  }
-
-  private scheduleChartResize(): void {
-    if (!this.overviewChartInstance) {
-      return;
-    }
-
-    if (typeof window === 'undefined') {
-      this.overviewChartInstance.resize();
-      return;
-    }
-
-    window.requestAnimationFrame(() => {
-      this.overviewChartInstance?.resize();
-    });
   }
 
   private formatTimeContext(value: Date, timeZone?: string): string {
@@ -1201,46 +722,12 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   private getDashboardLocale(): string {
-    return this.languageService.getCurrentLanguage() === 'es' ? 'es-MX' : 'en-US';
+    return this.locale();
   }
 
   formatCompactNumber(value: number): string {
-    return this.compactNumberFormatter.format(Math.max(0, Number(value || 0)));
+    return this.formatters().compactNumber.format(Math.max(0, Number(value || 0)));
   }
-
-  formatCompactCurrency(value: number): string {
-    return this.compactCurrencyFormatter.format(Math.max(0, Number(value || 0)));
-  }
-
-  private formatHourAxisLabel(value: number): string {
-    const safeValue = Math.max(0, Number(value || 0));
-    if (safeValue >= 10) {
-      return `${Math.round(safeValue)}h`;
-    }
-
-    return `${safeValue.toFixed(safeValue % 1 === 0 ? 0 : 1)}h`;
-  }
-
-  private formatTooltipMetricValue(
-    seriesName: string,
-    value: number,
-    labels: { bitsLabel: string; donationsLabel: string; hoursLabel: string }
-  ): string {
-    if (seriesName === labels.donationsLabel) {
-      return this.formatCurrency(value);
-    }
-
-    if (seriesName === labels.hoursLabel) {
-      return this.formatHours(value);
-    }
-
-    if (seriesName === labels.bitsLabel) {
-      return this.formatNumber(value);
-    }
-
-    return this.formatNumber(value);
-  }
-
 
   /**
    * The header's bot button (own channel): turn on works without full access (only the chat
@@ -1338,7 +825,104 @@ export class DashboardComponent implements OnInit, OnDestroy {
     );
   }
 
+  reloadPage(): void {
+    location.reload();
+  }
+
+  /**
+   * Runs `task` just after the next render has been painted: after Angular renders,
+   * wait one frame, then one task. A hidden tab never paints, so it only waits for the render.
+   */
+  private runAfterPaint(task: () => void): void {
+    this.cancelAfterPaint();
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      task();
+      return;
+    }
+    this.afterPaintRef = afterNextRender(() => {
+      this.afterPaintRef = null;
+      const later = () => {
+        this.afterPaintFrame = null;
+        this.afterPaintTimer = setTimeout(() => {
+          this.afterPaintTimer = null;
+          task();
+        }, 0);
+      };
+      if (document.visibilityState === 'hidden') {
+        later();
+      } else {
+        this.afterPaintFrame = window.requestAnimationFrame(later);
+      }
+    }, { injector: this.injector });
+  }
+
+  /**
+   * Brings the goals fold to the top and keeps it there while the page is still growing:
+   * the cards above, the goals list and fonts arrive after the jump and would push the
+   * fold (and its New goal button) out of view. Each size change of the page or the fold
+   * re-aligns it before paint. Stops at the streamer's first input (so it never fights
+   * their scrolling), when the fold closes, on a new #goals request, or after 10 seconds.
+   * Never moves focus.
+   */
+  private pinGoals(fold: HTMLDetailsElement): void {
+    this.stopGoalsPin();
+    // Instant: the page's smooth scrolling would aim at a spot that moves while it animates.
+    const align = () => fold.scrollIntoView({ block: 'start', behavior: 'instant' });
+    align();
+    if (typeof window === 'undefined' || typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver(() => {
+      if (!fold.isConnected || !fold.open) {
+        this.stopGoalsPin();
+        return;
+      }
+      align();
+    });
+    observer.observe(fold);
+    observer.observe(document.body);
+    const main = fold.closest('main');
+    if (main) observer.observe(main);
+
+    const inputEvents = ['pointerdown', 'wheel', 'touchstart', 'keydown'] as const;
+    const onInput = () => this.stopGoalsPin();
+    for (const name of inputEvents) {
+      window.addEventListener(name, onInput, { capture: true, passive: true });
+    }
+    const cap = setTimeout(onInput, 10_000);
+
+    this.goalsPinStop = () => {
+      observer.disconnect();
+      clearTimeout(cap);
+      for (const name of inputEvents) {
+        window.removeEventListener(name, onInput, { capture: true });
+      }
+    };
+  }
+
+  private stopGoalsPin(): void {
+    const stop = this.goalsPinStop;
+    this.goalsPinStop = null;
+    stop?.();
+  }
+
+  private cancelAfterPaint(): void {
+    this.afterPaintRef?.destroy();
+    this.afterPaintRef = null;
+    if (this.afterPaintFrame !== null) {
+      window.cancelAnimationFrame(this.afterPaintFrame);
+      this.afterPaintFrame = null;
+    }
+    if (this.afterPaintTimer !== null) {
+      clearTimeout(this.afterPaintTimer);
+      this.afterPaintTimer = null;
+    }
+  }
+
   private resetDashboardView(): void {
+    this.cancelAfterPaint();
+    this.stopGoalsPin();
+    this.historyExpanded.set(false);
+    this.historyOpened.set(false);
     this.dashboardApi.stopLiveStatusPolling();
     this.dashboardApi.resetState();
     this.extrasSub.unsubscribe();
@@ -1389,11 +973,12 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   private shouldShowReferralPromo(): boolean {
-    if (typeof localStorage === 'undefined') {
+    let dismissedAt: string | null;
+    try {
+      dismissedAt = localStorage.getItem(this.REFERRAL_PROMO_DISMISS_KEY);
+    } catch {
       return false;
     }
-
-    const dismissedAt = localStorage.getItem(this.REFERRAL_PROMO_DISMISS_KEY);
     if (!dismissedAt) {
       return true;
     }
@@ -1403,9 +988,9 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   protected dismissReferralPromo(): void {
-    if (typeof localStorage !== 'undefined') {
+    try {
       localStorage.setItem(this.REFERRAL_PROMO_DISMISS_KEY, Date.now().toString());
-    }
+    } catch { /* Still dismiss for the current page. */ }
     this.showReferralPromo.set(false);
   }
 

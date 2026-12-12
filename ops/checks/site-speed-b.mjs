@@ -8,9 +8,7 @@
  *    (API answers delayed by 1 s), and the streamer avatar is the 150×150 picture.
  *  - Tip page avatar is the 150×150 picture.
  *
- * API calls are GETs answered from the real API (read-only, the owner's test channel
- * cdom201) through the Playwright interceptor, delayed to force late data. PostHog is
- * blocked; nothing is written anywhere.
+ * Serve a local channel fixture with a delayed response to force late data.
  */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -21,7 +19,7 @@ const { chromium } = require('playwright');
 
 const base = process.env.SAAS_PREVIEW_URL;
 assert.ok(base, 'SAAS_PREVIEW_URL is required');
-const STREAMER = process.env.SITE_SPEED_STREAMER || 'cdom201';
+const STREAMER = 'test';
 
 const get = async (path) => {
   const res = await fetch(`${base}${path}`);
@@ -70,13 +68,17 @@ const withSelector = async (selector) => {
 const pages = {
   login: await withSelector('app-login-page'),
   layout: await withSelector('app-authenticated-layout'),
-  dashboard: await withSelector('app-dashboard')
+  dashboard: await withSelector('app-dashboard'),
+  history: await withSelector('app-dashboard-history-chart')
 };
 for (const [name, roots] of Object.entries(pages)) {
   // The page chunk plus the shared startup bundle (main), so moving a library into main fails too.
   const code = await codeOf(await closure([main, ...roots]));
   assert.ok(!code.includes('THREE.WebGLRenderer:'), `${name}: three.js must not be in the page's static bundle`);
   if (name === 'dashboard') {
+    assert.ok(!code.includes('series.line') && !code.includes('engine.io'), 'chart and live transport must be lazy');
+  }
+  if (name === 'history') {
     // ECharts registers each series class as type="series.<name>"; the full build ships many
     // (scatter, treemap, gauge…), the dashboard needs only line. (Words like "sankey" also sit
     // in ECharts' built-in locale strings, so they are no marker.)
@@ -100,16 +102,13 @@ async function open(path, { delayMs = 0, width = 390 } = {}) {
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET' };
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     if (route.request().method() !== 'GET') return route.abort();
-    const response = await route.fetch();
-    let body = await response.body();
-    // Pin the profile picture to a 300×300 Twitch URL so the avatar size is always checked.
-    if (new URL(route.request().url()).pathname === '/users') {
-      const json = JSON.parse(body.toString('utf8'));
-      if (json?.data) json.data.profile_image_url = TWITCH_300;
-      body = Buffer.from(JSON.stringify(json));
-    }
+    const path = new URL(route.request().url()).pathname;
+    const user = { id: '999991', username: STREAMER, display_name: 'Test', profile_image_url: TWITCH_300 };
+    const commands = [{ _id: '1', name: 'Schedule', cmd: 'schedule', message: 'Weekdays', enabled: true,
+      func: 'custom', activation: 'command', userLevel: 1, channelID: user.id }];
+    const data = path === '/users' ? user : path === '/commands/' + user.id ? { commands } : {};
     if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
-    return route.fulfill({ status: response.status(), contentType: response.headers()['content-type'], body, headers: cors });
+    return route.fulfill({ json: { status: 200, error: false, data }, headers: cors });
   });
   await context.route(/^https:\/\/static-cdn\.jtvnw\.net\//, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1PX }));
   await context.addInitScript(() => {

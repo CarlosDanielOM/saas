@@ -148,7 +148,7 @@ async function installMocks(context) {
 let goalsState, failNext = false;
 const {default: AxeBuilder} = await import(require.resolve('@axe-core/playwright'));
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
-const screenshots = '/tmp/goals-shots';
+const screenshots = process.env.SAAS_SCREENSHOT_DIR || '/tmp/goals-shots';
 const {mkdirSync} = await import('node:fs'); mkdirSync(screenshots,{recursive:true});
 try {
  for (const width of [320,390,1280]) for (const theme of ['dark','light']) {

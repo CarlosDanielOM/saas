@@ -431,7 +431,8 @@ try {
     assert.equal(await page.locator('.bs__item').first().getAttribute('data-tone'), 'warn');
     await until(async () => (await page.locator('.bs__item').nth(1).innerText()).includes("Couldn't load right now"), `${label}: events error`);
     await until(async () => (await page.locator('.bs__item').nth(3).innerText()).includes('Automod is off'), `${label}: automod off in health`);
-    assert.match(await text(page, '[aria-labelledby="dash-automod"]'), /Automod is off[\s\S]*Turn on automod/, `${label}: automod card off`);
+    // The health row needs only settings. The card also waits for the separate moderation logs request.
+    await until(async () => /Automod is off[\s\S]*Turn on automod/.test(await text(page, '[aria-labelledby="dash-automod"]')), `${label}: automod card off`);
     assert.doesNotMatch(await text(page, '.answer'), /Automod/, `${label}: answer skips automod when off`);
     await page.screenshot({ path: `${shots}/${label}.png`, fullPage: false });
     await primaryButtonsPainted(page, label);

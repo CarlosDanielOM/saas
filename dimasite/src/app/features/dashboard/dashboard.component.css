@@ -368,6 +368,8 @@ button.bs__buy:hover { border-color: color-mix(in srgb, var(--accent) 40%, trans
 .fold__bar { display: flex; justify-content: flex-end; }
 
 .chart { width: 100%; height: min(22rem, 52vh); min-height: 16rem; }
+/* Where the chart goes while its code downloads (first open only). */
+.chart--pending { display: grid; place-items: center; place-content: center; gap: .75rem; color: var(--muted); font-size: 0.85rem; }
 .chart-time { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; margin: 0; color: var(--muted); font-size: 0.78rem; }
 .axis-chips { display: flex; flex-wrap: wrap; gap: 0.35rem 0.85rem; margin: 0; padding: 0; list-style: none; }
 .axis-chip { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--muted); font-size: 0.72rem; font-weight: 600; }

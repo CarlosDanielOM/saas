@@ -1,11 +1,13 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, map, of, tap } from 'rxjs';
 
 import { Command, CreateCommandRequest, UpdateCommandRequest } from '../models/command.model';
 import type { RootNode } from '../features/commands/blocks/blocks.model';
+import { CommandListCache, commandListPath, type CommandListOptions } from './command-list-cache.service';
 import { LanguageService } from './language.service';
 import { LinksService } from './links.service';
+import { PrimaryRouteReads } from './primary-route-reads.service';
 
 interface ApiEnvelope<T> {
   error: boolean;
@@ -56,11 +58,6 @@ export interface ReservedCatalogCommand {
   requiresFullAccess?: boolean;
 }
 
-interface CacheEntry<T> {
-  data: T;
-  timestamp: number;
-}
-
 @Injectable({
   providedIn: 'root'
 })
@@ -68,13 +65,13 @@ export class CommandsApiService {
   private readonly http = inject(HttpClient);
   private readonly linksService = inject(LinksService);
   private readonly languageService = inject(LanguageService);
-  private readonly CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
-  private readonly cache = new Map<string, CacheEntry<unknown>>();
+  private readonly cache = inject(CommandListCache);
+  private readonly routeReads = inject(PrimaryRouteReads);
 
   private readonly reservedCatalog = new Map<string, ReservedCatalogCommand[]>();
 
-  readonly listLoading = signal(false);
-  readonly listError = signal<string | null>(null);
+  readonly listLoading = this.routeReads.forLogin(() => false);
+  readonly listError = this.routeReads.forLogin<string | null>(() => null);
 
   private extractCommands(response: ApiEnvelope<CommandsListResponse> & LegacyCommandsResponse): Command[] {
     if (response.error) {
@@ -106,61 +103,18 @@ export class CommandsApiService {
     return command;
   }
 
-  private getCacheKey(channelID: string, language: string): string {
-    return `commands:${channelID}:${language}`;
-  }
-
-  private isCacheValid(key: string): boolean {
-    const entry = this.cache.get(key);
-    if (!entry) return false;
-    return Date.now() - entry.timestamp < this.CACHE_TTL_MS;
-  }
-
-  private getFromCache<T>(key: string): T | null {
-    if (this.isCacheValid(key)) {
-      return this.cache.get(key)?.data as T;
-    }
-    return null;
-  }
-
-  private setCache<T>(key: string, data: T): void {
-    this.cache.set(key, { data, timestamp: Date.now() });
-  }
-
-  private updateCachedCommands(channelID: string, updater: (commands: Command[]) => Command[]): void {
-    const cachePrefix = `commands:${channelID}:`;
-
-    for (const [cacheKey] of this.cache.entries()) {
-      if (!cacheKey.startsWith(cachePrefix)) {
-        continue;
-      }
-
-      const cached = this.getFromCache<Command[]>(cacheKey);
-      if (!cached) {
-        continue;
-      }
-
-      this.setCache(cacheKey, updater(cached));
-    }
-  }
-
-  /**
-   * Get commands for a channel with pagination support.
-   * By default loads up to 100 commands for client-side filtering.
-   */
   /**
    * Whether each loaded channel gave the bot full access (from GET /commands). Without it the
    * API only adds the defaults that need no Twitch approval; the rest are shown locked.
    */
-  readonly fullAccessByChannel = signal<Record<string, boolean>>({});
+  readonly fullAccessByChannel = this.routeReads.forLogin<Record<string, boolean>>(() => ({}));
 
-  getCommands(channelID: string, options: { limit?: number; skip?: number; skipCache?: boolean; activation?: 'command' | 'keyword' | 'all' } = {}) {
-    const { limit = 100, skip = 0, skipCache = false, activation = 'command' } = options;
+  getCommands(channelID: string, options: CommandListOptions = {}) {
     const language = this.languageService.getCurrentLanguage();
-    const cacheKey = `${this.getCacheKey(channelID, language)}:${activation}:${skip}:${limit}`;
+    const path = commandListPath(channelID, language, options);
 
-    if (!skipCache) {
-      const cached = this.getFromCache<Command[]>(cacheKey);
+    if (!options.skipCache) {
+      const cached = this.cache.get(path);
       if (cached) {
         return of(cached);
       }
@@ -169,10 +123,8 @@ export class CommandsApiService {
     this.listLoading.set(true);
     this.listError.set(null);
 
-    return this.http
-      .get<ApiEnvelope<CommandsListResponse> & LegacyCommandsResponse>(
-        `${this.linksService.getApiUrl()}/commands/${channelID}?language=${encodeURIComponent(language)}&limit=${limit}&skip=${skip}&activation=${activation}`
-      )
+    return this.routeReads
+      .get<ApiEnvelope<CommandsListResponse> & LegacyCommandsResponse>(path, options.skipCache)
       .pipe(
         tap((response) => {
           const fullAccess = (response as { fullAccess?: unknown }).fullAccess;
@@ -182,7 +134,7 @@ export class CommandsApiService {
         }),
         map((response) => this.extractCommands(response)),
         tap((commands) => {
-          this.setCache(cacheKey, commands);
+          this.cache.set(path, commands);
           this.listLoading.set(false);
         }),
         catchError((err) => {
@@ -220,7 +172,7 @@ export class CommandsApiService {
       .pipe(
         map((response) => this.extractCommand(response, this.languageService.translate('commands.serviceErrors.update'))),
         tap((updatedCommand) => {
-          this.updateCachedCommands(channelID, (commands) =>
+          this.cache.update(channelID, (commands) =>
             commands.map((command) =>
               command.id === commandID || command._id === commandID ? updatedCommand : command
             )
@@ -243,7 +195,7 @@ export class CommandsApiService {
           return true;
         }),
         tap(() => {
-          this.updateCachedCommands(channelID, (commands) =>
+          this.cache.update(channelID, (commands) =>
             commands.filter((command) => command.id !== commandID && command._id !== commandID)
           );
         }),
@@ -274,7 +226,7 @@ export class CommandsApiService {
         map((response): CommandSaveResult => ({ command: this.extractCommand(response, this.languageService.translate('commands.serviceErrors.update')), error: null })),
         tap((result) => {
           if (!result.command) return;
-          this.updateCachedCommands(channelID, (commands) =>
+          this.cache.update(channelID, (commands) =>
             commands.map((command) => (command.id === commandID || command._id === commandID ? result.command! : command)));
         }),
         catchError((err: unknown) => of<CommandSaveResult>({ command: null, error: this.saveError(err) }))

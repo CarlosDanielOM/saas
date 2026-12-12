@@ -102,8 +102,11 @@ sameBody(home, index, '/', '/index.html');
 
 const jsPattern = site === 'docs' ? /^\/_astro\/[^/]+\.[\w-]{8}\.js$/ : /^\/main-[A-Z2-7]{8}\.js$/;
 const cssPattern = site === 'docs' ? /^\/_astro\/[^/]+\.[\w-]{8}\.css$/ : /^\/styles-[A-Z2-7]{8}\.css$/;
-const jsPath = assetFromHtml(home.body, jsPattern);
-const cssPath = assetFromHtml(home.body, cssPattern);
+// The static site landing keeps its small script inline. Exercise the Angular
+// shell's hashed assets (including the revalidation checks) from the app entry.
+const appHtml = site === 'site' ? (await request('/index.csr.html')).body : home.body;
+const jsPath = assetFromHtml(appHtml, jsPattern);
+const cssPath = assetFromHtml(appHtml, cssPattern);
 if (jsPath) {
   const bundle = await staticFile(jsPath, immutable, js);
   const etag = bundle.headers.etag?.[0];
@@ -112,7 +115,7 @@ if (jsPath) {
 }
 if (cssPath) await staticFile(cssPath, immutable, css);
 if (site !== 'docs') {
-  const chunk = assetFromHtml(home.body, /^\/chunk-[A-Z2-7]{8}\.js$/);
+  const chunk = assetFromHtml(appHtml, /^\/chunk-[A-Z2-7]{8}\.js$/);
   if (chunk) await staticFile(chunk, immutable, js);
 }
 

@@ -67,6 +67,10 @@ async function newContext(browser, {
   const heldAccess = [];
   await context.addInitScript(({ twitch, app, dark, session }) => {
     localStorage.setItem('theme', dark ? 'dark' : 'light');
+    // Callback cases arrive after a simulated Twitch redirect with matching state.
+    if (!session && location.pathname === '/login' && location.search.includes('code=test-code')) {
+      localStorage.setItem('dimasite.oauth.state', 'test-state');
+    }
     if (session && !sessionStorage.getItem('check.sessionSeeded')) {
       sessionStorage.setItem('check.sessionSeeded', '1');
       localStorage.setItem('dimasite.session.v1', JSON.stringify({
@@ -170,7 +174,7 @@ try {
         await until(async () => (await page.locator('app-referral-promo-banner').count()) === 0, 'banner dismissed');
         assert.ok(await page.evaluate(() => localStorage.getItem('dimasite.referral_promo.dismissed_at')), 'dismiss persisted');
         await page.reload();
-        await page.locator('.lf-bento--hero').waitFor({ timeout: 20000 });
+        await page.locator('app-dashboard main h1').waitFor({ timeout: 20000 });
         await page.waitForTimeout(400);
         assert.equal(await page.locator('app-referral-promo-banner').count(), 0, 'banner stays dismissed');
       }

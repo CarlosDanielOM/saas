@@ -1122,6 +1122,35 @@ code,
   }
 }
 
+/* Shown while a dialog's code downloads on first use (only when it takes over 150 ms). Focus stays on the button that opened it. */
+.lf-defer-note {
+  position: fixed;
+  inset-inline: 1rem;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 1000;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem 0.75rem;
+  width: fit-content;
+  max-width: calc(100% - 2rem);
+  margin: 0 auto;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--tile);
+  box-shadow: var(--shadow);
+  color: var(--fg);
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.lf-defer-note--error {
+  border-color: var(--danger);
+  border-radius: calc(var(--radius) - 0.3rem);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lf-spin,
   .lf-skeleton {

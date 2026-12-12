@@ -1,11 +1,11 @@
 /**
  * Behavior check: site speed, block A (2026-11-30).
  *
- *  - Startup bundle (everything a page must download before it boots) holds English only:
+ *  - The Angular shell holds English only. The prerendered landing has a small inline entry:
  *    no Spanish dictionary, PostHog, socket.io, AST Blocks editor or lucide icons, and
  *    stays under 1.1 MB unpacked.
  *  - Spanish loads on demand: a stored Spanish reader gets Spanish on /login and on the
- *    prerendered landing; an English reader fetches Spanish only after pressing the toggle.
+ *    prerendered landing; the language link goes directly to the other prerender.
  *  - PostHog is not in the startup bundle and loads after the first render; calls made before
  *    then are replayed with sendBeacon: the first $pageview reaches the (mocked) PostHog host.
  *    OBS sources never contact PostHog. Nothing reaches the real one.
@@ -94,7 +94,16 @@ assert.ok(spanishOnly.length >= 10, 'expected Spanish-only sentences to look for
 
 const csrHtml = await get('/login');
 const landingHtml = await get('/');
-for (const [label, html] of [['client-rendered shell', csrHtml], ['prerendered landing', landingHtml]]) {
+for (const path of ['/', '/es']) {
+  const page = path === '/' ? landingHtml : await get(path);
+  const inline = page.match(/<script type="module" id="landing-entry">([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(inline && Buffer.byteLength(inline) < 14_000, path + ' small inline landing entry');
+  assert.doesNotMatch(page, /<script\b[^>]*\ssrc=|<link\b[^>]*\srel="modulepreload"/, path + ' no eagerly loaded scripts');
+  assert.doesNotMatch(inline, /__posthog|THREE\.WebGLRenderer:|app-blocks-editor/);
+}
+{
+  const label = 'client-rendered shell';
+  const html = csrHtml;
   const files = await startupClosure(html);
   const code = (await Promise.all([...files].map(chunk))).join('\n');
   const bytes = Buffer.byteLength(code);
@@ -281,7 +290,9 @@ try {
     assert.equal(await spanishChunk(state), null, 'English reader must not download Spanish before toggling');
     await page.getByRole('link', { name: T.toggleEn }).click();
     await page.getByText(T.heroLoginEs, { exact: true }).first().waitFor();
-    assert.ok(await spanishChunk(state), 'Spanish dictionary must load when toggled');
+    assert.equal(new URL(page.url()).pathname.replace(/\/$/, ''), '/es');
+    assert.equal(await page.evaluate(() => localStorage.getItem('userLanguage')), 'es');
+    assert.equal(await spanishChunk(state), null, 'the Spanish prerender needs no app dictionary');
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'es-MX');
     assert.deepEqual(state.errors, []);
     await context.close();

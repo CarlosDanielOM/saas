@@ -11,6 +11,7 @@ import {
   AiCreditsResponse
 } from '../models/dashboard.model';
 import { LinksService } from './links.service';
+import { PrimaryRouteReads, bootstrapPath } from './primary-route-reads.service';
 import { WebsocketService } from './websocket.service';
 
 interface DashboardSnapshotPayload {
@@ -34,6 +35,7 @@ export class DashboardApiService implements OnDestroy {
   private readonly http = inject(HttpClient);
   private readonly language = inject(LanguageService);
   private readonly linksService = inject(LinksService);
+  private readonly routeReads = inject(PrimaryRouteReads);
   private readonly websocketService = inject(WebsocketService);
   private readonly stopLivePoll$ = new Subject<void>();
   private readonly stopAiCreditsPoll$ = new Subject<void>();
@@ -44,10 +46,11 @@ export class DashboardApiService implements OnDestroy {
   readonly liveStatus = signal<DashboardLiveStatusResponse | null>(null);
   readonly liveSessionMetrics = signal<LiveSessionMetrics | null>(null);
   readonly aiCredits = signal<AiCreditsData | null>(null);
-  readonly loading = signal(false);
-  readonly connectionStatus = signal<'connected' | 'connecting' | 'disconnected'>('disconnected');
+  readonly loading = this.routeReads.forLogin(() => false);
+  readonly connectionStatus = this.routeReads.forLogin<'connected' | 'connecting' | 'disconnected'>(() => 'disconnected');
 
   resetState(): void {
+    this.stopAiCreditsPolling();
     this.bootstrapData.set(null);
     this.liveStatus.set(null);
     this.liveSessionMetrics.set(null);
@@ -75,8 +78,9 @@ export class DashboardApiService implements OnDestroy {
 
   private refreshBootstrap(channelID: string): void {
     this.http
-      .get<DashboardBootstrapResponse>(`${this.linksService.getApiUrl()}/dashboard/${channelID}/bootstrap`)
+      .get<DashboardBootstrapResponse>(this.linksService.getApiUrl() + bootstrapPath(channelID))
       .pipe(
+        takeUntil(this.stopLivePoll$),
         catchError(() => of(null))
       )
       .subscribe((response) => {
@@ -127,8 +131,8 @@ export class DashboardApiService implements OnDestroy {
     this.loading.set(true);
     this.connectionStatus.set('connecting');
 
-    return this.http
-      .get<DashboardBootstrapResponse>(`${this.linksService.getApiUrl()}/dashboard/${channelID}/bootstrap`)
+    return this.routeReads
+      .get<DashboardBootstrapResponse>(bootstrapPath(channelID))
       .pipe(
         tap((response) => {
           this.bootstrapData.set(response);
@@ -175,23 +179,25 @@ export class DashboardApiService implements OnDestroy {
     // Connect to WebSocket for real-time updates
     this.connectWebSocket(channelID);
 
-    // Keep HTTP polling as fallback for initial load and reconnection
+    // Refresh the bootstrap snapshot immediately, including stream details missing from socket events.
     interval(intervalMs)
       .pipe(
         startWith(0),
-        switchMap(() => this.getLiveStatus(channelID)),
+        switchMap(() => this.getLiveStatus(channelID).pipe(
+          catchError(() => {
+            this.connectionStatus.set('disconnected');
+            return of(null);
+          })
+        )),
         tap((response) => {
-          this.liveStatus.set(response);
+          if (!response?.data || response.error) return;
           this.applyLiveUpdate(channelID, {
             isLive: response.data?.isLive ?? false,
             checkedAt: response.data?.checkedAt,
             liveSession: response.data?.liveSession ?? null
           });
+          this.liveStatus.set(response);
           this.connectionStatus.set('connected');
-        }),
-        catchError(() => {
-          this.connectionStatus.set('disconnected');
-          return of(null);
         }),
         takeUntil(this.stopLivePoll$)
       )
@@ -271,15 +277,9 @@ export class DashboardApiService implements OnDestroy {
   startAiCreditsPolling(channelID: string, intervalMs = 60000): void {
     this.stopAiCreditsPolling();
 
-    // Initial fetch (webhook or 5min cache will usually serve it)
-    this.getAiCredits(channelID).subscribe((response) => {
-      if (response?.data) {
-        this.aiCredits.set(response.data);
-      }
-    });
-
     interval(intervalMs)
       .pipe(
+        startWith(0),
         switchMap(() => this.getAiCredits(channelID)),
         tap((response) => {
           if (response?.data) {

@@ -22,9 +22,15 @@ import {
 } from 'lucide-angular';
 
 import { LANDING_FAQ } from './landing-faq';
+import {
+  LANDING_LABEL_KEYS,
+  LIVE_BOARD_FALLBACK_AVATAR,
+  formatViewers,
+  liveBoard,
+  translateLandingLabels
+} from './landing-view';
 import { BrandLogoComponent } from '../../shared/brand-logo/brand-logo.component';
 import { CountUpDirective } from '../../shared/directives/count-up.directive';
-import { twitchAvatarUrl } from '../../shared/utils/twitch-avatar.util';
 import { AnalyticsService } from '../../services/analytics.service';
 import { CheckoutIntentService } from '../../services/checkout-intent.service';
 import { LanguageService } from '../../services/language.service';
@@ -58,6 +64,9 @@ interface FeatureGuide {
   ctaKey: string;
   path: string;
 }
+
+/** Plan matrix rows shown before "Show more features". */
+const PRICING_PREVIEW_ROWS = { capabilities: 6, limits: 4 } as const;
 
 const FEATURE_GUIDES: readonly FeatureGuide[] = [
   {
@@ -111,8 +120,7 @@ export class LandingPageComponent implements OnInit {
   private readonly themeService = inject(ThemeService);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
-  readonly fallbackAvatar =
-    'https://static-cdn.jtvnw.net/jtv_user_pictures/xarth/404_user_70x70.png';
+  readonly fallbackAvatar = LIVE_BOARD_FALLBACK_AVATAR;
 
   /** Live production site metrics + channels (SSE → api.domdimabot.com). */
   readonly siteStats = this.siteAnalytics.siteStats;
@@ -133,17 +141,19 @@ export class LandingPageComponent implements OnInit {
 
   readonly activePricingTier = signal<PlanKey>('premium');
   readonly showAllPricingRows = signal(false);
+  readonly pricingPreviewRows = PRICING_PREVIEW_ROWS;
 
-  // Avatars show at 72 px and 32 px; ask Twitch for a matching size, not the 300×300 original.
-  readonly featuredChannel = computed(() => {
-    const channel = this.liveChannels()[0];
-    return channel ? { ...channel, profileImageUrl: twitchAvatarUrl(channel.profileImageUrl, 72) } : null;
-  });
-  readonly otherChannels = computed(() =>
-    this.liveChannels()
-      .slice(1, 5)
-      .map((channel) => ({ ...channel, profileImageUrl: twitchAvatarUrl(channel.profileImageUrl, 32) }))
-  );
+  /** Featured channel + rows, with sized avatars and tags (same rules as landing-runtime.ts). */
+  private readonly board = computed(() => liveBoard(this.liveChannels()));
+  readonly featuredChannel = computed(() => this.board().featured);
+  readonly otherChannels = computed(() => this.board().others);
+  readonly liveTagKeys = LANDING_LABEL_KEYS.tags;
+
+  /**
+   * Strings the prerendered landing runtime writes later (live rows, board status, theme and
+   * row toggles), in the page's language, so it ships no copy of its own.
+   */
+  readonly runtimeLabels = computed(() => JSON.stringify(translateLandingLabels((key) => this.t(key))));
 
   readonly featureGuides = computed(() => {
     const prefix = this.languageService.currentLanguage() === 'es' ? '/es' : '';
@@ -271,11 +281,13 @@ export class LandingPageComponent implements OnInit {
   ]);
 
   readonly visibleCapabilities = computed(() =>
-    this.showAllPricingRows() ? this.pricingCapabilities() : this.pricingCapabilities().slice(0, 6)
+    this.showAllPricingRows()
+      ? this.pricingCapabilities()
+      : this.pricingCapabilities().slice(0, PRICING_PREVIEW_ROWS.capabilities)
   );
 
   readonly visibleLimits = computed(() =>
-    this.showAllPricingRows() ? this.pricingLimits() : this.pricingLimits().slice(0, 4)
+    this.showAllPricingRows() ? this.pricingLimits() : this.pricingLimits().slice(0, PRICING_PREVIEW_ROWS.limits)
   );
 
   ngOnInit(): void {
@@ -333,14 +345,7 @@ export class LandingPageComponent implements OnInit {
   }
 
   getAnalyticsConnectionText(): string {
-    switch (this.analyticsConnectionStatus()) {
-      case 'connected':
-        return this.t('landing.analyticsConnection.connected');
-      case 'reconnecting':
-        return this.t('landing.analyticsConnection.reconnecting');
-      default:
-        return this.t('landing.analyticsConnection.disconnected');
-    }
+    return this.t(LANDING_LABEL_KEYS.status[this.analyticsConnectionStatus()]);
   }
 
   readonly languageLabel = computed(() =>
@@ -373,6 +378,24 @@ export class LandingPageComponent implements OnInit {
     this.activePricingTier.set(tier);
   }
 
+  /** Tablist keys (same as landing-runtime.ts): arrows wrap, Home/End jump; the click selects. */
+  onPricingTabKeydown(event: KeyboardEvent): void {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const tabs = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="tab"]'));
+    const index = tabs.indexOf(event.target as HTMLElement);
+    const last = tabs.length - 1;
+    const next =
+      event.key === 'ArrowRight' ? (index + 1) % tabs.length
+      : event.key === 'ArrowLeft' ? (index + last) % tabs.length
+      : event.key === 'Home' ? 0
+      : event.key === 'End' ? last
+      : -1;
+    if (index < 0 || next < 0) return;
+    event.preventDefault();
+    tabs[next].focus();
+    tabs[next].click();
+  }
+
   pricingValue(row: PricingRow, tier: PlanKey): string {
     return row[tier];
   }
@@ -390,10 +413,7 @@ export class LandingPageComponent implements OnInit {
   }
 
   formatViewers(n: number): string {
-    if (n >= 1000) {
-      return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
-    }
-    return String(n);
+    return formatViewers(n);
   }
 
   onWindowScroll(): void {

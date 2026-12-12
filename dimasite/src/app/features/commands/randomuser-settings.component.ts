@@ -17,6 +17,8 @@ export class RandomUserSettingsComponent {
   private readonly destroyRef = inject(DestroyRef);
   readonly channelID = input.required<string>();
   private readonly reload = signal(0);
+  /** The settings sit in a folded panel: they load the first time it opens. */
+  private readonly opened = signal(false);
   private readonly saved = signal<string[]>([]);
   readonly draft = signal('');
   readonly loading = signal(true);
@@ -37,6 +39,7 @@ export class RandomUserSettingsComponent {
     effect((onCleanup) => {
       const channelID = this.channelID();
       this.reload();
+      if (!this.opened()) return;
       this.loading.set(true);
       this.loadFailed.set(false);
       this.saving.set(false);
@@ -58,6 +61,10 @@ export class RandomUserSettingsComponent {
 
   t(key: string, params?: Record<string, string | number>): string {
     return this.language.translate(key, params);
+  }
+
+  onToggle(event: Event): void {
+    if ((event.target as HTMLDetailsElement).open) this.opened.set(true);
   }
 
   retry(): void {

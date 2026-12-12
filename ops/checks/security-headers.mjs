@@ -88,8 +88,10 @@ await page('/security-headers-check/missing', { status: 200 });
 await page('/security-headers-check/missing.js', { status: 404 });
 await page('/favicon.ico', { status: 200 });
 for (const path of ['/', '/index.html', '/login', '/favicon.ico']) await everyWay(path);
+let app = home;
 if (site === 'site') {
-  await page('/index.csr.html', { status: 200 });
+  // The landing document inlines its JS and CSS. Test the app's external assets here.
+  app = await page('/index.csr.html', { status: 200 });
   for (const code of [401, 403, 404, 500, 503]) await page(`/${code}`, { status: code });
   await page('/docs', { status: 301 });
   await page('/llms.txt', { status: 301 });
@@ -97,7 +99,7 @@ if (site === 'site') {
 }
 
 // 3. The scripts and styles the page itself loads.
-const assets = [...home.body.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map((match) => match[1]);
+const assets = [...app.body.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map((match) => match[1]);
 const script = assets.find((path) => path.endsWith('.js'));
 const style = assets.find((path) => path.endsWith('.css'));
 expect(Boolean(script && style), '/', `expected a script and a stylesheet in the page, found ${JSON.stringify(assets.slice(0, 4))}`);

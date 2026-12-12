@@ -58,7 +58,21 @@
             (appThrottleClick)="onBotButton()"
           >
             @if (botAccess.chatBusy()) {
-              <loading-indicator [loading]="true" size="sm" variant="css" />
+              <!-- The spinner component (three.js-capable) loads on first use; until then the same CSS rings show -->
+              @defer (on immediate) {
+                <loading-indicator [loading]="true" size="sm" variant="css" />
+              } @placeholder {
+                <span class="loading-indicator loading-indicator--inline loading-indicator--centered" data-size="sm" aria-hidden="true">
+                  <span class="loading-indicator__content">
+                    <span class="loading-indicator__fallback">
+                      <span class="loading-indicator__core"></span>
+                      <span class="loading-indicator__ring loading-indicator__ring--1"></span>
+                      <span class="loading-indicator__ring loading-indicator__ring--2"></span>
+                      <span class="loading-indicator__ring loading-indicator__ring--3"></span>
+                    </span>
+                  </span>
+                </span>
+              }
               <span class="visually-hidden">{{ botButtonLabel() }}</span>
             } @else {
               {{ botButtonLabel() }}
@@ -351,8 +365,9 @@
                 </article>
               }
               @if (channelID(); as activityChannel) {
-                @if (on('commands')) { <article class="lf-tile" data-testid="dashboard-commands"><app-dashboard-usage-card kind="commands" [channelID]="activityChannel" /></article> }
-                @if (on('emotes')) { <article class="lf-tile" data-testid="dashboard-emotes"><app-dashboard-usage-card kind="emotes" [channelID]="activityChannel" /></article> }
+                <!-- On phones these load when the bot tab first shows -->
+                @if (on('commands')) { <article class="lf-tile" data-testid="dashboard-commands"><app-dashboard-usage-card kind="commands" [channelID]="activityChannel" [active]="botPaneShown()" /></article> }
+                @if (on('emotes')) { <article class="lf-tile" data-testid="dashboard-emotes"><app-dashboard-usage-card kind="emotes" [channelID]="activityChannel" [active]="botPaneShown()" /></article> }
               }
             </div>
           } @else {
@@ -361,69 +376,90 @@
         </section>
       </div>
 
-      <!-- Folded: the 30-day chart + stream list, and goals -->
+      <!-- Folded: the 30-day chart + stream list, and goals. Each renders, and loads its code, on first open. -->
       <section class="more" [attr.aria-label]="t('dashboard.brief.moreLabel')">
-        <details class="fold" (toggle)="onHistoryToggle($event)">
-          <summary>
+        <details class="fold" [open]="historyExpanded()" (toggle)="onHistoryToggle($event)">
+          <summary #historySummary>
             <span class="fold__icon" aria-hidden="true"><app-lf-icon name="trend" [size]="18"></app-lf-icon></span>
             <span class="fold__text"><b>{{ t('dashboard.brief.historyTitle') }}</b><small>{{ t('dashboard.brief.historySub') }}</small></span>
             <app-lf-icon class="fold__chev" name="chevron-down" [size]="18"></app-lf-icon>
           </summary>
           <div class="fold__body">
-            <div class="fold__bar">
-              <div class="seg" role="group" [attr.aria-label]="t('dashboard.timeRange.title')">
-                @for (range of timeRanges; track range) {
-                  <button type="button" [attr.aria-pressed]="selectedTimeRange() === range" (click)="selectTimeRange(range)">{{ timeRangeLabel(range) }}</button>
-                }
+            @if (historyOpened()) {
+              <div class="fold__bar">
+                <div class="seg" role="group" [attr.aria-label]="t('dashboard.timeRange.title')">
+                  @for (range of timeRanges; track range) {
+                    <button type="button" [attr.aria-pressed]="selectedTimeRange() === range" (click)="selectTimeRange(range)">{{ timeRangeLabel(range) }}</button>
+                  }
+                </div>
               </div>
-            </div>
-            <div echarts class="chart" [options]="overviewChartOption()" (chartInit)="onOverviewChartInit($event)"></div>
-            @if (isMobileViewport()) {
-              <ul class="axis-chips" [attr.aria-label]="t('dashboard.charts.axisLegendLabel')">
-                @for (chip of chartAxisChips(); track chip.id) {
-                  <li class="axis-chip">
-                    <span class="axis-chip__dots" aria-hidden="true">
-                      @for (color of chip.colors; track color) {
-                        <span class="axis-chip__dot" [style.backgroundColor]="color"></span>
+            }
+            <!-- ECharts downloads on first open (fetched early when the summary is hovered or focused) -->
+            @defer (when historyOpened(); prefetch on hover(historySummary)) {
+              <app-dashboard-history-chart
+                [streamHistory]="streamHistoryData()"
+                [selectedTimeRange]="selectedTimeRange()"
+                [isMobileViewport]="isMobileViewport()"
+                [visible]="historyExpanded()"
+              />
+            } @placeholder {
+              <div class="chart" aria-hidden="true"></div>
+            } @loading (after 150ms; minimum 300ms) {
+              <div class="chart chart--pending" role="status"><span>{{ t('common.loading') }}</span></div>
+            } @error {
+              <div class="chart chart--pending" role="alert">
+                <span>{{ t('dashboard.brief.unavailable') }}</span>
+                <button class="btn" type="button" (click)="reloadPage()">{{ t('common.refresh') }}</button>
+              </div>
+            }
+            @if (historyOpened()) {
+              @if (isMobileViewport()) {
+                <ul class="axis-chips" [attr.aria-label]="t('dashboard.charts.axisLegendLabel')">
+                  @for (chip of chartAxisChips(); track chip.id) {
+                    <li class="axis-chip">
+                      <span class="axis-chip__dots" aria-hidden="true">
+                        @for (color of chip.colors; track color) {
+                          <span class="axis-chip__dot" [style.backgroundColor]="color"></span>
+                        }
+                      </span>
+                      <span>{{ chip.label }}</span>
+                    </li>
+                  }
+                </ul>
+              }
+              <p class="chart-time">
+                <span>{{ t('dashboard.charts.timeContext.note') }}</span>
+                <span>{{ t('dashboard.charts.timeContext.server', { time: serverTimeDisplay() }) }}</span>
+                <span>{{ t('dashboard.charts.timeContext.local', { time: localTimeDisplay() }) }}</span>
+              </p>
+
+              <ol class="streams">
+                @for (stream of streamHistoryRows(); track $index) {
+                  <li class="srow" [class.srow--live]="isStreamLiveToday(stream)">
+                    <span class="srow__date">
+                      <strong>{{ formatHistoryDate(stream.date) }}</strong>
+                      @if (isStreamLiveToday(stream)) {
+                        <span class="chip chip--live chip--xs">{{ t('dashboard.history.live') }}</span>
                       }
                     </span>
-                    <span>{{ chip.label }}</span>
+                    <span class="srow__nums">
+                      <span><b>{{ formatHours(stream.hours) }}</b> {{ t('dashboard.brief.row.live') }}</span>
+                      <span><b>{{ formatNumber(stream.viewers) }}</b> {{ t('dashboard.brief.row.viewers') }}</span>
+                      <span><b>+{{ formatNumber(stream.follows) }}</b> {{ t('dashboard.brief.row.follows') }}</span>
+                      <span><b>+{{ formatNumber(stream.subs) }}</b> {{ t('dashboard.brief.row.subs') }}</span>
+                      <span><b>{{ formatNumber(stream.bits) }}</b> {{ t('dashboard.brief.row.bits') }}</span>
+                      <span><b>{{ formatCurrency(stream.donations) }}</b> {{ t('dashboard.brief.row.tips') }}</span>
+                    </span>
                   </li>
+                } @empty {
+                  <li class="srow srow--empty">{{ t('dashboard.history.empty') }}</li>
                 }
-              </ul>
+              </ol>
             }
-            <p class="chart-time">
-              <span>{{ t('dashboard.charts.timeContext.note') }}</span>
-              <span>{{ t('dashboard.charts.timeContext.server', { time: serverTimeDisplay() }) }}</span>
-              <span>{{ t('dashboard.charts.timeContext.local', { time: localTimeDisplay() }) }}</span>
-            </p>
-
-            <ol class="streams">
-              @for (stream of streamHistoryRows(); track $index) {
-                <li class="srow" [class.srow--live]="isStreamLiveToday(stream)">
-                  <span class="srow__date">
-                    <strong>{{ formatHistoryDate(stream.date) }}</strong>
-                    @if (isStreamLiveToday(stream)) {
-                      <span class="chip chip--live chip--xs">{{ t('dashboard.history.live') }}</span>
-                    }
-                  </span>
-                  <span class="srow__nums">
-                    <span><b>{{ formatHours(stream.hours) }}</b> {{ t('dashboard.brief.row.live') }}</span>
-                    <span><b>{{ formatNumber(stream.viewers) }}</b> {{ t('dashboard.brief.row.viewers') }}</span>
-                    <span><b>+{{ formatNumber(stream.follows) }}</b> {{ t('dashboard.brief.row.follows') }}</span>
-                    <span><b>+{{ formatNumber(stream.subs) }}</b> {{ t('dashboard.brief.row.subs') }}</span>
-                    <span><b>{{ formatNumber(stream.bits) }}</b> {{ t('dashboard.brief.row.bits') }}</span>
-                    <span><b>{{ formatCurrency(stream.donations) }}</b> {{ t('dashboard.brief.row.tips') }}</span>
-                  </span>
-                </li>
-              } @empty {
-                <li class="srow srow--empty">{{ t('dashboard.history.empty') }}</li>
-              }
-            </ol>
           </div>
         </details>
 
-        <details class="fold" id="goals" [open]="goalsOpen">
+        <details class="fold" id="goals" #goalsFold [open]="goalsExpanded()" (toggle)="onGoalsToggle($event)">
           <summary>
             <span class="fold__icon fold__icon--gold" aria-hidden="true"><app-lf-icon name="star" [size]="18"></app-lf-icon></span>
             <span class="fold__text">
@@ -434,7 +470,7 @@
           </summary>
           <div class="fold__body">
             @if (channelID(); as channel) {
-              <app-channel-goals [channelID]="channel" [streamer]="streamer()" />
+              <app-channel-goals [channelID]="channel" [streamer]="streamer()" [active]="goalsLoaded()" />
             }
           </div>
         </details>

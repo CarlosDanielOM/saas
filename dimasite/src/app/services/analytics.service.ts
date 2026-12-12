@@ -7,42 +7,12 @@ import type { PostHog } from 'posthog-js';
 import { filter, take } from 'rxjs';
 
 import { environment } from '../../environments/environment';
+import {
+  type AnalyticsPrimitive, type AnalyticsProperties, analyticsOptions, buildIdentifyProperties,
+  isDevelopmentHost, sendAnalytics, sessionProperties, untrackedPath
+} from './analytics-events';
 import { AnalyticsFlushService } from './analytics-flush.service';
 import { SessionAuthService, StoredSession } from './session-auth.service';
-
-type AnalyticsPrimitive = string | number | boolean | null | undefined;
-type AnalyticsProperties = Record<string, AnalyticsPrimitive>;
-
-function privateSourcePath(path: string): boolean {
-  try { path = decodeURIComponent(path.split(/[?#]/)[0]); } catch { /* Match a malformed path conservatively below. */ }
-  // `;` too: Angular routes `/overlays;key=value/…` (matrix parameters) to the same pages.
-  return /^\/(?:pet|overlays)(?:[\/;]|$)/.test(path);
-}
-/** Pages that send no analytics at all: private browser sources, and the demo-video player the recorder drives. */
-function untrackedPath(path: string): boolean {
-  if (privateSourcePath(path)) return true;
-  try { path = decodeURIComponent(path.split(/[?#]/)[0]); } catch { /* Match the raw path below. */ }
-  return /^\/mocks\/dev\/demo(?:[\/;]|$)/.test(path);
-}
-const privateSourceUrl = /(^|[\s"'(<=>\[])(?:https?:\/\/[^\s/"'<>]+)?\/(?:pet|overlays)(?=[\/;?#]|$)[^\s"'<>]*/g;
-// The SDK adds previous-page/referrer/session-entry properties itself. Scrub
-// those too when a later public event follows a private browser-source route.
-function redactPrivateSourceUrls(value: unknown, depth = 0): unknown {
-  if (typeof value === 'string') {
-    const redacted = value.replace(privateSourceUrl, '$1/private-source');
-    if (redacted !== value) return redacted;
-    try {
-      const decoded = decodeURIComponent(value), safe = decoded.replace(privateSourceUrl, '$1/private-source');
-      return safe !== decoded ? safe : value;
-    } catch { return value; }
-  }
-  if (depth > 16) return null;
-  if (Array.isArray(value)) return value.map(item => redactPrivateSourceUrls(item, depth + 1));
-  if (value && typeof value === 'object' && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)) {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactPrivateSourceUrls(item, depth + 1)]));
-  }
-  return value;
-}
 
 @Injectable({
   providedIn: 'root'
@@ -94,7 +64,7 @@ export class AnalyticsService {
         return;
       }
 
-      const properties = this.buildIdentifyProperties(session);
+      const properties = buildIdentifyProperties(session);
       this.withPosthog(posthog => posthog.identify(distinctId, properties));
       this.hasIdentifiedUser = true;
     });
@@ -164,22 +134,12 @@ export class AnalyticsService {
       return;
     }
 
-    posthog.init(environment.POSTHOG_KEY, {
-      api_host: environment.POSTHOG_HOST,
-      defaults: environment.POSTHOG_DEFAULTS,
-      capture_pageview: false,
-      capture_pageleave: true,
-      // Source capabilities must never enter analytics, including pageleave and
-      // SDK-generated previous/referrer properties on a later public route.
-      autocapture: { url_ignorelist: [/\/(?:pet|overlays)(?:[\/;]|$)/, /\/mocks\/dev\/demo(?:[\/;]|$)/] },
-      before_send: event => !event || (this.isPrivateOverlay() && !this.replaying) ? null :
-        { ...event, properties: redactPrivateSourceUrls(event.properties) as typeof event.properties },
-    });
+    posthog.init(environment.POSTHOG_KEY, analyticsOptions(environment, () => this.isPrivateOverlay() && !this.replaying));
 
     // Only development hosts opt out. Opting out is stored by PostHog, so it must never
     // depend on the route that happens to be open when the SDK finishes loading;
     // private routes are dropped per event in before_send instead.
-    if (this.isDevelopmentHost()) {
+    if (isDevelopmentHost()) {
       posthog.opt_out_capturing();
     }
 
@@ -204,19 +164,6 @@ export class AnalyticsService {
     }
   }
 
-  /**
-   * Replayed events keep the time they happened and go out at once with sendBeacon
-   * (they may be followed by a redirect). Live events use PostHog's normal batching:
-   * passing any capture options would bypass it.
-   */
-  private send(posthog: PostHog, queued: boolean, eventName: string, payload: AnalyticsProperties, timestamp: Date): void {
-    if (queued) {
-      posthog.capture(eventName, payload, { timestamp, transport: 'sendBeacon' });
-    } else {
-      posthog.capture(eventName, payload);
-    }
-  }
-
   capture(eventName: string, properties: AnalyticsProperties = {}): void {
     if (!this.canTrack()) {
       return;
@@ -231,7 +178,7 @@ export class AnalyticsService {
       ...properties
     };
     const timestamp = new Date();
-    this.withPosthog((posthog, queued) => this.send(posthog, queued, eventName, payload, timestamp));
+    this.withPosthog((posthog, queued) => sendAnalytics(posthog, queued, eventName, payload, timestamp));
   }
 
   private startRouteTracking(): void {
@@ -286,24 +233,7 @@ export class AnalyticsService {
       title: document.title,
     };
     const timestamp = new Date();
-    this.withPosthog((posthog, queued) => this.send(posthog, queued, '$pageview', payload, timestamp));
-  }
-
-  private buildIdentifyProperties(session: StoredSession): AnalyticsProperties {
-    return {
-      email: session.twitchUser.email || session.appUser.email,
-      name: session.twitchUser.display_name || session.appUser.name || session.twitchUser.login,
-      username: session.twitchUser.login,
-      display_name: session.twitchUser.display_name,
-      twitch_user_id: session.appUser.twitch_user_id || session.twitchUser.id,
-      plan_tier: session.appUser.plan_tier,
-      actived: session.appUser.actived,
-      chat_enabled: session.appUser.chat_enabled,
-      has_permissions: session.appUser.has_permissions,
-      up_to_date_permissions: session.appUser.up_to_date_permissions,
-      administrating_count: session.appUser.administrating.length,
-      preferred_language: session.appUser.language ?? undefined,
-    };
+    this.withPosthog((posthog, queued) => sendAnalytics(posthog, queued, '$pageview', payload, timestamp));
   }
 
   private buildSharedProperties(url = this.router.url): AnalyticsProperties {
@@ -320,9 +250,7 @@ export class AnalyticsService {
       current_path: url,
       streamer: streamer || undefined,
       referral_code: refCode || undefined,
-      authenticated: Boolean(session),
-      plan_tier: session?.appUser.plan_tier ?? 'anonymous',
-      viewer_channel_id: session?.appUser.twitch_user_id ?? session?.twitchUser.id ?? undefined,
+      ...sessionProperties(session),
       authenticated_access_role: authenticatedAccessRole,
     };
   }
@@ -429,11 +357,7 @@ export class AnalyticsService {
       return true;
     }
 
-    return this.isPrivateOverlay() || this.isDevelopmentHost();
-  }
-
-  private isDevelopmentHost(): boolean {
-    return ['localhost', '127.0.0.1', 'dima.local'].includes(window.location.hostname);
+    return this.isPrivateOverlay() || isDevelopmentHost();
   }
 
   private isPrivateOverlay(): boolean {

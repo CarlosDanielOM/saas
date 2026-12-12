@@ -255,6 +255,13 @@
   height: 1rem;
 }
 
+/* The theme button carries both icons and shows the one for html.dark, which index.html sets
+   before first paint (like the brand logo), so the prerendered page is right for light visitors. */
+:host-context(html.dark) .lf-theme-icon--light,
+:host-context(html:not(.dark)) .lf-theme-icon--dark {
+  display: none;
+}
+
 .lf-icon-sm {
   display: inline-flex;
   align-items: center;
@@ -354,11 +361,13 @@
   font-weight: 600;
 }
 
-.lf-feed--on {
+.lf-feed--on,
+.lf-feed[data-lf-status='connected'] {
   color: var(--ok);
 }
 
-.lf-feed--warn {
+.lf-feed--warn,
+.lf-feed[data-lf-status='reconnecting'] {
   color: var(--gold);
 }
 
@@ -720,7 +729,10 @@ a.lf-feature:focus-visible .lf-text-link {
   border-color: color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
-.lf-plan--active {
+.lf-plan--active,
+[data-lf-tier='free'] .lf-plan[data-lf-plan='free'],
+[data-lf-tier='premium'] .lf-plan[data-lf-plan='premium'],
+[data-lf-tier='pro'] .lf-plan[data-lf-plan='pro'] {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), var(--shadow);
 }
 
@@ -752,6 +764,7 @@ a.lf-feature:focus-visible .lf-text-link {
 
 /* Matrix */
 .lf-matrix {
+  isolation: isolate;
   margin-top: 0.85rem;
   padding: 0;
   overflow: hidden;
@@ -781,7 +794,8 @@ a.lf-feature:focus-visible .lf-text-link {
   cursor: pointer;
 }
 
-.lf-matrix__tab--active {
+.lf-matrix__tab--active,
+.lf-matrix__tab[aria-selected='true'] {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 35%, transparent);
   color: var(--fg);
@@ -833,6 +847,55 @@ a.lf-feature:focus-visible .lf-text-link {
 
 .lf-matrix__col--hidden {
   display: none !important;
+}
+
+/* Phones show one plan column: the one data-lf-tier (on #pricing) names. Cells are the
+   row's 2nd–4th children: free, premium, pro. Wider screens show all three (below). */
+[data-lf-tier='free'] .lf-matrix__row > :nth-child(n + 3),
+[data-lf-tier='premium'] .lf-matrix__row > :nth-child(2),
+[data-lf-tier='premium'] .lf-matrix__row > :nth-child(4),
+[data-lf-tier='pro'] .lf-matrix__row > :nth-child(2),
+[data-lf-tier='pro'] .lf-matrix__row > :nth-child(3) {
+  display: none;
+}
+
+/* Rows after the preview stay in the page and show with "Show more features". */
+.lf-matrix:not(.lf-matrix--all) .lf-matrix__extra {
+  display: none;
+}
+
+/* The matrix is the largest block below the fold: skip rendering it until it nears the
+   viewport. It already clips its overflow, so paint containment changes nothing on screen.
+   `auto` keeps the real height once rendered; until then the estimate (collapsed rows)
+   keeps the page height and the sections after it close to their final place. */
+.lf-matrix--defer {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 950px;
+}
+
+/* The feature, plan and FAQ lists start below the fold on phones: skip their layout and paint
+   until they near the viewport. Skipped content is clipped to the padding box, so the padding
+   (cancelled by the negative margin, layout unchanged) leaves room for tile shadows, hover
+   lifts and focus outlines. Estimates are content heights; `auto` keeps the real one once
+   rendered, and scroll anchoring holds #pricing and #faq in place as the lists render. */
+.lf-bento--features,
+.lf-bento--pricing,
+.lf-faq {
+  content-visibility: auto;
+  padding: 1rem 1rem 2.5rem;
+  margin: -1rem -1rem -2.5rem;
+}
+
+.lf-bento--features {
+  contain-intrinsic-block-size: auto 1200px;
+}
+
+.lf-bento--pricing {
+  contain-intrinsic-block-size: auto 830px;
+}
+
+.lf-faq {
+  contain-intrinsic-block-size: auto 740px;
 }
 
 .lf-matrix__note {
@@ -964,6 +1027,26 @@ a.lf-feature:focus-visible .lf-text-link {
   .lf-matrix__col--hidden {
     display: inline-flex !important;
   }
+
+  [data-lf-tier] .lf-matrix__row > :nth-child(n + 2) {
+    display: inline-flex;
+  }
+
+  .lf-matrix--defer {
+    contain-intrinsic-block-size: auto 760px;
+  }
+
+  .lf-bento--features {
+    contain-intrinsic-block-size: auto 950px;
+  }
+
+  .lf-bento--pricing {
+    contain-intrinsic-block-size: auto 340px;
+  }
+
+  .lf-faq {
+    contain-intrinsic-block-size: auto 590px;
+  }
 }
 
 /* Desktop */
@@ -1010,6 +1093,11 @@ a.lf-feature:focus-visible .lf-text-link {
 
   .lf-bento--features {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+    contain-intrinsic-block-size: auto 330px;
+  }
+
+  .lf-faq {
+    contain-intrinsic-block-size: auto 360px;
   }
 }
 

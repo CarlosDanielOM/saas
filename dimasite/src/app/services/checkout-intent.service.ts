@@ -1,9 +1,9 @@
 import { Injectable } from '@angular/core';
 
-export type PendingPaidPlan = 'premium' | 'pro';
+import { PENDING_PLAN_AT_KEY, PENDING_PLAN_KEY, type PendingPaidPlan, writePendingPlan } from './login-intent';
 
-const PENDING_PLAN_KEY = 'billing.pendingPlan';
-const PENDING_PLAN_AT_KEY = 'billing.pendingPlanAt';
+export type { PendingPaidPlan } from './login-intent';
+
 const PENDING_REFERRAL_KEY = 'referral.pendingCode';
 const PENDING_REFERRAL_AT_KEY = 'referral.pendingCodeAt';
 
@@ -25,13 +25,11 @@ export class CheckoutIntentService {
   }
 
   setPendingPlan(plan: PendingPaidPlan): void {
-    sessionStorage.setItem(PENDING_PLAN_KEY, plan);
-    sessionStorage.setItem(PENDING_PLAN_AT_KEY, String(Date.now()));
+    writePendingPlan(plan);
   }
 
   clearPendingPlan(): void {
-    sessionStorage.removeItem(PENDING_PLAN_KEY);
-    sessionStorage.removeItem(PENDING_PLAN_AT_KEY);
+    writePendingPlan(null);
   }
 
   getPendingReferralCode(): string | null {

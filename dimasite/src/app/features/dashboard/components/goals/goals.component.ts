@@ -23,7 +23,7 @@ interface Goal {
 interface Snapshot { plan: string; limit: number; metrics: string[]; revision: number; goals: Goal[]; canManage: boolean; twitch?: TwitchGoals }
 interface Envelope { data: Snapshot }
 @Component({
-  selector: 'app-channel-goals',
+  selector: 'app-channel-goals-panel',
   imports: [ReactiveFormsModule, DatePipe, DecimalPipe, TwitchGoalsComponent],
   templateUrl: './goals.component.html', styleUrl: './goals.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush

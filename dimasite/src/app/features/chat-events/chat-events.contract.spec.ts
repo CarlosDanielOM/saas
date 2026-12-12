@@ -1,9 +1,29 @@
 import { describe, expect, it } from 'vitest';
 
-import { getConfigPersistenceKey, normalizeCheerTierArray, serializeConfigControlValue } from './chat-events.contract';
+import en from '../../../assets/i18n/en.json';
+import es from '../../../assets/i18n/es.json';
+import {
+  getConfigPersistenceKey,
+  normalizeChatNotificationMessage,
+  normalizeCheerTierArray,
+  serializeConfigControlValue
+} from './chat-events.contract';
 import type { CheerTier, ConfigControl } from './chat-events.model';
 
 describe('chat-events contract helpers', () => {
+  it('recognizes only the matching notification defaults from both dictionaries', () => {
+    for (const { chatEvents } of [en, es]) {
+      const streak = chatEvents.watchStreak.defaultMessage;
+      const anniversary = chatEvents.modiversary.defaultMessage;
+      expect(normalizeChatNotificationMessage(streak)).toBe('');
+      expect(normalizeChatNotificationMessage(anniversary, 'modiversaryMessage')).toBe('');
+      expect(normalizeChatNotificationMessage(streak, 'modiversaryMessage')).toBe(streak);
+      expect(normalizeChatNotificationMessage(anniversary)).toBe(anniversary);
+      expect(normalizeChatNotificationMessage(streak + ' ')).toBe(streak + ' ');
+    }
+    expect(normalizeChatNotificationMessage(false)).toBe(false);
+  });
+
   it('maps known UI-only control ids to backend keys', () => {
     const control = {
       id: 'enableClip'

@@ -1,13 +1,15 @@
-<div class="lf" [class.lf--live]="liveChannels().length > 0">
+<!-- data-lf hooks, data-lf-labels and the matrix attributes drive landing-runtime.ts, which runs
+     this prerendered page on / and /es without Angular. Keep them when editing the markup. -->
+<div class="lf" [class.lf--live]="liveChannels().length > 0" [attr.data-lf-labels]="runtimeLabels()">
   <header class="lf-nav" [class.lf-nav--scrolled]="navScrolled()">
     <a class="lf-brand" [attr.href]="homeHref" [attr.aria-label]="t('common.sliceAccessibility.home')">
       <app-brand-logo />
     </a>
 
     <nav class="lf-nav__links" [attr.aria-label]="t('common.sliceAccessibility.primaryNav')">
-      <button type="button" (click)="scrollTo('features')">{{ t('landing.nav.features') }}</button>
-      <button type="button" (click)="scrollTo('pricing')">{{ t('landing.nav.pricing') }}</button>
-      <button type="button" (click)="scrollTo('live')">{{ t('landing.nav.live') }}</button>
+      <button type="button" data-lf="scroll:features" (click)="scrollTo('features')">{{ t('landing.nav.features') }}</button>
+      <button type="button" data-lf="scroll:pricing" (click)="scrollTo('pricing')">{{ t('landing.nav.pricing') }}</button>
+      <button type="button" data-lf="scroll:live" (click)="scrollTo('live')">{{ t('landing.nav.live') }}</button>
       <a [href]="docsUrl('/')">{{ t('landing.nav.docs') }}</a>
       <a routerLink="/download">{{ t('landing.nav.desktopApp') }}</a>
     </nav>
@@ -16,6 +18,7 @@
       <!-- A real link, so crawlers find the other language's landing page. -->
       <a
         class="lf-btn lf-btn--ghost lf-btn--tool"
+        data-lf="language"
         [attr.href]="otherLanguagePath()"
         [attr.hreflang]="otherLanguage()"
         (click)="switchLanguage($event)"
@@ -27,20 +30,17 @@
       <button
         type="button"
         class="lf-btn lf-btn--ghost lf-btn--tool lf-btn--theme"
-
+        data-lf="theme"
         (click)="toggleTheme()"
         [attr.aria-label]="isDarkMode() ? t('landing.theme.darkActive') : t('landing.theme.lightActive')"
         [title]="isDarkMode() ? t('landing.theme.darkActive') : t('landing.theme.lightActive')"
       >
-        <lucide-icon
-          [name]="isDarkMode() ? moonIcon : sunIcon"
-          [size]="16"
-          class="lf-theme-icon"
-          aria-hidden="true"
-        ></lucide-icon>
+        <!-- Both icons render; CSS shows the one for html.dark (set before first paint). -->
+        <lucide-icon [name]="moonIcon" [size]="16" class="lf-theme-icon lf-theme-icon--dark" aria-hidden="true"></lucide-icon>
+        <lucide-icon [name]="sunIcon" [size]="16" class="lf-theme-icon lf-theme-icon--light" aria-hidden="true"></lucide-icon>
         <span class="lf-btn__label">{{ isDarkMode() ? t('landing.theme.dark') : t('landing.theme.light') }}</span>
       </button>
-      <button type="button" class="lf-btn lf-btn--primary" (click)="loginWithTwitch()">
+      <button type="button" class="lf-btn lf-btn--primary" data-lf="login" (click)="loginWithTwitch()">
         {{ t('landing.hero.loginWith') }}
       </button>
     </div>
@@ -56,19 +56,15 @@
         </h1>
         <p class="lf-copy">{{ t('landing.hero.description') }}</p>
         <div class="lf-actions">
-          <button type="button" class="lf-btn lf-btn--primary" (click)="loginWithTwitch()">
+          <button type="button" class="lf-btn lf-btn--primary" data-lf="login" (click)="loginWithTwitch()">
             {{ t('landing.hero.loginWith') }}
           </button>
-          <button type="button" class="lf-btn" (click)="openDiscord()">
+          <button type="button" class="lf-btn" data-lf="discord" (click)="openDiscord()">
             {{ t('landing.hero.join') }}
           </button>
         </div>
         <a class="lf-app-link" routerLink="/download">{{ t('landing.nav.desktopApp') }} <span aria-hidden="true">↗</span></a>
-        <p
-          class="lf-feed"
-          [class.lf-feed--on]="analyticsConnectionStatus() === 'connected'"
-          [class.lf-feed--warn]="analyticsConnectionStatus() === 'reconnecting'"
-        >
+        <p class="lf-feed" [attr.data-lf-status]="analyticsConnectionStatus()">
           {{ getAnalyticsConnectionText() }}
         </p>
       </article>
@@ -77,36 +73,22 @@
         <div class="lf-spotlight__head">
           <span class="lf-chip lf-chip--live">{{ t('landing.liveNow.chip') }}</span>
           <span class="lf-spotlight__count">
-            {{ liveChannels().length }} {{ t('landing.liveNow.channels') }}
+            <span data-lf-live-count>{{ liveChannels().length }}</span> {{ t('landing.liveNow.channels') }}
           </span>
         </div>
 
         @if (featuredChannel(); as channel) {
           <div class="lf-spotlight__main">
-            <img
-              [src]="channel.profileImageUrl || fallbackAvatar"
-              [alt]="channel.channel + ' avatar'"
-              loading="lazy"
-              width="72"
-              height="72"
-            />
+            <!-- Decorative: the channel name follows. -->
+            <img [src]="channel.profileImageUrl" alt="" loading="lazy" decoding="async" width="72" height="72" />
             <div>
               <p class="lf-spotlight__name">{{ channel.channel }}</p>
               <p class="lf-spotlight__meta">
                 {{ formatViewers(channel.viewers) }} {{ t('landing.liveNow.viewers') }}
               </p>
               <div class="lf-tags">
-                @if (channel.botPlatforms.length > 0) {
-                  @for (platform of channel.botPlatforms; track platform) {
-                    <span>{{ platform === 'twitch' ? t('landing.liveNow.platforms.twitch') : t('landing.liveNow.platforms.kick') }}</span>
-                  }
-                } @else {
-                  <span>{{ t('landing.liveNow.platforms.none') }}</span>
-                }
-                @if (channel.botPlatforms.length > 0 && channel.planTier !== 'free') {
-                  <span [class.lf-tag--premium]="channel.planTier === 'premium'" [class.lf-tag--pro]="channel.planTier === 'pro'">
-                    {{ t('landing.liveNow.tiers.' + channel.planTier) }}
-                  </span>
+                @for (tag of channel.tags; track tag) {
+                  <span [class.lf-tag--premium]="tag === 'premium'" [class.lf-tag--pro]="tag === 'pro'">{{ t(liveTagKeys[tag]) }}</span>
                 }
               </div>
             </div>
@@ -119,26 +101,11 @@
           <div class="lf-spotlight__list">
             @for (channel of otherChannels(); track channel.channelID) {
               <div class="lf-spotlight__row">
-                <img
-                  [src]="channel.profileImageUrl || fallbackAvatar"
-                  [alt]="channel.channel + ' avatar'"
-                  loading="lazy"
-                  width="32"
-                  height="32"
-                />
+                <img [src]="channel.profileImageUrl" alt="" loading="lazy" decoding="async" width="32" height="32" />
                 <span class="lf-spotlight__row-name">{{ channel.channel }}</span>
                 <div class="lf-tags lf-tags--sm">
-                  @if (channel.botPlatforms.length > 0) {
-                    @for (platform of channel.botPlatforms; track platform) {
-                      <span>{{ platform === 'twitch' ? t('landing.liveNow.platforms.twitch') : t('landing.liveNow.platforms.kick') }}</span>
-                    }
-                  } @else {
-                    <span>{{ t('landing.liveNow.platforms.none') }}</span>
-                  }
-                  @if (channel.botPlatforms.length > 0 && channel.planTier !== 'free') {
-                    <span [class.lf-tag--premium]="channel.planTier === 'premium'" [class.lf-tag--pro]="channel.planTier === 'pro'">
-                      {{ t('landing.liveNow.tiers.' + channel.planTier) }}
-                    </span>
+                  @for (tag of channel.tags; track tag) {
+                    <span [class.lf-tag--premium]="tag === 'premium'" [class.lf-tag--pro]="tag === 'pro'">{{ t(liveTagKeys[tag]) }}</span>
                   }
                 </div>
                 <span class="lf-spotlight__row-viewers">{{ formatViewers(channel.viewers) }}</span>
@@ -151,32 +118,32 @@
       <article class="lf-tile lf-metric">
         <lucide-icon [name]="usersIcon" class="lf-icon"></lucide-icon>
         <p class="lf-label">{{ t('landing.analytics.registeredUsers') }}</p>
-        <p class="lf-value" [countUp]="siteStats().registeredUsers">0</p>
+        <p class="lf-value" data-lf-stat="registeredUsers" [countUp]="siteStats().registeredUsers">0</p>
       </article>
       <article class="lf-tile lf-metric">
         <lucide-icon [name]="tvIcon" class="lf-icon"></lucide-icon>
         <p class="lf-label">{{ t('landing.analytics.liveUsers') }}</p>
-        <p class="lf-value" [countUp]="siteStats().liveUsers" [staggerDelay]="80">0</p>
+        <p class="lf-value" data-lf-stat="liveUsers" [countUp]="siteStats().liveUsers" [staggerDelay]="80">0</p>
       </article>
       <article class="lf-tile lf-metric">
         <lucide-icon [name]="activityIcon" class="lf-icon"></lucide-icon>
         <p class="lf-label">{{ t('landing.analytics.botActiveAccounts') }}</p>
-        <p class="lf-value" [countUp]="siteStats().botActiveAccounts" [staggerDelay]="160">0</p>
+        <p class="lf-value" data-lf-stat="botActiveAccounts" [countUp]="siteStats().botActiveAccounts" [staggerDelay]="160">0</p>
       </article>
       <article class="lf-tile lf-metric lf-metric--accent">
         <lucide-icon [name]="messageCircleIcon" class="lf-icon"></lucide-icon>
         <p class="lf-label">{{ t('landing.analytics.messagesReceived') }}</p>
-        <p class="lf-value" [countUp]="siteStats().messagesReceived" [staggerDelay]="240">0</p>
+        <p class="lf-value" data-lf-stat="messagesReceived" [countUp]="siteStats().messagesReceived" [staggerDelay]="240">0</p>
       </article>
       <article class="lf-tile lf-metric">
         <lucide-icon [name]="zapIcon" class="lf-icon"></lucide-icon>
         <p class="lf-label">{{ t('landing.analytics.totalCommands') }}</p>
-        <p class="lf-value" [countUp]="siteStats().totalCommands" [staggerDelay]="320">0</p>
+        <p class="lf-value" data-lf-stat="totalCommands" [countUp]="siteStats().totalCommands" [staggerDelay]="320">0</p>
       </article>
       <article class="lf-tile lf-metric">
         <lucide-icon [name]="tvIcon" class="lf-icon"></lucide-icon>
         <p class="lf-label">{{ t('landing.analytics.totalLiveViewer') }}</p>
-        <p class="lf-value" [countUp]="siteStats().totalLiveViewer" [staggerDelay]="400">0</p>
+        <p class="lf-value" data-lf-stat="totalLiveViewer" [countUp]="siteStats().totalLiveViewer" [staggerDelay]="400">0</p>
       </article>
     </section>
 
@@ -197,7 +164,8 @@
       </div>
     </section>
 
-    <section id="pricing" class="lf-section">
+    <!-- data-lf-tier: the active plan (card ring, active tab, the column phones show). -->
+    <section id="pricing" class="lf-section" [attr.data-lf-tier]="activePricingTier()">
       <div class="lf-section__head">
         <p class="lf-kicker">{{ t('landing.pricing.title') }}</p>
         <h2 class="lf-h2">{{ t('landing.pricing.subtitle') }}</h2>
@@ -205,11 +173,7 @@
 
       <div class="lf-bento lf-bento--pricing">
         @for (tier of pricingTiers(); track tier.key) {
-          <article
-            class="lf-tile lf-plan"
-            [class.lf-plan--hot]="tier.key === 'premium'"
-            [class.lf-plan--active]="activePricingTier() === tier.key"
-          >
+          <article class="lf-tile lf-plan" [attr.data-lf-plan]="tier.key" [class.lf-plan--hot]="tier.key === 'premium'">
             @if (tier.key === 'premium') {
               <span class="lf-chip lf-chip--gold">{{ t('landing.pricing.mostPopular') }}</span>
             }
@@ -221,6 +185,7 @@
             <button
               type="button"
               class="lf-btn"
+              [attr.data-lf]="'plan:' + tier.key"
               [class.lf-btn--primary]="tier.key === 'premium'"
               (click)="choosePlan(tier.key)"
             >
@@ -230,15 +195,23 @@
         }
       </div>
 
-      <div class="lf-tile lf-matrix">
-        <div class="lf-matrix__tabs" role="tablist" [attr.aria-label]="t('common.sliceAccessibility.pricingTiers')">
+      <!-- lf-matrix--all shows the rows after the preview (CSS). -->
+      <div class="lf-tile lf-matrix lf-matrix--defer" [class.lf-matrix--all]="showAllPricingRows()">
+        <!-- Roving tabindex: Tab reaches the selected plan; arrows, Home and End move and select. -->
+        <div
+          class="lf-matrix__tabs"
+          role="tablist"
+          [attr.aria-label]="t('common.sliceAccessibility.pricingTiers')"
+          (keydown)="onPricingTabKeydown($event)"
+        >
           @for (tier of pricingTiers(); track tier.key) {
             <button
               type="button"
               role="tab"
               class="lf-matrix__tab"
-              [class.lf-matrix__tab--active]="activePricingTier() === tier.key"
+              [attr.data-lf]="'tier:' + tier.key"
               [attr.aria-selected]="activePricingTier() === tier.key"
+              [attr.tabindex]="activePricingTier() === tier.key ? 0 : -1"
               (click)="setActivePricingTier(tier.key)"
             >
               {{ tier.label }}
@@ -249,16 +222,16 @@
         <div class="lf-matrix__row lf-matrix__row--head">
           <span>{{ t('landing.pricing.capability') }}</span>
           @for (tier of pricingTiers(); track tier.key) {
-            <span [class.lf-matrix__col--hidden]="activePricingTier() !== tier.key">{{ tier.label }}</span>
+            <span>{{ tier.label }}</span>
           }
         </div>
 
         <p class="lf-matrix__section">{{ t('landing.pricing.capabilities') }}</p>
-        @for (row of visibleCapabilities(); track row.label) {
-          <div class="lf-matrix__row">
+        @for (row of pricingCapabilities(); track row.label) {
+          <div class="lf-matrix__row" [class.lf-matrix__extra]="$index >= pricingPreviewRows.capabilities">
             <span>{{ row.label }}</span>
             @for (tier of pricingTiers(); track tier.key) {
-              <span [class.lf-matrix__col--hidden]="activePricingTier() !== tier.key">
+              <span>
                 @if (isCheckValue(pricingValue(row, tier.key))) {
                   <lucide-icon [name]="checkIcon" class="lf-icon-sm" aria-hidden="true"></lucide-icon>
                   <span class="sr-only">Yes</span>
@@ -269,27 +242,33 @@
             }
           </div>
           @if (row.note) {
-            <p class="lf-matrix__note">{{ row.note }}</p>
+            <p class="lf-matrix__note" [class.lf-matrix__extra]="$index >= pricingPreviewRows.capabilities">{{ row.note }}</p>
           }
         }
 
         <p class="lf-matrix__section">{{ t('landing.pricing.limits') }}</p>
-        @for (row of visibleLimits(); track row.label) {
-          <div class="lf-matrix__row">
+        @for (row of pricingLimits(); track row.label) {
+          <div class="lf-matrix__row" [class.lf-matrix__extra]="$index >= pricingPreviewRows.limits">
             <span>{{ row.label }}</span>
             @for (tier of pricingTiers(); track tier.key) {
-              <span [class.lf-matrix__col--hidden]="activePricingTier() !== tier.key">
+              <span>
                 {{ pricingValue(row, tier.key) }}
               </span>
             }
           </div>
           @if (row.note) {
-            <p class="lf-matrix__note">{{ row.note }}</p>
+            <p class="lf-matrix__note" [class.lf-matrix__extra]="$index >= pricingPreviewRows.limits">{{ row.note }}</p>
           }
         }
 
         <div class="lf-matrix__toggle">
-          <button type="button" class="lf-btn" (click)="togglePricingRows()">
+          <button
+            type="button"
+            class="lf-btn"
+            data-lf="rows"
+            [attr.aria-expanded]="showAllPricingRows()"
+            (click)="togglePricingRows()"
+          >
             {{ showAllPricingRows() ? t('landing.pricing.showLessFeatures') : t('landing.pricing.showMoreFeatures') }}
           </button>
         </div>
@@ -317,7 +296,7 @@
         <h2 class="lf-h2">{{ t('landing.callToAction.title') }}</h2>
         <p class="lf-copy">{{ t('landing.callToAction.description') }}</p>
       </div>
-      <button type="button" class="lf-btn lf-btn--primary" (click)="loginWithTwitch()">
+      <button type="button" class="lf-btn lf-btn--primary" data-lf="login" (click)="loginWithTwitch()">
         {{ t('landing.callToAction.button') }}
       </button>
     </section>

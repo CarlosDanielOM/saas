@@ -1,8 +1,7 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { DashboardInsightsService } from '../../../services/dashboard-insights.service';
 import { LanguageService } from '../../../services/language.service';
-import { LinksService } from '../../../services/links.service';
 import { LfIconComponent } from '../../../shared/lf-icon/lf-icon.component';
 interface Day { weekday: number; streams: number; hours: number; follows: number; followsPerStream: number | null; followsPerHour: number | null; averageViewers: number | null; coverage: number | null; eligible: boolean; }
 interface Game { game: string; streams: number; hours: number; viewerHours: number; averageViewers: number; follows: number | null; followsPerHour: number | null; eligible: boolean; }
@@ -13,8 +12,7 @@ interface InsightResponse { summary: InsightSummary | null; pending: boolean; st
   templateUrl: './dashboard-insights-card.component.html', styleUrl: './dashboard-insights-card.component.css'
 })
 export class DashboardInsightsCardComponent {
-  private readonly http = inject(HttpClient);
-  private readonly links = inject(LinksService);
+  private readonly insights = inject(DashboardInsightsService);
   private readonly language = inject(LanguageService);
   private readonly destroy = inject(DestroyRef);
   readonly channelID = input.required<string>();
@@ -28,17 +26,31 @@ export class DashboardInsightsCardComponent {
   private sequence = 0;
   private poll?: ReturnType<typeof setTimeout>;
   constructor() {
-    effect(() => { const channel = this.channelID(), days = this.days(), exclude = this.excludeRaids(); this.data.set(null); void this.load(channel, days, exclude); });
+    effect(() => {
+      const channel = this.channelID(), days = this.days(), exclude = this.excludeRaids();
+      untracked(() => { this.data.set(null); void this.load(channel, days, exclude); });
+    });
     this.destroy.onDestroy(() => { this.sequence++; clearTimeout(this.poll); });
   }
   t(key: string, params?: Record<string, string | number>): string { return this.language.translate(`dashboardInsights.${key}`, params); }
-  number(value: number | null): string { return value === null ? '—' : new Intl.NumberFormat(this.language.currentLanguage(), { maximumFractionDigits: 1 }).format(value); }
-  weekday(value: number, long = false): string { return new Intl.DateTimeFormat(this.language.currentLanguage(), { weekday: long ? 'long' : 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 7 + value))); }
-  date(value: string): string { return new Intl.DateTimeFormat(this.language.currentLanguage(), { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(value)); }
+  // Built once per language: the weekday chart formats a dozen values on every render.
+  private readonly formats = computed(() => {
+    const locale = this.language.currentLanguage();
+    return {
+      number: new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }),
+      shortDay: new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }),
+      longDay: new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }),
+      date: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })
+    };
+  });
+  number(value: number | null): string { return value === null ? '—' : this.formats().number.format(value); }
+  weekday(value: number, long = false): string { return (long ? this.formats().longDay : this.formats().shortDay).format(new Date(Date.UTC(2024, 0, 7 + value))); }
+  date(value: string): string { return this.formats().date.format(new Date(value)); }
   async load(channelID = this.channelID(), days = this.days(), exclude = this.excludeRaids()): Promise<void> {
     const sequence = ++this.sequence; clearTimeout(this.poll); this.loading.set(true); this.error.set(false);
     try {
-      const response = await firstValueFrom(this.http.get<{ error: boolean; data: InsightResponse }>(`${this.links.getApiUrl()}/dashboard/${channelID}/insights?days=${days}&raids=${exclude ? 'exclude' : 'include'}`));
+      // The games and best-days cards ask for the same report; the service shares one request.
+      const response = await firstValueFrom(this.insights.get<InsightResponse>(channelID, days, exclude));
       if (sequence !== this.sequence) return;
       if (response.error || !response.data) throw new Error('insights');
       this.data.set(response.data);

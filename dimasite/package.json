@@ -4,7 +4,7 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
-    "build": "ng build",
+    "build": "ng build --stats-json && node scripts/prepare-pages.mjs",
     "watch": "ng build --watch --configuration development",
     "test": "ng test"
   },
@@ -63,6 +63,7 @@
     "@angular/compiler-cli": "^21.1.0",
     "@tailwindcss/postcss": "^4.1.12",
     "@types/three": "^0.183.1",
+    "esbuild": "0.28.1",
     "jsdom": "^27.1.0",
     "postcss": "^8.5.3",
     "tailwindcss": "^4.1.12",

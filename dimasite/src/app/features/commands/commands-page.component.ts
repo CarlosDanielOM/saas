@@ -5,11 +5,11 @@ import {
   effect,
   inject,
   signal,
-  untracked
+  untracked,
+  viewChild
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink, convertToParamMap, type ParamMap } from '@angular/router';
 import { catchError, combineLatest, map, of, switchMap } from 'rxjs';
 
@@ -21,7 +21,6 @@ import { SessionAuthService } from '../../services/session-auth.service';
 import { TimersApiService } from '../../services/timers-api.service';
 import { AssistantPresenceService } from '../assistant/assistant-presence.service';
 import { ToastService } from '../../services/toast.service';
-import { ConfirmationModalComponent } from '../../shared/confirmation-modal/confirmation-modal.component';
 import { FullAccessNoteComponent } from '../../shared/full-access-note/full-access-note.component';
 import { LfIconComponent } from '../../shared/lf-icon/lf-icon.component';
 import { ThrottleClickDirective } from '../../shared/directives/throttle-click.directive';
@@ -35,11 +34,16 @@ import {
   realDescription,
   replyParts
 } from './builtin-commands';
-import { CommandModalComponent, CommandModalSavePayload, CommandPrefill, PlanTier } from './command-modal.component';
-import { BlocksViewerDialogComponent } from './blocks/blocks-viewer-dialog.component';
+import type { CommandModalSavePayload, CommandPrefill, PlanTier } from './command-modal.component';
 import { RandomUserSettingsComponent } from './randomuser-settings.component';
 import { clearDraft, draftKey, takeResume } from './blocks/blocks.draft';
 import { commandBlocksRoot, commandReplyText, isBlockCommand, timerMessageFor } from './blocks/command-blocks.util';
+// The dialogs are used only inside @defer blocks: the editor (forms, AST blocks), the
+// blocks viewer and the delete dialog download the first time one opens. Keep them
+// out of other code in this file, or they join the page's first download again.
+import { CommandModalComponent } from './command-modal.component';
+import { BlocksViewerDialogComponent } from './blocks/blocks-viewer-dialog.component';
+import { ConfirmationModalComponent } from '../../shared/confirmation-modal/confirmation-modal.component';
 
 export type CommandFilter = 'all' | 'custom' | 'keyword' | 'timer' | 'builtin' | 'off';
 type CommandKind = 'reserved' | 'timer' | 'normal' | 'keyword';
@@ -61,7 +65,7 @@ function readCommandPrefill(params: ParamMap): CommandPrefill | null {
 
 @Component({
   selector: 'app-commands-page',
-  imports: [ReactiveFormsModule, NgTemplateOutlet, RouterLink, ConfirmationModalComponent, CommandModalComponent, LfIconComponent, BlocksViewerDialogComponent, RandomUserSettingsComponent, FullAccessNoteComponent, ThrottleClickDirective],
+  imports: [NgTemplateOutlet, RouterLink, ConfirmationModalComponent, CommandModalComponent, LfIconComponent, BlocksViewerDialogComponent, RandomUserSettingsComponent, FullAccessNoteComponent, ThrottleClickDirective],
   templateUrl: './commands-page.component.html',
   styleUrl: './commands-page.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -165,6 +169,14 @@ export class CommandsPageComponent {
 
   // Delete confirmation
   readonly showDeleteModal = signal(false);
+  /**
+   * The delete dialog is created closed and opened on the next pass, exactly as when
+   * it was always on the page (created open, it would also start its three.js scene).
+   */
+  private readonly deleteModalRef = viewChild<unknown>('deleteModal');
+  readonly deleteModalOpen = computed(() => this.showDeleteModal() && this.deleteModalRef() !== undefined);
+  /** Set once the blocks viewer's code has loaded (Escape cancels it while it loads). */
+  private readonly blocksViewerRef = viewChild<unknown>('blocksViewer');
   readonly commandToDelete = signal<Command | null>(null);
 
   // Rate limiting
@@ -1282,6 +1294,20 @@ export class CommandsPageComponent {
       this.closeModal();
     } else if (this.showDeleteModal()) {
       this.closeDeleteModal();
+    } else if (this.viewingBlocks() && !this.blocksViewerRef()) {
+      // Still downloading: cancel. Once open, the viewer handles Escape itself.
+      this.viewingBlocks.set(null);
     }
+  }
+
+  closeDeferredDialog(dialog: 'editor' | 'delete' | 'viewer'): void {
+    if (dialog === 'editor') this.closeModal();
+    else if (dialog === 'delete') this.closeDeleteModal();
+    else this.viewingBlocks.set(null);
+  }
+
+  /** A dialog's code failed to download; the browser will not fetch it again without a reload. */
+  reloadPage(): void {
+    location.reload();
   }
 }

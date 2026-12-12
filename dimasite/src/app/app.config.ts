@@ -7,6 +7,7 @@ import { authHeaderInterceptor } from './interceptors/auth-header.interceptor';
 import { routes } from './app.routes';
 import { LanguageService } from './services/language.service';
 import { LocalizedTitleStrategy } from './services/localized-title.strategy';
+import { startPrimaryRouteLoading } from './services/primary-route-loading';
 import { SeoService } from './services/seo.service';
 
 export const appConfig: ApplicationConfig = {
@@ -15,6 +16,7 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     provideAppInitializer(() => inject(LanguageService).preloadInitialLanguage()),
     provideAppInitializer(() => inject(SeoService).start()),
+    provideAppInitializer(startPrimaryRouteLoading),
     provideClientHydration(withEventReplay()),
     provideHttpClient(withInterceptors([authHeaderInterceptor])),
     provideRouter(routes, withRouterConfig({ paramsInheritanceStrategy: 'always' }))

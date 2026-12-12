@@ -342,35 +342,72 @@
     </li>
   </ng-template>
 
-  <app-confirmation-modal
-    [isOpen]="showDeleteModal()"
-    [title]="t(commandToDelete()?.activation === 'keyword' ? 'keywords.deleteTitle' : 'commands.deleteTitle')"
-    [message]="t(commandToDelete()?.activation === 'keyword' ? 'keywords.deleteMessage' : 'commands.deleteMessage', { name: commandToDelete()?.name || '' })"
-    [confirmText]="t('common.delete')"
-    [cancelText]="t('common.cancel')"
-    variant="danger"
-    (confirm)="confirmDelete()"
-    (cancel)="closeDeleteModal()"
-  />
+  <!-- Dialog code downloads the first time one opens; a short note shows if that takes a moment -->
+  @defer (when showDeleteModal()) {
+    <app-confirmation-modal
+      #deleteModal
+      [isOpen]="deleteModalOpen()"
+      [title]="t(commandToDelete()?.activation === 'keyword' ? 'keywords.deleteTitle' : 'commands.deleteTitle')"
+      [message]="t(commandToDelete()?.activation === 'keyword' ? 'keywords.deleteMessage' : 'commands.deleteMessage', { name: commandToDelete()?.name || '' })"
+      [confirmText]="t('common.delete')"
+      [cancelText]="t('common.cancel')"
+      variant="danger"
+      (confirm)="confirmDelete()"
+      (cancel)="closeDeleteModal()"
+    />
+  } @loading (after 150ms) {
+    @if (showDeleteModal()) {
+      <p class="lf-defer-note" role="status">{{ t('common.loading') }}</p>
+    }
+  } @error {
+    @if (showDeleteModal()) {
+      <ng-container *ngTemplateOutlet="deferError; context: { $implicit: 'delete' }"></ng-container>
+    }
+  }
 
-  <app-command-modal
-    [isOpen]="showCommandModal()"
-    [command]="editingCommand()"
-    [planTier]="planTier()"
-    [commands]="commands()"
-    [existingTimerMinutes]="editingTimerMinutes()"
-    [startAs]="newItemKind()"
-    [allowTimer]="allowTimers()"
-    [channelID]="channelID()"
-    [isOwner]="isOwner()"
-    [resumeDraft]="resumeDraft()"
-    [prefill]="modalPrefill()"
-    [saveError]="modalSaveError()"
-    (save)="onModalSave($event)"
-    (cancel)="closeModal()"
-  />
+  @defer (when showCommandModal()) {
+    <app-command-modal
+      [isOpen]="showCommandModal()"
+      [command]="editingCommand()"
+      [planTier]="planTier()"
+      [commands]="commands()"
+      [existingTimerMinutes]="editingTimerMinutes()"
+      [startAs]="newItemKind()"
+      [allowTimer]="allowTimers()"
+      [channelID]="channelID()"
+      [isOwner]="isOwner()"
+      [resumeDraft]="resumeDraft()"
+      [prefill]="modalPrefill()"
+      [saveError]="modalSaveError()"
+      (save)="onModalSave($event)"
+      (cancel)="closeModal()"
+    />
+  } @loading (after 150ms) {
+    @if (showCommandModal()) {
+      <p class="lf-defer-note" role="status">{{ t('common.loading') }}</p>
+    }
+  } @error {
+    @if (showCommandModal()) {
+      <ng-container *ngTemplateOutlet="deferError; context: { $implicit: 'editor' }"></ng-container>
+    }
+  }
 
   @if (viewingBlocks(); as viewing) {
-    <app-blocks-viewer-dialog [commandName]="viewing.cmd" [root]="commandBlocksRoot(viewing)" [commandLevel]="viewing.permissionExpression == null ? viewing.userLevel : null" (closed)="viewingBlocks.set(null)" />
+    @defer (on immediate) {
+      <app-blocks-viewer-dialog #blocksViewer [commandName]="viewing.cmd" [root]="commandBlocksRoot(viewing)" [commandLevel]="viewing.permissionExpression == null ? viewing.userLevel : null" (closed)="viewingBlocks.set(null)" />
+    } @loading (after 150ms) {
+      <p class="lf-defer-note" role="status">{{ t('common.loading') }}</p>
+    } @error {
+      <ng-container *ngTemplateOutlet="deferError; context: { $implicit: 'viewer' }"></ng-container>
+    }
   }
+
+  <!-- A dialog's code could not download (offline, or a new release replaced it) -->
+  <ng-template #deferError let-dialog>
+    <div class="lf-defer-note lf-defer-note--error" role="alert">
+      <span>{{ t('dashboard.brief.unavailable') }}</span>
+      <button type="button" class="lf-btn lf-btn--compact" (click)="reloadPage()">{{ t('common.refresh') }}</button>
+      <button type="button" class="lf-btn lf-btn--compact" (click)="closeDeferredDialog(dialog)">{{ t('common.close') }}</button>
+    </div>
+  </ng-template>
 </div>

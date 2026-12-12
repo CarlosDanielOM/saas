@@ -9,6 +9,7 @@ import { overlayDraftGuard } from './features/overlays/overlay-draft.guard';
 import { triggerLookLeaveGuard } from './features/triggers/trigger-look-leave.guard';
 import { petPlanGuard } from './features/pet/pet-plan.guard';
 import { LanguageService, type SupportedLanguage } from './services/language.service';
+import { primaryLoaders, startPrimaryRead } from './services/primary-route-loading';
 import type { SeoRouteData } from './services/seo.service';
 import { LANDING_FAQ } from './features/landing/landing-faq';
 import { COMPARE_UPDATED, COMPETITORS, compareFaq } from './features/compare/compare-data';
@@ -976,9 +977,9 @@ export const routes: Routes = [
       },
       {
         path: 'dashboard',
-        loadComponent: () =>
-          import('./features/dashboard/dashboard.component').then((m) => m.DashboardComponent),
+        loadComponent: primaryLoaders.dashboard,
         canActivate: [permissionGuard],
+        resolve: { primaryRead: startPrimaryRead },
         data: {
           permission: 'dashboard:view'
         },
@@ -1008,9 +1009,9 @@ export const routes: Routes = [
       },
       {
         path: 'commands',
-        loadComponent: () =>
-          import('./features/commands/commands-page.component').then((m) => m.CommandsPageComponent),
+        loadComponent: primaryLoaders.commands,
         canActivate: [permissionGuard],
+        resolve: { primaryRead: startPrimaryRead },
         data: {
           permission: 'commands:view'
         },
@@ -1022,8 +1023,7 @@ export const routes: Routes = [
           {
             path: '',
             pathMatch: 'full',
-            loadComponent: () =>
-              import('./features/modules/modules-page.component').then((m) => m.ModulesPageComponent),
+            loadComponent: primaryLoaders.modules,
             canActivate: [permissionGuard],
             data: {
               permission: 'dashboard:view'

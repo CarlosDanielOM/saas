@@ -215,7 +215,7 @@ try {
   await dialog.locator('#goal-target').fill('250.00');
   assert.equal(await dialog.locator('#goal-bit-value').inputValue(),'0.01');
   assert.equal(await dialog.locator('#goal-sub-value').inputValue(),'1.75');
-  await dialog.getByRole('button',{name:language==='es'?'Añadir artículo':'Add item',exact:true}).click();
+  await dialog.getByRole('button',{name:language==='es'?'Agregar artículo':'Add item',exact:true}).click();
   await dialog.locator('#goal-item-key-0').fill('streamloots_chest');
   await dialog.locator('#goal-item-price-0').fill('2.50');
   await dialog.locator('#goal-item-fee-0').fill('10');
@@ -225,7 +225,7 @@ try {
   await dialog.locator('#goal-target').fill('250.00');
   await dialog.locator('#goal-item-fee-0').fill('100.01'); await invalidSave();
   await dialog.locator('#goal-item-fee-0').fill('10');
-  await dialog.getByRole('button',{name:language==='es'?'Añadir artículo':'Add item',exact:true}).click();
+  await dialog.getByRole('button',{name:language==='es'?'Agregar artículo':'Add item',exact:true}).click();
   await dialog.locator('#goal-item-key-1').fill('streamloots_chest'); await invalidSave();
   await dialog.locator('.custom-item').last().getByRole('button').click();
   await dialog.locator('#goal-mode').selectOption('monthly');
@@ -261,7 +261,7 @@ try {
   await dialog.locator('#goal-target').fill('50.00');
   await dialog.locator('#goal-bit-value').fill('0'); await dialog.locator('#goal-sub-value').fill('0');
   await invalidSave();
-  await dialog.getByRole('button',{name:language==='es'?'Añadir artículo':'Add item',exact:true}).click();
+  await dialog.getByRole('button',{name:language==='es'?'Agregar artículo':'Add item',exact:true}).click();
   await dialog.locator('#goal-item-key-0').fill('streamloots_chest');
   await dialog.locator('#goal-item-price-0').fill('2.50');await dialog.locator('#goal-item-fee-0').fill('100');await invalidSave();
   await dialog.locator('#goal-item-fee-0').fill('20');
