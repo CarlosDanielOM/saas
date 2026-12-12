@@ -254,10 +254,14 @@ export function resolveFieldData(fields: readonly WidgetField[], data: Readonly<
   for (const field of fields) {
     if (field.type === 'button') continue;
     const value = field.value !== undefined ? field.value : typeDefault(field);
-    if (value !== undefined) result[field.key] = structuredClone(value);
+    if (value !== undefined) result[field.key] = value;
   }
-  for (const [key, value] of Object.entries(data)) result[key] = structuredClone(value);
-  for (const [key, value] of Object.entries(overrides)) result[key] = structuredClone(value);
+  // Resolve precedence before copying. Most fields are primitives and need no clone.
+  Object.assign(result, data, overrides);
+  for (const key in result) {
+    const value = result[key];
+    if (value && typeof value === 'object') result[key] = structuredClone(value);
+  }
   return result;
 }
 

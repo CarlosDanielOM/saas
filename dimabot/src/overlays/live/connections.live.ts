@@ -16,14 +16,15 @@ import { OVERLAY_PROTOCOL } from '../protocol.js';
 import { MEDIA_PLAYED_EVENT, createCopyReporter } from '../../media_optimize/copy_reports.js';
 import { discard, expirePending, pending, publishStudioMedia, publishStudioTrigger, saveDelivery, write } from './delivery.live.js';
 import { controlStudioTts, endStudioReadTts, onSpeechReports, publishStudioReadTts, studioTtsStatus } from './tts.live.js';
+import { PeerDirectory } from './peer-directory.js';
 import { channels, pollChannelAlerts } from './alerts.live.js';
 import { feedWidgets, interactionKinds, publicWidgetStateFor, refreshWidgets, sendCustomState, subscribeChatFeed, resetChatDemand, tickChatDemand, tickWidgetFeeds, widgetRpc, widgetUses, type WidgetLayers } from './widget_feeds.live.js';
 
 export type Public = Awaited<ReturnType<typeof publicState>>;
 type RuntimeIssue = 'snapshot' | 'event' | 'media' | 'autoplay';
 interface Health { revision: number; issue: RuntimeIssue | null; reportedAt: number; issueAt: number | null }
-export interface Peer { /** What the page reported when it connected (protocol 0 = a page from before protocols). */ version?: ClientVersionInfo; rouletteSent?: Map<string, 'spinning' | 'result'>; widgets?: WidgetLayers; rpc?: { at: number; count: number }; widgetStateVersion?: string; customStates?: Record<string, string>; interactionVersion?: string; commands: QueueCommand[]; playback?: { active: string[]; queued: string[] }; connectedAt: number; health?: Health; activationFailed?: boolean; activationRetryAt?: number; dropped?: number; stateFailed?: boolean; key: string; publicId: string; channel: string; socket?: Socket; disconnectedAt?: number; state: Public; since: number }
-export const peers = new Map<string, Peer>();
+export interface Peer { /** What the page reported when it connected (protocol 0 = a page from before protocols). */ version?: ClientVersionInfo; rouletteSent?: Map<string, 'spinning' | 'result'>; widgets?: WidgetLayers; widgetUses?: ReadonlySet<string>; staticRevision?: number; rpc?: { at: number; count: number }; widgetStateVersion?: string; customStates?: Record<string, string>; interactionVersion?: string; commands: QueueCommand[]; playback?: { active: string[]; queued: string[] }; connectedAt: number; health?: Health; activationFailed?: boolean; activationRetryAt?: number; dropped?: number; stateFailed?: boolean; key: string; publicId: string; readonly channel: string; socket?: Socket; disconnectedAt?: number; state: Public; since: number }
+export const peers = new PeerDirectory<Peer>();
 /** Shown in the Studio's OBS diagnostics: the last loop pass or a durable write failed. */
 export const studioStatus = { pollingFailed: false };
 const RECONNECT_GRACE_MS = LEASE_MS;
@@ -61,14 +62,14 @@ export function savePeer(peer: Peer) {
 export const accepts = (peer: Peer, kind: EventKind) => (peer.version?.protocol ?? 0) >= alertEventProtocol(kind) && receivesKind(peer, kind);
 /** Whether the page's published layers play this kind, whatever its version. */
 export const receivesKind = (peer: Peer, kind: EventKind) => peer.state.snapshot.widgets.some(w => w.visible && (w.kind === kind && (kind !== 'trigger' || w.triggerIds === undefined || w.triggerIds.length > 0) || w.kind === 'alert' && w.events?.includes(kind as AlertEvent)));
-export function studioHasSource(channel: string, kind: EventKind): boolean { return [...peers.values()].some(p => p.channel === channel && (p.socket?.connected || reconnecting(p)) && accepts(p, kind)); }
+export function studioHasSource(channel: string, kind: EventKind): boolean { return [...peers.forChannel(channel)].some(p => (p.socket?.connected || reconnecting(p)) && accepts(p, kind)); }
 /** Owner-only diagnostics. Browser sources include OBS and ordinary browser tabs. */
 export function studioConnections(channel: string, scenes: OverlayScene[]) {
   const now = Date.now();
   return { checkedAt: now, pollingFailed: studioStatus.pollingFailed, scenes: scenes.map(scene => ({
     id: scene.id, published: !!scene.published, revision: scene.revision, width: scene.published?.width ?? scene.width, height: scene.published?.height ?? scene.height,
     receives: [...EVENT_KINDS.filter(kind => scene.published?.widgets.some(w => w.visible && (w.kind === kind && (kind !== 'trigger' || w.triggerIds === undefined || w.triggerIds.length > 0) || w.kind === 'alert' && w.events?.includes(kind as AlertEvent)))), ...(scene.published ? interactionKinds(scene.published) : [])],
-    sources: [...peers.values()].filter(p => p.channel === channel && p.publicId === scene.publicId).map(p => ({
+    sources: [...peers.forChannel(channel)].filter(p => p.publicId === scene.publicId).map(p => ({
       connected: !!p.socket?.connected, connectedAt: p.connectedAt, disconnectedAt: p.disconnectedAt ?? null,
       lastReportAt: p.health?.reportedAt ?? null, revision: p.health?.revision ?? null,
       status: !p.socket?.connected ? 'reconnecting' : !p.health ? 'loading' : now - p.health.reportedAt > 45000 ? 'unresponsive' : p.health.revision !== scene.revision ? 'updating' : 'ready',
@@ -85,9 +86,9 @@ function dropPeer(key: string) {
     if (item.event.tts && item.ttsOwnerKey === key && !item.ttsTerminal) { item.ttsTerminal = true; void import('../../handlers/tts_queue.handler.js').then(({ ttsQueueHandler }) => ttsQueueHandler.handleOverlayEnded(item.channel, item.speechID, 'studio_removed', `studio:${peer?.socket?.id ?? ''}`)).catch(() => { studioStatus.pollingFailed = true; }); }
     if (!item.recipients.delete(key)) continue; if (!item.recipients.size) void discard(id).catch(() => { studioStatus.pollingFailed = true; }); else void saveDelivery(item); }
   void write(async () => (await leases()).deleteOne({ _id: key }));
-  if (peer && ![...peers.values()].some(p => p.channel === peer.channel)) channels.delete(peer.channel);
+  if (peer && !peers.forChannel(peer.channel).size) channels.delete(peer.channel);
 }
-export function recipients(channel: string, kind: EventKind, retainDisconnected = false): Peer[] { return [...peers.values()].filter(p => p.channel === channel && (p.socket?.connected || retainDisconnected && reconnecting(p)) && accepts(p, kind)); }
+export function recipients(channel: string, kind: EventKind, retainDisconnected = false): Peer[] { return [...peers.forChannel(channel)].filter(p => (p.socket?.connected || retainDisconnected && reconnecting(p)) && accepts(p, kind)); }
 async function activateSources(peer: Peer): Promise<void> {
   const { clipQueueHandler } = await import('../../handlers/clip_queue.handler.js');
   const { ttsQueueHandler } = await import('../../handlers/tts_queue.handler.js');
@@ -243,12 +244,12 @@ registerStudioBridge({ queueChannels: function* () {
   }
 }, hasLiveSource: (channel, kind) => recipients(channel, kind).length > 0, readTts: publishStudioReadTts, endReadTts: endStudioReadTts, hasSource: studioHasSource, media: publishStudioMedia, trigger: publishStudioTrigger, controlTts: controlStudioTts, ttsStatus: studioTtsStatus,
   widgetEvent: (channel, use, type, data) => feedWidgets(channel, use, type, data),
-  widgetsUse: (channel, use) => [...peers.values()].some(peer => peer.channel === channel && peer.socket?.connected && widgetUses(peer).has(use)),
+  widgetsUse: (channel, use) => [...peers.forChannel(channel)].some(peer => peer.socket?.connected && widgetUses(peer).has(use)),
   // The owner changed how a widget may load (Block outside connections): sources showing it load it again.
   widgetChanged: (channel, widgetId) => {
     let sent = 0;
-    for (const peer of peers.values()) {
-      if (peer.channel !== channel || !peer.socket?.connected || ![...(peer.widgets?.values() ?? [])].some(layer => layer.widgetId === widgetId)) continue;
+    for (const peer of peers.forChannel(channel)) {
+      if (!peer.socket?.connected || ![...(peer.widgets?.values() ?? [])].some(layer => layer.widgetId === widgetId)) continue;
       peer.socket.emit('overlay-widget-reload', { widgetId }); sent++;
     }
     return sent;

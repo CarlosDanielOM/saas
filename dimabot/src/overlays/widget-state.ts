@@ -31,27 +31,36 @@ export class WidgetStateRegistry {
     return source ? this.read(channel, source, scope) : null;
   }
   private read(channel: string, source: WidgetStateSource, scope: WidgetStateReadScope): Promise<SourceState> {
-    const key = JSON.stringify([channel, source.source]);
+    const key = `${channel.length}:${channel}${source.source}`;
     const cached = scope.get(key) ?? this.pending.get(key);
     if (cached) { scope.set(key, cached); return cached; }
-    const promise = Promise.resolve().then(() => source.snapshot(channel));
+    let promise: Promise<SourceState>;
+    try { promise = source.snapshot(channel); } catch (error) { promise = Promise.reject(error); }
     this.pending.set(key, promise); scope.set(key, promise);
     const release = () => { if (this.pending.get(key) === promise) this.pending.delete(key); };
     void promise.then(release, release);
     return promise;
   }
   async snapshot(channel: string, widgets: readonly StateWidget[], scope = this.createReadScope()): Promise<WidgetStateResult> {
-    const selected = new Map<string, { keys: Set<string>; widgets: StateWidget[] }>();
+    type Selection = { keys: Set<string>; widgets: StateWidget[] };
+    const selected = new Map<string, Selection>();
     for (const widget of widgets) {
-      if (!widget.visible || !validWidgetModuleConfig(widget as unknown as Record<string, unknown>, 'scene')) continue;
+      if (!widget.visible) continue;
       const definition = this.definitionFor(widget.kind);
       if (definition?.delivery !== 'state' || !definition.state) continue;
-      const selection = selected.get(definition.state.source) ?? { keys: new Set<string>(), widgets: [] };
-      selection.keys.add(definition.state.stateKey); selection.widgets.push(widget);
-      selected.set(definition.state.source, selection);
+      if (!validWidgetModuleConfig(widget as unknown as Record<string, unknown>, 'scene')) continue;
+      const { source, stateKey } = definition.state;
+      let selection = selected.get(source);
+      if (!selection) {
+        selection = { keys: new Set(), widgets: [] };
+        selected.set(source, selection);
+      }
+      selection.keys.add(stateKey);
+      selection.widgets.push(widget);
     }
-    const widgetStates: WidgetStateResult['widgetStates'] = {}, failedSources: string[] = [];
-    await Promise.all([...selected].map(async ([name, selection]) => {
+    let widgetStates: WidgetStateResult['widgetStates'] = {};
+    const failedSources: string[] = [];
+    const collect = async (selection: Selection, name: string) => {
       const source = this.sources.get(name);
       if (!source) { failedSources.push(name); return; }
       try {
@@ -69,9 +78,15 @@ export class WidgetStateRegistry {
           if (entry && (!Number.isSafeInteger(entry.revision) || entry.revision < 0 || !Object.hasOwn(entry, 'state') || entry.state === undefined)) throw new Error('Invalid widget state entry');
           projected[key] = entry ?? { revision: 0, state: null };
         }
-        Object.assign(widgetStates, projected);
+        if (selected.size === 1) widgetStates = projected;
+        else Object.assign(widgetStates, projected);
       } catch { failedSources.push(name); }
-    }));
+    };
+    if (selected.size === 1) {
+      for (const [name, selection] of selected) await collect(selection, name);
+    } else if (selected.size) {
+      await Promise.all(Array.from(selected, ([name, selection]) => collect(selection, name)));
+    }
     return { widgetStates, serverTime: Date.now(), failedSources };
   }
 }

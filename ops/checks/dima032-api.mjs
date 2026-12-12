@@ -1,6 +1,7 @@
 /** Exact API candidate: disposable Mongo/Redis, actual API singleton and dummy providers only. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
@@ -149,7 +150,9 @@ try {
     catch(error) {try {await diagnoseFirstPrivate(pet,speech,{providers:before,usageCharacters:chars});} catch {} throw error;}
     assert.equal((await PetRequest.findById(play.requestId).lean()).origin.id, speech);
     assert.equal(await redis.get(`twitch:${channel}:tts:processing`), speech, 'pet-only PNG admission reaches normal TTS with no desktop/overlay');
-    const audio = await fetch(localAudio(play.audio.url)); assert.equal(audio.status, 200); const bytes = Buffer.from(await audio.arrayBuffer()); assert.equal(bytes.subarray(0, 4).toString(), 'RIFF');
+    const audio = await fetch(localAudio(play.audio.url)); assert.equal(audio.status, 200);
+    const bytes = Buffer.from(await audio.arrayBuffer());
+    assert.deepEqual(bytes, await readFile('/tmp/saas-fixtures/pet-standard.mp3'), 'pet received the exact Kokoro audio');
     assert.equal((await playback(pet, play, 0, 'started')).ok, true); assert.equal((await playback(pet, play, 1, 'ended')).ok, true); await idle();
     assert.equal(await providerCount(), before + 1); assert.equal(await usageCharacters(), chars + text.length); assert.equal(await redis.lLen('pet:test:billing-events'), 0, 'free fixture adds no duplicate paid debit');
     // Existing unheard PNG-only backlog resumes on ready+lease, without another enqueue/control.

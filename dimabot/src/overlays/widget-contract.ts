@@ -41,8 +41,12 @@ export const WIDGET_DEFINITIONS = [
   { kind: 'custom', configVersion: 1, placements: ['scene'], palette: { scene: false }, delivery: 'code', defaultSize: { width: 480, height: 640 }, defaults: {}, configFields: { widgetId: { type: 'string', maxLength: 24 }, values: { type: 'object', maxBytes: 64000 }, revision: { type: 'number', min: 1, max: 1000000000 }, goalSource: { values: ['dima', 'twitch'] } } }
 ] as const satisfies readonly WidgetDefinition[];
 export type WidgetKind = typeof WIDGET_DEFINITIONS[number]['kind'];
+const definitions = new Map<unknown, WidgetDefinition & { kind: WidgetKind }>(WIDGET_DEFINITIONS.map(def => [def.kind, def]));
+const moduleFields = [...new Set(WIDGET_DEFINITIONS.flatMap((def: WidgetDefinition) => Object.keys(def.configFields ?? {})))];
+const utf8 = new TextEncoder();
+let byteBuffer = new Uint8Array(0);
 export function getWidgetDefinition(kind: unknown): WidgetDefinition & { kind: WidgetKind } | undefined {
-  return WIDGET_DEFINITIONS.find(definition => definition.kind === kind);
+  return definitions.get(kind);
 }
 /** Placement support is independent of palette visibility. */
 export function widgetKinds(placement: WidgetPlacement): WidgetKind[] {
@@ -56,35 +60,50 @@ function validModuleValue(field: WidgetConfigField | undefined, value: unknown):
   if (field.type === 'number') return typeof value === 'number' && Number.isFinite(value) && value >= (field.min ?? -Number.MAX_VALUE) && value <= (field.max ?? Number.MAX_VALUE);
   if (field.type === 'object') {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-    try { return new TextEncoder().encode(JSON.stringify(value)).length <= (field.maxBytes ?? 2000); } catch { return false; }
+    try {
+      const json = JSON.stringify(value), limit = field.maxBytes ?? 2000;
+      // UTF-8 needs one to three bytes per UTF-16 code unit. Only measure ambiguous sizes.
+      if (json.length * 3 <= limit) return true;
+      if (json.length > limit) return false;
+      // The buffer is bounded by the schema, never by the size of the input.
+      if (byteBuffer.length !== limit) byteBuffer = new Uint8Array(limit);
+      return utf8.encodeInto(json, byteBuffer).read === json.length;
+    } catch { return false; }
   }
   return field.type === 'boolean' && typeof value === 'boolean';
 }
-/** Validate and copy only registered module fields; styling/media have separate host validation. */
-export function parseWidgetModuleConfig(raw: Record<string, unknown>, placement: WidgetPlacement): ParsedWidgetModuleConfig | undefined {
+// Parsing copies accepted values. Render and state checks use the same rules without copying them.
+function checkConfig(raw: Record<string, unknown>, placement: WidgetPlacement, output?: ParsedWidgetModuleConfig): boolean {
   const definition = getWidgetDefinition(raw['kind']);
-  if (!definition || !definition.placements.includes(placement) || (raw['configVersion'] === undefined ? 1 : raw['configVersion']) !== definition.configVersion) return undefined;
-  const fields = definition.configFields ?? {};
-  const legacy: Record<string, unknown> = {};
-  const allFields = new Set(WIDGET_DEFINITIONS.flatMap(item => Object.keys((item as WidgetDefinition).configFields ?? {})));
-  for (const key of allFields) if (raw[key] !== undefined) {
-    if (!validModuleValue(fields[key], raw[key])) return undefined;
-    legacy[key] = structuredClone(raw[key]);
+  if (!definition || !definition.placements.includes(placement)) return false;
+  const version = raw['configVersion'];
+  if ((version === undefined ? 1 : version) !== definition.configVersion) return false;
+  if (output && version !== undefined) output.configVersion = definition.configVersion;
+  const fields = definition.configFields;
+  for (const key of moduleFields) {
+    const value = raw[key];
+    if (value === undefined) continue;
+    if (!validModuleValue(fields?.[key], value)) return false;
+    if (output) output.legacy[key] = structuredClone(value);
   }
-  const result: ParsedWidgetModuleConfig = { legacy };
-  if (raw['configVersion'] !== undefined) result.configVersion = definition.configVersion;
-  if (raw['config'] !== undefined) {
-    if (!raw['config'] || typeof raw['config'] !== 'object' || Array.isArray(raw['config'])) return undefined;
-    result.config = {};
-    for (const [key, value] of Object.entries(raw['config'])) {
-      if (!Object.hasOwn(fields, key) || !validModuleValue(fields[key], value)) return undefined;
-      result.config[key] = structuredClone(value);
-    }
+  const config = raw['config'];
+  if (config === undefined) return true;
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return false;
+  if (output) output.config = {};
+  for (const key in config) {
+    if (!Object.hasOwn(config, key)) continue;
+    const value = (config as Record<string, unknown>)[key];
+    if (!fields || !Object.hasOwn(fields, key) || !validModuleValue(fields[key], value)) return false;
+    if (output?.config) output.config[key] = structuredClone(value);
   }
-  return result;
+  return true;
+}
+export function parseWidgetModuleConfig(raw: Record<string, unknown>, placement: WidgetPlacement): ParsedWidgetModuleConfig | undefined {
+  const result: ParsedWidgetModuleConfig = { legacy: {} };
+  return checkConfig(raw, placement, result) ? result : undefined;
 }
 export function validWidgetModuleConfig(raw: Record<string, unknown>, placement: WidgetPlacement): boolean {
-  return parseWidgetModuleConfig(raw, placement) !== undefined;
+  return checkConfig(raw, placement);
 }
 /** A missing key means unavailable/unrequested; a null state explicitly clears that module. */
 export interface WidgetStateEntry { revision: number; state: unknown }

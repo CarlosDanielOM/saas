@@ -39,10 +39,17 @@ export function ensureWidgetModeration(channel: string, force = false): void {
     if (!result.ok) console.warn('Custom widget chat deletes unavailable', channel, result.message ?? result.events.map(e => `${e.type}:${e.status}`).join(','));
   }).catch(() => { moderationChecked.delete(channel); });
 }
-export const widgetUses = (peer: Peer) => new Set([...(peer.widgets?.values() ?? [])].flatMap(layer => [...layer.uses]));
+const noUses: ReadonlySet<string> = new Set();
+export const widgetUses = (peer: Peer) => peer.widgetUses ?? noUses;
 export async function refreshWidgets(peer: Peer): Promise<void> {
-  try { peer.widgets = await publishedLayers(peer.channel, peer.state.snapshot.widgets); }
-  catch { peer.widgets = new Map(); }
+  const snapshot = peer.state.snapshot;
+  const layers: WidgetLayers = await publishedLayers(peer.channel, snapshot.widgets).catch(() => new Map());
+  if (peer.state.snapshot !== snapshot || peers.get(peer.key) !== peer) return;
+  // Published layers change together. Compute the union once per publication, not once per chat message.
+  peer.widgets = layers;
+  const uses = new Set<string>();
+  for (const layer of layers.values()) for (const use of layer.uses) uses.add(use);
+  peer.widgetUses = uses;
   // Each widget's current load rules (Block outside connections): the page reloads widgets it cached under other
   // rules, e.g. after the owner changed one while this source was offline (a reload request it missed).
   const ids = [...new Set([...peer.widgets.values()].map(layer => layer.widgetId))];
@@ -56,8 +63,8 @@ async function markChatDemand(channel: string): Promise<void> {
 /** Sends a custom widget event to the channel's connected sources whose published widgets use it. */
 export function feedWidgets(channel: string, use: string, type: string, data: unknown, only?: (peer: Peer) => boolean): number {
   let sent = 0;
-  for (const peer of peers.values()) {
-    if (peer.channel !== channel || !peer.socket?.connected || !widgetUses(peer).has(use) || only && !only(peer)) continue;
+  for (const peer of peers.forChannel(channel)) {
+    if (!peer.socket?.connected || !widgetUses(peer).has(use) || only && !only(peer)) continue;
     peer.socket.emit('overlay-feed', { v: 1, type, data }); sent++;
   }
   return sent;
@@ -69,8 +76,8 @@ const sameName = (a: string, b: string) => a.trim().toLocaleLowerCase() === b.tr
  */
 export function feedSignal(channel: string, signal: { target: string | null }, only?: (peer: Peer) => boolean): number {
   let sent = 0;
-  for (const peer of peers.values()) {
-    if (peer.channel !== channel || !peer.socket?.connected || (only && !only(peer))) continue;
+  for (const peer of peers.forChannel(channel)) {
+    if (!peer.socket?.connected || (only && !only(peer))) continue;
     const layers = [...(peer.widgets ?? [])].filter(([, layer]) => layer.uses.has('signals') && (signal.target === null || sameName(layer.name, signal.target))).map(([id]) => id);
     if (!layers.length) continue;
     peer.socket.emit('overlay-feed', { v: 1, type: 'signal', data: signal, layers }); sent++;
@@ -118,10 +125,10 @@ const sessionTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const readsSession = (peer: Peer) => widgetUses(peer).has('session') || widgetUses(peer).has('goals');
 /** Session snapshots and goal state follow alerts and goal changes; bursts are coalesced per channel. */
 function refreshSession(channel: string, delay = 1500): void {
-  if (sessionTimers.has(channel) || ![...peers.values()].some(peer => peer.channel === channel && readsSession(peer))) return;
+  if (sessionTimers.has(channel) || ![...peers.forChannel(channel)].some(peer => readsSession(peer))) return;
   sessionTimers.set(channel, setTimeout(() => {
     sessionTimers.delete(channel);
-    if ([...peers.values()].some(peer => peer.channel === channel && widgetUses(peer).has('session'))) void sessionFor(channel).then(session => feedWidgets(channel, 'session', 'session', session)).catch(() => {});
+    if ([...peers.forChannel(channel)].some(peer => widgetUses(peer).has('session'))) void sessionFor(channel).then(session => feedWidgets(channel, 'session', 'session', session)).catch(() => {});
     void pushGoals(channel);
   }, delay));
 }
@@ -216,7 +223,7 @@ const goalsPushedAt = new Map<string, number>();
 const sampleTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Goals with progress (public projection); one read per channel shared with session data. A failed read keeps the last value. */
 async function pushGoals(channel: string, only?: Peer): Promise<void> {
-  const targets = [...peers.values()].filter(peer => peer.channel === channel && peer.socket?.connected && widgetUses(peer).has('goals') && (!only || peer === only));
+  const targets = [...peers.forChannel(channel)].filter(peer => peer.socket?.connected && widgetUses(peer).has('goals') && (!only || peer === only));
   if (!targets.length) return;
   goalsPushedAt.set(channel, Date.now());
   try {
@@ -228,7 +235,7 @@ async function pushGoals(channel: string, only?: Peer): Promise<void> {
 export async function feedAlert(channel: string, subscriptionType: string, raw: Record<string, unknown>, id: string, at: number, test = false, only?: (peer: Peer) => boolean): Promise<void> {
   // Session-only widgets still get refreshed totals, even when no widget shows alerts.
   if (!test) refreshSession(channel);
-  if (![...peers.values()].some(peer => peer.channel === channel && widgetUses(peer).has('alerts'))) return;
+  if (![...peers.forChannel(channel)].some(peer => widgetUses(peer).has('alerts'))) return;
   const rule = subscriptionType.includes('bit') || subscriptionType === 'channel.cheer' ? await bitsRuleFor(channel, 'bits', raw).catch(() => null) : null;
   if (rule?.alert === false) return;
   const alert = alertFromEventsub(subscriptionType, raw, id, at, test, rule ? { id: rule.id, name: rule.name ?? '' } : null);
@@ -321,7 +328,7 @@ export async function widgetRpc(peer: Peer, raw: unknown): Promise<unknown> {
 }
 
 export function interactionKinds(scene: { widgets: { visible: boolean; kind: string }[] }): InteractionKind[] {
-  return (['poll', 'prediction'] as const).filter(kind => scene.widgets.some(widget => widget.visible && validWidgetModuleConfig(widget as unknown as Record<string, unknown>, 'scene') && getWidgetDefinition(widget.kind)?.state?.stateKey === kind));
+  return (['poll', 'prediction'] as const).filter(kind => scene.widgets.some(widget => widget.visible && getWidgetDefinition(widget.kind)?.state?.stateKey === kind && validWidgetModuleConfig(widget as unknown as Record<string, unknown>, 'scene')));
 }
 export async function publicWidgetStateFor(state: Public, scope?: WidgetStateReadScope) {
   const { widgetStates, serverTime, failedSources } = await widgetStateRegistry.snapshot(state.channel, state.snapshot.widgets, scope);
@@ -340,18 +347,26 @@ export async function tickWidgetFeeds(): Promise<void> {
   const widgetReadScope = widgetStateRegistry.createReadScope();
   for (const peer of peers.values()) {
     if (!peer.socket?.connected) continue;
-    const { widgetStates, serverTime, interactions, failedSources } = await publicWidgetStateFor(peer.state, widgetReadScope);
-    if (failedSources.length) peer.stateFailed = true;
-    const widgetVersion = JSON.stringify([widgetStates, failedSources]);
-    if (widgetVersion !== peer.widgetStateVersion) {
-      peer.socket.emit('overlay-widget-states', { widgetStates, serverTime, failedSources }); peer.widgetStateVersion = widgetVersion;
-    }
-    const kinds = interactionKinds(peer.state.snapshot);
-    const overdue = kinds.filter(kind => { const state = interactions?.[kind]; return state?.phase === 'active' && !!state.deadline && Date.parse(state.deadline) + 5000 < Date.now(); });
-    if (overdue.length) void resyncInteractions(peer.channel, overdue).catch(() => { peer.stateFailed = true; });
-    if (interactions) {
-      const version = JSON.stringify([interactions.poll?.revision, interactions.prediction?.revision]);
-      if (version !== peer.interactionVersion) { peer.socket.emit('overlay-interactions', interactions); peer.interactionVersion = version; }
+    // A revision without state layers still sends the initial snapshot and clears removed layers once.
+    const { revision, snapshot } = peer.state;
+    if (peer.staticRevision !== revision) {
+      const { widgetStates, serverTime, interactions, failedSources } = await publicWidgetStateFor(peer.state, widgetReadScope);
+      if (!peer.socket?.connected || peers.get(peer.key) !== peer || peer.state.snapshot !== snapshot) continue;
+      if (failedSources.length) peer.stateFailed = true;
+      const widgetVersion = JSON.stringify([widgetStates, failedSources]);
+      if (widgetVersion !== peer.widgetStateVersion) {
+        peer.socket.emit('overlay-widget-states', { widgetStates, serverTime, failedSources }); peer.widgetStateVersion = widgetVersion;
+      }
+      const kinds = interactionKinds(peer.state.snapshot);
+      const overdue = kinds.filter(kind => { const state = interactions?.[kind]; return state?.phase === 'active' && !!state.deadline && Date.parse(state.deadline) + 5000 < Date.now(); });
+      if (overdue.length) void resyncInteractions(peer.channel, overdue).catch(() => { peer.stateFailed = true; });
+      if (interactions) {
+        const version = JSON.stringify([interactions.poll?.revision, interactions.prediction?.revision]);
+        if (version !== peer.interactionVersion) { peer.socket.emit('overlay-interactions', interactions); peer.interactionVersion = version; }
+      }
+      if (!snapshot.widgets.some(w => w.visible && getWidgetDefinition(w.kind)?.delivery === 'state')) {
+        peer.staticRevision = revision;
+      }
     }
     // Custom widgets that use polls: the same shared read, sent when it changed.
     if (widgetUses(peer).has('polls')) {
@@ -370,19 +385,30 @@ export async function tickWidgetFeeds(): Promise<void> {
       try { await sendLiveEvents(peer, widgetReadScope); } catch { peer.stateFailed = true; }
     }
   }
-  const connected = (use: string) => [...peers.values()].filter(peer => peer.socket?.connected && widgetUses(peer).has(use));
-  updateAdSchedules(new Set(connected('ads').map(peer => peer.channel)), () => {});
+  const ads = new Set<string>(), goals = new Set<string>(), sessions = new Set<string>();
+  const roulette = new Map<string, Peer[]>();
+  for (const peer of peers.values()) {
+    if (!peer.socket?.connected) continue;
+    const uses = widgetUses(peer), channel = peer.channel;
+    if (uses.has('ads')) ads.add(channel);
+    if (uses.has('goals')) goals.add(channel);
+    if (uses.has('session') || uses.has('goals')) sessions.add(channel);
+    if (uses.has('roulette')) {
+      const group = roulette.get(channel);
+      if (group) group.push(peer); else roulette.set(channel, [peer]);
+    }
+  }
+  updateAdSchedules(ads, () => {});
   // Roulette: one saved-spin read per channel with a connected roulette widget.
-  const roulettePeers = connected('roulette');
-  for (const channel of new Set(roulettePeers.map(peer => peer.channel))) {
-    await sendRouletteEvents(channel, roulettePeers.filter(peer => peer.channel === channel)).catch(() => {});
+  for (const [channel, group] of roulette) {
+    await sendRouletteEvents(channel, group).catch(() => {});
   }
   // Goals also change with time (scheduled → active, rolling windows, monthly rollover): at least once a minute.
-  for (const channel of new Set([...peers.values()].filter(peer => peer.socket?.connected && widgetUses(peer).has('goals')).map(peer => peer.channel))) {
+  for (const channel of goals) {
     if (Date.now() - (goalsPushedAt.get(channel) ?? 0) > 60_000) void pushGoals(channel);
   }
   // Twitch goals: EventSub keeps them current; a missed notification is corrected within 5 minutes while OBS is open.
-  for (const channel of new Set([...peers.values()].filter(peer => peer.socket?.connected && readsSession(peer)).map(peer => peer.channel))) {
+  for (const channel of sessions) {
     if (Date.now() - twitchGoalsResyncedAt(channel) > TWITCH_GOALS_RESYNC_EVERY_MS) void resyncTwitchGoals(channel).catch(() => {});
   }
 }

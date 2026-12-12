@@ -65,3 +65,19 @@ test('unknown sources and invalid revisions are isolated as unavailable', async 
   const registry = new WidgetStateRegistry([{ source: 'twitch-interactions', async snapshot() { return { poll: { revision: -1, state: 'invalid' } }; } }]);
   const result = await registry.snapshot('a', [poll]); assert.deepEqual(result.widgetStates, {}); assert.deepEqual(result.failedSources, ['twitch-interactions']);
 });
+
+test('validation counts UTF-8 bytes at the limit and parsing owns an independent copy', () => {
+  const values = { s: 'é'.repeat(31_996) };
+  const layer = { kind: 'custom', config: { values } };
+  assert.equal(Buffer.byteLength(JSON.stringify(values)), 64_000);
+  assert(validWidgetModuleConfig(layer, 'scene'));
+  const parsed = parseWidgetModuleConfig(layer, 'scene')!;
+  values.s += 'a';
+  assert(!validWidgetModuleConfig(layer, 'scene'));
+  assert.equal(parseWidgetModuleConfig(layer, 'scene'), undefined);
+  assert.deepEqual(parsed.config?.['values'], { s: 'é'.repeat(31_996) });
+  values.s = '⭐'.repeat(21_331);
+  assert(!validWidgetModuleConfig(layer, 'scene'));
+  values.s = '🌙'.repeat(15_998);
+  assert(validWidgetModuleConfig(layer, 'scene'));
+});

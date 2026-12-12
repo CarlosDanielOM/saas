@@ -150,3 +150,13 @@ test('widget.json signal declarations: bounded, unique, valid names; SE code lis
   assert.deepEqual(parsed.manifest.uses, ['signals']);
   assert.ok(inferManifest({ html: '', js: 'window.addEventListener("onEventReceived", e => { if (e.detail.listener === "dima:signal") go(); })' }).uses.includes('signals'));
 });
+
+test('resolved nested data belongs to each widget instance', () => {
+  const saved = { items: ['one'], style: { color: 'red' } };
+  const overrides = { style: { color: 'blue' } };
+  const first = resolveFieldData([], saved, overrides);
+  (first.items as string[]).push('two');
+  (first.style as { color: string }).color = 'green';
+  assert.deepEqual(resolveFieldData([], saved, overrides), { items: ['one'], style: { color: 'blue' } });
+  assert.equal(saved.style.color, 'red');
+});
