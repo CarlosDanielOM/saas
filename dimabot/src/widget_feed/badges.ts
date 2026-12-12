@@ -1,8 +1,23 @@
 import { getTwitchHelixUrl } from '../utils/links.js';
 import type { DimaBadge } from './types.js';
 
-export type BadgeLookup = ReadonlyMap<string, Pick<DimaBadge, 'title' | 'images'>>;
-interface CacheEntry { badges: BadgeLookup; expiresAt: number }
+type BadgeMap = ReadonlyMap<string, Pick<DimaBadge, 'title' | 'images'>>;
+export type BadgeLookup = Pick<BadgeMap, 'get' | 'size'>;
+interface CacheEntry { badges: BadgeMap; expiresAt: number; lookup?: BadgeLookup; globals?: BadgeMap }
+
+/** One shared global table. A busy channel only needs to store its own overrides. */
+function combine(all: BadgeMap, local: BadgeMap): BadgeLookup {
+  if (!local.size) return all;
+  if (!all.size) return local;
+  return {
+    get: key => local.get(key) ?? all.get(key),
+    get size() {
+      let count = all.size;
+      for (const key of local.keys()) if (!all.has(key)) count++;
+      return count;
+    }
+  };
+}
 interface BadgeCacheDependencies {
   fetch: typeof fetch;
   header: () => Promise<Record<string, string>>;
@@ -13,14 +28,17 @@ interface BadgeCacheDependencies {
 export function createBadgeCache(deps: BadgeCacheDependencies) {
   let global: CacheEntry | undefined;
   const channels = new Map<string, CacheEntry>();
-  const inFlight = new Map<string, Promise<BadgeLookup>>();
+  let mostRecent: CacheEntry | undefined;
+  const inFlight = new Map<string, Promise<BadgeMap>>();
   function save(key: string, entry: CacheEntry) {
     if (key === 'global') { global = entry; return; }
+    if (mostRecent === entry) return;
+    mostRecent = entry;
     channels.delete(key);
     channels.set(key, entry);
     if (channels.size > 500) channels.delete(channels.keys().next().value!);
   }
-  function read(key: string): Promise<BadgeLookup> {
+  function read(key: string): Promise<BadgeMap> {
     const cached = key === 'global' ? global : channels.get(key);
     if (cached && cached.expiresAt > deps.now()) {
       save(key, cached);
@@ -53,8 +71,18 @@ export function createBadgeCache(deps: BadgeCacheDependencies) {
     return request;
   }
   return async (channel: string): Promise<BadgeLookup> => {
+    const entry = channels.get(channel), now = deps.now();
+    if (entry?.lookup && entry.expiresAt > now && global && global.expiresAt > now && entry.globals === global.badges) {
+      save(channel, entry);
+      return entry.lookup;
+    }
     const [all, local] = await Promise.all([read('global'), read(channel)]);
-    return new Map([...all, ...local]);
+    const lookup = combine(all, local), current = channels.get(channel);
+    if (current?.badges === local) {
+      current.globals = all;
+      current.lookup = lookup;
+    }
+    return lookup;
   };
 }
 

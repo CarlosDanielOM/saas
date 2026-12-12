@@ -76,3 +76,24 @@ test('bounds channel cache at 500 with recently accessed channels retained', asy
   assert.equal(counts.get('https://api.twitch.tv/helix/chat/badges?broadcaster_id=1'), 2);
   assert.equal(counts.get('https://api.twitch.tv/helix/chat/badges/global'), 1);
 });
+
+test('shared global badges refresh under a still-warm channel without leaking other overrides', async () => {
+  const hour = 3600_000;
+  let now = 0;
+  const lookup = createBadgeCache({ now: () => now, header: async () => ({}), fetch: async url => {
+    if (String(url).endsWith('/global')) return response('Global ' + now);
+    if (String(url).endsWith('=123')) return response('Channel');
+    return Response.json({ data: [{ set_id: 'vip', versions: [{ id: '1', title: 'Local' }] }] });
+  } });
+  assert.equal((await lookup('123')).get('subscriber/1')?.title, 'Channel');
+  now = hour * 5.5;
+  const other = await lookup('456');
+  assert.equal(other.size, 2);
+  assert.equal(other.get('subscriber/1')?.title, 'Global 0');
+  assert.equal(await lookup('456'), other);
+  now = hour * 6;
+  const refreshed = await lookup('456');
+  assert.equal(refreshed.get('subscriber/1')?.title, 'Global ' + now);
+  assert.equal(refreshed.get('vip/1')?.title, 'Local');
+  assert.equal((await lookup('123')).get('vip/1'), undefined);
+});

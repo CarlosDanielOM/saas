@@ -16,12 +16,12 @@ export function normalizeChatMessage(event: IChatMessage, badges: BadgeLookup, n
   const fragments = event.message.fragments;
   const parts: DimaPart[] = [];
   let remaining = MAX_TEXT;
-  for (const [index, fragment] of fragments.slice(0, MAX_PARTS).entries()) {
+  for (let index = 0; index < fragments.length && index < MAX_PARTS && remaining; index++) {
+    const fragment = fragments[index];
     let partText = fragment.text;
     if (action && index === 0 && fragment.type === 'text') partText = partText.replace(/^\u0001ACTION /, '');
     if (action && index === fragments.length - 1 && fragment.type === 'text') partText = partText.replace(/\u0001$/, '');
-    if (!remaining) break;
-    partText = partText.slice(0, remaining);
+    if (partText.length > remaining) partText = partText.slice(0, remaining);
     remaining -= partText.length;
     if (fragment.type === 'emote' && fragment.emote) {
       const { id, format } = fragment.emote;
@@ -39,26 +39,33 @@ export function normalizeChatMessage(event: IChatMessage, badges: BadgeLookup, n
   }
   if (!parts.length && text) parts.push({ type: 'text', text });
 
-  const sets = new Set(event.badges.map(badge => badge.set_id));
   const roles: DimaRoles = {
-    broadcaster: sets.has('broadcaster'), moderator: sets.has('moderator'), vip: sets.has('vip'),
-    subscriber: sets.has('subscriber') || sets.has('founder'), founder: sets.has('founder'),
-    artist: sets.has('artist-badge'), staff: sets.has('staff'), partner: sets.has('partner'),
-    turbo: sets.has('turbo'), prime: sets.has('premium')
+    broadcaster: false, moderator: false, vip: false, subscriber: false, founder: false,
+    artist: false, staff: false, partner: false, turbo: false, prime: false
   };
-  const months = event.badges.find(badge => badge.set_id === 'subscriber')?.info
-    ?? event.badges.find(badge => badge.set_id === 'founder')?.info;
+  let subscriber: string | undefined, founder: string | undefined;
+  const userBadges: DimaChat['user']['badges'] = [];
+  for (const { set_id: set, id: version, info } of event.badges) {
+    switch (set) {
+      case 'subscriber': subscriber ??= info; roles.subscriber = true; break;
+      case 'founder': founder ??= info; roles.founder = roles.subscriber = true; break;
+      case 'artist-badge': roles.artist = true; break;
+      case 'premium': roles.prime = true; break;
+      case 'broadcaster': case 'moderator': case 'vip': case 'staff': case 'partner': case 'turbo':
+        roles[set] = true; break;
+    }
+    const known = badges.get(`${set}/${version}`);
+    userBadges.push({ set, version, info, title: known?.title ?? set,
+      images: known ? { ...known.images } : { '1x': '', '2x': '', '4x': '' } });
+  }
+  const months = subscriber ?? founder;
   const subMonths = months && /^\d+$/.test(months) ? Number(months) : null;
   return {
     id: event.message_id, platform: 'twitch', at: now,
     user: {
       id: event.chatter_user_id ?? '', login: event.chatter_user_login ?? '', name: event.chatter_user_name ?? '',
       color: event.color || null, roles, subMonths: subMonths !== null && Number.isSafeInteger(subMonths) ? subMonths : null,
-      badges: event.badges.map(badge => {
-        const known = badges.get(`${badge.set_id}/${badge.id}`);
-        return { set: badge.set_id, version: badge.id, info: badge.info,
-          title: known?.title ?? badge.set_id, images: known ? { ...known.images } : { '1x': '', '2x': '', '4x': '' } };
-      })
+      badges: userBadges
     },
     text, parts, kind: kinds[event.message_type] ?? 'text', action, firstMessage: event.message_type === 'user_intro',
     bits: event.cheer?.bits ?? 0, rewardId: event.channel_points_custom_reward_id || null,
