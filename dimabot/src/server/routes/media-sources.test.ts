@@ -772,3 +772,129 @@ test('copyReport: the numbers, flags, kind and a play id; short trigger/event id
     for (const bad of [null, {}, { assetId: ID.toUpperCase() }, { assetId: MEDIA }]) assert.equal(helper.copyReport(bad, {}), null, JSON.stringify(bad));
     assert.match(String(meterHelper().copyReport(summary)!.playId), /^[a-z0-9-]+$/);
 });
+
+/** A video stand-in with a playhead, buffered ranges and frame counters (per copy loaded). */
+class PlayheadMedia extends FakeMedia {
+    paused = false;
+    readyState = 2;
+    currentTime = 0;
+    ahead = 0;
+    get buffered() { const end = this.currentTime + this.ahead; return { length: 1, start: () => 0, end: () => end }; }
+    getVideoPlaybackQuality() { return { droppedVideoFrames: this.current ? 2 : 0, totalVideoFrames: this.current ? 100 : 0 }; }
+}
+
+/** A timed playback on PlayheadMedia with a fake document (`hidden`, visibilitychange) and the showing's summaries. */
+async function stuckPlay(sources: unknown[], options: { alpha?: boolean; hardware?: boolean } = {}) {
+    const clock = fakeClock();
+    const doc = Object.assign(new EventTarget(), { hidden: false });
+    const helper = load({
+        setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, performance: { now: clock.now }, document: doc,
+        navigator: { mediaCapabilities: { decodingInfo: async () => ({ supported: options.hardware ?? true, powerEfficient: options.hardware ?? true }) } },
+        fetch: async () => ({ ok: true, json: async () => sourcesBody(sources, options.alpha) })
+    }) as unknown as MeterHelper;
+    const media = new PlayheadMedia();
+    const log = { started: [] as string[], failed: 0, ends: [] as Summary[] };
+    const controller = helper.play(media, `${MEDIA}#t=1,30`, { mediaType: 'video/mp4', onStarted: (url: string) => log.started.push(url),
+        onFailed: () => { log.failed += 1; }, onEnd: (summary: Summary) => log.ends.push(summary) });
+    await tick(); await tick();
+    const send = (...types: string[]) => { for (const type of types) media.dispatchEvent(new Event(type)); };
+    return { clock, doc, media, log, controller, send };
+}
+
+test('play: a copy whose download stopped while playing hands over to the next copy at its position; one showing, frames summed', async () => {
+    const { clock, media, log, controller, send } = await stuckPlay([S.h264, S.original], { hardware: false });
+    assert.equal(media.current, `${S.h264.url}#t=1,30`);
+    send('playing');
+    clock.advance(5000); media.currentTime = 7.25;
+    send('waiting');
+    clock.advance(3499);
+    assert.equal(media.srcs.length, 1, 'not before STALL_MS without bytes');
+    clock.advance(1);
+    assert.deepEqual(media.srcs, [`${S.h264.url}#t=1,30`, `${S.original.url}#t=7.25,30`], 'resumes where it was, keeping the end time');
+    assert.deepEqual(clock.deadlines(), [], 'the last copy may take its time');
+    clock.advance(60_000);
+    assert.equal(log.failed, 0);
+    send('playing');
+    assert.deepEqual(log.started, [`${S.h264.url}#t=1,30`], 'the page hears about the first start only');
+    clock.advance(2000);
+    controller.cancel();
+    assert.deepEqual(plain(log.ends).map(end => ({ ...end, loadMs: typeof end.loadMs, startMs: typeof end.startMs })), [{
+        assetId: ID, kind: 'original', stepDowns: 1, failed: false, loadMs: 'number', startMs: 'number', stalls: 1, stallMs: 3500,
+        dropped: 4, frames: 200, hw: null, durationMs: 70_500
+    }]);
+});
+
+test('play: a slow download that still moves, a seek, a pause or a hidden page never gives a copy up, nor counts as a stall', async () => {
+    const { clock, doc, media, log, controller, send } = await stuckPlay([S.h264, S.original], { hardware: false });
+    send('playing');
+    send('seeking', 'waiting', 'seeked', 'playing'); // a seek's own `waiting`
+    clock.advance(10_000);
+    send('waiting');
+    for (let i = 0; i < 10; i += 1) { clock.advance(3000); send('progress'); } // trickling bytes: one long stall
+    send('playing');
+    send('waiting'); clock.advance(1000); send('pause'); // paused on purpose: the stall ends there
+    media.paused = true; send('waiting'); clock.advance(10_000);
+    media.paused = false; send('playing');
+    doc.hidden = true; send('waiting'); clock.advance(10_000); // hidden (OBS source out of view): no stall, no step-down
+    doc.hidden = false; send('playing', 'waiting'); clock.advance(500);
+    doc.hidden = true; doc.dispatchEvent(new Event('visibilitychange')); clock.advance(10_000); // hid during a stall
+    assert.equal(media.srcs.length, 1);
+    controller.cancel();
+    assert.deepEqual([log.failed, plain(log.ends)[0].stalls, plain(log.ends)[0].stallMs], [0, 3, 30_000 + 1000 + 500]);
+});
+
+test('play: recovery restarts on returning to a still-buffering copy, excluding hidden time', async () => {
+    const { clock, doc, media, controller, send } = await stuckPlay([S.h264, S.original]);
+    send('playing', 'waiting');
+    doc.hidden = true; doc.dispatchEvent(new Event('visibilitychange'));
+    clock.advance(10_000);
+    doc.hidden = false; doc.dispatchEvent(new Event('visibilitychange'));
+    clock.advance(3499);
+    assert.equal(media.srcs.length, 1);
+    clock.advance(1);
+    assert.equal(media.srcs.length, 2);
+    controller.cancel();
+});
+
+test('play: the last copy and a transparent file are never given up for a stall; a buffered playhead waits; a replacement gets STALL_MS', async () => {
+    const three = await stuckPlay([S.hevc, S.h264, S.original]);
+    three.send('playing'); three.media.currentTime = 2; three.send('waiting');
+    three.media.ahead = 0.8; three.clock.advance(3500);
+    assert.equal(three.media.srcs.length, 1, 'data ahead of the playhead: the decoder, not the download');
+    three.send('playing', 'waiting'); three.media.ahead = 0.1; three.clock.advance(3500);
+    assert.deepEqual(three.media.srcs.at(-1), `${S.h264.url}#t=2,30`);
+    assert.deepEqual(three.clock.deadlines().map(([ms]) => ms), [3500], 'the copy before the original has STALL_MS to play');
+    three.clock.advance(3500);
+    assert.deepEqual(three.media.srcs.at(-1), `${S.original.url}#t=2,30`, 'it missed it: the original, from the same position');
+    three.send('playing', 'waiting'); three.clock.advance(60_000);
+    assert.equal(three.media.srcs.length, 3, 'the original plays on');
+    three.send('error');
+    assert.equal(three.log.failed, 1, 'an error after a start stays final');
+
+    const alphaOriginal = { ...S.original, url: 'https://s3.invalid/c/alpha.webm', mimeType: 'video/webm' };
+    const alpha = await stuckPlay([S.vp9, alphaOriginal], { alpha: true });
+    await tick();
+    alpha.send('playing', 'waiting'); alpha.clock.advance(60_000);
+    assert.equal(alpha.media.srcs.length, 1);
+    alpha.controller.cancel();
+    assert.deepEqual([plain(alpha.log.ends)[0].kind, plain(alpha.log.ends)[0].hw], ['vp9', false], 'transparent VP9 decodes in software');
+});
+
+test('createMeter: a step-down from a playing copy closes its stall; the replacement switches kind and hw; frames of each copy add up', () => {
+    let now = 0;
+    const meter = meterHelper().createMeter(() => now) as unknown as { started(kind: string | null): number; waiting(): void; stop(): void; stepDown(): void;
+        hardware(value: unknown, copy?: number): void; quality(sample: unknown): void; finish(failed: boolean, quality: unknown): Summary | null };
+    now = 100; const first = meter.started('vp9');
+    meter.hardware(true, first);
+    now = 1000; meter.waiting(); now = 1500; meter.stop();
+    now = 2000; meter.waiting();
+    now = 5500; meter.quality({ dropped: 5, frames: 160 }); meter.stepDown();
+    meter.waiting(); // switching: not a stall
+    now = 6000; const second = meter.started('h264');
+    assert.equal(second, first + 1);
+    meter.hardware(true, first); // a late answer for the first copy
+    assert.equal(meter.started('original'), 0);
+    now = 9000;
+    assert.deepEqual(plain(meter.finish(false, { dropped: 900, frames: 40 })), {
+        kind: 'h264', stepDowns: 1, failed: false, loadMs: 100, startMs: 100, stalls: 2, stallMs: 4000, dropped: 45, frames: 200, hw: null, durationMs: 8900 });
+});

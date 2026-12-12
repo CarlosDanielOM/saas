@@ -17,6 +17,8 @@
   var ORIGINAL_RESERVE_MS = 2500;
   var STALL_MS = 3500;
   var MIN_CANDIDATE_MS = 750;
+  // A stuck copy holding at least this much ahead of its playhead (seconds) waits for its decoder, not its download.
+  var STUCK_AHEAD_S = 0.5;
   var CODECS = {
     vp9: 'video/webm; codecs="vp09.00.40.08"',
     hevc: 'video/mp4; codecs="hvc1.1.6.L120.90"'
@@ -52,9 +54,9 @@
   }
 
   /**
-   * Distinct candidates `{ url, kind }`, best first: VP9/HEVC only when hardware-decoded (an alpha asset keeps VP9), the
-   * original last. A list without the original ends with the plain link (kind null: it redirects to a copy the page
-   * can't name); an unusable list is just the plain link.
+   * Distinct candidates `{ url, kind }`, best first: VP9/HEVC only when hardware-decoded (an alpha asset keeps VP9; each
+   * of its candidates carries `alpha: true`), the original last. A list without the original ends with the plain link
+   * (kind null: it redirects to a copy the page can't name); an unusable list is just the plain link.
    */
   function pickSources(payload, caps, plainUrl, fragment) {
     var data = payload && typeof payload === 'object' ? payload.data : null;
@@ -78,10 +80,10 @@
       } catch (e) { continue; }
       if (seen.indexOf(href) >= 0) continue;
       seen.push(href);
-      out.push({ url: href, kind: source.kind });
+      out.push(alpha ? { url: href, kind: source.kind, alpha: true } : { url: href, kind: source.kind });
       if (source.kind === 'original') hasOriginal = true;
     }
-    if (!hasOriginal && seen.indexOf(plainUrl) < 0) out.push({ url: plainUrl, kind: null });
+    if (!hasOriginal && seen.indexOf(plainUrl) < 0) out.push(alpha ? { url: plainUrl, kind: null, alpha: true } : { url: plainUrl, kind: null });
     return out;
   }
 
@@ -186,6 +188,81 @@
   }
 
   /**
+   * `url` starting at `seconds` (a `#t=` fragment, millisecond precision); a fragment's end time is kept while it is
+   * still ahead. Same as dimasite's withStartTime.
+   */
+  function withStartTime(url, seconds) {
+    if (!Number.isFinite(seconds) || seconds <= 0) return url;
+    var at = url.indexOf('#');
+    var base = at < 0 ? url : url.slice(0, at);
+    var match = /(?:^|&)t=[\d.]*,(\d+(?:\.\d+)?)(?:$|&)/.exec(at < 0 ? '' : url.slice(at + 1));
+    var start = Math.round(seconds * 1000) / 1000;
+    var end = match ? Number(match[1]) : NaN;
+    return base + '#t=' + start + (end > start ? ',' + end : '');
+  }
+
+  /** Seconds buffered from the playhead on (0 when the playhead's range is missing or unknown). */
+  function bufferedAhead(element) {
+    var ranges = element && element.buffered;
+    var time = element && element.currentTime;
+    if (!ranges || typeof time !== 'number' || !Number.isFinite(time)) return 0;
+    for (var i = 0; i < ranges.length; i += 1) {
+      if (ranges.start(i) <= time + 0.05 && time < ranges.end(i)) return ranges.end(i) - time;
+    }
+    return 0;
+  }
+
+  /** Whether the page is hidden (an OBS source out of view, a background tab): media is throttled, so no stall counts. */
+  function pageHidden() {
+    return !!(root.document && root.document.hidden === true);
+  }
+
+  /**
+   * Tells one copy's real stalls apart, same rules as dimasite's StallTracker: a stall begins with a `waiting` after the
+   * copy played (`playing`) while the page is visible and no seek runs (`seeking` … `seeked`: a loop's wrap or a resume
+   * at a position fire `waiting` too); it ends with `playing`, a pause, an end, `emptied`, a seek, `hide` (the page hid)
+   * or `reset` (another copy). `on.begin`/`on.end` follow it. While it lasts, `on.stuck` runs when no media bytes
+   * arrived (`progress`) for STALL_MS: the download stopped. One that still moves, however slowly, never counts.
+   */
+  function createStallTracker(on) {
+    var played = false;
+    var seeking = false;
+    var stalled = false;
+    var timer = null;
+    function close() {
+      if (timer !== null) { clearTimeout(timer); timer = null; }
+      if (!stalled) return;
+      stalled = false;
+      if (on.end) on.end();
+    }
+    function arm() {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(function () { timer = null; if (stalled && on.stuck) on.stuck(); }, STALL_MS);
+    }
+    return {
+      event: function (type, hidden) {
+        if (type === 'waiting') {
+          if (!played || seeking || stalled || (hidden === undefined ? pageHidden() : hidden)) return;
+          stalled = true;
+          if (on.begin) on.begin();
+          arm();
+        } else if (type === 'progress') {
+          if (stalled) arm();
+        } else if (type === 'seeked') {
+          seeking = false;
+        } else if (type === 'playing' || type === 'seeking' || type === 'pause' || type === 'ended' || type === 'emptied') {
+          if (type === 'playing') played = true;
+          if (type === 'seeking') seeking = true;
+          else if (type !== 'pause' && type !== 'ended') seeking = false;
+          close();
+        }
+      },
+      hide: close,
+      reset: function () { close(); played = false; seeking = false; }
+    };
+  }
+
+  /**
    * Stops `element` for good: pause, drop the file (src removed, load() so the browser abandons the request) and, unless
    * another candidate follows on this element, drop autoplay, so a file that finishes loading late can never start (or
    * play sound) after the player moved on, failed or was torn down. Pictures only lose their src.
@@ -209,8 +286,10 @@
    * The measurements of one showing (MEDIA_OPTIMIZE.md → Copy reports), same rules as dimasite's ShowingMeter:
    * `startMs` from the ask (the play request) to the first start, `stepDowns` copies given up, `stalls` = `waiting` after
    * the start (a second `waiting` before `playing` is the same stall), `stallMs` from each `waiting` to the next
-   * `playing` (an open stall counts until the end), `durationMs` from the start to the end. `finish` returns the summary
-   * once, then null.
+   * `playing` or `stop` (an open stall counts until the end), `durationMs` from the start to the end. A step-down from a
+   * playing copy closes its stall; the replacement's start switches `kind`/`hw` (started returns the copy's number for
+   * `hardware`) and keeps the first start time. `quality` adds one copy's frames (read before its element is reset);
+   * `finish` adds the last one's and returns the summary once, then null.
    */
   function createMeter(now) {
     var clock = typeof now === 'function' ? now : monotonicNow;
@@ -224,28 +303,47 @@
     var stallMs = 0;
     var stalledAt = null;
     var hw = null;
+    var copy = 0;
+    var switching = false;
+    var frames = null;
+    var dropped = null;
     var done = false;
     var whole = function (value) { return Math.max(0, Math.round(value)); };
+    function closeStall() { if (stalledAt === null || done) return; stallMs += clock() - stalledAt; stalledAt = null; }
+    function addQuality(sample) {
+      if (done || !sample || !Number.isFinite(sample.frames)) return;
+      var count = whole(sample.frames);
+      frames = (frames || 0) + count;
+      dropped = (dropped || 0) + (Number.isFinite(sample.dropped) ? Math.min(count, whole(sample.dropped)) : 0);
+    }
     return {
       ask: function () { if (startedAt === null) askedAt = clock(); },
       ready: function () { if (readyAt === null && !done) readyAt = clock(); },
-      stepDown: function () { if (!done) stepDowns += 1; },
-      started: function (startedKind) {
-        if (startedAt !== null || done) return;
-        startedAt = clock();
-        if (readyAt === null) readyAt = startedAt;
-        kind = startedKind || null;
+      stepDown: function () {
+        if (done) return;
+        stepDowns += 1;
+        if (startedAt !== null) { closeStall(); switching = true; }
       },
-      waiting: function () { if (startedAt === null || stalledAt !== null || done) return; stalls += 1; stalledAt = clock(); },
-      playing: function () { if (stalledAt === null || done) return; stallMs += clock() - stalledAt; stalledAt = null; },
-      hardware: function (value) { if (!done) hw = value === true || value === false ? value : null; },
+      started: function (startedKind) {
+        if (done || (startedAt !== null && !switching)) return 0;
+        if (startedAt === null) { startedAt = clock(); if (readyAt === null) readyAt = startedAt; }
+        switching = false;
+        kind = startedKind || null;
+        hw = null;
+        copy += 1;
+        return copy;
+      },
+      waiting: function () { if (startedAt === null || switching || stalledAt !== null || done) return; stalls += 1; stalledAt = clock(); },
+      playing: closeStall,
+      stop: closeStall,
+      hardware: function (value, forCopy) { if (!done && (forCopy === undefined || forCopy === copy)) hw = value === true || value === false ? value : null; },
+      quality: addQuality,
       finish: function (failed, quality) {
         if (done) return null;
+        addQuality(quality);
+        closeStall();
         done = true;
         var end = clock();
-        if (stalledAt !== null) { stallMs += end - stalledAt; stalledAt = null; }
-        var frames = quality && Number.isFinite(quality.frames) ? whole(quality.frames) : null;
-        var dropped = quality && frames !== null && Number.isFinite(quality.dropped) ? Math.min(frames, whole(quality.dropped)) : null;
         return {
           kind: kind, stepDowns: stepDowns, failed: failed === true,
           loadMs: readyAt === null ? null : whole(readyAt - createdAt),
@@ -321,12 +419,17 @@
    * playback that asked /sources, see usesSources) the candidate's start deadline (see START_BUDGET_MS above) moves to
    * the next candidate; `onFailed` runs once, only after the last candidate errors or misses its deadline. Every give-up
    * stops the element first (stopElement), before the next candidate loads or `onFailed` runs. A started candidate is
-   * never restarted from zero: a later error is the final failure. Returns `{ cancel() }` for teardown (call it when
+   * never restarted from zero: a later error is the final failure. A started copy whose download stopped while it
+   * stalls (createStallTracker `stuck`, the playhead out of data) gives way to the next candidate, which resumes at
+   * its position (`#t=`); the last candidate and a file with transparency are never given up for a stall. That
+   * replacement gets STALL_MS to play, the last one no deadline. Returns `{ cancel() }` for teardown (call it when
    * playback ends or the element is removed): it clears the timer and stops the element too.
    * `onEnd(summary)` runs once when the showing ends (cancel, final failure, or page unload via flushReports), before
    * `onFailed` and before the element is stopped: `{ assetId, kind, stepDowns, failed, loadMs, startMs, stalls, stallMs,
    * dropped, frames, hw, durationMs }` (createMeter; loadMs runs from this call to the first frame (`loadeddata`) or the
-   * picture's `load`, startMs from the play request to `playing`/`load`); copyReport turns it into the socket payload.
+   * picture's `load`, startMs from the play request to `playing`/`load`; stalls only while playing visibly, outside
+   * seeks; frames summed over the copies that played; hw false for a transparent VP9 copy, which Chromium decodes in
+   * software); copyReport turns it into the socket payload.
    */
   function play(element, url, options) {
     var opts = options || {};
@@ -342,17 +445,24 @@
     var settled = false;
     var reported = false;
     var deadlineTimer = null;
+    // A started copy got stuck and was given up: the replacements resume at `resumeAt` with fixed deadlines.
+    var replacing = false;
+    var resumeAt = 0;
+    var stallTracker = createStallTracker({ begin: meter.waiting, end: meter.stop, stuck: onStuck });
+    var STALL_EVENTS = ['waiting', 'playing', 'seeking', 'seeked', 'pause', 'progress', 'ended', 'emptied'];
+    var doc = root.document && typeof root.document.addEventListener === 'function' ? root.document : null;
 
     function clearDeadline() {
       if (deadlineTimer !== null) { clearTimeout(deadlineTimer); deadlineTimer = null; }
     }
     function cleanup() {
       clearDeadline();
+      stallTracker.reset();
       element.removeEventListener('error', onError);
       element.removeEventListener(startedEvent, onStarted);
-      element.removeEventListener('waiting', onWaiting);
-      element.removeEventListener('playing', onPlaying);
       element.removeEventListener('loadeddata', onReady);
+      for (var i = 0; i < STALL_EVENTS.length; i += 1) element.removeEventListener(STALL_EVENTS[i], onMediaEvent);
+      if (doc) doc.removeEventListener('visibilitychange', onVisibility);
     }
     /** The showing's summary, once, read before the element is stopped. */
     function report(failed) {
@@ -387,12 +497,26 @@
       if (index >= count) { fail(); return; }
       if (gaveUp) meter.stepDown();
       if (index > 0) stopElement(element, true);
-      if (budgeted) {
+      stallTracker.reset();
+      if (replacing) {
+        // After a stuck copy: STALL_MS for each copy before the last, the last one may take its time.
+        if (index < count - 1) deadlineTimer = setTimeout(onDeadline, STALL_MS);
+      } else if (budgeted) {
         var elapsed = monotonicNow() - lookupStartedAt;
         while (index < count - 1 && startDeadline(index, count, elapsed) < MIN_CANDIDATE_MS) index += 1;
         deadlineTimer = setTimeout(onDeadline, startDeadline(index, count, elapsed));
       }
-      element.src = candidates[index].url;
+      element.src = replacing ? withStartTime(candidates[index].url, resumeAt) : candidates[index].url;
+    }
+    /** The started copy's download stopped (createStallTracker): the next copy takes over where it is. */
+    function onStuck() {
+      if (settled || !started || element.paused || element.seeking || pageHidden() || !candidates || candidates[index].alpha || index >= candidates.length - 1 || bufferedAhead(element) >= STUCK_AHEAD_S) return;
+      var position = element.currentTime;
+      if (Number.isFinite(position) && position > 0) resumeAt = position;
+      meter.quality(playbackQuality(element));
+      started = false;
+      replacing = true;
+      next();
     }
     function onDeadline() {
       deadlineTimer = null;
@@ -409,22 +533,31 @@
       started = true;
       clearDeadline();
       var source = candidates[index];
-      meter.started(source.kind);
-      var known = source.kind ? knownHardwareDecode(source.kind) : null;
-      if (known !== undefined) meter.hardware(known);
-      else hardwareDecode(source.kind).then(function (value) { meter.hardware(value); });
-      if (typeof opts.onStarted === 'function') opts.onStarted(source.url, { assetId: assetId, kind: source.kind });
+      var copy = meter.started(source.kind);
+      // Chromium decodes VP9 with transparency in software.
+      var known = source.alpha && source.kind === 'vp9' ? false : source.kind ? knownHardwareDecode(source.kind) : null;
+      if (known !== undefined) meter.hardware(known, copy);
+      else hardwareDecode(source.kind).then(function (value) { meter.hardware(value, copy); });
+      // The page hears about the first start only (a replacement after a stuck copy goes on the same showing).
+      if (!replacing && typeof opts.onStarted === 'function') opts.onStarted(source.url, { assetId: assetId, kind: source.kind });
     }
     function onReady() { if (!settled && candidates) meter.ready(); }
-    function onWaiting() { if (started) meter.waiting(); }
-    function onPlaying() { meter.playing(); }
+    function onMediaEvent(event) {
+      if (settled || !candidates || (event.type === 'waiting' && element.paused)) return;
+      stallTracker.event(event.type);
+    }
+    function onVisibility() {
+      if (pageHidden()) stallTracker.hide();
+      // A download can stay stuck across a hidden interval without a second waiting event.
+      else if (!element.paused && !element.seeking && element.readyState < 3) stallTracker.event('waiting');
+    }
 
     element.addEventListener('error', onError);
     element.addEventListener(startedEvent, onStarted);
     if (!isImage) {
-      element.addEventListener('waiting', onWaiting);
-      element.addEventListener('playing', onPlaying);
       element.addEventListener('loadeddata', onReady);
+      for (var e = 0; e < STALL_EVENTS.length; e += 1) element.addEventListener(STALL_EVENTS[e], onMediaEvent);
+      if (doc) doc.addEventListener('visibilitychange', onVisibility);
     }
     activeReports.push(finishOnUnload);
     resolveSources(url, opts.mediaType).then(function (list) {
@@ -480,6 +613,7 @@
     START_BUDGET_MS: START_BUDGET_MS,
     ORIGINAL_RESERVE_MS: ORIGINAL_RESERVE_MS,
     STALL_MS: STALL_MS,
+    STUCK_AHEAD_S: STUCK_AHEAD_S,
     MIN_CANDIDATE_MS: MIN_CANDIDATE_MS,
     startDeadline: startDeadline,
     usesSources: usesSources,
@@ -493,6 +627,9 @@
     playbackQuality: playbackQuality,
     hardwareDecode: hardwareDecode,
     knownHardwareDecode: knownHardwareDecode,
+    createStallTracker: createStallTracker,
+    bufferedAhead: bufferedAhead,
+    withStartTime: withStartTime,
     flushReports: flushReports,
     resolveCandidates: resolveCandidates,
     resolveSources: resolveSources,

@@ -175,3 +175,29 @@ test('DimaFX player: reports when the item ends, with the trigger id', async () 
     assert.deepEqual(socket.reports().map(report => [report.kind, report.triggerID, report.failed, report.dropped, report.frames]), [['h264', 'fx_9', false, 3, 120]]);
     assert.ok(socket.emitted.some(([event, data]) => event === 'dimafx-ended' && (data as { triggerID: string }).triggerID === 'fx_9'));
 });
+
+test('trigger page: a copy stuck mid-play hands over to the original at its position; the video ends once with one report of both copies', async () => {
+    const { context, socket, created } = sandbox({ path: '/overlays/triggers/111', sources: SOURCES });
+    // The 3.5 s timers (start deadline, stuck stall) run when the test says so; every other timer is real.
+    const held = new Map<number, () => void>();
+    let heldId = 1_000_000;
+    context.setTimeout = (run: () => void, ms: number) => { if (ms !== 3500) return setTimeout(run, ms); held.set(++heldId, run); return heldId; };
+    context.clearTimeout = (id: unknown) => { if (!held.delete(id as number)) clearTimeout(id as NodeJS.Timeout); };
+    const runHeld = () => { const runs = [...held.values()]; held.clear(); for (const run of runs) run(); };
+    runInNewContext(triggerSource, context);
+    socket.handlers.get('trigger')!({ mediaType: 'video/mp4', url: MEDIA, triggerID: 'job_2' });
+    await tick(); await tick();
+    const video = created.find(element => element.tag === 'video')! as FakeElement & { currentTime?: number };
+    video.dispatchEvent(new Event('playing'));
+    video.currentTime = 4;
+    video.dispatchEvent(new Event('waiting'));
+    runHeld();
+    assert.equal(video.src, `${ORIGINAL}#t=4`);
+    assert.equal(held.size, 0, 'the original (last) has no deadline');
+    video.dispatchEvent(new Event('playing'));
+    video.dispatchEvent(new Event('ended'));
+    video.dispatchEvent(new Event('ended'));
+    assert.deepEqual(socket.reports().map(report => [report.kind, report.stepDowns, report.stalls, report.failed, report.dropped, report.frames, report.triggerID]),
+        [['original', 1, 1, false, 6, 240, 'job_2']]);
+    assert.equal(video.removed, true);
+});
