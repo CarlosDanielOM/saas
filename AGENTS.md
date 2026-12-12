@@ -125,10 +125,11 @@ These rules apply to every orchestrator. Model names are fixed here; provider an
 
 ### Performance experiments
 
+- The original implementer owns performance from the start. Build each feature efficiently and check it under representative use before release, whether or not Neon runs an experiment.
 - Give Neon a separate background task in an isolated worktree. Main implementation and publishing never wait for it. Defer benchmarks whenever they would compete with delivery or exceed host limits. Neon's required read-only review stays separate.
 - Give Neon a measurable goal and define what quality must hold. For promising findings, Neon builds a working prototype in its worktree and hands over the code, reproduction steps, before/after measurements on the same inputs, quality checks and trade-offs. If it cannot prove an improvement, it reports what remains unverified.
 - **Treat Neon's prototype as the result to beat.** In a separate follow-up, Opus 5.5 or GPT-6.3 Astra reproduces the gain, independently profiles what still costs the most and tests ways to push the improvement further while preserving quality.
-- Keep the prototype out of production. Write a lean, maintainable implementation and compare the original, prototype and production candidate on the same workload under the same conditions. Report the measurements, quality checks and trade-offs, including what was tried if the candidate couldn't beat Neon. Follow the usual UI, review and release rules.
+- **Neon's verified performance is the minimum for the follow-up.** Keep the prototype out of production. Compare the original, prototype and maintainable production candidate on the same workload under the same conditions. Ship the follow-up only when it matches or beats Neon on the agreed metrics and preserves quality. If it falls short or the comparison is inconclusive, keep the current release and continue optimizing separately. Report measurements, quality checks, trade-offs and what was tried. Follow the usual UI, review and release rules.
 
 ### Reviews
 

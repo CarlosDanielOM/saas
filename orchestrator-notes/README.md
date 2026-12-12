@@ -18,7 +18,7 @@ Read this before choosing between models for a job. The team and every rule live
 
 ## Performance experiments
 
-Neon investigates and builds a working prototype in the background without delaying publication. Opus 5.5 or GPT-6.3 Astra reproduces the gain, looks for further savings independently and aims to beat the prototype with maintainable production code (owner, 2026-12-12). In the 2026-11-20 comparison Neon's build was correct but about 60% larger, added state that one code path forgot to update, and had a loop that could run forever.
+The original implementer delivers an efficient feature. Neon can then prototype further gains without delaying publication. Opus 5.5 or GPT-6.3 Astra independently looks for ways to beat Neon. The [follow-up must at least match Neon's verified performance](../AGENTS.md#performance-experiments) while preserving quality (owner, 2026-12-12). In the 2026-11-20 comparison Neon's build was correct but about 60% larger, added state that one code path forgot to update, and had a loop that could run forever.
 
 ## Open: where DeepSeek V4.1 Flash fits
 
