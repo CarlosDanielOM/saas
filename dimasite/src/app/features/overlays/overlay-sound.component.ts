@@ -39,10 +39,13 @@ export class OverlaySoundComponent {
       if (untracked(this.transport)) { this.timelineAudio(sound, duration, owner, publicId, prepared, cleanup); return; }
       // The sound has stopped (and its fade-out finished) at `until`: its own end, or the alert's end.
       const audio = this.audio().nativeElement, began = performance.now(), until = soundStop(sound, duration);
-      let disposed = false, playing = false, done = false, timer: ReturnType<typeof setTimeout> | undefined;
+      let disposed = false, playing = false, done = false, timer: ReturnType<typeof setTimeout> | undefined, fade: ReturnType<typeof setInterval> | undefined;
       this.blocked.set(false); audio.loop = false; audio.volume = 0;
       const elapsed = () => (performance.now() - began) / 1000;
-      const stop = () => { done = true; audio.pause(); this.blocked.set(false); clearTimeout(timer); };
+      if (sound.volume === 0 || sound.delay >= until) return;
+      // Sounds without fades need only a single cut-off timer.
+      const cutoff = setTimeout(() => stop(), until * 1000);
+      const stop = () => { done = true; audio.pause(); this.blocked.set(false); clearTimeout(timer); clearTimeout(cutoff); clearInterval(fade); };
       const fail = () => { if (!disposed && !done) { stop(); this.failed.emit(); } };
       const updateVolume = () => {
         if (elapsed() >= until) { stop(); return; }
@@ -58,10 +61,15 @@ export class OverlaySoundComponent {
         const position = Math.max(0, elapsed() - sound.delay);
         if (position >= audio.duration) { stop(); return; }
         try { audio.currentTime = position; } catch { fail(); return; }
-        playing = true; updateVolume();
+        playing = true;
+        if (sound.fadeIn || sound.fadeOut) {
+          updateVolume();
+          if (done) return;
+          fade = setInterval(updateVolume, 40);
+        } else audio.volume = Math.max(0, Math.min(1, sound.volume));
         void audio.play().then(() => { if (disposed || done) { audio.pause(); return; } this.blocked.set(false); this.started.emit(); }).catch(error => {
           if (disposed || done) return;
-          playing = false;
+          playing = false; clearInterval(fade); fade = undefined;
           if (error?.name === 'NotAllowedError') { this.blocked.set(true); this.playbackBlocked.emit(); }
           else fail();
         });
@@ -69,9 +77,7 @@ export class OverlaySoundComponent {
       this.playAgain = play;
       audio.onloadedmetadata = () => { if (!disposed && !done) timer = setTimeout(play, Math.max(0, sound.delay - elapsed()) * 1000); };
       audio.onerror = fail; audio.onended = stop;
-      const interval = setInterval(updateVolume, 40);
-      cleanup(() => { disposed = true; done = true; clearTimeout(timer); clearInterval(interval); this.playAgain = null; audio.onloadedmetadata = null; audio.onerror = null; audio.onended = null; audio.pause(); audio.removeAttribute('src'); audio.load(); });
-      if (sound.volume === 0 || sound.delay >= until) return;
+      cleanup(() => { disposed = true; done = true; clearTimeout(timer); clearTimeout(cutoff); clearInterval(fade); this.playAgain = null; audio.onloadedmetadata = null; audio.onerror = null; audio.onended = null; audio.pause(); audio.removeAttribute('src'); audio.load(); });
       void this.source(sound, owner, publicId, prepared).then(url => { if (!disposed && !done) { audio.src = url; audio.load(); } }).catch(fail);
     });
     afterRenderEffect(() => { this.transport(); this.syncTimeline?.(); });

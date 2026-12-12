@@ -1,13 +1,14 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import { LanguageService } from '../../services/language.service';
 import { OverlayMediaComponent, type TestMedia } from './overlay-media.component';
+import { ReleaseImageDirective } from '../../shared/directives/release-image.directive';
 import { CLIP_DESIGN_VARIANTS, clipDesignHeight, type ClipDesignVariant } from '../clips/clips.model';
 import { CLIP_MOTION, clipPlaybackLimit } from './overlay-clip-motion';
 
 /** The same eight clip skins used by the Clips catalog, fitted to a canvas placement. */
 @Component({
   selector: 'app-overlay-clip',
-  imports: [OverlayMediaComponent],
+  imports: [OverlayMediaComponent, ReleaseImageDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['../clips/components/clip-design-skin.css', './overlay-clip.component.css', './overlay-clip-motion.css'],
   template: `
@@ -21,7 +22,7 @@ import { CLIP_MOTION, clipPlaybackLimit } from './overlay-clip-motion';
             } @else { <span class="clip-placeholder" aria-hidden="true"></span> }
           </div>
           <div class="skin__avatar" aria-hidden="true">
-            @if (avatar() && !avatarFailed()) { <img [src]="avatar()" alt="" (error)="avatarFailed.set(true)" /> }
+            @if (avatar() && !avatarFailed()) { <img appReleaseImage [src]="avatar()" alt="" (error)="avatarFailed.set(true)" /> }
             @else { <span class="skin__initials">{{ initials() }}</span> }
           </div>
           <div class="skin__meta">

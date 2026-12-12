@@ -2,13 +2,14 @@ import { ChangeDetectionStrategy, Component, ElementRef, afterRenderEffect, effe
 import { Music2, LucideAngularModule } from 'lucide-angular';
 import { AssetLibraryService } from './asset-library.service';
 import { LanguageService } from '../../services/language.service';
+import { ReleaseImageDirective } from '../directives/release-image.directive';
 
 @Component({
-  selector: 'app-asset-preview', imports: [LucideAngularModule], changeDetection: ChangeDetectionStrategy.OnPush,
+  selector: 'app-asset-preview', imports: [LucideAngularModule, ReleaseImageDirective], changeDetection: ChangeDetectionStrategy.OnPush,
   template: `@if (kind() === 'audio' && still()) { <lucide-icon [img]="music" [size]="32" aria-hidden="true" /> }
   @else if (url(); as source) {
     @if (kind() === 'audio') { <audio [src]="source" controls preload="metadata" [attr.aria-label]="name()" (error)="onError()"></audio> }
-    @else if (kind() === 'image') { <img [src]="source" [alt]="still() ? '' : name()" [loading]="eager() ? 'eager' : 'lazy'" referrerpolicy="no-referrer" (error)="onError()" /> }
+    @else if (kind() === 'image') { <img appReleaseImage [src]="source" [alt]="still() ? '' : name()" [loading]="eager() ? 'eager' : 'lazy'" referrerpolicy="no-referrer" (error)="onError()" /> }
     @else if (managed()) { <video [src]="source" [attr.aria-label]="name()" muted playsinline preload="auto" (error)="onError()"></video> }
     @else if (still()) { <video [src]="source + '#t=0.1'" muted playsinline preload="metadata" tabindex="-1" aria-hidden="true" (error)="onError()"></video> }
     @else { <video [src]="source" [attr.aria-label]="name()" [controls]="controls()" [autoplay]="!controls() && seekTime() === null" (loadedmetadata)="seekVideo()" [loop]="!controls()" muted [muted]="silent()" playsinline preload="metadata" (error)="onError()"></video> }

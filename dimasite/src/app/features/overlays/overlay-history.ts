@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import type { AlertDesign, AlertEvent, OverlayScene } from './overlay-model.generated';
+import { sameJson } from './overlay-same-json';
 
 type DraftScene = Omit<OverlayScene, 'publicId' | 'revision' | 'published'>;
 type DraftDesign = Omit<AlertDesign, 'revision'>;
@@ -22,7 +23,8 @@ export class OverlayHistory {
   private readonly maxBytes = 16 * 1024 * 1024;
 
   record(before: OverlayEditSnapshot, after: OverlayEditSnapshot, group: object | string | null = null): boolean {
-    if (JSON.stringify(before.document) === JSON.stringify(after.document)) return false;
+    // An edit that changed nothing is no step (and keeps Redo); unchanged objects compare by reference.
+    if (sameJson(before.document, after.document)) return false;
     if (!group || group !== this.group || !this.past.length) this.past.push(JSON.stringify(before));
     this.future = [];
     this.group = group;

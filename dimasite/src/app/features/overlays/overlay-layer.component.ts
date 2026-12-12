@@ -1,4 +1,6 @@
 import { OverlayKeyframePhaseComponent } from './overlay-keyframe-phase.component';
+import { ReleaseImageDirective } from '../../shared/directives/release-image.directive';
+import { sameJson } from './overlay-same-json';
 import { Component, ChangeDetectionStrategy, DestroyRef, ElementRef, afterNextRender, afterRenderEffect, computed, effect, inject, input, linkedSignal, output, signal, untracked, viewChild } from '@angular/core';
 import { defaultMotion, playObjectMotion } from './overlay-object-motion';
 import { motionStop } from './overlay-motion-timing';
@@ -11,12 +13,12 @@ import { libraryUrl } from './overlay-library.generated';
 import { MediaCopyReports } from './overlay-copy-reports';
 import { PlayWatch, ShowingMeter, SoundRefusal, StallWatch, alreadyStarted, askToPlay, callsPlay, candidateKind, controllerHolds, copyFailed, currentCandidate, firstFrameHeld, hardwareDecode, hasNextCandidate, knownHardwareDecode, mediaAssetId, playRejected, playTicket, resolvePlaybackSources, resolvedAttempt, startAttempt, stepDown, stopMedia, ticketCurrent, timedVideoHeld, type DeadlineToken, type PlayCopy, type PlayTicket, type PlayableKind, newFrames, type CountedFrames } from './media-sources';
 @Component({
-  selector: 'app-overlay-layer', imports: [AssetPreviewComponent, OverlayKeyframePhaseComponent], changeDetection: ChangeDetectionStrategy.OnPush,
+  selector: 'app-overlay-layer', imports: [AssetPreviewComponent, OverlayKeyframePhaseComponent, ReleaseImageDirective], changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '[attr.data-overlay-image]': "layer().kind === 'image' && (layer().assetId || pictureUrl()) ? '' : null", '[attr.data-overlay-video]': "layer().kind === 'video' && (layer().assetId || layer().mediaUrl) ? '' : null", '[attr.data-overlay-failed]': "broken() ? '' : null", '[attr.data-overlay-has-fallback]': "hasFallback() ? '' : null", '[attr.data-timed-video]': "videoTiming() ? '' : null" },
   template: `<div #entrance class="motion-shell"><app-overlay-keyframe-phase phase="enter" [keyframes]="animationKeyframes()" [motion]="resolvedMotion()" [duration]="duration()" [playbackKey]="playbackKey()" [seekTime]="seekTime()"><div #exit class="motion-shell"><app-overlay-keyframe-phase phase="exit" [keyframes]="animationKeyframes()" [motion]="resolvedMotion()" [duration]="duration()" [playbackKey]="playbackKey()" [seekTime]="seekTime()"><div #loop class="motion-shell"><app-overlay-keyframe-phase phase="loop" [keyframes]="animationKeyframes()" [motion]="resolvedMotion()" [duration]="duration()" [playbackKey]="playbackKey()" [seekTime]="seekTime()"><div class="layer-content" [style.width.px]="layer().width" [style.height.px]="layer().height" [style.transform]="scale()" [style.opacity]="layer().opacity ?? 1" [style.filter]="shadow()">@switch (layer().kind) {
     @case ('text') { <span #textElement [style.color]="layer().color || '#ffffff'" [style.font-family]="font()" [style.font-weight]="layer().fontWeight ?? 400" [style.font-style]="layer().italic ? 'italic' : 'normal'" [style.text-align]="layer().textAlign ?? 'center'">{{ text() ?? layer().text }}</span> }
     @case ('shape') { <div class="shape" [style.background]="layer().color ?? '#7c3aed'" [style.border-color]="layer().borderColor ?? '#ffffff'" [style.border-width.px]="layer().borderWidth ?? 0" [style.border-radius]="layer().shape === 'ellipse' ? '50%' : (layer().radius ?? 0) + 'px'"></div> }
-    @case ('image') { @if (preparedSource(); as source) { <img [src]="source" alt="" loading="eager" (error)="fail()" /> } @else if (layer().assetId; as id) { <app-asset-preview [assetId]="id" [owner]="owner()" [accessUrl]="publicAssetUrl()" [eager]="!!publicId() || !!owner()" (failed)="fail()" /> } @else if (mediaSource(); as url) { @for (s of [url]; track s) { <img [src]="s" alt="" (load)="progressed(s, 'load')" (error)="sourceFailed(s)" /> } } }
+    @case ('image') { @if (preparedSource(); as source) { <img appReleaseImage [src]="source" alt="" loading="eager" (error)="fail()" /> } @else if (layer().assetId; as id) { <app-asset-preview [assetId]="id" [owner]="owner()" [accessUrl]="publicAssetUrl()" [eager]="!!publicId() || !!owner()" (failed)="fail()" /> } @else if (mediaSource(); as url) { @for (s of [url]; track s) { <img appReleaseImage [src]="s" alt="" (load)="progressed(s, 'load')" (error)="sourceFailed(s)" /> } } }
     @case ('video') { @if (layer().assetId; as id) { <app-asset-preview [assetId]="id" [owner]="owner()" [accessUrl]="preparedSource() || publicAssetUrl()" kind="video" [managed]="!!videoTiming()" [silent]="designObject()" [seekTime]="videoTiming() ? null : seekTime()" (failed)="fail()" /> } @else if (mediaSource(); as url) { @for (s of [url]; track s) { @if (videoTiming()) { <video [src]="s" muted playsinline preload="auto" (loadeddata)="progressed(s, 'loadeddata')" (playing)="progressed(s, 'playing')" (error)="sourceFailed(s)"></video> } @else { <video [src]="s" [autoplay]="seekTime() === null" muted [muted]="designObject()" loop playsinline (loadedmetadata)="seekVideo()" (loadeddata)="progressed(s, 'loadeddata')" (playing)="progressed(s, 'playing')" (error)="sourceFailed(s)"></video> } } } }
     @case ('animation') { <span class="spark" [class.spark--custom]="!!layer().motion || !!layer().keyframes" [style.color]="layer().color || '#a78bfa'">✦</span> }
   }</div></app-overlay-keyframe-phase></div></app-overlay-keyframe-phase></div></app-overlay-keyframe-phase></div>@if (blocked()) { <button type="button" class="enable-sound" (click)="enableSound()">{{ language.translate('overlayStudio.enableSound') }}</button> }`,
@@ -27,9 +29,9 @@ export class OverlayLayerComponent {
   readonly text = input<string>();
   // Geometry/text updates must not restart an existing animation. Compare only
   // the animation program, rather than subscribing its player to the whole layer.
-  readonly resolvedMotion = computed(() => this.layer().motion ?? defaultMotion(this.layer().kind), {equal:(a,b) => JSON.stringify(a) === JSON.stringify(b)});
-  readonly animationKeyframes = computed(() => this.layer().keyframes, {equal:(a,b) => JSON.stringify(a) === JSON.stringify(b)});
-  private readonly animationMotion = computed(() => this.layer().motion ?? (this.layer().keyframes ? defaultMotion(this.layer().kind) : undefined), {equal:(a,b) => JSON.stringify(a) === JSON.stringify(b)});
+  readonly resolvedMotion = computed(() => this.layer().motion ?? defaultMotion(this.layer().kind), {equal:sameJson});
+  readonly animationKeyframes = computed(() => this.layer().keyframes, {equal:sameJson});
+  private readonly animationMotion = computed(() => this.layer().motion ?? (this.layer().keyframes ? defaultMotion(this.layer().kind) : undefined), {equal:sameJson});
   readonly font = computed(() => ({sans: "'Plus Jakarta Sans', sans-serif", serif: 'Georgia, serif', mono: "'Courier New', monospace"})[this.layer().fontFamily ?? 'sans']);
   readonly shadow = computed(() => { const s = this.layer().shadow; return s ? `drop-shadow(${s.x}px ${s.y}px ${s.blur}px ${s.color})` : 'none'; });
   readonly playbackKey = input<string | number>(0);
@@ -59,7 +61,7 @@ export class OverlayLayerComponent {
   /** Set by the timed-video controller: whether it keeps this element paused (it is not asking it to play). */
   private timedHold?: (element: HTMLVideoElement) => boolean;
   /** Set for a timed video (its own sound, or played once): it starts at its start time instead of looping from mount. */
-  readonly videoTiming = computed(() => { const l = this.layer(); return isTimedVideo(l) ? { volume: l.volume, loop: l.loop !== false } : null; }, {equal:(a,b) => JSON.stringify(a) === JSON.stringify(b)});
+  readonly videoTiming = computed(() => { const l = this.layer(); return isTimedVideo(l) ? { volume: l.volume, loop: l.loop !== false } : null; }, {equal:sameJson});
   private readonly timelineMode = computed(() => this.transport() !== null);
   private readonly host = inject(ElementRef<HTMLElement>);
   private legacySeek = false;
@@ -271,6 +273,13 @@ export class OverlayLayerComponent {
     if (next.failed) this.fail();
   }
   private readonly textElement = viewChild<ElementRef<HTMLSpanElement>>('textElement');
+  /** What the fitted font size depends on. Moving, recolouring or animating the layer keeps it, so no new fit. */
+  private readonly textMetrics = computed(() => {
+    const l = this.layer();
+    return l.kind === 'text' ? { text: this.text() ?? l.text, width: l.width, height: l.height, fontSize: l.fontSize || 40, fontFamily: l.fontFamily, fontWeight: l.fontWeight, italic: l.italic } : null;
+  }, { equal: sameJson });
+  /** The text's box right after its last fit, so the resize that fit caused does not fit it again. */
+  private fittedBox = '';
   private readonly size = signal({ width: 0, height: 0 });
   readonly scale = computed(() => `scale(${this.size().width / this.layer().width}, ${this.size().height / this.layer().height})`);
   private readonly base = inject(LinksService).getApiUrl();
@@ -398,29 +407,21 @@ export class OverlayLayerComponent {
     afterRenderEffect(() => { host.toggleAttribute('data-overlay-retrying', this.attempt().resolving); });
     // The timeline clock moves every frame; only the sync runs then, not a new controller.
     afterRenderEffect(() => { this.transport(); untracked(() => this.resyncVideo?.()); });
+    afterRenderEffect(() => {
+      const element = this.textElement()?.nativeElement, metrics = this.textMetrics();
+      if (element && metrics) this.fitText(element, metrics);
+    });
     afterRenderEffect(cleanup => {
-      const element = this.textElement()?.nativeElement, layer = this.layer();
-      this.text();
+      const element = this.textElement()?.nativeElement;
       if (!element) return;
-      const fit = () => {
-        const requested = layer.fontSize || 40;
-        const fits = () => element.offsetHeight <= layer.height && element.scrollWidth <= layer.width;
-        element.style.fontSize = `${requested}px`;
-        if (fits()) return;
-        // Event names vary in length. Treat the chosen size as a maximum and
-        // fit at design resolution, before applying the placement scale.
-        let low = 1, high = requested;
-        while (high - low > .25) {
-          const middle = (low + high) / 2;
-          element.style.fontSize = `${middle}px`;
-          if (fits()) low = middle; else high = middle;
-        }
-        element.style.fontSize = `${low}px`;
+      // Anything else that resizes the text fits it again; a web font that finished loading always does.
+      const refit = (always: boolean) => {
+        const metrics = untracked(this.textMetrics);
+        if (metrics && (always || this.fittedBox !== `${element.offsetWidth}x${element.offsetHeight}`)) this.fitText(element, metrics);
       };
-      fit();
-      const observer = new ResizeObserver(fit);
-      observer.observe(element);
-      cleanup(() => observer.disconnect());
+      const observer = new ResizeObserver(() => refit(false)), fonts = element.ownerDocument.fonts, loaded = () => refit(true);
+      observer.observe(element); fonts?.addEventListener('loadingdone', loaded);
+      cleanup(() => { observer.disconnect(); fonts?.removeEventListener('loadingdone', loaded); });
     });
     afterNextRender(() => {
       // Lay out text at design resolution, then scale the entire layer. This
@@ -567,5 +568,21 @@ export class OverlayLayerComponent {
       host.removeEventListener('loadedmetadata', loaded, true); document.removeEventListener('visibilitychange', visibility);
       const element = video(); if (element && !element.paused) element.pause();
     });
+  }
+  private fitText(element: HTMLSpanElement, { width, height, fontSize: requested }: { width: number; height: number; fontSize: number }): void {
+    const fits = () => element.offsetHeight <= height && element.scrollWidth <= width;
+    element.style.fontSize = `${requested}px`;
+    if (!fits()) {
+      // Event names vary in length. Treat the chosen size as a maximum and
+      // fit at design resolution, before applying the placement scale.
+      let low = 1, high = requested;
+      while (high - low > .25) {
+        const middle = (low + high) / 2;
+        element.style.fontSize = `${middle}px`;
+        if (fits()) low = middle; else high = middle;
+      }
+      element.style.fontSize = `${low}px`;
+    }
+    this.fittedBox = `${element.offsetWidth}x${element.offsetHeight}`;
   }
 }

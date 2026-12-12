@@ -116,7 +116,7 @@ export class OverlayRuntimeComponent {
       }
       this.applyQueueState(state.controls);
       for (const command of state.commands ?? []) this.applyControl(command);
-      this.batching = false; this.next(); this.reportHealth(); this.reportPlayback();
+      this.batching = false; this.next(); this.reportHealth();
     });
     // Custom widget data (chat, alerts, store, session) for this overlay's code layers.
     inject(LiveWidgetEnv).attach(this.publicId, this.socket);
@@ -237,7 +237,7 @@ export class OverlayRuntimeComponent {
   private paused(event: Event): boolean { return this.queueState.platforms[event.platform ?? 'twitch'] ?? this.queueState.all; }
   private applyQueueState(state?: QueueState): void {
     if (state && state.revision >= this.queueState.revision) this.queueState = { ...state, all: state.all ?? false, platforms: state.platforms ?? {} };
-    this.next(); this.reportPlayback();
+    this.next();
   }
   private applyControl(command: QueueCommand): void {
     if (!command || !['skip', 'clear'].includes(command.action) || !Array.isArray(command.eventIds)) return;
@@ -252,7 +252,7 @@ export class OverlayRuntimeComponent {
       const affected = command.action === 'skip' ? [...active].filter(id => ids.has(id)) : [...ids].filter(id => !active.has(id));
       for (const id of affected) this.finish(id);
       this.batching = previous;
-      this.next(); this.reportPlayback();
+      this.next();
     }
     this.socket.emit('overlay-control-ack', command.id);
   }
@@ -260,8 +260,9 @@ export class OverlayRuntimeComponent {
     if (this.completed.has(event.id)) { this.socket.emit('overlay-ended', event.id); return; }
     if (this.seen.has(event.id)) return; this.seen.add(event.id);
     this.queue.push({ ...event, platform: event.platform ?? 'twitch', serialized: this.snapshot()?.waitFor.includes(event.kind) ?? false });
-    this.next(); this.reportPlayback();
+    this.next();
   }
+  /** Starts what may start, then reports playback. Callers rely on this report; inside a batch, the batch's own `next()` sends it. */
   private next() {
     if (this.batching || this.disposed || !this.socket.connected) return;
     // A paused platform does not block eligible events from another platform.
@@ -382,7 +383,7 @@ export class OverlayRuntimeComponent {
     this.saveReceipts(); this.socket.emit('overlay-ended', id);
     // Retain receipts for this connection; reconnect replay must not play completed events twice.
     if (this.active === id) this.active = null;
-    this.next(); this.reportPlayback();
+    this.next();
   }
   private clear() { this.widgetStates.set({}); this.stateTransport.reset(); this.generation++; this.assetCache.clear(); this.playing().forEach(p => p.assets.forEach(asset => asset.release())); clearTimeout(this.snapshotRetry.timer); this.snapshotRetry = { attempts: 0 }; this.targetRevision = -1; this.refreshing = false; this.eventRetries.forEach(retry => clearTimeout(retry.timer)); this.eventRetries.clear(); this.playing().forEach(p => p.timers.forEach(clearTimeout)); this.playing.set([]); this.queue = []; this.inFlight.clear(); this.boxes.clear(); this.active = null; this.snapshot.set(null); }
 }

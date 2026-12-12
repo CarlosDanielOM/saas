@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRe
 import { LinksService } from '../../services/links.service';
 import { ShowingMeter, StallWatch, candidateKind, currentCandidate, hardwareDecode, knownHardwareDecode, markBlocked, mediaAssetId, resolvePlaybackSources, resolvedAttempt, startAttempt, stepDown, stopMedia, type DeadlineToken, type PlayableKind, newFrames, type CountedFrames } from './media-sources';
 import { MediaCopyReports } from './overlay-copy-reports';
+import { ReleaseImageDirective } from '../../shared/directives/release-image.directive';
 export interface TestMedia { triggerId?: string; clip?: ClipMetadata; url: string; type: 'video' | 'audio' | 'image'; title: string; volume: number; duration?: number }
 export interface OverlaySpeechPlayback { phase: 'loading' | 'playing' | 'progress' | 'recovering'; position: number }
 
@@ -15,11 +16,11 @@ export interface OverlaySpeechPlayback { phase: 'loading' | 'playing' | 'progres
  * position belong to the current file, the tap-to-play button to the current copy.
  */
 @Component({
-  selector: 'app-overlay-media',
+  selector: 'app-overlay-media', imports: [ReleaseImageDirective],
   template: `
     @if (source(); as src) { @for (s of [src]; track s) {
       @if (media().type === 'image') {
-        <img [src]="s" [style.object-fit]="fit()" alt="" (load)="imageLoaded(s)" (error)="sourceFailed(s)" />
+        <img appReleaseImage [src]="s" [style.object-fit]="fit()" alt="" (load)="imageLoaded(s)" (error)="sourceFailed(s)" />
       } @else {
         <video #player [src]="s" [style.object-fit]="fit()" playsinline preload="auto" [muted]="muted()" [volume]="muted() ? 0 : level()"
           (loadeddata)="onLoaded(s)" (canplay)="play()" (playing)="onPlaying(s)" (waiting)="onWaiting(s)" (stalled)="recovering()" (ended)="onEnded(s)" (error)="sourceFailed(s)"></video>

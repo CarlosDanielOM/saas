@@ -35,6 +35,7 @@ import { SOUND_ROW } from './overlay-timeline.component';
 import { defaultMotion } from './overlay-object-motion';
 import { ALERT_TRANSITIONS, ALERT_LOOPS } from './overlay-model.generated';
 import { OverlayHistory, type OverlayEditSnapshot } from './overlay-history';
+import { sameJson } from './overlay-same-json';
 import { OverlayQueueComponent } from './overlay-queue.component';
 import { TriggerLookSession, type TriggerLookClosed, type TriggerLookTarget } from './trigger-look-session';
 import { TriggerLooksService } from '../triggers/trigger-looks.service';
@@ -69,6 +70,7 @@ import { LanguageService } from '../../services/language.service';
 import { ALERT_EVENTS, EVENT_KINDS, AlertDesign, AlertEvent, EventKind, OverlayScene, OverlayWidget, WidgetKind, clone, isAddedAlertEvent, makeDesign, makeScene, matchesTrigger } from './overlay-model.generated';
 
 type Dimension = 'x' | 'y' | 'width' | 'height';
+interface DraftDocument { scenes: DraftScene[]; designs: Omit<AlertDesign, 'revision'>[] }
 interface PointerSession { id: string; action: 'move' | 'resize'; startX: number; startY: number; original: OverlayWidget; canvas: DOMRect }
 interface MockEvent { look?: TriggerLook; serialized?: boolean; originalTargets?: string[]; text?: string; layouts?: Record<string, AlertLayout>; snapshot?: Snapshot; assets?: Map<string, PreparedAsset>; texts?: Record<string, string>; preparing?: boolean; id: number; kind: EventKind; channel?: TestChannel; targets?: string[]; media?: TestMedia; placements?: OverlayWidget[] }
 type StudioPop = 'scenes' | 'obs' | 'menu';
@@ -171,7 +173,8 @@ export class OverlayEditorComponent {
   readonly recovery = signal<OverlayRecovery | null>(null);
   readonly storageError = signal(false);
   private readonly draftStorage = inject(OverlayDraftStorage);
-  private readonly savedDocument = signal<string | null>(null);
+  /** The overlays and designs as last saved (draft content only), to tell unsaved edits apart. */
+  private readonly savedDocument = signal<DraftDocument | null>(null);
   private readonly recovered = signal(false);
   private consumedRecovery: OverlayRecovery | null = null;
   private revision = 0;
@@ -375,9 +378,9 @@ export class OverlayEditorComponent {
   /** Unsaved Overlay Studio edits (overlays and an open alert design), whether or not a trigger look is open on top. */
   readonly studioDirty = computed(() => {
     if (!this.loaded() || this.embedded()) return false;
-    if (this.recovered() || this.documentFingerprint() !== this.savedDocument()) return true;
+    if (this.recovered() || !sameJson(this.draftDocument(), this.savedDocument())) return true;
     const draft = this.lookSession() ? null : this.designDraft();
-    return !!draft && this.designFingerprint(draft) !== this.designFingerprint(this.designs().find(d => d.id === draft.id));
+    return !!draft && !sameJson(this.designContent(draft), this.designContent(this.designs().find(d => d.id === draft.id)));
   });
   /**
    * Per overlay, from the server: OBS already plays its saved draft. Only the server decides this, because
@@ -385,20 +388,31 @@ export class OverlayEditorComponent {
    */
   private readonly liveScenes = signal<Readonly<Record<string, boolean>>>({});
   /** Each overlay's content as last saved, to tell whether it has unsaved edits of its own. */
-  private readonly savedContent = signal<ReadonlyMap<string, string>>(new Map());
+  private readonly savedContent = signal<ReadonlyMap<string, object>>(new Map());
   readonly unpublished = computed(() => {
     const scene = this.scene();
     if (!scene?.published || this.liveScenes()[scene.id] !== true) return true;
     // The server answered for the saved draft; edits to this overlay that aren't saved yet aren't in OBS either.
     const draft = this.designDraft();
-    return this.sceneContent(scene, draft ? this.designs().map(d => d.id === draft.id ? draft : d) : this.designs()) !== this.savedContent().get(scene.id);
+    return !sameJson(this.sceneContent(scene, draft ? this.designs().map(d => d.id === draft.id ? draft : d) : this.designs()), this.savedContent().get(scene.id));
   });
   /** What publishing this overlay would send, as the editor holds it (draft vs saved, never vs the published copy). */
-  private sceneContent(scene: OverlayScene, designs: readonly AlertDesign[]): string {
+  private sceneContent(scene: OverlayScene, designs: readonly AlertDesign[]): object {
     // Saving increments design revisions even if no artwork changed.
-    return canonicalJson({ width: scene.width, height: scene.height, widgets: scene.widgets, waitFor: scene.waitFor,
-      designs: designs.filter(d => scene.widgets.some(w => w.designId === d.id)).map(({ revision: _revision, ...d }) => d) });
+    return { width: scene.width, height: scene.height, widgets: scene.widgets, waitFor: scene.waitFor,
+      designs: designs.filter(d => scene.widgets.some(w => w.designId === d.id)).map(({ revision: _revision, ...d }) => d) };
   }
+  /** The texts the preview renders and their sample values. Moving or restyling layers keeps the same request. */
+  private readonly previewTexts = computed(() => {
+    const ownTexts = this.widgets().filter(w => w.kind === 'text').map(w => w.text || '');
+    const current = this.designEvent(), user = this.sampleUser(), amount = this.sampleAmount(), tier = this.sampleTier();
+    const batches = ALERT_EVENTS.map(kind => {
+      const designTexts = this.designs().flatMap(d => [d.events[kind], ...(d.variants?.[kind] ?? []).map(v => v.layout)])
+        .flatMap(layout => layout?.widgets.filter(w => w.kind === 'text').map(w => w.text || '') ?? []);
+      return { kind, texts: [...new Set([...(kind === current ? ownTexts : []), ...designTexts])].slice(0, 100) };
+    }).filter(batch => batch.texts.length);
+    return { user, amount, tier, batches };
+  }, { equal: sameJson });
   readonly saveStatus = computed(() => this.loading() ? 'loading' : this.busy() ? 'saving' : this.dirty() ? 'unsavedChanges'
     : this.designDraft() ? 'statusDesignSaved' : this.unpublished() ? 'statusNotLive' : 'statusLive');
   readonly designUsage = computed(() => { const id = this.designDraft()?.id; return id ? this.usage(id) : 0; });
@@ -432,7 +446,7 @@ export class OverlayEditorComponent {
   readonly zoom = computed(() => { const mode = this.zoomMode(); return mode === 'fit' ? this.fitScale() : mode; });
   readonly zoomPercent = computed(() => Math.round(this.zoom() * 100));
   /** Alignment guides shown while dragging, in canvas pixels. */
-  readonly guides = signal<{ v: number[]; h: number[] }>({ v: [], h: [] });
+  readonly guides = signal<{ v: number[]; h: number[] }>({ v: [], h: [] }, { equal: sameJson });
   readonly paletteGroups = computed(() => {
     const kinds = this.palette(), listed = new Set(PALETTE_GROUPS.flatMap(g => g.kinds));
     return PALETTE_GROUPS.map(group => ({ id: group.id, kinds: group.id === 'media' ? kinds.filter(k => !listed.has(k)) : group.kinds.filter(k => kinds.includes(k)) }))
@@ -521,13 +535,8 @@ export class OverlayEditorComponent {
       // Trigger looks render their texts through the look route (see the look effect below). On the Triggers page
       // (embedded) this never runs, also while the look is loading or failed: Studio routes are owner-only.
       if (this.embedded() || this.lookSession()) return;
-      const ownTexts = this.widgets().filter(w => w.kind === 'text').map(w => w.text || '');
-      const current = this.designEvent(), user = this.sampleUser(), amount = this.sampleAmount(), tier = this.sampleTier();
-      const batches = ALERT_EVENTS.map(kind => {
-        const designTexts = this.designs().flatMap(d => [d.events[kind], ...(d.variants?.[kind] ?? []).map(v => v.layout)])
-          .flatMap(layout => layout?.widgets.filter(w => w.kind === 'text').map(w => w.text || '') ?? []);
-        return { kind, texts: [...new Set([...(kind === current ? ownTexts : []), ...designTexts])].slice(0, 100) };
-      }).filter(batch => batch.texts.length);
+      const { user, amount, tier, batches } = this.previewTexts();
+      // `channel` is no signal: it is set while loading, so a finished load asks again.
       this.loading();
       if (!this.channel || !batches.length) return;
       let valid = true;
@@ -1131,10 +1140,13 @@ export class OverlayEditorComponent {
     if (this.busy() || this.loading()) return;
     const s = this.pointer; if (!s) return;
     const dx = (event.clientX-s.startX)/s.canvas.width*this.canvasWidth(), dy = (event.clientY-s.startY)/s.canvas.height*this.canvasHeight();
-    if (s.action === 'move') {
-      const moved = this.alignMove(s.id, this.round(s.original.x+dx), this.round(s.original.y+dy), s.original.width, s.original.height, s.canvas.width/this.canvasWidth());
-      this.patch(s.id, moved);
-    } else this.patch(s.id, { width: Math.max(MIN_OBJECT_SIZE,this.round(s.original.width+dx)), height: Math.max(MIN_OBJECT_SIZE,this.round(s.original.height+dy)) });
+    const changes: Partial<OverlayWidget> = s.action === 'move'
+      ? this.alignMove(s.id, this.round(s.original.x+dx), this.round(s.original.y+dy), s.original.width, s.original.height, s.canvas.width/this.canvasWidth())
+      : { width: Math.max(MIN_OBJECT_SIZE,this.round(s.original.width+dx)), height: Math.max(MIN_OBJECT_SIZE,this.round(s.original.height+dy)) };
+    // Sub-unit pointer moves round to the same geometry: no new document, so nothing downstream recomputes.
+    const current = this.widgets().find(w => w.id === s.id);
+    if (current && Object.entries(changes).every(([key, value]) => current[key as keyof OverlayWidget] === value)) return;
+    this.patch(s.id, changes);
   }
   stopPointer(): void { if (this.pointer) this.endHistoryGroup(); this.pointer = null; if (this.guides().v.length || this.guides().h.length) this.guides.set({ v: [], h: [] }); }
   onWidgetKeydown(event: KeyboardEvent, widget: OverlayWidget): void {
@@ -1595,7 +1607,7 @@ export class OverlayEditorComponent {
     this.designs.set(state.designs.map(design => withDesignSoundLists(withoutLegacyBitsLooks(design))));
     if (!state.scenes.some(s => s.id === this.sceneId())) this.sceneId.set(state.scenes[0].id);
     this.loaded.set(true);
-    this.savedDocument.set(this.documentFingerprint());
+    this.savedDocument.set(this.draftDocument());
     this.savedContent.set(new Map(this.scenes().map(scene => [scene.id, this.sceneContent(scene, this.designs())])));
     // Without a status (the API couldn't work it out) nothing counts as live until it answers again.
     this.liveScenes.set(state.live ?? {}); if (!state.live) void this.refreshLive();
@@ -1762,13 +1774,14 @@ export class OverlayEditorComponent {
   }
   onHistoryKeyup(event: KeyboardEvent): void { if (event.key.startsWith('Arrow')) this.endHistoryGroup(); }
 
-  private documentFingerprint(): string {
-    return JSON.stringify({ scenes: this.scenes().map(({ publicId: _publicId, published: _published, revision: _revision, ...draft }) => draft), designs: this.designs().map(({ revision: _revision, ...draft }) => draft) });
+  /** The overlays' draft content, for `sameJson` (it keeps the editor's unchanged objects, so comparing stays cheap). */
+  private draftDocument(): DraftDocument {
+    return { scenes: this.scenes().map(({ publicId: _publicId, published: _published, revision: _revision, ...draft }) => draft), designs: this.designs().map(({ revision: _revision, ...draft }) => draft) };
   }
-  private designFingerprint(design?: AlertDesign): string {
-    if (!design) return '';
+  private designContent(design?: AlertDesign): Omit<AlertDesign, 'revision'> | undefined {
+    if (!design) return undefined;
     const { revision: _revision, ...draft } = design;
-    return JSON.stringify(draft);
+    return draft;
   }
   private localDraft(): LocalOverlayDraft {
     return { schemaVersion: 1, writer: STUDIO_WRITER, channelID: this.channel, updatedAt: Date.now(), revision: this.revision,

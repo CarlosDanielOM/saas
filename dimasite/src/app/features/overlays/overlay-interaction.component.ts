@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, linkedSignal } from '@angular/core';
 import { LanguageService } from '../../services/language.service';
 import type { InteractionChoice, InteractionState } from './overlay-interaction.model';
 
@@ -29,7 +29,11 @@ export class OverlayInteractionComponent {
   readonly preview = input(false);
   readonly clockOffset = input(0);
   private readonly language = inject(LanguageService);
-  private readonly now = signal(Date.now());
+  // Refresh before the first render after idle, even when the previous clock was stopped.
+  private readonly now = linkedSignal(() => {
+    this.state(); this.preview(); this.clockOffset();
+    return Date.now();
+  });
   readonly splitVotes = computed(() => this.state()?.kind === 'poll' && this.state()!.choices.some(choice => this.pointVotes(choice) > 0));
   readonly ended = computed(() => !!this.state() && !['active', 'locked'].includes(this.state()!.phase));
   readonly showing = computed(() => !!this.state() && (this.preview() || !this.ended() || !!this.state()!.endedAt && this.now() + this.clockOffset() < Date.parse(this.state()!.endedAt!) + 15_000));
@@ -50,7 +54,15 @@ export class OverlayInteractionComponent {
     const seconds = Math.max(0, Math.ceil((Date.parse(deadline) - this.now() - this.clockOffset()) / 1000));
     return seconds === 0 ? this.t('interactionClosing') : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   });
-  constructor() { const timer = setInterval(() => this.now.set(Date.now()), 250); inject(DestroyRef).onDestroy(() => clearInterval(timer)); }
+  constructor() {
+    // Only countdowns and the 15-second results window need a running clock.
+    effect(onCleanup => {
+      const data = this.state();
+      if (!data || !this.showing() || !(data.phase === 'active' && data.deadline || this.ended() && data.endedAt && !this.preview())) return;
+      const timer = setInterval(() => this.now.set(Date.now()), 250);
+      onCleanup(() => clearInterval(timer));
+    });
+  }
   t(key: string): string { return this.language.translate('overlayStudio.' + key); }
   number(value: number): string { return new Intl.NumberFormat(this.language.currentLanguage()).format(value); }
   percentage(id: string): number {
