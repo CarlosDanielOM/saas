@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Read-only pacing check for agents (AGENTS.md -> "Subagents and Reviews" -> "Quota and fast mode").
+// Read-only pacing check for agents (AGENTS.md -> "GPT quota and fast mode").
 // Asks this host's Codex account for its GPT usage limits through a short `codex app-server`
-// session (account/rateLimits/read), reads host load and memory, and prints which pacing,
-// fast-mode and Astra review rules apply right now. It changes nothing.
+// session (account/rateLimits/read), reads host load and memory, and prints which pacing
+// and worker fast-mode rules apply right now. It changes nothing.
 import { spawn } from 'node:child_process';
 import { loadavg } from 'node:os';
 import { readFileSync } from 'node:fs';
@@ -120,9 +120,8 @@ function describeWindow(window, nowSeconds) {
   // Rounded to the two decimals it is printed with, so the printed pace and its advice always agree.
   const pace = Math.round((left / windowLeftPercent) * 100) / 100;
   const hours = secondsToReset / 3600;
-  // Rounded down, so "23.9 h" never prints as "24.0 h" next to "less than 24 h away".
   const until = hours >= 48 ? `${(Math.floor(hours / 2.4) / 10).toFixed(1)} days` : `${(Math.floor(hours * 10) / 10).toFixed(1)} h`;
-  return { left, hours, pace, line: `${usedPercent}% used, ${left}% left, resets ${utc(resetsAt)} (in ${until}), pace ${pace.toFixed(2)}` };
+  return { left, pace, line: `${usedPercent}% used, ${left}% left, resets ${utc(resetsAt)} (in ${until}), pace ${pace.toFixed(2)}` };
 }
 
 // Half-open bands, the same as AGENTS.md: [1.5, ∞) go hard, [1, 1.5) normal, [0.5, 1) smaller, [0, 0.5) essential only.
@@ -133,17 +132,14 @@ function paceAdvice(pace) {
   return 'only essential work, and tell the owner';
 }
 
-const UNKNOWN_RULES = [
-  'Astra second review: no (reading unknown): Neon reviews alone; say why in the report.',
-  'Astra worker fast mode: no (reading unknown): use serviceTier default.',
-];
+const UNKNOWN_FAST_MODE = 'Astra worker fast mode: no (reading unknown): use serviceTier default.';
 
 const gpt = await readGptLimits();
 const nowSeconds = Math.floor(Date.now() / 1000);
 console.log(`Reading at ${utc(nowSeconds)} (counts as unknown after 1 hour)`);
 if (gpt.error) {
   console.log(`GPT: unknown (${gpt.error}). Do not assume there is plenty; say so when planning a batch.`);
-  for (const line of UNKNOWN_RULES) console.log(line);
+  console.log(UNKNOWN_FAST_MODE);
 } else {
   const windows = [gpt.limits.primary, gpt.limits.secondary].filter((window) => window && typeof window === 'object');
   let weekly;
@@ -161,17 +157,12 @@ if (gpt.error) {
   }
   if (blockedNow) {
     console.log(`GPT limit reached now${gpt.limits.rateLimitReachedType ? ` (${gpt.limits.rateLimitReachedType})` : ''}: new GPT tasks will fail until the reset.`);
-    console.log('Astra second review: no (GPT limit reached now): Neon reviews alone; say why in the report.');
     console.log('Astra worker fast mode: no (GPT limit reached now).');
   } else if (weekly) {
-    const astraReview = weekly.left > 30
-      ? 'yes (more than 30% left)'
-      : weekly.hours < 24 ? 'yes (30% or less left, but the reset is less than 24 h away)' : 'no (30% or less left and the reset is 24 h or more away): Neon reviews alone';
-    console.log(`Astra second review: ${astraReview}`);
     console.log(`Astra worker fast mode: ${weekly.left > 60 ? 'allowed, not required (more than 60% left)' : 'no (60% or less left): use serviceTier default'}`);
   } else {
     console.log('GPT weekly window unknown.');
-    for (const line of UNKNOWN_RULES) console.log(line);
+    console.log(UNKNOWN_FAST_MODE);
   }
 }
 console.log('Claude: no read-only reading on this host; treat as unknown.');
