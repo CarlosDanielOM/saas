@@ -1,0 +1,17 @@
+{
+  "widget": "Luna de Bits",
+  "sourcePath": "marketing/widgets/luna-de-bits",
+  "usage": "Keep both packages fixed. Compare each package across SDK, engine and renderer versions with the same settings, viewport and event sequence.",
+  "snapshots": {
+    "original": {
+      "file": "original.zip",
+      "sourceCommit": "f92b9521b001959611b45ebb8b7b19addfd22157",
+      "sha256": "aecb7582a4e7047ac2ae1018c45d1e380afd4e298e6e1e42c580c8b935f4cacc"
+    },
+    "optimized": {
+      "file": "optimized.zip",
+      "sourceCommit": "8b307a7dfaf35265e84ba49d95f88a9e52904fca",
+      "sha256": "c6c9c4fcff0d1f5a47207fce354dd5fe821262f5e1cf193dc0a901504cae7a65"
+    }
+  }
+}
