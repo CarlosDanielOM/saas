@@ -23,9 +23,12 @@ export class OverlayWidgetHostComponent {
   private readonly language = inject(LanguageService);
   readonly module = computed(() => widgetModuleFor(this.widget(), this.placement()));
   readonly context = computed<WidgetRenderContext>(() => {
-    const fixture = this.module()?.preview;
+    const module = this.module(), fixture = module?.preview;
     const state = this.preview() && fixture ? fixture.create(widgetFixture(this.widget(), this.previewFixture()), key => this.language.translate('overlayStudio.' + key)) : this.state();
-    return { widget: this.widget(), state, preview: this.preview(), clockOffset: this.clockOffset() };
+    // Only live-state widgets (polls, predictions) count down with the server clock; every state update moves it a little,
+    // and other widgets (custom code above all) shouldn't see a new context for that.
+    const clockOffset = module?.definition.delivery === 'state' ? this.clockOffset() : 0;
+    return { widget: this.widget(), state, preview: this.preview(), clockOffset };
   });
   readonly rendererInputs = computed(() => ({ context: this.context() }));
 }

@@ -115,7 +115,10 @@ try {
   // Count rules (2026-11-24): at least / exactly / between, then From and To.
   await variants.getByRole('button',{name:es?'Entre':'Between',exact:true}).click();
   await variants.getByLabel(es?'Desde':'From',{exact:true}).fill('500');await variants.getByLabel(es?'Desde':'From',{exact:true}).press('Tab');
-  await variants.getByLabel(es?'Hasta':'To',{exact:true}).fill('1000');await variants.getByLabel(es?'Hasta':'To',{exact:true}).press('Tab');
+  // Raising From past To also raises To. Wait for that render before entering a new upper bound.
+  const upper = variants.getByLabel(es?'Hasta':'To',{exact:true});
+  await until(() => upper.inputValue().then(value => value === '500'), 'raid upper bound follows From');
+  await upper.fill('1000'); await upper.press('Tab');
   await until(()=>variants.locator('.v-summary').innerText().then(t=>t.includes(es?'Se reproduce con entre 500 y 1000 espectadores del raid.':'Plays for 500 to 1000 raid viewers.')),'raid range summary');
   await page.locator('.properties textarea').fill('BIG $(user)');
   const sound=page.locator('app-overlay-sounds');await sound.getByRole('button',{name:es?'Agregar sonido':'Add sound',exact:true}).click();

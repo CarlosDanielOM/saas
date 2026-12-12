@@ -796,7 +796,9 @@ try {
     assert.equal(ctx.puts[0].layout.widgets.find(w => w.id === 'text-1').text, '$(user)$(user)$(user)!Big $(user)moment $(channel) $(user) $(user)', 'saved template: every insert and the typing');
     // New text objects in a look still start with plain text.
     await openStudio(page, 'add'); await page.locator('.palette-item[data-kind=text]').click();
-    await openStudio(page, 'layer'); assert.equal((await template(page).inputValue()).includes('$('), false, 'new text starts plain');
+    await openStudio(page, 'layer');
+    // The properties pane can still be open on the previous layer until Angular renders the new selection.
+    await until(() => template(page).inputValue().then(text => text === 'Looked Trigger'), 'new text starts with the plain trigger name');
     await closeLook(page); await page.locator('app-overlay-look-prompt [data-action=discard]').click(); await dialog(page).waitFor({ state: 'detached' });
     await context.close();
   }

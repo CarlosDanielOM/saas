@@ -47,6 +47,10 @@ async function editor(browser) {
   assert.ok(initial > 0);
   const cdp = await view.context.newCDPSession(page);
   await cdp.send('Performance.enable');
+  const moveListeners = async () => (await cdp.send('Runtime.evaluate', {
+    expression: 'getEventListeners(window).pointermove?.length ?? 0', includeCommandLineAPI: true,
+  })).result.value;
+  assert.equal(await moveListeners(), 0, 'idle mouse movement should skip the editor');
   const layouts = async () => (await cdp.send('Performance.getMetrics')).metrics.find(m => m.name === 'LayoutCount').value;
   const before = await widget.boundingBox();
   // Count whole-document comparisons separately from serializing an undo entry or local recovery copy.
@@ -64,6 +68,7 @@ async function editor(browser) {
   const start = await layouts();
   await page.mouse.move(x + 75, y, { steps: 15 });
   await page.mouse.up();
+  assert.equal(await moveListeners(), 0, 'drag listeners must be released on pointerup');
   await delay(400);
   const count = await layouts() - start;
   assert.ok((await widget.boundingBox()).x > before.x + 30, 'drag moved the layer');
@@ -75,6 +80,14 @@ async function editor(browser) {
   await page.locator('.history-toolbar').getByRole('button', { name: 'Undo', exact: true }).click();
   await page.waitForFunction(x => Math.abs(document.querySelector('.widget--selection[data-kind="text"]').getBoundingClientRect().x - x) < 1, before.x);
   await label.waitFor();
+  for (const reason of ['pointercancel', 'blur']) {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    assert.equal(await moveListeners(), 1, 'a new gesture installs exactly one move handler');
+    await page.evaluate(type => window.dispatchEvent(type === 'blur' ? new Event(type) : new PointerEvent(type, { pointerId: 1 })), reason);
+    assert.equal(await moveListeners(), 0, 'gesture cleanup on ' + reason);
+    await page.mouse.up();
+  }
   view.assertClean();
   await view.close();
 }

@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { buildFrameDocument, rewriteMedia, substitute, type WidgetBundle } from './widget-runtime/frame-document';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildFrameDocument, rewriteMedia, rewriteValues, substitute, type WidgetBundle } from './widget-runtime/frame-document';
 import { dimaSdk } from './widget-runtime/dima-sdk';
+import { FrameHub } from './widget-runtime/frame-hub';
 import { seShim } from './widget-runtime/se-shim';
 import { testAlert, testChat } from './widget-runtime/test-events';
 
@@ -18,6 +19,37 @@ describe('custom widget frame document', () => {
   });
   it('rewrites copied media URLs (longest first)', () => {
     expect(rewriteMedia('url(https://cdn.x/a.png) https://cdn.x/a.png.webm', { 'https://cdn.x/a.png': 'L1', 'https://cdn.x/a.png.webm': 'L2' })).toBe('url(L1) L2');
+    // URLs are matched literally, never as patterns.
+    expect(rewriteMedia('https://cdn.x/a+b.png?v=1 https://cdn.xa+b.png', { 'https://cdn.x/a+b.png?v=1': 'L3' })).toBe('L3 https://cdn.xa+b.png');
+    expect(rewriteMedia('nothing here', {})).toBe('nothing here');
+  });
+  it('rewrites setting values, keeping parts without copied files (and every key) as they were', () => {
+    const media = { 'https://cdn.x/a.png': 'L1' };
+    const untouched = { n: 1, list: ['x', { y: true }] }, values = JSON.parse('{"img":"https://cdn.x/a.png","__proto__":"https://cdn.x/a.png","deep":[{"src":"https://cdn.x/a.png"}]}');
+    Object.assign(values, { untouched });
+    const out = rewriteValues(values, media);
+    expect(JSON.stringify(out)).toBe('{"img":"L1","__proto__":"L1","deep":[{"src":"L1"}],"untouched":{"n":1,"list":["x",{"y":true}]}}');
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
+    expect(out['untouched']).toBe(untouched);
+    expect(values['img']).toBe('https://cdn.x/a.png'); // the input is never changed
+    expect(rewriteValues(untouched, media)).toBe(untouched);
+    expect(rewriteValues(values, {})).toBe(values);
+  });
+  it('reuses the template without retaining field values or an earlier code edit', () => {
+    const source = bundle('streamelements');
+    source.html = '<p>{name}</p>';
+    expect(buildFrameDocument(source, { name: 'first' }, scripts, boot)).toContain('<p>first</p>');
+    expect(buildFrameDocument(source, { name: 'next' }, scripts, boot)).toContain('<p>next</p>');
+    source.html = '<div>{name}</div>';
+    expect(buildFrameDocument(source, { name: 'last' }, scripts, boot)).toContain('<div>last</div>');
+  });
+  it('builds the same document every time (scripts made safe once)', () => {
+    const tricky = { sdk: 'function sdk(){return "</script><!--"}', shim: '/*SHIM</SCRIPT>*/', jquery: '/*JQ<!--*/' };
+    const first = buildFrameDocument(bundle('streamelements'), { color: 'red', name: 'Ana' }, tricky, boot);
+    expect(buildFrameDocument(bundle('streamelements'), { color: 'red', name: 'Ana' }, { ...tricky }, boot)).toBe(first);
+    expect(first).toContain('return "<\\/script><\\!--"');
+    expect(first).toContain('/*SHIM<\\/SCRIPT>*/');
+    expect(first).toContain('/*JQ<\\!--*/');
   });
   it('orders scripts and substitutes per engine, without letting values close our tags', () => {
     const se = buildFrameDocument(bundle('streamelements'), { color: 'red', name: 'Ana' }, scripts, boot);
@@ -167,5 +199,149 @@ describe('Dima SDK and StreamElements layer (inside a fake frame)', () => {
     const call = host.filter(item => item.data['type'] === 'rpc').at(-1)!.data;
     send({ type: 'rpc-result', id: call['id'], ok: true, value: 7 });
     await expect(counter).resolves.toEqual({ id: 'deaths', count: 7, counter: 'deaths', value: 7 });
+  });
+});
+
+describe('widget frame hub', () => {
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); document.body.replaceChildren(); });
+  const frame = () => { const element = document.createElement('iframe'); document.body.append(element); return element; };
+  const message = (source: Window | null, data: unknown) => window.dispatchEvent(new MessageEvent('message', { source, data }));
+
+  it('one listener and one watchdog for all layers; each layer gets only its own frame\'s messages', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const add = vi.spyOn(window, 'addEventListener'), remove = vi.spyOn(window, 'removeEventListener');
+    const hub = new FrameHub(), a = frame();
+    const b = frame();
+    const got: string[] = [], checks: string[] = [];
+    const offA = hub.add({ frame: a, receive: data => got.push('a:' + data), check: () => checks.push('a') });
+    const offB = hub.add({ frame: b, receive: data => got.push('b:' + data), check: () => checks.push('b') });
+    expect(add.mock.calls.filter(([type]) => type === 'message')).toHaveLength(1);
+    message(a.contentWindow, 1); message(b.contentWindow, 2); message(window, 3); message(null, 4);
+    expect(got).toEqual(['a:1', 'b:2']);
+    // A replaced (or moved) frame has a new window: the layer hears that one, never the old one.
+    const old = b.contentWindow;
+    b.remove(); document.body.append(b);
+    expect(b.contentWindow !== old).toBe(true);
+    message(old, 5); message(b.contentWindow, 6); message(a.contentWindow, 7);
+    expect(got).toEqual(['a:1', 'b:2', 'b:6', 'a:7']);
+    message(old, 8);
+    expect(got).toHaveLength(4);
+    vi.advanceTimersByTime(2000);
+    expect(checks).toEqual(['a', 'b']);
+    offA(); offA();
+    message(a.contentWindow, 9);
+    expect(got).toHaveLength(4);
+    expect(remove.mock.calls.filter(([type]) => type === 'message')).toHaveLength(0);
+    offB();
+    expect(remove.mock.calls.filter(([type]) => type === 'message')).toHaveLength(1);
+    vi.advanceTimersByTime(6000);
+    expect(checks).toEqual(['a', 'b']);
+    expect(hub.size).toBe(0);
+  });
+});
+
+describe('Dima SDK details (fake frame window)', () => {
+  const fakeFrame = (mode?: 'live' | 'editor') => {
+    const handlers: ((event: unknown) => void)[] = [], posted: Record<string, unknown>[] = [], local: unknown[][] = [];
+    const parent = { postMessage: (data: Record<string, unknown>) => { posted.push(data); } };
+    const consoleLike = Object.fromEntries(['log', 'info', 'warn', 'error', 'debug'].map(level => [level, (...args: unknown[]) => { local.push([level, ...args]); }]));
+    const win: Record<string, unknown> = { parent, console: consoleLike, setInterval: () => 0, setTimeout: (fn: () => void) => setTimeout(fn, 0), clearTimeout: () => {},
+      addEventListener: (type: string, fn: (event: unknown) => void) => { if (type === 'message') handlers.push(fn); }, document: { readyState: 'complete' } };
+    dimaSdk(win, { exec: 'run-3', fields: {}, mode });
+    const send = (data: Record<string, unknown>) => { for (const fn of handlers) fn({ source: parent, data: { dima: 1, exec: 'run-3', ...data } }); };
+    return { win, posted, local, send, Dima: win['Dima'] as { on(type: string, fn: (data: unknown) => void): () => void; html(message: unknown): string; escape(text: unknown): string; log(...args: unknown[]): void } };
+  };
+  const logs = (posted: Record<string, unknown>[]) => posted.filter(item => item['type'] === 'log').map(item => item['level']);
+
+  it('keeps the live error budget free during boot, before init', () => {
+    const live = fakeFrame('live');
+    const logger = live.win['console'] as Record<string, (...args: unknown[]) => void>;
+    for (let i = 0; i < 201; i++) live.Dima.log(i);
+    logger['warn']('local only');
+    logger['error']('startup failure');
+    expect(logs(live.posted)).toEqual(['error']);
+    expect(live.local).toHaveLength(2);
+  });
+
+  it('on stream only errors leave the frame; the local console and the editor keep every level', () => {
+    const live = fakeFrame();
+    live.send({ type: 'init', context: { fields: {}, mode: 'live' } });
+    (live.win['console'] as Record<string, (...args: unknown[]) => void>)['log']('a', { big: 1 });
+    (live.win['console'] as Record<string, (...args: unknown[]) => void>)['warn']('b');
+    (live.win['console'] as Record<string, (...args: unknown[]) => void>)['error']('c');
+    live.Dima.log('d');
+    expect(logs(live.posted)).toEqual(['error']);
+    expect(live.local.map(([level]) => level)).toEqual(['log', 'warn', 'error']);
+    const editor = fakeFrame();
+    editor.send({ type: 'init', context: { fields: {}, mode: 'editor' } });
+    (editor.win['console'] as Record<string, (...args: unknown[]) => void>)['log']('a');
+    (editor.win['console'] as Record<string, (...args: unknown[]) => void>)['debug']('b');
+    editor.Dima.log('c');
+    expect(logs(editor.posted)).toEqual(['info', 'debug', 'info']);
+    expect(editor.posted.find(item => item['type'] === 'log')).toMatchObject({ dima: 1, exec: 'run-3', args: ['a'] });
+  });
+
+  it('handlers registered when an event arrives get it, in order; changes made by a handler apply from the next event', () => {
+    const { Dima, send, posted } = fakeFrame();
+    send({ type: 'init', context: { fields: {}, mode: 'editor' } });
+    const seen: string[] = [];
+    const late = (data: unknown) => seen.push('late:' + data);
+    const offFirst = Dima.on('chat', data => { seen.push('first:' + data); offFirst(); Dima.on('chat', late); });
+    send({ type: 'event', event: { type: 'chat', data: 1 } });
+    send({ type: 'event', event: { type: 'chat', data: 2 } });
+    expect(seen).toEqual(['first:1', 'late:2']);
+    const offSecond = Dima.on('chat', () => { seen.push('second'); offThird(); });
+    const offThird = Dima.on('chat', () => { seen.push('third'); throw new Error('boom'); });
+    send({ type: 'event', event: { type: 'chat', data: 3 } });
+    expect(seen.slice(2)).toEqual(['late:3', 'second', 'third']);
+    expect(posted.filter(item => item['type'] === 'error').map(item => item['message'])).toEqual(['boom']);
+    offSecond();
+  });
+
+  it('rechecks every emote source and escapes the current label on reuse', () => {
+    const { Dima } = fakeFrame();
+    const images = { '1x': 'small', '2x': 'two', '4x': 'four' };
+    const part = { type: 'emote', text: 'first', images };
+    const render = () => Dima.html({ parts: [part] });
+    expect(render()).toContain('two 2x, four 4x');
+    part.text = '"&';
+    expect(render()).toContain('alt="&#34;&#38;"');
+    images['2x'] = 'another"';
+    expect(render()).toContain('another&#34; 2x');
+    images['4x'] = 'large&';
+    expect(render()).toContain('large&#38; 4x');
+  });
+
+  it('escapes chat text exactly as before', () => {
+    const { Dima } = fakeFrame();
+    expect(Dima.escape(`<b a="1">'&'</b>`)).toBe('&#60;b a=&#34;1&#34;&#62;&#39;&#38;&#39;&#60;/b&#62;');
+    expect(Dima.escape(null)).toBe('');
+    expect(Dima.escape('plain')).toBe('plain');
+    expect(Dima.html({ text: '<hi>' })).toBe('&#60;hi&#62;');
+    expect(Dima.html({ parts: [{ type: 'text', text: 'a&' }, null, { type: 'mention', text: '@b"' },
+      { type: 'emote', text: 'K<', images: { '1x': 'u1"', '2x': 'u2', '4x': 'u4' } }, { type: 'emote', text: 'noimg' }] }))
+      .toBe('a&#38;<span class="dima-mention">@b&#34;</span><img class="dima-emote" src="u1&#34;" srcset="u1&#34; 1x, u2 2x, u4 4x" alt="K&#60;">noimg');
+  });
+});
+
+describe('StreamElements chat positions', () => {
+  it('counts an emoji as one character before an emote, like Twitch', () => {
+    const handlers: ((event: unknown) => void)[] = [], parent = { postMessage: () => {} };
+    const received: { listener: string; event: { data: { emotes: { start: number; end: number }[]; tags: Record<string, string> } } }[] = [];
+    const win: Record<string, unknown> = { parent, console: {}, setInterval: () => 0, setTimeout: (fn: () => void) => setTimeout(fn, 0), clearTimeout: () => {},
+      addEventListener: (type: string, fn: (event: unknown) => void) => { if (type === 'message') handlers.push(fn); },
+      CustomEvent: class { type: string; detail: unknown; constructor(type: string, init: { detail: unknown }) { this.type = type; this.detail = init.detail; } },
+      dispatchEvent: (event: { type: string; detail: never }) => { if (event.type === 'onEventReceived') received.push(event.detail); },
+      document: { readyState: 'complete' } };
+    dimaSdk(win, { exec: 'run-4', fields: {} }); seShim(win);
+    const send = (data: Record<string, unknown>) => { for (const fn of handlers) fn({ source: parent, data: { dima: 1, exec: 'run-4', ...data } }); };
+    send({ type: 'init', context: { fields: {}, mode: 'live', channel: { id: '1', login: 'c', name: 'C' } } });
+    const chat = testChat('emotes'), lead = '👨‍👩‍👧 \uD83D x ', offset = Array.from(lead).length;
+    chat.parts = [{ type: 'text', text: lead }, ...chat.parts];
+    send({ type: 'event', event: { type: 'chat', data: chat } });
+    const message = received.find(item => item.listener === 'message')!.event;
+    expect(message.data.emotes.map(emote => [emote.start, emote.end])).toEqual([[12 + offset, 16 + offset], [18 + offset, 20 + offset], [30 + offset, 38 + offset]]);
+    // Numeric emote IDs listed in ascending order, as before.
+    expect(message.data.tags['emotes']).toBe(`25:${12 + offset}-${16 + offset}/64138:${30 + offset}-${38 + offset}/425618:${18 + offset}-${20 + offset}`);
   });
 });

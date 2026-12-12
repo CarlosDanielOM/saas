@@ -36,6 +36,7 @@ import { defaultMotion } from './overlay-object-motion';
 import { ALERT_TRANSITIONS, ALERT_LOOPS } from './overlay-model.generated';
 import { OverlayHistory, type OverlayEditSnapshot } from './overlay-history';
 import { sameJson } from './overlay-same-json';
+import { followPointer, snapAxis, snapTargets, type SnapTargets } from './overlay-drag';
 import { OverlayQueueComponent } from './overlay-queue.component';
 import { TriggerLookSession, type TriggerLookClosed, type TriggerLookTarget } from './trigger-look-session';
 import { TriggerLooksService } from '../triggers/trigger-looks.service';
@@ -71,7 +72,8 @@ import { ALERT_EVENTS, EVENT_KINDS, AlertDesign, AlertEvent, EventKind, OverlayS
 
 type Dimension = 'x' | 'y' | 'width' | 'height';
 interface DraftDocument { scenes: DraftScene[]; designs: Omit<AlertDesign, 'revision'>[] }
-interface PointerSession { id: string; action: 'move' | 'resize'; startX: number; startY: number; original: OverlayWidget; canvas: DOMRect }
+/** One canvas drag: its pointer, the overlay or design it started in, and how to remove its window listeners. */
+interface PointerSession { id: string; scope: string; action: 'move' | 'resize'; startX: number; startY: number; original: OverlayWidget; canvas: DOMRect; unbind: () => void }
 interface MockEvent { look?: TriggerLook; serialized?: boolean; originalTargets?: string[]; text?: string; layouts?: Record<string, AlertLayout>; snapshot?: Snapshot; assets?: Map<string, PreparedAsset>; texts?: Record<string, string>; preparing?: boolean; id: number; kind: EventKind; channel?: TestChannel; targets?: string[]; media?: TestMedia; placements?: OverlayWidget[] }
 type StudioPop = 'scenes' | 'obs' | 'menu';
 /** The API keeps at most this many alert designs (validateState in dimabot/src/overlays/store.ts). */
@@ -110,7 +112,7 @@ const tenthsDown = (n: number) => Math.floor(n * 10 + 1e-6) / 10;
   selector: 'app-overlay-editor', imports: [OverlaySceneRendererComponent, OverlayWidgetSettingsComponent, OverlayInteractionSetupComponent, OverlayKeyframeEditorComponent, OverlayAppearanceComponent, OverlayVariantsComponent, OverlayBitsLooksComponent, OverlayTimelineComponent,  OverlayQueueComponent, RouterLink, LucideAngularModule,  OverlayLayerComponent, AssetLibraryDialogComponent, OverlayConnectionsComponent,  OverlayTriggerFilterComponent, OverlayCustomWidgetImportComponent, OverlayCustomWidgetCodeComponent, OverlaySoundsComponent, OverlayVideoPlaybackComponent, OverlayClipVolumeComponent, OverlayTriggerMediaPickerComponent, OverlayTriggerLooksComponent, OverlayLookPromptComponent, OverlayLookUserTokenComponent], providers: [OverlayTestMediaService, OverlayDraftStorage, EditorWidgetEnv, { provide: CUSTOM_WIDGET_ENV, useExisting: EditorWidgetEnv }],
   templateUrl: './overlay-editor.component.html', styleUrl: './overlay-editor.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '(document:visibilitychange)': 'pauseHiddenTimeline()', '(window:pointermove)': 'onPointerMove($event)', '(window:pointerup)': 'stopPointer()', '(window:pointercancel)': 'stopPointer()', '(window:beforeunload)': 'protectDraft($event)', '(window:pagehide)': 'saveLocalRecovery()', '(window:keydown)': 'onHistoryKeydown($event)', '(window:keyup)': 'onHistoryKeyup($event)', '(focusout)': 'endHistoryGroup()' }
+  host: { '(document:visibilitychange)': 'pauseHiddenTimeline()', '(window:beforeunload)': 'protectDraft($event)', '(window:pagehide)': 'saveLocalRecovery()', '(window:keydown)': 'onHistoryKeydown($event)', '(window:keyup)': 'onHistoryKeyup($event)', '(focusout)': 'endHistoryGroup()' }
 })
 export class OverlayEditorComponent {
   private readonly api = inject(OverlayApi);
@@ -235,6 +237,8 @@ export class OverlayEditorComponent {
     return channels.find(c => c.id === selected || c.login === selected) ?? channels[0] ?? null;
   });
   private pointer: PointerSession | null = null;
+  /** What the current drag snaps to, rebuilt only when the canvas or another layer changes. */
+  private snaps: SnapTargets | null = null;
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private nextId = Date.now();
   readonly icons = { AlignCenterHorizontal, AlignCenterVertical, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, Check, ChevronDown, Clapperboard, Code2, Copy, CopyPlus, Ellipsis, ExternalLink, Eye, EyeOff, FileUp, FlaskConical, Keyboard, Languages, Link2, Moon, PanelsTopLeft, Scan, Sun, Undo2, Redo2, Layers3, LockKeyhole, LockOpen, Magnet, Monitor, Play, Plus, Puzzle, Radio, Settings2, Sparkles, Trash2, Volume2, X, Zap, ZoomIn, ZoomOut };
@@ -352,6 +356,18 @@ export class OverlayEditorComponent {
   readonly sampleAmount = signal('100');
   readonly renderScene = computed<Snapshot>(() => ({ width:this.canvasWidth(),height:this.canvasHeight(),widgets:this.widgets(),designs:this.designs(),waitFor:this.scene()?.waitFor ?? [] }));
   readonly renderTexts = computed(() => this.designDraft() && (this.previewDesign() || this.timeline()) ? this.playbackTexts() ?? {} : this.rendered()[this.designEvent()] ?? {});
+  // Moving a box changes its placement, but its text layers only change with the layout or sample text.
+  private readonly idleLayouts = new WeakMap<AlertLayout, { texts: Record<string, string>; layout: AlertLayout }>();
+  private idleLayout(layout: AlertLayout, kind: AlertEvent): AlertLayout {
+    const texts = this.rendered()[kind];
+    if (!texts) return layout;
+    const cached = this.idleLayouts.get(layout);
+    if (cached?.texts === texts) return cached.layout;
+    const widgets = layout.widgets.map(layer => layer.kind === 'text' ? { ...layer, text: texts[layer.text || ''] ?? layer.text } : layer);
+    const rendered = { ...layout, widgets };
+    this.idleLayouts.set(layout, { texts, layout: rendered });
+    return rendered;
+  }
   readonly renderJobs = computed<OverlayRenderJob[]>(() => {
     if (this.designDraft()) return [];
     const scene = this.renderScene();
@@ -364,9 +380,10 @@ export class OverlayEditorComponent {
     // Idle examples remain editable, but never animate or play sound. Active events
     // mount fresh OBS jobs, so their clocks/GIFs cannot inherit an idle preview's phase.
     const idle = scene.widgets.filter(w => w.visible && w.kind === 'alert' && !occupied.has(w.id)).flatMap(widget => {
-      const layout = this.playingLayout(widget); if (!layout) return [];
-      const kind = this.eventFor(widget),texts = this.rendered()[kind] ?? {};
-      return [{event:{id:'idle-'+widget.id,kind,layouts:{[widget.designId!]:{...layout,widgets:layout.widgets.map(layer => layer.kind === 'text' ? {...layer,text:texts[layer.text || ''] ?? layer.text} : layer)}}},widgets:[widget],snapshot:scene,idle:true,playbackKey:0}];
+      const kind = this.eventFor(widget), layout = this.playingLayout(widget, kind);
+      if (!layout) return [];
+      const event = { id: 'idle-' + widget.id, kind, layouts: { [widget.designId!]: this.idleLayout(layout, kind) } };
+      return [{ event, widgets: [widget], snapshot: scene, idle: true, playbackKey: 0 }];
     });
     return [...idle,...playing];
   });
@@ -576,7 +593,7 @@ export class OverlayEditorComponent {
       const timer = setTimeout(() => this.notice.set(''), 8000);
       onCleanup(() => clearTimeout(timer));
     });
-    inject(DestroyRef).onDestroy(() => { this.layerGesture?.(); this.flushRecovery(); this.disposed = true; this.resetSimulation(); this.assetCache.clear(); });
+    inject(DestroyRef).onDestroy(() => { this.pointer?.unbind(); this.pointer = null; this.layerGesture?.(); this.flushRecovery(); this.disposed = true; this.resetSimulation(); this.assetCache.clear(); });
   }
   /** Counted strings have a `…One` variant for 1. */
   n(key: string, count: number, params: Record<string, string | number> = {}): string { return this.t(count === 1 ? key + 'One' : key, { count, ...params }); }
@@ -755,22 +772,22 @@ export class OverlayEditorComponent {
       const next = [...all], [moved] = next.splice(from, 1); next.splice(to, 0, moved); return next;
     });
   }
-  /** Snap a dragged box to the canvas edges/centre and to other visible layers (within 8 screen pixels). */
+  /**
+   * Snap a grid-rounded box to the canvas edges/centre and to other visible layers
+   * within 8 screen pixels; otherwise it moves on the grid.
+   */
   private alignMove(id: string, x: number, y: number, width: number, height: number, pxPerUnit: number): { x: number; y: number } {
-    if (!this.snap()) { this.guides.set({ v: [], h: [] }); return { x, y }; }
-    const threshold = 8 / Math.max(pxPerUnit, 0.01), others = this.widgets().filter(w => w.id !== id && w.visible);
-    const axis = (pos: number, size: number, targets: number[]) => {
-      let best: { d: number; pos: number | null; guide: number | null } = { d: threshold, pos: null, guide: null };
-      for (const target of targets) for (const offset of [0, size / 2, size]) {
-        const d = Math.abs(pos + offset - target);
-        if (d < best.d) best = { d, pos: Math.round(target - offset), guide: target };
-      }
-      return best;
-    };
-    const vx = axis(x, width, [0, this.canvasWidth() / 2, this.canvasWidth(), ...others.flatMap(w => [w.x, w.x + w.width / 2, w.x + w.width])]);
-    const hy = axis(y, height, [0, this.canvasHeight() / 2, this.canvasHeight(), ...others.flatMap(w => [w.y, w.y + w.height / 2, w.y + w.height])]);
-    this.guides.set({ v: vx.guide === null ? [] : [vx.guide], h: hy.guide === null ? [] : [hy.guide] });
-    return { x: vx.pos ?? x, y: hy.pos ?? y };
+    if (!this.snap()) { this.showGuides(null, null); return { x, y }; }
+    const targets = this.snaps = snapTargets(this.snaps, id, this.widgets(), this.canvasWidth(), this.canvasHeight());
+    const threshold = 8 / Math.max(pxPerUnit, 0.01), vx = snapAxis(x, width, targets.x, threshold), hy = snapAxis(y, height, targets.y, threshold);
+    this.showGuides(vx.guide, hy.guide);
+    return { x: vx.pos, y: hy.pos };
+  }
+  /** At most one guide per axis; the same guides as already shown change nothing. */
+  private showGuides(v: number | null, h: number | null): void {
+    const shown = this.guides();
+    if ((shown.v[0] ?? null) === v && (shown.h[0] ?? null) === h) return;
+    this.guides.set({ v: v === null ? [] : [v], h: h === null ? [] : [h] });
   }
   /** Studio shortcuts that are not edit history: Escape, zoom and delete. Typing in fields is never intercepted. */
   private onStudioKey(event: KeyboardEvent): void {
@@ -1134,21 +1151,37 @@ export class OverlayEditorComponent {
     const canvas = (event.currentTarget as HTMLElement).closest('.stage')?.getBoundingClientRect();
     // Cancelling pointerdown also cancels the browser's focus; focus the source so arrow keys work next.
     ((event.currentTarget as HTMLElement).closest('.widget') as HTMLElement | null)?.focus({ preventScroll: true });
-    if (canvas) { this.pick(widget.id); this.pointer = { id: widget.id, action, startX: event.clientX, startY: event.clientY, original: { ...widget }, canvas }; }
+    if (!canvas) return;
+    // A new press replaces a drag still in progress (e.g. a second finger), which ends cleanly first.
+    this.stopPointer(); this.pick(widget.id);
+    // The window hears the drag only while it lasts, and only from the pointer that started it.
+    const unbind = followPointer(window, event.pointerId, e => this.onPointerMove(e), () => this.stopPointer());
+    this.pointer = { id: widget.id, scope: this.editScope(), action, startX: event.clientX, startY: event.clientY, original: { ...widget }, canvas, unbind };
   }
-  onPointerMove(event: PointerEvent): void {
-    if (this.busy() || this.loading()) return;
+  /** The overlay or design layout being edited: a drag only applies where it started. */
+  private editScope(): string { return [this.sceneId(), this.designDraft()?.id ?? '', this.designEvent(), this.variantId() ?? ''].join('|'); }
+  private onPointerMove(event: PointerEvent): void {
     const s = this.pointer; if (!s) return;
+    // A mouse or pen released where the page couldn't see it (outside the window) still ends the drag.
+    if (event.pointerType !== 'touch' && !(event.buttons & 1)) { this.stopPointer(); return; }
+    if (this.busy() || this.loading()) return;
+    // Another overlay or design is showing, or the layer is gone: the drag is over.
+    const current = this.widgets().find(w => w.id === s.id);
+    if (!current || s.scope !== this.editScope()) { this.stopPointer(); return; }
     const dx = (event.clientX-s.startX)/s.canvas.width*this.canvasWidth(), dy = (event.clientY-s.startY)/s.canvas.height*this.canvasHeight();
     const changes: Partial<OverlayWidget> = s.action === 'move'
       ? this.alignMove(s.id, this.round(s.original.x+dx), this.round(s.original.y+dy), s.original.width, s.original.height, s.canvas.width/this.canvasWidth())
       : { width: Math.max(MIN_OBJECT_SIZE,this.round(s.original.width+dx)), height: Math.max(MIN_OBJECT_SIZE,this.round(s.original.height+dy)) };
     // Sub-unit pointer moves round to the same geometry: no new document, so nothing downstream recomputes.
-    const current = this.widgets().find(w => w.id === s.id);
-    if (current && Object.entries(changes).every(([key, value]) => current[key as keyof OverlayWidget] === value)) return;
+    if (Object.entries(changes).every(([key, value]) => current[key as keyof OverlayWidget] === value)) return;
     this.patch(s.id, changes);
   }
-  stopPointer(): void { if (this.pointer) this.endHistoryGroup(); this.pointer = null; if (this.guides().v.length || this.guides().h.length) this.guides.set({ v: [], h: [] }); }
+  /** Ends the drag (pointer up or cancelled, window blurred, another overlay or design opened) and removes its listeners. */
+  stopPointer(): void {
+    const s = this.pointer;
+    if (s) { this.pointer = null; s.unbind(); this.endHistoryGroup(); }
+    this.snaps = null; this.showGuides(null, null);
+  }
   onWidgetKeydown(event: KeyboardEvent, widget: OverlayWidget): void {
     if (event.target !== event.currentTarget) return;
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.pick(widget.id); return; }
@@ -1927,6 +1960,7 @@ export class OverlayEditorComponent {
     try { return await this.lookSession()!.render(texts); } catch { return Object.fromEntries(texts.map(text => [text, text])); }
   }
   private enterLook(session: TriggerLookSession, design: AlertDesign): void {
+    this.stopPointer();
     this.lookSession.set(session); this.designDraft.set(design); this.variantId.set(null); this.designEvent.set('follow');
     this.selectedId.set(design.events.follow.widgets[0]?.id ?? null); this.saved.set(false); this.lookConflict.set(false);
     this.rightTab.set('layer'); if (this.compact()) this.mobileTab.set('edit');

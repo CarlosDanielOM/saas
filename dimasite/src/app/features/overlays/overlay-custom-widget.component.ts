@@ -5,9 +5,11 @@ import { resolveFieldData, type JsonObject } from './custom-widget-format.genera
 import { CustomWidgetsService } from './custom-widgets.service';
 import type { WidgetRenderContext } from './overlay-widget-module';
 import { eventUse, type DimaEvent } from './widget-runtime/dima-events';
-import { buildFrameDocument, restrictedPolicy, rewriteValues } from './widget-runtime/frame-document';
+import { buildFrameDocument, restrictedPolicy, rewriteValues, type FrameScripts } from './widget-runtime/frame-document';
+import { widgetFrames } from './widget-runtime/frame-hub';
 import { eventForLayer, layerGoalSource, sessionForLayer, statesForLayer, type GoalSource } from './widget-runtime/goal-source';
 import { OverlayApi } from './overlay-api.service';
+import { sameJson } from './overlay-same-json';
 import { CUSTOM_WIDGET_ENV, frameScripts, storeNamespace, type RuntimeBundle, type WidgetTarget } from './widget-runtime/widget-env';
 
 const HEARTBEAT_LIMIT_MS = 10_000, PROBE_MS = 5_000;
@@ -16,6 +18,9 @@ const MAX_RELOADS = 3, RELOAD_WINDOW_MS = 5 * 60_000;
 const SESSION_WAIT_MS = 2500;
 const MAX_BUFFERED = 100, MAX_RPC_PER_SECOND = 30, MAX_LOGS_PER_MINUTE = 200, MAX_RPC_BYTES = 64_000;
 const LEVELS = new Set(['info', 'warn', 'error', 'debug']);
+/** No values set (one shared object, so "none" again is never a change). */
+const NO_VALUES: JsonObject = Object.freeze({});
+const FRAME_STYLE = 'position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;color-scheme:normal';
 
 /**
  * Hosts one custom widget layer in a sandboxed frame (scripts only, opaque origin): no access to the site, its login
@@ -68,10 +73,11 @@ export class OverlayCustomWidgetComponent {
     const pinned = this.context().widget.config?.['revision'];
     return typeof pinned === 'number' ? pinned : this.source()?.revision;
   });
+  /** The layer's setting values. Equal values are no change (OBS gets fresh copies with every overlay update). */
   private readonly overrides = computed<JsonObject>(() => {
     const values = this.context().widget.config?.['values'];
-    return values && typeof values === 'object' && !Array.isArray(values) ? values as JsonObject : {};
-  });
+    return values && typeof values === 'object' && !Array.isArray(values) ? values as JsonObject : NO_VALUES;
+  }, { equal: sameJson });
   /** Editor only: copying a widget's files to storage changes this, and the frame restarts with the copies. */
   /** Editor: copied files or the "Block outside connections" choice changed → load the widget again. */
   private readonly mediaKey = computed(() => this.env?.mode === 'editor' ? JSON.stringify([this.source()?.media ?? {}, this.source()?.network ?? 'open']) : '');
@@ -85,12 +91,17 @@ export class OverlayCustomWidgetComponent {
   /** ID of the current frame run; messages from older runs are ignored. */
   private exec = '';
   private frame: HTMLIFrameElement | null = null;
+  private unregisterFrame?: () => void;
   private loaded = false;
   private sessionWait: { frame: HTMLIFrameElement; timer: ReturnType<typeof setTimeout> } | null = null;
   private buffered: DimaEvent[] = [];
   private probe: { token: string; answered: boolean } | null = null;
   private readonly rouletteDelivered = new Set<string>();
-  private previewOverrides: JsonObject = {};
+  private previewOverrides: JsonObject = NO_VALUES;
+  /** Settings resolved for this bundle, layer values and preview changes (worked out again only when one of them changes). */
+  private settings: { bundle: RuntimeBundle; overrides: JsonObject; preview: JsonObject; values: JsonObject; framed?: JsonObject } | null = null;
+  /** The settings the current frame has (started with or last sent): equal new ones need no message and no restart. */
+  private frameFields: JsonObject | null = null;
   private lastBeat = 0;
   private reloads: number[] = [];
   private rpcWindow = { at: 0, count: 0 };
@@ -100,16 +111,13 @@ export class OverlayCustomWidgetComponent {
 
   constructor() {
     const destroy = inject(DestroyRef);
-    const onMessage = (event: MessageEvent) => this.receive(event);
-    window.addEventListener('message', onMessage);
     const unsubscribe = this.env?.subscribe((event, layerId) => this.deliver(event, layerId));
     // OBS: the owner changed this widget's load rules; load its code again (the published revision stays the same).
     const offReload = this.env?.onReload?.(widgetId => { if (widgetId === this.widgetId() && !this.draft()) void this.load(widgetId, this.revision()); });
-    const watchdog = setInterval(() => this.checkHeartbeat(), 2000);
     destroy.onDestroy(() => {
-      window.removeEventListener('message', onMessage); unsubscribe?.(); offReload?.(); clearInterval(watchdog);
-      if (this.fieldsTimer) clearTimeout(this.fieldsTimer);
-      this.clearSessionWait(); this.removeFrame();
+      unsubscribe?.(); offReload?.();
+      this.loadToken++;
+      this.removeFrame();
     });
     // New widget, revision or copied files (or new draft code): load its code and start a fresh frame.
     effect(() => {
@@ -136,19 +144,26 @@ export class OverlayCustomWidgetComponent {
     const bundle = this.bundle;
     return bundle ? { layerId: this.context().widget.id, widgetId: bundle.widgetId, revision: bundle.revision, engine: bundle.engine, uses: bundle.manifest.uses } : null;
   }
-  private values(): JsonObject {
-    const bundle = this.bundle!;
-    return resolveFieldData(bundle.fields, bundle.data, { ...this.overrides(), ...this.previewOverrides });
+  private resolved(): NonNullable<typeof this.settings> {
+    const bundle = this.bundle!, overrides = this.overrides(), preview = this.previewOverrides, last = this.settings;
+    if (last?.bundle === bundle && last.overrides === overrides && last.preview === preview) return last;
+    const values = resolveFieldData(bundle.fields, bundle.data, preview === NO_VALUES ? overrides : { ...overrides, ...preview });
+    return this.settings = { bundle, overrides, preview, values };
   }
+  private values(): JsonObject { return this.resolved().values; }
   /** Setting values as the frame sees them: copied files point at our storage. */
-  private frameValues(): JsonObject { return rewriteValues(this.values(), this.bundle!.media); }
+  private frameValues(): JsonObject { const settings = this.resolved(); return settings.framed ??= rewriteValues(settings.values, settings.bundle.media); }
   private async load(widgetId: string, revision: number | undefined): Promise<void> {
     const token = ++this.loadToken;
-    this.removeFrame(); this.bundle = null; this.previewOverrides = {}; this.buffered = [];
+    this.removeFrame(); this.settings = null; this.bundle = null; this.previewOverrides = NO_VALUES; this.buffered = [];
     if (!this.env || !/^[a-f0-9]{24}$/.test(widgetId) || (this.env.mode === 'editor' && revision === undefined)) { this.status.set('loading'); return; }
     this.status.set('loading'); this.report({ status: 'loading' });
     try {
-      const [bundle, scripts] = await Promise.all([this.env.bundle(widgetId, revision), frameScripts()]);
+      // In the editor the engine is known up front, so a StreamElements widget's jQuery loads alongside its code.
+      const known = this.source()?.engine, early = known ? frameScripts(known) : null;
+      early?.catch(() => undefined);
+      const bundle = await this.env.bundle(widgetId, revision);
+      const scripts = await (early && known === bundle.engine ? early : frameScripts(bundle.engine));
       if (token !== this.loadToken) return;
       this.bundle = bundle;
       this.createFrame(scripts);
@@ -160,10 +175,10 @@ export class OverlayCustomWidgetComponent {
   }
   private async loadDraft(bundle: RuntimeBundle): Promise<void> {
     const token = ++this.loadToken;
-    this.removeFrame(); this.bundle = bundle; this.previewOverrides = {}; this.buffered = [];
+    this.removeFrame(); this.settings = null; this.bundle = bundle; this.previewOverrides = NO_VALUES; this.buffered = [];
     this.status.set('loading'); this.report({ status: 'loading' });
     try {
-      const scripts = await frameScripts();
+      const scripts = await frameScripts(bundle.engine);
       if (token === this.loadToken) this.createFrame(scripts);
     } catch (error) {
       if (token !== this.loadToken) return;
@@ -171,11 +186,11 @@ export class OverlayCustomWidgetComponent {
       this.report({ status: 'error', entry: { at: Date.now(), level: 'error', text: this.t('customLoadError') + (error instanceof Error && error.message ? ` (${error.message})` : '') } });
     }
   }
-  private createFrame(scripts: Awaited<ReturnType<typeof frameScripts>>): void {
+  private createFrame(scripts: FrameScripts): void {
     const bundle = this.bundle; if (!bundle) return;
     this.removeFrame();
     this.exec = crypto.randomUUID();
-    const boot = { exec: this.exec, origin: location.origin, apiOrigin: this.overlayApi.base };
+    const boot = { exec: this.exec, origin: location.origin, apiOrigin: this.overlayApi.base, mode: this.env?.mode };
     const restricted = bundle.network === 'restricted';
     const html = buildFrameDocument({ ...bundle, uses: bundle.manifest.uses }, this.values(), scripts, boot);
     const frame = document.createElement('iframe');
@@ -186,7 +201,7 @@ export class OverlayCustomWidgetComponent {
     frame.setAttribute('aria-hidden', 'true');
     frame.tabIndex = -1;
     // Matching colour schemes keeps the frame transparent on dark pages.
-    Object.assign(frame.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', border: '0', background: 'transparent', colorScheme: 'normal' });
+    frame.style.cssText = FRAME_STYLE;
     // Restricted: the same policy on the frame itself, so a page it opens must run under it too. After each load the
     // frame must answer as the document we built (a page it opened, even before its first load, can't); a second
     // load (another page or a reload) stops the widget. Containment: the request for that page has already gone out.
@@ -203,15 +218,26 @@ export class OverlayCustomWidgetComponent {
       });
     }
     frame.srcdoc = html;
-    this.clearSessionWait(); this.loaded = false; this.lastBeat = Date.now(); this.rouletteDelivered.clear();
+    this.frameFields = this.frameValues();
+    this.lastBeat = Date.now(); this.rouletteDelivered.clear();
     this.host.nativeElement.querySelector('.frame-slot')!.append(frame);
     this.frame = frame;
+    this.unregisterFrame = widgetFrames.add({ frame, receive: data => this.receive(data), check: () => this.checkHeartbeat() });
   }
-  private removeFrame(): void { this.clearSessionWait(); this.frame?.remove(); this.frame = null; this.loaded = false; }
+  private removeFrame(): void {
+    this.unregisterFrame?.();
+    this.unregisterFrame = undefined;
+    this.clearSessionWait();
+    if (this.fieldsTimer) clearTimeout(this.fieldsTimer);
+    this.fieldsTimer = null; this.frameFields = null;
+    this.frame?.remove(); this.frame = null; this.loaded = false;
+  }
   private clearSessionWait(): void { if (this.sessionWait) clearTimeout(this.sessionWait.timer); this.sessionWait = null; }
+  /** Starts the frame again (a fresh run). Without a frame (still loading, or stopped) there's nothing to restart. */
   private reload(): void {
-    if (!this.bundle) return;
-    void frameScripts().then(scripts => this.createFrame(scripts));
+    const bundle = this.bundle, frame = this.frame;
+    if (!bundle || !frame) return;
+    void frameScripts(bundle.engine).then(scripts => { if (this.frame === frame) this.createFrame(scripts); });
   }
   private post(message: Record<string, unknown>): void { this.frame?.contentWindow?.postMessage({ dima: 1, exec: this.exec, ...message }, '*'); }
 
@@ -220,14 +246,18 @@ export class OverlayCustomWidgetComponent {
     if (this.fieldsTimer) clearTimeout(this.fieldsTimer);
     this.fieldsTimer = setTimeout(() => {
       this.fieldsTimer = null;
-      if (!this.bundle) return;
-      if (this.bundle.engine === 'dima' && this.loaded) this.post({ type: 'fields', fields: this.frameValues() });
+      const bundle = this.bundle; if (!bundle || !this.frame) return;
+      // The frame already has these settings (e.g. a value set back to its default): nothing to send, no restart.
+      const fields = this.frameValues();
+      if (sameJson(fields, this.frameFields)) return;
+      if (bundle.engine === 'dima' && this.loaded) this.sendFields(fields);
       else this.reload();
     }, this.bundle.engine === 'dima' ? 60 : 300);
   }
+  private sendFields(fields: JsonObject): void { this.frameFields = fields; this.post({ type: 'fields', fields }); }
   private deliver(event: DimaEvent, layerId?: string): void {
     const bundle = this.bundle;
-    if (!bundle || layerId !== undefined && layerId !== this.context().widget.id) return;
+    if (!bundle || this.status() === 'stopped' || layerId !== undefined && layerId !== this.context().widget.id) return;
     const use = eventUse(event);
     if (use && !bundle.manifest.uses.includes(use as never)) return;
     // widget.signal.to: only layers with that name (OBS already got matched layer IDs; this covers Studio previews).
@@ -245,7 +275,10 @@ export class OverlayCustomWidgetComponent {
     if (!this.loaded) {
       // The snapshot a waiting frame was held for: start it now, replay what arrived meanwhile, then the snapshot itself
       // (it already counts those events, so it has the last word).
-      if (event.type === 'session' && this.sessionWait?.frame === this.frame) { this.clearSessionWait(); this.started(true); this.postEvent(event); return; }
+      if (event.type === 'session' && this.sessionWait && this.sessionWait.frame === this.frame) {
+        this.started(true);
+        if (this.loaded) { this.postEvent(event); return; }
+      }
       if (this.buffered.length < MAX_BUFFERED) this.buffered.push(event);
       return;
     }
@@ -261,9 +294,9 @@ export class OverlayCustomWidgetComponent {
     }
     this.post({ type: 'event', event: eventForLayer(event, this.goalSource()) });
   }
-  private receive(event: MessageEvent): void {
-    if (!this.frame || event.source !== this.frame.contentWindow) return;
-    const message = event.data as Record<string, unknown> | null;
+  /** FrameHub checked the current window. A previous run in the same window must still be rejected. */
+  private receive(data: unknown): void {
+    const message = data as Record<string, unknown> | null;
     if (!message || message['dima'] !== 1 || typeof message['type'] !== 'string' || message['exec'] !== this.exec) return;
     switch (message['type']) {
       case 'loaded': return this.started();
@@ -289,12 +322,15 @@ export class OverlayCustomWidgetComponent {
       return;
     }
     this.clearSessionWait();
+    // An edit during startup can already be in the inputs but not in the document's substituted HTML and CSS.
+    const fields = this.frameValues();
+    if (!sameJson(fields, this.frameFields)) { this.reload(); return; }
     this.loaded = true; this.lastBeat = Date.now();
     const layer = this.context().widget, source = this.startedSource = this.goalSource();
     const session = bundle.manifest.uses.includes('session') ? this.env!.session() : null;
     this.post({ type: 'init', context: {
       widget: { id: bundle.widgetId, layerId: layer.id, name: layer.name || bundle.manifest.name || '', revision: bundle.revision },
-      channel: bundle.channel, fields: this.frameValues(), mode: this.env!.mode, muted: false, goalSource: source,
+      channel: bundle.channel, fields, mode: this.env!.mode, muted: false, goalSource: source,
       session: session ? sessionForLayer(session, source) : null,
       // Live state this widget may read (polls, goals), as last known.
       states: statesForLayer(Object.fromEntries(Object.entries(this.env!.states()).filter(([name]) => bundle.manifest.uses.includes(name as never))), source)
@@ -305,6 +341,7 @@ export class OverlayCustomWidgetComponent {
     this.status.set('running'); this.report({ status: 'running' });
   }
   private log(level: string, args: unknown): void {
+    if (this.env?.mode === 'live' && level !== 'error') return;
     const now = Date.now();
     if (now - this.logWindow.at > 60_000) {
       if (this.logWindow.dropped) this.report({ entry: { at: now, level: 'warn', text: this.t('customLogsDropped').replace('{{count}}', String(this.logWindow.dropped)) } });
@@ -334,7 +371,7 @@ export class OverlayCustomWidgetComponent {
       if (typeof key !== 'string' || !key) return reply(false, undefined, 'Invalid setting');
       this.previewOverrides = { ...this.previewOverrides, [key]: value as JsonObject[string] };
       reply(true, true);
-      if (reload !== false) this.reload(); else this.post({ type: 'fields', fields: this.frameValues() });
+      if (reload !== false) this.reload(); else this.sendFields(this.frameValues());
       return;
     }
     if (method === 'queue.done') return reply(true, true);

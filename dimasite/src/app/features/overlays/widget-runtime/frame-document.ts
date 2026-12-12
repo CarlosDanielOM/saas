@@ -14,7 +14,7 @@ export interface WidgetBundle {
 /** `sdk` is the Dima SDK function source (called with boot data); `shim` and `jquery` are complete scripts. */
 export interface FrameScripts { sdk: string; shim: string; jquery: string }
 /** Per-run boot data: `exec` tags every message of this run; `origin` becomes the base URL (never the overlay's link). */
-export interface FrameBoot { exec: string; origin: string; apiOrigin?: string }
+export interface FrameBoot { exec: string; origin: string; apiOrigin?: string; mode?: 'live' | 'editor' }
 
 const origin = (url: string | undefined) => { try { return url ? new URL(url).origin : ''; } catch { return ''; } };
 /**
@@ -48,20 +48,59 @@ export function substitute(text: string, values: Readonly<JsonObject>): string {
     return Object.hasOwn(values, key) ? asText(values[key]) : match;
   });
 }
-/** Replaces copied remote files with our URLs in text and setting values (longest URLs first). */
-export function rewriteMedia(text: string, media: Readonly<Record<string, string>>): string {
-  const urls = Object.keys(media).sort((a, b) => b.length - a.length);
-  return urls.reduce((out, url) => out.split(url).join(media[url]), text);
+/** One pattern per media map (bundles keep theirs for as long as they're loaded): every copied URL, longest first. */
+const mediaPatterns = new WeakMap<Readonly<Record<string, string>>, RegExp | null>();
+function mediaPattern(media: Readonly<Record<string, string>>): RegExp | null {
+  let pattern = mediaPatterns.get(media);
+  if (pattern === undefined) {
+    const urls = Object.keys(media).filter(Boolean).sort((a, b) => b.length - a.length);
+    pattern = urls.length ? new RegExp(urls.map(url => url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g') : null;
+    mediaPatterns.set(media, pattern);
+  }
+  return pattern;
 }
+/** Replaces copied remote files with our URLs in text and setting values (longest URLs first, in one pass). */
+export function rewriteMedia(text: string, media: Readonly<Record<string, string>>): string {
+  const pattern = text ? mediaPattern(media) : null;
+  return pattern ? text.replace(pattern, url => media[url]) : text;
+}
+/** Setting values with copied files pointing at our storage. Parts without such a file are returned as they are. */
 export function rewriteValues(values: JsonObject, media: Readonly<Record<string, string>>): JsonObject {
-  if (!Object.keys(media).length) return values;
-  const walk = (value: JsonValue): JsonValue => typeof value === 'string' ? rewriteMedia(value, media)
-    : Array.isArray(value) ? value.map(walk) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v)])) : value;
+  if (!mediaPattern(media)) return values;
+  const walk = (value: JsonValue): JsonValue => {
+    if (typeof value === 'string') {
+      // A file picker stores the URL alone. Other strings can contain several embedded URLs.
+      return Object.hasOwn(media, value) ? media[value] : rewriteMedia(value, media);
+    }
+    if (!value || typeof value !== 'object') return value;
+    if (Array.isArray(value)) {
+      let list: JsonValue[] | null = null;
+      for (let i = 0; i < value.length; i++) {
+        const next = walk(value[i]);
+        if (next !== value[i]) (list ??= value.slice())[i] = next;
+      }
+      return list ?? value;
+    }
+    // A spread copy keeps every key as its own property, "__proto__" included.
+    let object: JsonObject | null = null;
+    for (const key of Object.keys(value)) {
+      const next = walk(value[key]);
+      if (next !== value[key]) (object ??= { ...value })[key] = next;
+    }
+    return object ?? value;
+  };
   return walk(values) as JsonObject;
 }
 // Text placed inside <script>/<style> must not close them early.
 export const safeScript = (text: string) => text.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
 export const safeStyle = (text: string) => text.replace(/<\/(style)/gi, '<\\/$1');
+/** Our own frame scripts (SDK, StreamElements layer, jQuery) are the same few strings for every frame: made safe once. */
+const safeScripts = new Map<string, string>();
+function safeFrameScript(text: string): string {
+  let safe = safeScripts.get(text);
+  if (safe === undefined) { safe = safeScript(text); if (safeScripts.size < 8) safeScripts.set(text, safe); }
+  return safe;
+}
 
 /**
  * Inline `onerror="fn(this)"` handlers in the widget's HTML can fire (e.g. `<img src="">`) before the widget's script at
@@ -76,6 +115,18 @@ const HOLD_ERRORS = "(function(){var held=[],hold=function(e){var t=e.target;if(
   + "if(t.isConnected&&t.getAttribute('src')===h[1]&&typeof t.onerror==='function')t.dispatchEvent(new Event('error'));});}});})();";
 const RELEASE_ERRORS = 'window.__dimaReleaseErrors&&window.__dimaReleaseErrors();';
 
+// Settings edits reuse the media map. Keep only the most recent rewritten source for that map,
+// before any field values or per-run data are inserted. A code edit replaces it.
+type Parts = Pick<WidgetBundle, 'html' | 'css' | 'js'>;
+const prepared = new WeakMap<WidgetBundle['media'], { source: Parts; output: Parts }>();
+function frameParts({ html, css, js, media }: WidgetBundle): Parts {
+  const last = prepared.get(media);
+  if (last && last.source.html === html && last.source.css === css && last.source.js === js) return last.output;
+  const output = { html: rewriteMedia(html, media), css: rewriteMedia(css, media), js: rewriteMedia(js, media) };
+  prepared.set(media, { source: { html, css, js }, output });
+  return output;
+}
+
 /**
  * The sandboxed frame's document: base style, Dima SDK, then (StreamElements engine) jQuery and the SE layer,
  * then the widget's CSS, HTML and a classic, non-strict script at the end of <body>.
@@ -83,12 +134,9 @@ const RELEASE_ERRORS = 'window.__dimaReleaseErrors&&window.__dimaReleaseErrors()
 export function buildFrameDocument(bundle: WidgetBundle, values: JsonObject, scripts: FrameScripts, boot: FrameBoot): string {
   const se = bundle.engine === 'streamelements';
   const fields = rewriteValues(values, bundle.media);
-  const prepare = (text: string, substituteValues: boolean) => {
-    const rewritten = rewriteMedia(text, bundle.media);
-    return substituteValues ? substitute(rewritten, fields) : rewritten;
-  };
-  const css = prepare(bundle.css, true), html = prepare(bundle.html, true), js = prepare(bundle.js, se);
-  const bootJson = JSON.stringify({ exec: boot.exec, fields }).replace(/</g, '\\u003c');
+  const parts = frameParts(bundle);
+  const css = substitute(parts.css, fields), html = substitute(parts.html, fields), js = se ? substitute(parts.js, fields) : parts.js;
+  const bootJson = JSON.stringify({ exec: boot.exec, fields, mode: boot.mode }).replace(/</g, '\\u003c');
   const restricted = bundle.network === 'restricted';
   const policy = (restricted ? restrictedPolicy(boot) : "object-src 'none'; form-action 'none'").replace(/"/g, '');
   return '<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
@@ -98,8 +146,8 @@ export function buildFrameDocument(bundle: WidgetBundle, values: JsonObject, scr
     + `<base href="${boot.origin.replace(/"/g, '')}/">`
     + (restricted ? `<script>${RESTRICT}</script>` : '')
     + '<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden;width:100%;height:100%}</style>'
-    + `<script>(${safeScript(scripts.sdk)})(window, ${bootJson});</script><script>${HOLD_ERRORS}</script>`
-    + (se ? `<script>${safeScript(scripts.jquery)}</script><script>${safeScript(scripts.shim)}</script>` : '')
+    + `<script>(${safeFrameScript(scripts.sdk)})(window, ${bootJson});</script><script>${HOLD_ERRORS}</script>`
+    + (se ? `<script>${safeFrameScript(scripts.jquery)}</script><script>${safeFrameScript(scripts.shim)}</script>` : '')
     + `<style>${safeStyle(css)}</style></head><body>${html}`
     + `<script>${safeScript(js)}\n</script><script>${RELEASE_ERRORS}</script></body></html>`;
 }

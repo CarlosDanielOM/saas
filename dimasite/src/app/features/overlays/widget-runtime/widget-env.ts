@@ -47,12 +47,17 @@ export class WidgetEventBus {
   emit(event: DimaEvent, layerId?: string): void { for (const listener of [...this.listeners]) listener(event, layerId); }
 }
 
-let scripts: Promise<FrameScripts> | null = null;
-/** SDK and SE layer ship in the app bundle; jQuery is a pinned static file loaded once. */
-export function frameScripts(): Promise<FrameScripts> {
-  scripts ??= fetch(new URL('assets/widget-runtime/jquery-3.7.1.min.js', document.baseURI).href)
+const dimaScripts: Promise<FrameScripts> = Promise.resolve({ sdk: DIMA_SDK_SOURCE, shim: '', jquery: '' });
+let seScripts: Promise<FrameScripts> | null = null;
+/**
+ * SDK and SE layer ship in the app bundle. jQuery (a pinned static file, loaded once) only goes into StreamElements
+ * frames, so Dima widgets never wait for it.
+ */
+export function frameScripts(engine: WidgetManifest['engine']): Promise<FrameScripts> {
+  if (engine === 'dima') return dimaScripts;
+  seScripts ??= fetch(new URL('assets/widget-runtime/jquery-3.7.1.min.js', document.baseURI).href)
     .then(response => { if (!response.ok) throw new Error('jQuery unavailable'); return response.text(); })
     .then(jquery => ({ sdk: DIMA_SDK_SOURCE, shim: SE_SHIM_SCRIPT, jquery }))
-    .catch(error => { scripts = null; throw error; });
-  return scripts;
+    .catch(error => { seScripts = null; throw error; });
+  return seScripts;
 }

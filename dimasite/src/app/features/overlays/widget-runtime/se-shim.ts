@@ -20,25 +20,46 @@ export function seShim(win: any): void {
     'mrdestructoid', 'bday', 'ripcheer', 'shamrock', 'bitboss', 'streamlabs', 'muxy', 'holidaycheer', 'goal', 'anon', 'charity'];
   const cheerPattern = new RegExp('(^|\\s)(?:' + CHEERMOTES.join('|') + ')\\d+(?=\\s|$)', 'gi');
 
+  // Emote positions count characters as Twitch does (an emoji is one): UTF-16 length minus one per surrogate pair.
+  const characters = (text: string) => {
+    let count = text.length;
+    for (let i = 0; i < text.length; i++) {
+      const code = text.charCodeAt(i);
+      if (code >= 0xD800 && code <= 0xDBFF) { const next = text.charCodeAt(i + 1); if (next >= 0xDC00 && next <= 0xDFFF) { count--; i++; } }
+    }
+    return count;
+  };
   const toMessage = (m: any) => {
     const roles = m.user?.roles ?? {};
-    const emotes: any[] = [], ranges: Record<string, string[]> = {};
+    // Ranges by emote ID, listed like the object they used to be (numeric IDs first, ascending).
+    const emotes: any[] = [], ranges: Record<string, string> = Object.create(null);
+    // Index loops: this runs for every chat message.
+    const parts = m.parts ?? [];
     let position = 0;
-    for (const part of m.parts ?? []) {
-      const length = Array.from(String(part.text ?? '')).length;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i], length = characters(String(part.text ?? ''));
       if (part.type === 'emote' && length) {
         const end = position + length - 1;
         emotes.push({ type: 'twitch', name: part.text, id: part.id, gif: !!part.animated, animated: !!part.animated,
           urls: { 1: part.images?.['1x'] ?? '', 2: part.images?.['2x'] ?? '', 4: part.images?.['4x'] ?? '' }, start: position, end });
-        (ranges[part.id] ??= []).push(position + '-' + end);
+        const previous = ranges[part.id];
+        ranges[part.id] = (previous ? previous + ',' : '') + position + '-' + end;
       }
       position += length;
     }
-    const badges = (m.user?.badges ?? []).map((b: any) => ({ type: b.set, version: b.version, url: b.images?.['4x'] || b.images?.['1x'] || '', description: b.title }));
+    let emoteTag = '';
+    for (const id in ranges) emoteTag += (emoteTag ? '/' : '') + id + ':' + ranges[id];
+    const badges: any[] = [], badgeList = m.user?.badges ?? [];
+    let badgeTag = '';
+    for (let i = 0; i < badgeList.length; i++) {
+      const b = badgeList[i];
+      badges.push({ type: b.set, version: b.version, url: b.images?.['4x'] || b.images?.['1x'] || '', description: b.title });
+      badgeTag += (badges.length > 1 ? ',' : '') + b.set + '/' + b.version;
+    }
     const tags: Record<string, string> = {
       'badge-info': m.user?.subMonths != null ? 'subscriber/' + m.user.subMonths : '',
-      badges: (m.user?.badges ?? []).map((b: any) => b.set + '/' + b.version).join(','),
-      color: m.user?.color || '', 'display-name': m.user?.name ?? '', emotes: Object.entries(ranges).map(([id, list]) => id + ':' + list.join(',')).join('/'),
+      badges: badgeTag,
+      color: m.user?.color || '', 'display-name': m.user?.name ?? '', emotes: emoteTag,
       'first-msg': m.firstMessage ? '1' : '0', flags: '', id: m.id, mod: roles.moderator ? '1' : '0', 'returning-chatter': '0',
       'room-id': ctx?.channel?.id ?? '', subscriber: roles.subscriber ? '1' : '0', 'tmi-sent-ts': String(m.at ?? Date.now()),
       turbo: roles.turbo ? '1' : '0', 'user-id': m.user?.id ?? '', 'user-type': roles.moderator ? 'mod' : ''

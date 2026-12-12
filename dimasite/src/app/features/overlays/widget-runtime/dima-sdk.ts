@@ -4,7 +4,7 @@
  * no imports, no references to anything outside its body. Protocol: dimabot/CUSTOM_WIDGET_ENGINE.md, section 3.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export function dimaSdk(win: any, boot: { exec: string; fields: Record<string, unknown> }): void {
+export function dimaSdk(win: any, boot: { exec: string; fields: Record<string, unknown>; mode?: 'live' | 'editor' }): void {
   'use strict';
   const parent = win.parent;
   const exec = String(boot?.exec ?? '');
@@ -19,6 +19,8 @@ export function dimaSdk(win: any, boot: { exec: string; fields: Record<string, u
   const stateVersions = new Map<string, number>();
   const setState = (name: string, value: unknown) => { states.set(name, value); stateVersions.set(name, (stateVersions.get(name) ?? 0) + 1); };
   let context: any = null;
+  // On stream (OBS) only errors leave the frame: the page keeps nothing else, so other logs stay in the local console.
+  let errorsOnly = boot?.mode === 'live';
   let resolveReady: (value: any) => void = () => {};
   const ready = new Promise(resolve => { resolveReady = resolve; });
   const pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; timer: any }>();
@@ -45,9 +47,11 @@ export function dimaSdk(win: any, boot: { exec: string; fields: Record<string, u
 
   const describe = (value: unknown, depth = 0): unknown => {
     if (value instanceof Error) return value.stack || value.message;
-    if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) return typeof value === 'string' ? value.slice(0, 2000) : value;
-    if (typeof value === 'undefined') return 'undefined';
-    if (typeof value === 'function' || typeof value === 'symbol' || typeof value === 'bigint') return String(value).slice(0, 200);
+    const type = typeof value;
+    if (type === 'string') return (value as string).slice(0, 2000);
+    if (value === null || type === 'number' || type === 'boolean') return value;
+    if (type === 'undefined') return 'undefined';
+    if (type === 'function' || type === 'symbol' || type === 'bigint') return String(value).slice(0, 200);
     if (depth > 2) return '[…]';
     try {
       if (Array.isArray(value)) return value.slice(0, 20).map(item => describe(item, depth + 1));
@@ -57,20 +61,32 @@ export function dimaSdk(win: any, boot: { exec: string; fields: Record<string, u
       return out;
     } catch { return '[unreadable]'; }
   };
-  const log = (level: string, args: unknown[]) => post({ type: 'log', level, args: args.slice(0, 10).map(arg => describe(arg)) });
+  const log = (level: string, args: unknown[]) => {
+    post({ type: 'log', level, args: args.slice(0, 10).map(arg => describe(arg)) });
+  };
   const consoleRef = win.console || {};
   for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
     const original = typeof consoleRef[level] === 'function' ? consoleRef[level].bind(consoleRef) : () => {};
-    try { consoleRef[level] = (...args: unknown[]) => { log(level === 'log' ? 'info' : level, args); original(...args); }; } catch { /* frozen console */ }
+    const sent = level === 'log' ? 'info' : level;
+    try { consoleRef[level] = (...args: unknown[]) => { if (!errorsOnly || sent === 'error') log(sent, args); original(...args); }; } catch { /* frozen console */ }
   }
+  const fail = (error: any) => post({ type: 'error', message: String(error?.message || error).slice(0, 500), stack: error?.stack ? String(error.stack).slice(0, 2000) : undefined });
   win.addEventListener('error', (event: any) => post({ type: 'error', message: String(event?.message || 'Script error').slice(0, 500), stack: event?.error?.stack ? String(event.error.stack).slice(0, 2000) : undefined, line: event?.lineno }));
   win.addEventListener('unhandledrejection', (event: any) => post({ type: 'error', message: 'Unhandled promise rejection: ' + String(event?.reason?.message ?? event?.reason ?? '').slice(0, 480), stack: event?.reason?.stack ? String(event.reason.stack).slice(0, 2000) : undefined }));
-  win.setInterval(() => post({ type: 'heartbeat' }), 2000);
+  const beat = { dima: 1, exec, type: 'heartbeat' };
+  win.setInterval(() => { try { parent.postMessage(beat, '*'); } catch { /* the host is gone */ } }, 2000);
 
+  // Handlers as registered when the event arrived: one added or removed by a handler takes effect from the next event.
   const emit = (type: string, data: unknown) => {
-    for (const handler of [...(listeners.get(type) ?? [])]) {
-      try { handler(data); } catch (error: any) { post({ type: 'error', message: String(error?.message || error).slice(0, 500), stack: error?.stack ? String(error.stack).slice(0, 2000) : undefined }); }
+    const handlers = listeners.get(type);
+    if (!handlers?.size) return;
+    // Take the handler before calling it so changes during delivery apply to the next event.
+    if (handlers.size === 1) {
+      const first = handlers.values().next().value!;
+      try { first(data); } catch (error) { fail(error); }
+      return;
     }
+    for (const handler of [...handlers]) { try { handler(data); } catch (error) { fail(error); } }
   };
   const rpc = (method: string, params: Record<string, unknown>) => new Promise((resolve, reject) => {
     const id = nextId++;
@@ -78,16 +94,41 @@ export function dimaSdk(win: any, boot: { exec: string; fields: Record<string, u
     pending.set(id, { resolve, reject, timer });
     post({ type: 'rpc', id, method, params });
   });
-  const escape = (text: unknown) => String(text ?? '').replace(/[&<>"']/g, character => '&#' + character.charCodeAt(0) + ';');
+  // Numeric references as before (&#38; &#60; &#62; &#34; &#39;), looked up rather than built for every character.
+  const special = /[&<>"']/, specials = /[&<>"']/g;
+  const entities: Record<string, string> = { '&': '&#38;', '<': '&#60;', '>': '&#62;', '"': '&#34;', "'": '&#39;' };
+  const entity = (character: string) => entities[character];
+  const escape = (text: unknown) => {
+    const value = typeof text === 'string' ? text : String(text ?? '');
+    return special.test(value) ? value.replace(specials, entity) : value;
+  };
+  // Chat repeats emotes across many different messages. Reuse the escaped image attributes only
+  // for the exact same three URLs. The label is always escaped from this message.
+  const emoteSources = new Map<string, { medium: string; large: string; attrs: string }>();
+  const emoteSource = (images: Record<string, string>) => {
+    const small = String(images['1x']), medium = String(images['2x'] ?? ''), large = String(images['4x'] ?? '');
+    const cached = emoteSources.get(small);
+    if (cached && cached.medium === medium && cached.large === large) return cached.attrs;
+    const src = escape(small);
+    const attrs = ' src="' + src + '" srcset="' + src + ' 1x, ' + escape(medium) + ' 2x, ' + escape(large) + ' 4x"';
+    if (attrs.length <= 2048) {
+      if (!cached && emoteSources.size >= 64) emoteSources.clear();
+      emoteSources.set(small, { medium, large, attrs });
+    }
+    return attrs;
+  };
   const html = (message: any) => {
-    const parts = Array.isArray(message?.parts) ? message.parts : [{ type: 'text', text: message?.text ?? '' }];
-    return parts.map((part: any) => {
+    const parts = message?.parts;
+    if (!Array.isArray(parts)) return escape(message?.text ?? '');
+    let out = '';
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
       if (part?.type === 'emote' && part.images?.['1x']) {
-        return '<img class="dima-emote" src="' + escape(part.images['1x']) + '" srcset="' + escape(part.images['1x']) + ' 1x, ' + escape(part.images['2x']) + ' 2x, ' + escape(part.images['4x']) + ' 4x" alt="' + escape(part.text) + '">';
-      }
-      if (part?.type === 'mention') return '<span class="dima-mention">' + escape(part.text) + '</span>';
-      return escape(part?.text);
-    }).join('');
+        out += '<img class="dima-emote"' + emoteSource(part.images) + ' alt="' + escape(part.text) + '">';
+      } else if (part?.type === 'mention') out += '<span class="dima-mention">' + escape(part.text) + '</span>';
+      else out += escape(part?.text);
+    }
+    return out;
   };
 
   win.addEventListener('message', (event: any) => {
@@ -99,6 +140,7 @@ export function dimaSdk(win: any, boot: { exec: string; fields: Record<string, u
     if (message.type === 'init' && !context) {
       context = message.context || {};
       context.fields = context.fields || {};
+      errorsOnly = context.mode === 'live';
       // Live state known when the frame started (polls, goals…): Dima.state(name) gets it right away.
       // Handlers registered before this message (the widget's script runs first) get them too.
       if (context.states && typeof context.states === 'object') {
@@ -150,7 +192,7 @@ export function dimaSdk(win: any, boot: { exec: string; fields: Record<string, u
         const value = states.get(name), version = stateVersions.get(name);
         win.setTimeout(() => {
           if (!active || stateVersions.get(name) !== version) return;
-          try { handler(value); } catch (error: any) { post({ type: 'error', message: String(error?.message || error).slice(0, 500), stack: error?.stack ? String(error.stack).slice(0, 2000) : undefined }); }
+          try { handler(value); } catch (error) { fail(error); }
         }, 0);
       }
       return () => { active = false; off(); };
@@ -167,7 +209,7 @@ export function dimaSdk(win: any, boot: { exec: string; fields: Record<string, u
     done: () => rpc('queue.done', {}).catch(() => undefined),
     escape,
     html,
-    log: (...args: unknown[]) => log('info', args)
+    log: (...args: unknown[]) => { if (!errorsOnly) log('info', args); }
   };
   try { Object.defineProperty(win, 'Dima', { value: Object.freeze(api), writable: false, configurable: false, enumerable: true }); } catch { win.Dima = api; }
   // Widget scripts are inline at the end of <body>, so they have run by DOMContentLoaded.

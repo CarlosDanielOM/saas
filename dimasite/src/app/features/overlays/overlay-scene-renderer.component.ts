@@ -6,7 +6,7 @@ import { OverlayMediaComponent, type OverlaySpeechPlayback } from './overlay-med
 import { OverlayClipComponent } from './overlay-clip.component';
 import { OverlaySoundComponent, type AlertTransport } from './overlay-sound.component';
 import { widgetModuleFor } from './overlay-widget-registry';
-import { stateForWidget } from './overlay-widget-state';
+import type { OverlayWidgetModule } from './overlay-widget-module';
 import type { WidgetPlacement, WidgetStates } from './overlay-widget-contract.generated';
 import { layoutSounds, type AlertSound, type OverlayWidget } from './overlay-model.generated';
 import type { PreparedAsset } from './overlay-asset-cache';
@@ -177,8 +177,17 @@ export class OverlaySceneRendererComponent {
   readyKey(job: OverlayRenderJob): string { return job.idle ? 'idle:' + job.event.id : String(job.playbackKey ?? job.event.id); }
   shown(job: OverlayRenderJob): boolean { return !this.gated(job) || this.readyKeys().has(this.readyKey(job)); }
   hasPlaying(id: string): boolean { return this.jobs().some(job => !job.idle && job.widgets.some(widget => widget.id === id)); }
-  delivery(widget: OverlayWidget) { return widgetModuleFor(widget,this.placement())?.definition.delivery; }
-  widgetState(widget: OverlayWidget) { return stateForWidget(widget,this.states()); }
+  /** Each layer's checked module per placement. Layers are replaced, never changed, when edited, so a check runs once per version. */
+  private readonly modules = new WeakMap<OverlayWidget, Partial<Record<WidgetPlacement, OverlayWidgetModule | null>>>();
+  private moduleFor(widget: OverlayWidget, placement: WidgetPlacement): OverlayWidgetModule | undefined {
+    let checked = this.modules.get(widget);
+    if (!checked) this.modules.set(widget, checked = {});
+    if (checked[placement] === undefined) checked[placement] = widgetModuleFor(widget, placement) ?? null;
+    return checked[placement] ?? undefined;
+  }
+  delivery(widget: OverlayWidget) { return this.moduleFor(widget,this.placement())?.definition.delivery; }
+  /** Same as stateForWidget (live state is read for the scene placement), with the cached check. */
+  widgetState(widget: OverlayWidget) { const key = this.moduleFor(widget,'scene')?.definition.state?.stateKey; return key ? this.states()[key]?.state ?? null : null; }
   renderWidgets(job: OverlayRenderJob): readonly OverlayWidget[] { return job.pending ? job.widgets.filter(widget => job.pending!.has(widget.id)) : job.widgets; }
   audioWidget(job: OverlayRenderJob): string | undefined { return job.audioWidgetId ?? job.widgets[0]?.id; }
   layerIndex(job: OverlayRenderJob,widget: OverlayWidget) { return job.snapshot.widgets.findIndex(w => w.id === widget.id); }
