@@ -126,8 +126,8 @@ These rules apply to every orchestrator. Model names are fixed here; provider an
 ### Performance experiments
 
 - Give Neon a separate background task in an isolated worktree. Main implementation and publishing never wait for it. Defer benchmarks whenever they would compete with delivery or exceed host limits. Neon's required read-only review stays separate.
-- Neon may prototype in its worktree. Give it a measurable goal (e.g. 80% less peak memory or 10× faster) and define what quality must hold. Ask for the approach, reproducible before/after measurements on the same inputs, quality checks and trade-offs.
-- Keep the prototype out of production. For promising results, have Opus 5.5 or GPT-6.3 Astra inspect the prototype, reproduce the gains and implement the idea cleanly as a separate follow-up. Recheck performance and quality on that implementation and follow the usual UI, review and release rules.
+- Give Neon a measurable goal and define what quality must hold. For promising findings, Neon builds a working prototype in its worktree and hands over the code, reproduction steps, before/after measurements on the same inputs, quality checks and trade-offs. If it cannot prove an improvement, it reports what remains unverified.
+- Keep the prototype out of production. Opus 5.5 or GPT-6.3 Astra inspects it, reproduces the gains and writes a lean, maintainable implementation as a separate follow-up. Recheck performance and quality on that implementation and follow the usual UI, review and release rules.
 
 ### Reviews
 
