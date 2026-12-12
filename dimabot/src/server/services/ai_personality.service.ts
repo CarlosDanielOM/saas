@@ -1,3 +1,4 @@
+import { defaultPersonalityText, localizeDefaultPersonality, needsOwnerLanguage } from '../../utils/ai/default_personality.js';
 import { PetSettingsSchema } from '../../schemas/pet_settings.schema.js';
 import { invalidatePet } from '../../pets/state.js';
 import mongoose, { Types } from "mongoose";
@@ -103,8 +104,7 @@ export interface TierInfo {
 
 export async function getChannelTierInfo(channelID: string): Promise<IUsers | null> {
     return await UsersSchema.findOne({
-        'accounts.type': 'twitch',
-        'accounts.id': channelID
+        accounts: { $elemMatch: { type: 'twitch', id: channelID } }
     }) as IUsers | null;
 }
 
@@ -141,7 +141,7 @@ export function buildDefaultPersonality(channelID: string, user: IUsers): Partia
         streamSummariesEnabled: true,
         recommendationsEnabled: true,
         contextWindow: tierInfo.limits.contextWindow,
-        personality: `You are a friendly and playful Twitch chat moderator for ${channelName}. You speak in Spanish by default but can adapt to other languages. You have a good sense of humor and enjoy interacting with chat users. You maintain a fun and engaging atmosphere while still being able to moderate when necessary.`,
+        personality: defaultPersonalityText(channelName, user.language),
         rules: ['Be respectful and friendly with users'],
         knownUsers: [
             {
@@ -154,7 +154,7 @@ export function buildDefaultPersonality(channelID: string, user: IUsers): Partia
     };
 }
 
-export async function getOrCreatePersonality(channelID: string, user: IUsers): Promise<IChannelAIPersonality> {
+export async function getOrCreatePersonality(channelID: string, user: IUsers) {
     const personality = await ChannelAIPersonalitySchema.findOne({ channelID });
     if (personality) {
         return personality;
@@ -371,7 +371,12 @@ export async function invalidatePersonalityCache(channelID: string): Promise<voi
 
 /** Saved personality without creating defaults (null = never set up). */
 export async function readChannelPersonality(channelID: string): Promise<IChannelAIPersonality | null> {
-    return await ChannelAIPersonalitySchema.findOne({ channelID }).lean() as IChannelAIPersonality | null;
+    const stored = await ChannelAIPersonalitySchema.findOne({ channelID }).lean();
+    if (!stored) return null;
+    const owner = needsOwnerLanguage(stored)
+        ? await UsersSchema.findOne({ accounts: { $elemMatch: { type: 'twitch', id: channelID } } }).select('language').lean()
+        : null;
+    return localizeDefaultPersonality(stored, owner?.language);
 }
 
 /**
@@ -525,11 +530,6 @@ async function saveLoadedPersonality(channelID: string, user: IUsers, personalit
     await invalidatePersonalityCache(channelID);
 
     const updatedPersonality = await ChannelAIPersonalitySchema.findOne({ channelID });
-    const response = (updatedPersonality as any)?.toObject ? (updatedPersonality as any).toObject() : updatedPersonality;
-
-    if (response) {
-        (response as any).tier = tierInfo;
-    }
-
-    return response;
+    if (!updatedPersonality) return null;
+    return { ...localizeDefaultPersonality(updatedPersonality.toObject(), user.language), tier: tierInfo };
 }

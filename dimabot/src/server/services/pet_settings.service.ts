@@ -1,3 +1,4 @@
+import { localizePersonalityText } from '../../utils/ai/default_personality.js';
 import { Types } from 'mongoose';
 import { PetRuntime } from '../../schemas/pet_runtime.schema.js';
 import { PetSettingsSchema, type PetSettings } from '../../schemas/pet_settings.schema.js';
@@ -118,7 +119,7 @@ export async function getPetConfiguration(userId: string, channelID: string) {
     const planTier = await requirePetPlan(userId, channelID);
     const [record, personality, runtimeRecord] = await Promise.all([
         PetSettingsSchema.findOne({ userId }).lean(),
-        ChannelAIPersonalitySchema.findOne({ channelID }).select('profiles rules').lean(),
+        ChannelAIPersonalitySchema.findOne({ channelID }).select('channel profiles rules').lean(),
         PetRuntime.findById(userId).lean()
     ]);
     const settings = { ...(record?.settings ?? defaultPetSettings()),
@@ -146,7 +147,9 @@ export async function getPetConfiguration(userId: string, channelID: string) {
         } catch { issues.push('appearance_unavailable'); }
     } else if (!await hasSharedVtsReadiness(userId, runtimeRecord?.generation, record?.revision ?? 0, settings.playback.vtsSessionId)) issues.push('vts_unavailable');
     // Only explicit persona fields are shared. Memories, known users and moderation tools are excluded.
-    const resolvedPersonality = profile ? { prompt: profile.personality, personaMode: profile.personaMode,
+    const resolvedPersonality = profile ? {
+        prompt: localizePersonalityText(profile.personality, personality?.channel || 'this channel', settings.tts.language),
+        personaMode: profile.personaMode,
         personaReference: profile.personaReference, tonePreset: profile.tonePreset,
         voiceProfile: profile.voiceProfile, rules: [...(personality?.rules ?? []), ...settings.rules] } :
         { prompt: settings.personality.prompt, rules: settings.rules };

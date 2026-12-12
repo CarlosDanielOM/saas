@@ -1,3 +1,4 @@
+import { localizeDefaultPersonality } from '../../utils/ai/default_personality.js';
 import express, { type Response } from "express";
 import { authMiddleware } from "../../middleware/auth.middleware.js";
 import { getChannelAccessContext } from "../../middleware/admin.middleware.js";
@@ -43,12 +44,11 @@ router.get('/:channelID', authMiddleware as any, async (req: any, res: Response)
 
             const personality = await getOrCreatePersonality(channelID, user);
             const tierInfo = getTierLimits(user.plan_tier as string | undefined);
-            const response = (personality as any).toObject();
-            (response as any).tier = tierInfo;
+            const response = localizeDefaultPersonality(personality.toObject(), user.language);
 
             return res.status(200).json({
                 error: false,
-                data: response
+                data: { ...response, tier: tierInfo }
             });
 
         } catch (error) {
@@ -198,7 +198,7 @@ router.post('/:channelID/known-users', authMiddleware as any, async (req: any, r
 
             return res.status(200).json({
                 error: false,
-                data: personality
+                data: localizeDefaultPersonality(personality.toObject(), user.language)
             });
 
         } catch (error) {

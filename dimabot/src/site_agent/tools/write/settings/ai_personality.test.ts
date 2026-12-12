@@ -22,7 +22,10 @@ class FakeDoc {
     async save() { db.doc = this.toObject(); }
     toObject() { const { save: _s, toObject: _t, ...rest } = this as any; return structuredClone(rest); }
 }
-mock.method(UsersSchema, 'findOne', async () => ({ _id: 'u1', plan_tier: 'free', name: 'chan', accounts: [{ type: 'twitch', id: '100', name: 'chan' }] }));
+mock.method(UsersSchema, 'findOne', () => {
+    const user = { _id: 'u1', plan_tier: 'free', language: 'en', name: 'chan', accounts: [{ type: 'twitch', id: '100', name: 'chan' }] };
+    return Object.assign(Promise.resolve(user), { select: () => ({ lean: async () => user }) });
+});
 mock.method(PetSettingsSchema, 'findOne', () => ({ lean: async () => null }));
 mock.method(ChannelAIPersonalitySchema, 'findOne', (...args: unknown[]) => {
     const doc = db.doc ? new FakeDoc(db.doc) : null;
@@ -92,6 +95,19 @@ test('edit the active personality text and a regular, apply through the route se
     assert.equal(db.doc.knownUsers[0].relationship, 'mod');
     assert.equal(db.doc.memoryPolicy.allowSensitiveMemories, false);
     assert.deepEqual(db.doc.rules, ['changed elsewhere']);
+});
+
+test('a partial change and undo preserve the inherited personality and custom alternative', async () => {
+    const stock = 'You are a friendly Twitch chat moderator who speaks in Spanish by default but can adapt to other languages. You have a good sense of humor and can be playful with chat users.';
+    db.doc.personality = db.doc.profiles[0].personality = stock;
+    const ctx = makeCtx();
+    const proposal = await propose(updateAiPersonality, { aiChatEnabled: false }, ctx);
+    const { change } = await applyProposal(updateAiPersonality, proposal, ctx);
+    assert.equal(db.doc.enabled, false);
+    await undoChange(updateAiPersonality, change!, ctx);
+    assert.equal(db.doc.enabled, true);
+    assert.equal(db.doc.profiles[0].personality, stock);
+    assert.equal(db.doc.profiles[1].personality, 'Spooky bot');
 });
 
 test('stale proposals and edited-after changes conflict', async () => {

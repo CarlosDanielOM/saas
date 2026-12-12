@@ -55,6 +55,36 @@ beforeEach(() => {
     state.user = { _id: 'u1', plan_tier: 'premium', name: 'chan', accounts: [{ type: 'twitch', id: '1', name: 'chan' }] };
 });
 
+test('GET resolves only generated profiles for the channel owner, without saving over a custom profile', async () => {
+    const stock = 'You are a friendly and playful Twitch chat moderator for chan. You speak in Spanish by default but can adapt to other languages. You have a good sense of humor and enjoy interacting with chat users. You maintain a fun and engaging atmosphere while still being able to moderate when necessary.';
+    state.user.language = 'en';
+    state.current.personality = stock;
+    state.current.profiles[0].personality = stock;
+    const custom = { profileID: 'p2', name: 'Bilingual', personality: stock + ' Always greet people in Spanish.' };
+    state.current.profiles.push(custom);
+    const res = await harness.request('GET', '/1');
+    assert.equal(res.status, 200);
+    assert.match(res.body.data.personality, /English/);
+    assert.equal(res.body.data.profiles[0].personality, res.body.data.personality);
+    assert.deepEqual(res.body.data.profiles[1], custom);
+    assert.equal(state.saves, 0);
+    assert.deepEqual(state.created, []);
+    const changed = await harness.request('PUT', '/1', { language: 'es' });
+    assert.match(changed.body.data.personality, /Spanish/);
+    assert.deepEqual(changed.body.data.profiles[1], custom);
+});
+
+test('GET creates the default in the channel owner’s language', async () => {
+    for (const [language, expected] of [['en', /English/], ['es', /Spanish/]] as const) {
+        state.current = null;
+        state.user.language = language;
+        const res = await harness.request('GET', '/1');
+        assert.equal(res.status, 200);
+        assert.match(state.created.at(-1).personality, expected);
+        assert.equal(res.body.data.personality, state.created.at(-1).personality);
+    }
+});
+
 test('PUT checks ai:manage and 404s a missing channel', async () => {
     access.allowed = false;
     let res = await harness.request('PUT', '/1', { enabled: false });

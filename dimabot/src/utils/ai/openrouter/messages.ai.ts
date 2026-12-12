@@ -1,5 +1,4 @@
 import TwitchStreamers from '../../../classes/twitch_streamers.class.js';
-import { ChannelAIPersonalitySchema, type IChannelAIPersonality } from '../../../schemas/channel_ai_personality.schema.js';
 import { formatBadges, type IBadge } from '../../badges.js';
 import { getDragonflyClient } from '../../databases/dragonfly.database.js';
 import { isAiCreditsExhausted } from '../../billing.js';
@@ -8,7 +7,7 @@ import { usageActorFromChatTags } from '../../ai_usage_event.js';
 import { constructChatSystemMessages } from '../prompts.ai.js';
 import { MODELS, TOKEN_LIMITS, selectChatModel } from '../constants.js';
 import { createFetchWithRetry } from '../fetch.utils.js';
-import { extractOpenRouterError, LAST_RESPONSE_DEBUG_TTL_SECONDS, type ExtractedError } from './ai.js';
+import { extractOpenRouterError, getChannelPersonality, LAST_RESPONSE_DEBUG_TTL_SECONDS, type ExtractedError } from './ai.js';
 import { error, debug } from '../../logger.js';
 import { randomUUID } from 'node:crypto';
 
@@ -101,52 +100,6 @@ function generateTimeLeftToNextMonthInSeconds(): number {
     return Math.max(timeLeftInSeconds, 3600); // Minimum 1 hour
 }
 
-async function getChannelPersonality(channelID: string): Promise<IChannelAIPersonality | null> {
-    const cacheClient = await getDragonflyClient('Messages');
-    const streamer = await TwitchStreamers.getTwitchAccountById(channelID);
-
-    // Try cache first
-    let personality = await cacheClient.get(`twitch:${channelID}:chatbot:personality`);
-    if (personality) {
-        return JSON.parse(personality) as unknown as IChannelAIPersonality;
-    }
-
-    // Try database
-    const dbPersonality = await ChannelAIPersonalitySchema.findOne({ channelID: channelID });
-    if (dbPersonality) {
-        await cacheClient.setEx(`twitch:${channelID}:chatbot:personality`, 10800, JSON.stringify(dbPersonality));
-        return dbPersonality;
-    }
-
-    // Create default personality for new channels
-    const contextWindow = streamer?.plan_tier === 'pro' ? 35 :
-                           (streamer?.plan_tier === 'premium' ? 15 : 7);
-
-    const newPersonality = await ChannelAIPersonalitySchema.create({
-        channelID,
-        channel: streamer?.name || 'Unknown',
-        streamSummariesEnabled: true,
-        recommendationsEnabled: true,
-        contextWindow,
-        personality: `You are a friendly and playful Twitch chat moderator for ${streamer?.name || 'this channel'}. You speak in Spanish by default but can adapt to other languages. You have a good sense of humor and enjoy interacting with chat users. You maintain a fun and engaging atmosphere while still being able to moderate when necessary.`,
-        rules: ["Be respectful and friendly with users"],
-        knownUsers: [
-            {
-                username: 'cdom201',
-                description: 'Creator, Owner and Developer of you, bot',
-                relationship: 'professional',
-                lastInteraction: new Date()
-            }
-        ]
-    });
-
-    if (newPersonality) {
-        await cacheClient.setEx(`twitch:${channelID}:chatbot:personality`, 10800, JSON.stringify(newPersonality));
-    }
-
-    return newPersonality;
-}
-
 // ============================================================================
 // MAIN CHAT HANDLER
 // ============================================================================
@@ -165,77 +118,7 @@ export async function AiResponse(
 
     // Get streamer and personality data
     const streamer = await TwitchStreamers.getTwitchAccountById(channelID);
-    const personality = await getChannelPersonality(channelID);
-
-    // Handle missing personality (fallback)
-    const effectivePersonality: IChannelAIPersonality = personality || {
-        _id: undefined as any,
-        channelID,
-        channel: streamer?.name || 'Unknown',
-        enabled: true,
-        streamSummariesEnabled: true,
-        recommendationsEnabled: true,
-        profiles: [],
-        activeProfileId: '',
-        personality: `You are a friendly and playful Twitch chat moderator for this channel. You speak in Spanish by default but can adapt to other languages. You have a good sense of humor and enjoy interacting with chat users. You maintain a fun and engaging atmosphere while still being able to moderate when necessary.`,
-        personaMode: 'original',
-        personaReference: '',
-        tonePreset: 'balanced',
-        language: null,
-        voiceProfile: {
-            tone: 'friendly and playful',
-            cadence: 'short and dynamic',
-            style: 'chat-native and expressive',
-            catchphrases: []
-        },
-        learningConfig: {
-            enabled: true,
-            autoConfirmEnabled: true,
-            autoConfirmThreshold: 0.82,
-            minMessageLength: 12,
-            maxPendingMemories: 250,
-            maxConfirmedMemories: 2000,
-            postStreamSummaryEnabled: true,
-            weeklyMaintenanceEnabled: true,
-            monthlyMaintenanceEnabled: true,
-            autoApplyCreates: true,
-            autoApplyEdits: true,
-            autoApplyArchives: true,
-            autoApplyPermanentDeletes: true,
-            summaryMinDurationMinutes: 20,
-            summaryMinChatMessages: 30,
-            createMinConfidence: 0.72,
-            editMinConfidence: 0.74,
-            archiveMinConfidence: 0.8,
-            deleteMinConfidence: 0.88,
-            maxActionsPerRun: 20,
-            maxDeletesPerRun: 5,
-            minMemoryAgeDaysForDelete: 30,
-            minUnusedDaysForDelete: 21,
-            semanticChatHistoryEnabled: true,
-            semanticChatHistoryLimit: null,
-            semanticChatHistoryPrimaryMinScore: 0.75,
-            semanticChatHistoryFallbackMinScore: 0.69
-        },
-        memoryPolicy: {
-            prioritizeRecentChat: true,
-            allowSensitiveMemories: false,
-            allowUserPreferenceMemories: true,
-            allowRunningJokes: true
-        },
-        rules: ["Be respectful and friendly with users"],
-        knownUsers: [
-            {
-                username: 'cdom201',
-                description: 'Creator, Owner and Developer of you, bot',
-                relationship: 'professional',
-                lastInteraction: new Date()
-            }
-        ],
-        contextWindow: 3,
-        createdAt: new Date(),
-        updatedAt: new Date()
-    };
+    const effectivePersonality = await getChannelPersonality(channelID);
 
     if (effectivePersonality.enabled === false) {
         return {

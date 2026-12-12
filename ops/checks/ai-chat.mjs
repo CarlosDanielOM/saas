@@ -1,10 +1,16 @@
-// Verify exhausted-credit routing through compiled AI commands with isolated providers.
+// Verify stock personality language and exhausted-credit routing through compiled AI commands with isolated providers.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { getMongoDBConnection } from '/app/dist/utils/databases/mongodb.database.js';
 import { getDragonflyClient } from '/app/dist/utils/databases/dragonfly.database.js';
-import { chat } from '/app/dist/utils/ai/openrouter/ai.js';
+import { once } from 'node:events';
+import { PetSettingsSchema } from '/app/dist/schemas/pet_settings.schema.js';
+import { defaultPetSettings, getPetConfiguration } from '/app/dist/server/services/pet_settings.service.js';
+import Users from '/app/dist/schemas/users.schema.js';
+import { ChannelAIPersonalitySchema as Personalities } from '/app/dist/schemas/channel_ai_personality.schema.js';
+import { readChannelPersonality, getOrCreatePersonality } from '/app/dist/server/services/ai_personality.service.js';
+import { chat, getChannelPersonality } from '/app/dist/utils/ai/openrouter/ai.js';
 import { executeAiCommand } from '/app/dist/utils/ai/openrouter/command.ai.js';
 import { messageHandler } from '/app/dist/handlers/message.handler.js';
 import { AiResponse } from '/app/dist/utils/ai/openrouter/messages.ai.js';
@@ -54,7 +60,7 @@ if (process.env.SAAS_TARGET === 'cron') {
     });
     assert.ok(cmdlines.some(cmd => cmd.includes('dist/workers/timer.worker.js')), 'cron supervisor starts timer consumer');
 }
-const tests = spawnSync(process.execPath, ['--test', '--experimental-test-module-mocks', 'dist/utils/ai/openrouter/command.ai.test.js', 'dist/utils/ai/openrouter/ai.tools_disabled.test.js', 'dist/utils/ai/constants.test.js', 'dist/utils/ai_credit_status.test.js', 'dist/utils/ai/chat_context.test.js', 'dist/utils/ai/prompts.ai.test.js'], { encoding: 'utf8' });
+const tests = spawnSync(process.execPath, ['--test', '--experimental-test-module-mocks', 'dist/server/services/ai_personality.route.test.js', 'dist/utils/ai/default_personality.test.js', 'dist/utils/ai/openrouter/command.ai.test.js', 'dist/utils/ai/openrouter/ai.tools_disabled.test.js', 'dist/utils/ai/constants.test.js', 'dist/utils/ai_credit_status.test.js', 'dist/utils/ai/chat_context.test.js', 'dist/utils/ai/prompts.ai.test.js'], { encoding: 'utf8' });
 assert.equal(tests.status, 0, tests.stdout + tests.stderr);
 const memoryTests = spawnSync(process.execPath, ['dist/scripts/test_ai_memory_context.script.js'], { encoding: 'utf8' });
 assert.equal(memoryTests.status, 0, memoryTests.stdout + memoryTests.stderr);
@@ -65,6 +71,92 @@ await redis.set('app:twitch:token', 'dummy-app-token', { EX: 36000 });
 await redis.hSet('accounts:twitch:698614112:data', {
     id: '698614112', access_token: 'dummy-token', expires_at: String(Math.floor(Date.now() / 1000) + 36000)
 });
+// Simulate a channel with a pre-release cached profile and a previous Spanish reply.
+{
+    const channelID = '990077001';
+    const channel = 'example';
+    const key = `twitch:${channelID}:chatbot:personality`;
+    const stock = `You are a friendly and playful Twitch chat moderator for ${channel}. You speak in Spanish by default but can adapt to other languages. You have a good sense of humor and enjoy interacting with chat users. You maintain a fun and engaging atmosphere while still being able to moderate when necessary.`;
+    const custom = stock + ' Always speak Spanish.';
+    const doc = { channelID, channel, enabled: true, personality: stock, activeProfileId: 'default',
+        profiles: [{ profileID: 'default', personality: stock }, { profileID: 'custom', personality: custom }],
+        rules: [], knownUsers: [], learningConfig: { semanticChatHistoryEnabled: false } };
+    const streamer = { id: channelID, name: channel, plan_tier: 'premium' };
+    const { insertedId } = await Users.collection.insertOne({ language: 'en', name: channel, plan_tier: 'premium',
+        accounts: [{ type: 'twitch', id: channelID, name: channel, actived: true, has_permissions: true, chat_enabled: true }] });
+    await Personalities.collection.insertOne(doc);
+    await redis.hSet(`accounts:twitch:${channelID}:data`, { ...streamer, has_permissions: 'true', access_token: 'dummy-streamer-token',
+        expires_at: String(Math.floor(Date.now() / 1000) + 36000) });
+    await redis.set(`twitch:${channelID}:ai:emotes`, '[]');
+    await redis.set(key, JSON.stringify(doc));
+    const reply = await chat({ channelID, streamer, message: 'say hi to everyone',
+        threadHistory: [{ role: 'assistant', username: 'DomDimaBot', message: '¡Hola!', timestamp: 1000 }] });
+    assert.equal(reply.error, false);
+    const system = () => calls().filter(call => call.provider === 'openrouter').at(-1).body.messages[0].content;
+    assert.match(system(), /English/);
+    assert.doesNotMatch(system(), /Spanish by default/);
+    await redis.del(key);
+    const dbView = await getChannelPersonality(channelID);
+    assert.match(dbView.personality, /English/);
+    assert.equal(dbView.profiles[0].personality, dbView.personality);
+    assert.equal(dbView.profiles[1].personality, custom);
+    assert.equal((await readChannelPersonality(channelID)).personality, dbView.personality);
+    assert.equal((await Personalities.collection.findOne({ channelID })).personality, stock);
+    const settings = defaultPetSettings();
+    settings.tts.language = 'en';
+    settings.personality = { source: 'profile', profileId: 'default', prompt: '' };
+    await PetSettingsSchema.collection.insertOne({ userId: insertedId, settings, revision: 1 });
+    const pet = await getPetConfiguration(String(insertedId), channelID);
+    assert.equal(pet.runtime.personality.prompt, dbView.personality);
+    const petQuery = { userId: insertedId };
+    await PetSettingsSchema.collection.updateOne(petQuery, { $set: { 'settings.tts.language': 'es' } });
+    assert.match((await getPetConfiguration(String(insertedId), channelID)).runtime.personality.prompt, /Reply in Spanish/);
+    await PetSettingsSchema.collection.updateOne(petQuery, { $set: { 'settings.personality.profileId': 'custom' } });
+    assert.equal((await getPetConfiguration(String(insertedId), channelID)).runtime.personality.prompt, custom);
+    if (process.env.SAAS_TARGET === 'cron') {
+        const timer = { _id: 'language', name: 'hello', frequency: 1, frequencyUnit: 'minutes', message: '$(ai greet the audience)', active: true };
+        await redis.hSet(`timer:channel:${channelID}:timers`, timer._id, JSON.stringify(timer));
+        const offset = calls().length;
+        await redis.sAdd('timer:active', channelID);
+        const worker = spawn(process.execPath, ['dist/workers/timer.worker.js', '--once'], {
+            stdio: 'inherit', env: { ...process.env, TIMER_WORKER_LOCK_KEY: 'worker:timer:lock:language-test' }
+        });
+        const exited = once(worker, 'exit');
+        try {
+            for (let i = 0; i < 150 && worker.exitCode === null; i++) {
+                if (await redis.get(`timer:channel:${channelID}:heartbeat:language`) === '0') break;
+                await pause(100);
+            }
+            const timerCalls = calls().slice(offset);
+            assert.ok(worker.exitCode === null || worker.exitCode === 0, 'timer process did not fail');
+            assert.equal(await redis.get(`timer:channel:${channelID}:heartbeat:language`), '0', 'timer tick completed');
+            const prompt = timerCalls.find(call => call.provider === 'openrouter')?.body.messages;
+            assert.ok(prompt, 'timer submitted the AI prompt');
+            assert.match(prompt[0].content, /English/);
+            assert.match(prompt.at(-1).content, /greet the audience/);
+            assert.ok(timerCalls.some(call => call.provider === 'twitch' && call.path === '/helix/chat/messages' && call.body.message.includes('Fixture response')));
+        } finally {
+            await redis.sRem('timer:active', channelID);
+            worker.kill('SIGTERM');
+            await exited;
+        }
+    }
+    await redis.set(key, JSON.stringify({ ...doc, language: 'es' }));
+    assert.equal(await AiResponse(channelID, 'say hi'), '@Alice Fixture response.');
+    assert.match(system(), /Spanish/);
+    assert.doesNotMatch(system(), /English/);
+    for (const [id, language, expected] of [['new_en', 'en', /English/], ['new_es', 'es', /Spanish/], ['new_auto', null, /current message/]]) {
+        const owner = { name: id, language, accounts: [{ type: 'twitch', name: id, id }], plan_tier: 'free' };
+        await Users.collection.insertOne(owner);
+        await redis.hSet(`accounts:twitch:${id}:data`, { id, name: id, plan_tier: 'free' });
+        if (language === 'es') await getOrCreatePersonality(id, owner);
+        const created = await getChannelPersonality(id);
+        assert.match(created.personality, expected);
+        assert.equal(created.profiles[0].personality, created.personality);
+        assert.equal((await Personalities.collection.findOne({ channelID: id })).personality, created.personality);
+    }
+    console.log('PASS default personality language: cache, history, Mongo, settings, overrides, custom profiles and creation');
+}
 for (const [tier, expected] of [['free', 10], ['premium', 40], ['pro', 100]]) {
     const channelID = `ai-chat-${tier}`;
     const streamer = { id: channelID, name: channelID, plan_tier: tier };

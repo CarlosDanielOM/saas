@@ -13,6 +13,12 @@ import {
   ChannelAIPersonalitySchema,
   type IChannelAIPersonality,
 } from "../../../schemas/channel_ai_personality.schema.js";
+import UsersSchema from "../../../schemas/users.schema.js";
+import {
+  defaultPersonalityText,
+  localizeDefaultPersonality,
+  needsOwnerLanguage,
+} from "../default_personality.js";
 import { formatBadges, type IBadge } from "../../badges.js";
 import { getDragonflyClient } from "../../databases/dragonfly.database.js";
 import { getAiCredits, isAiCreditsExhausted } from "../../billing.js";
@@ -317,34 +323,60 @@ function getMemoryContextLimitsForTier(planTier: string | undefined): {
 }
 
 
+// TwitchStreamers only projects the account and plan. Share in-flight lookups
+// and cache even unset preferences briefly, independently of the 3h personality.
+type OwnerLanguage = IChannelAIPersonality["language"];
+const ownerLanguages = new Map<string, { expiresAt: number; value: Promise<OwnerLanguage> }>();
+const OWNER_LANGUAGE_TTL_MS = 60_000;
+const MAX_OWNER_LANGUAGES = 2_000;
+
+async function readOwnerLanguage(channelID: string): Promise<OwnerLanguage> {
+  try {
+    const owner = await UsersSchema.findOne({
+      accounts: { $elemMatch: { type: "twitch", id: channelID } },
+    }).select("language").lean();
+    return owner?.language ?? null;
+  } catch {
+    // A missing preference must not prevent a reply from cached personality data.
+    return null;
+  }
+}
+
+function getOwnerLanguage(channelID: string): Promise<OwnerLanguage> {
+  const cached = ownerLanguages.get(channelID);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  ownerLanguages.delete(channelID);
+  if (ownerLanguages.size >= MAX_OWNER_LANGUAGES) {
+    ownerLanguages.delete(ownerLanguages.keys().next().value!);
+  }
+  const value = readOwnerLanguage(channelID);
+  ownerLanguages.set(channelID, { expiresAt: Date.now() + OWNER_LANGUAGE_TTL_MS, value });
+  return value;
+}
+
 export async function getChannelPersonality(
   channelID: string,
-): Promise<IChannelAIPersonality | null> {
+): Promise<IChannelAIPersonality> {
   const cacheClient = await getDragonflyClient("Messages");
+  const key = `twitch:${channelID}:chatbot:personality`;
+  const cached = await cacheClient.get(key);
+  let doc: IChannelAIPersonality | null = cached ? JSON.parse(cached) : null;
+  if (!doc) {
+    const stored = await ChannelAIPersonalitySchema.findOne({ channelID });
+    if (stored) {
+      doc = stored.toObject?.() ?? stored;
+      await cacheClient.setEx(key, 10800, JSON.stringify(doc));
+    }
+  }
+  if (doc) {
+    const language = needsOwnerLanguage(doc) ? await getOwnerLanguage(channelID) : null;
+    return localizeDefaultPersonality(doc, language);
+  }
+
   const streamer = await TwitchStreamers.getTwitchAccountById(channelID);
-
-  // Try cache first
-  let personality = await cacheClient.get(
-    `twitch:${channelID}:chatbot:personality`,
-  );
-  if (personality) {
-    return JSON.parse(personality) as unknown as IChannelAIPersonality;
-  }
-
-  // Try database
-  const dbPersonality = await ChannelAIPersonalitySchema.findOne({
-    channelID: channelID,
-  });
-  if (dbPersonality) {
-    await cacheClient.setEx(
-      `twitch:${channelID}:chatbot:personality`,
-      10800,
-      JSON.stringify(dbPersonality),
-    );
-    return dbPersonality;
-  }
-
-  // Create default personality for new channels
+  const channel = streamer?.name || "Unknown";
+  const language = await getOwnerLanguage(channelID);
   const contextWindow =
     streamer?.plan_tier === "pro"
       ? 35
@@ -354,9 +386,9 @@ export async function getChannelPersonality(
 
   const newPersonality = await ChannelAIPersonalitySchema.create({
     channelID,
-    channel: streamer?.name || "Unknown",
+    channel,
     contextWindow,
-    personality: `You are a friendly and playful Twitch chat moderator for ${streamer?.name || "this channel"}. You speak in Spanish by default but can adapt to other languages. You have a good sense of humor and enjoy interacting with chat users. You maintain a fun and engaging atmosphere while still being able to moderate when necessary.`,
+    personality: defaultPersonalityText(channel, language),
     rules: ["Be respectful and friendly with users"],
     knownUsers: [
       {
@@ -368,25 +400,23 @@ export async function getChannelPersonality(
     ],
   });
 
-  if (newPersonality) {
-    await cacheClient.setEx(
-      `twitch:${channelID}:chatbot:personality`,
-      10800,
-      JSON.stringify(newPersonality),
-    );
-    await debug(
-      {
-        message: "[AI Harness] Created default channel personality",
-        channelID,
-        channel: streamer?.name || "Unknown",
-        planTier: streamer?.plan_tier || "free",
-        contextWindow,
-      },
-      { channelId: channelID, destination: "both" },
-    );
+  if (!newPersonality) {
+    return getDefaultPersonality(channelID, channel, language);
   }
 
-  return newPersonality;
+  const created = newPersonality.toObject?.() ?? newPersonality;
+  await cacheClient.setEx(key, 10800, JSON.stringify(created));
+  await debug(
+    {
+      message: "[AI Harness] Created default channel personality",
+      channelID,
+      channel,
+      planTier: streamer?.plan_tier || "free",
+      contextWindow,
+    },
+    { channelId: channelID, destination: "both" },
+  );
+  return localizeDefaultPersonality(created, language);
 }
 
 // ============================================================================
@@ -395,18 +425,19 @@ export async function getChannelPersonality(
 
 function getDefaultPersonality(
   channelID: string,
-  streamer: IStreamerData | null,
+  channel: string,
+  language: OwnerLanguage,
 ): IChannelAIPersonality {
   return {
     _id: undefined as any,
     channelID,
-    channel: streamer?.name || "Unknown",
+    channel,
     enabled: true,
     streamSummariesEnabled: true,
     recommendationsEnabled: true,
     profiles: [],
     activeProfileId: "",
-    personality: `You are a friendly and playful Twitch chat moderator for this channel. You speak in Spanish by default but can adapt to other languages. You have a good sense of humor and enjoy interacting with chat users. You maintain a fun and engaging atmosphere while still being able to moderate when necessary.`,
+    personality: defaultPersonalityText(channel, language),
     personaMode: "original",
     personaReference: "",
     tonePreset: "balanced",
@@ -790,11 +821,7 @@ export async function chat(
 
   // Get streamer and personality data
   const streamerData = await TwitchStreamers.getTwitchAccountById(channelID);
-  const personality = await getChannelPersonality(channelID);
-
-  // Handle missing personality (fallback)
-  const effectivePersonality =
-    personality || getDefaultPersonality(channelID, streamerData);
+  const effectivePersonality = await getChannelPersonality(channelID);
 
   if (invocation === 'chat' && effectivePersonality.enabled === false) {
     return {

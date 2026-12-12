@@ -1,4 +1,5 @@
 import { Schema, model, Types } from "mongoose";
+import { defaultPersonalityText } from '../utils/ai/default_personality.js';
 import UsersSchema from "./users.schema.js";
 
 interface IKnownUser {
@@ -120,7 +121,7 @@ const profileSchema = new Schema<IProfile>({
     personality: {
         type: String,
         required: true,
-        default: 'You are a friendly Twitch chat moderator who speaks in Spanish by default but can adapt to other languages. You have a good sense of humor and can be playful with chat users.'
+        default: defaultPersonalityText('this channel')
     },
     personaMode: {
         type: String,
@@ -199,7 +200,7 @@ function buildLegacyProfileFallback(doc: IChannelAIPersonality): IProfile {
     return {
         profileID: new Types.ObjectId().toString(),
         name: 'Default Personality',
-        personality: doc.personality || 'You are a friendly Twitch chat moderator who speaks in Spanish by default but can adapt to other languages. You have a good sense of humor and can be playful with chat users.',
+        personality: doc.personality || defaultPersonalityText(doc.channel, doc.language),
         personaMode: doc.personaMode || 'original',
         personaReference: doc.personaReference || '',
         tonePreset: doc.tonePreset || 'balanced',
@@ -257,7 +258,7 @@ const channelAIPersonalitySchema = new Schema<IChannelAIPersonality>({
     personality: {
         type: String,
         required: true,
-        default: "You are a friendly Twitch chat moderator who speaks in Spanish by default but can adapt to other languages. You have a good sense of humor and can be playful with chat users."
+        default: defaultPersonalityText('this channel')
     },
     personaMode: {
         type: String,
