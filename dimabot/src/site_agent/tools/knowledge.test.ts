@@ -142,19 +142,19 @@ test('search_ast_functions reuses the docs assistant catalog search', async () =
 });
 
 test('test_command runs the safe simulation on the channel\'s plan unless told otherwise', async () => {
-    const body = '%(*wins 1) saved %(*wins)';
+    const body = '%(*wins 1) %(*losses 2) %(*draws 3) %(*bonus 4) %(*wins) ^(*bonus)';
     const onFree = await testCommandAgentTool.run(testCommandAgentTool.validate({ body }), ctx({ plan: 'free' }));
     assert.equal(onFree.type, 'result');
     if (onFree.type !== 'result') return;
     const free = onFree.result as { untrusted_data: { runs: Array<{ reply: string }> }; note: string };
-    assert.equal(free.untrusted_data.runs[0].reply, 'saved', 'database variables need Premium or Pro');
+    assert.equal(free.untrusted_data.runs[0].reply, '1 false', 'Free accepts three persistent channel names');
     assert.match(free.note, /recorded, not performed/);
     assert.equal(onFree.summary, 'Tested (1 run)');
 
     const onPro = await testCommandAgentTool.run(testCommandAgentTool.validate({ body, plan: 'pro' }), ctx({ plan: 'free', lang: 'es' }));
     assert.ok(onPro.type === 'result');
     if (onPro.type !== 'result') return;
-    assert.equal((onPro.result as { untrusted_data: { runs: Array<{ reply: string }> } }).untrusted_data.runs[0].reply, 'saved 1');
+    assert.equal((onPro.result as { untrusted_data: { runs: Array<{ reply: string }> } }).untrusted_data.runs[0].reply, '1 true');
     assert.equal(onPro.summary, 'Probado (1 ejecución)');
 });
 

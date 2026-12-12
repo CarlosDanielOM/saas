@@ -13,6 +13,11 @@ mock.module('../classes/twitch_streamers.class.js', { defaultExport: {
     getTwitchAccountById: async (id: string) => ({ id, name: id, plan_tier: 'pro' })
 } });
 mock.module('../schemas/ast_variables.schema.js', { namedExports: { AstVariablesSchema: {
+    exists: async (query: Query & Record<string, unknown>) => {
+        const name = Object.keys(query).find(k => k.startsWith('variables.'))?.slice('variables.'.length);
+        return legacy.some(row => row.query.channelID === query.channelID && row.query.userId === query.userId
+            && !!name && row.variables.has(name));
+    },
     findOne: (query: Query & Record<string, unknown>) => {
         const result = () => {
             if (typeof query.scopeType === 'object') {

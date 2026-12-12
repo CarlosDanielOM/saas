@@ -163,6 +163,126 @@ assert.equal((await AstVariablesSchema.collection.findOne({ _id: legacy._id })).
   assert.equal(announcement, '13 14');
 }
 
+// Separate executions deliberately use the same channel and distinct viewer IDs.
+{
+  const free = (source, options = {}) => render(source, {
+    channelID: 'free', userPlan: 'free', ...viewer('71', 'sam'), ...options
+  });
+  const second = viewer('72', 'lee');
+  const redeem = { scopeType: 'redemption', scopeName: 'Check in' };
+  const inc = '*( ^(**checkin) ? %(**checkin *(%(**checkin) + 1)) : %(**checkin 1) )';
+  const show = '*(^(**checkin) ? %(**checkin) : 0)';
+  assert.equal(await free(show), '0');
+  await free(inc, redeem);
+  assert.equal(await free(show), '1');
+  await free(inc, redeem);
+  await free(inc, { ...redeem, ...second });
+  assert.equal(await free('%(**checkin)', viewer('71', 'renamed')), '2');
+  assert.equal(await free('%(**checkin)', second), '1');
+  assert.equal(await free('%(**other 8)^(**other)%(**other)', second), 'false');
+  assert.equal(await free('%(**other(bob) 9)^(**other(bob))'), 'false');
+  await free('%(**checkin(bob) 7)');
+  assert.equal(await free('%(**checkin)', viewer('102', 'bob')), '7');
+  await free('%(*a 1)%(*b 2)%(*c[] 3)%(*c[] 4)', redeem);
+  assert.equal(await free('%(*a) %(*b) %(*c[1])'), '1 2 4');
+  assert.equal(await free('%(*d 7)%(*d[] 8)^(*d)%(*d)'), 'false');
+  await free('%(*a 11)%(#d 9)%(##other 10)');
+  assert.equal(await free('%(*a) %(#d) %(##other) ^(*d) ^(**other)'), '11 9 10 false false');
+  await free('%del(*b)%(*d 8)');
+  assert.equal(await free('%(*d) ^(*b)'), '8 false');
+  await free('%del(**checkin)%del(**checkin(bob))');
+  assert.equal(await free('%(**new 7)^(**new)'), 'false');
+  await free('%del(**checkin)', second);
+  assert.equal(await free('%(**new 7)%(**new)'), '7');
+  assert.equal(await free('%(**other 2)%(**other)', { channelID: 'another' }), '2');
+
+  const { executeAstTimerJob } = await import('/app/dist/utils/ast_timer_runtime.js');
+  const { snapshotTimerContext } = await import('/app/dist/utils/ast_parser/timer.js');
+  const { createSpecialExecutionContext } = await import('/app/dist/handlers/special_parser.handler.js');
+  const scheduled = await createSpecialExecutionContext({ ...context, channelID: 'free', userPlan: 'premium' });
+  await redis.hSet('accounts:twitch:free:data', { id: 'free', name: 'free', plan_tier: 'free' });
+  await executeAstTimerJob({
+    context: snapshotTimerContext(scheduled), body: parse('%(*a 12)%(*extra 1)').ast
+  });
+  assert.equal(await free('%(*a) ^(*extra)'), '12 false', 'timer uses the current plan');
+
+  const race = { channelID: 'race' };
+  await free('%(*a 1)%(*b 2)', race);
+  await Promise.all(['x','y','z','w'].map((key,i) =>
+    free('%(*' + key + ' 1)%(**' + key + ' 2)', { ...race, ...viewer(String(10+i), key) })));
+  const raceDocs = await db.collection('astvariables').find({ channelID: 'race' }).toArray();
+  assert.equal(Object.keys(raceDocs.find(d => d.userId === '').variables).length, 3);
+  assert.equal(raceDocs.filter(d => d.userId).length, 1);
+  await db.collection('astvariables').insertMany(Array.from({ length: 1000 }, (_, i) => ({
+    channelID: 'free', userId: String(1000+i), userLogin: 'id:' + (1000+i),
+    scopeType: 'global', scopeName: 'global', variables: { new: '1' }
+  })));
+  const started = Date.now();
+  await Promise.all(Array.from({ length: 20 }, (_, i) =>
+    free('%(**new 5)', viewer(String(400+i), 'u'+i))));
+  assert.equal(await db.collection('astvariables').countDocuments({channelID:'free', 'variables.new':'5'}), 20);
+  console.log('20 simultaneous viewer saves in', Date.now() - started, 'ms');
+
+  // A larger channel must be able to update existing records and reject new names.
+  await db.collection('astvariables').insertMany(Array.from({ length: 9000 }, (_, i) => ({
+    channelID: 'free', userId: String(2000+i), userLogin: 'id:' + (2000+i),
+    scopeType: 'global', scopeName: 'global', variables: { new: '1' }
+  })));
+  const large = Date.now();
+  assert.equal(await free('%(**new 6)%(**other 5)%(**new) ^(**other)'), '6 false');
+  console.log('10k viewers, one accepted and one rejected save in', Date.now() - large, 'ms');
+
+  const burst = Date.now();
+  await Promise.all(Array.from({ length: 50 }, (_, i) =>
+    free('%(**new 8)', viewer(String(12000+i), 'burst'+i))));
+  assert.equal(await db.collection('astvariables').countDocuments({channelID:'free', 'variables.new':'8'}), 50);
+  console.log('10k viewers, 50 concurrent saves in', Date.now() - burst, 'ms');
+
+  for (const userPlan of ['premium', 'pro']) {
+    const paid = { channelID: userPlan, userPlan };
+    const downgraded = { channelID: userPlan };
+    await free('%(*a 1)%(*b 2)%(*c 3)%(*d 4)%(**x 5)%(**y 6)', paid);
+    assert.equal(await free('%(*d) %(**y)', downgraded), '4 6');
+    await free('%(*a 7)%(**x 8)', downgraded);
+    assert.equal(await free('%(*a) %(**x)', downgraded), '1 5');
+    await free('%del(*d)%(*a 7)%(**x 8)', downgraded);
+    assert.equal(await free('%(*a) %(**x)', downgraded), '7 5');
+    await free('%del(**y)%(**x 8)', downgraded);
+    assert.equal(await free('%(*a) %(**x)', downgraded), '7 8');
+  }
+  // A busy viewer lease must not affect channel storage, paid saves, or replace its owner.
+  const { saveFreeVariable } = await import('/app/dist/handlers/ast_variable_quota.js');
+  const held = Promise.withResolvers();
+  const first = saveFreeVariable('batch', true, 'score', () => held.promise);
+  const failed = saveFreeVariable('batch', true, 'score', async () => { throw new Error('test failure'); });
+  await assert.rejects(failed, /test failure/);
+  assert.ok(await redis.get('ast:quota:batch:viewer'), 'a failing writer cannot release another writer’s lease');
+  held.resolve(true);
+  assert.equal(await first, true);
+  assert.equal(await redis.get('ast:quota:batch:viewer'), null);
+
+  const busyKey = 'ast:quota:busy:viewer';
+  await redis.set(busyKey, 'held', { EX: 30 });
+  const busy = { channelID: 'busy' };
+  assert.equal(await free('%(**x 1)%(*a 2)^(**x) %(*a)', busy), 'false 2');
+  assert.equal(await free('%(**x 3)%(**x)', { ...busy, userPlan: 'premium' }), '3');
+  assert.equal(await redis.get(busyKey), 'held');
+
+  const old = { channelID:'legacy-free' };
+  await db.collection('astvariables').insertOne({
+    ...old, userId:'71', userLogin:'sam', scopeType:'command', scopeName:'old', variables:{ legacy:'1' }
+  });
+  assert.equal(await free('%(**new 7)^(**new)', { ...old, ...second }), 'false');
+  await free('%del(**legacy)', old);
+  assert.equal(await free('%(**new 7)%(**new) ^(**legacy)', old), '7 false');
+  await db.collection('astvariables').insertOne({
+    ...old, userId: '', userLogin: '', scopeType: 'command', scopeName: 'prior', variables: { a: '1', b: '2', c: '3' }
+  });
+  assert.equal(await free('%(*d 7)^(*d) %(*a)', old), 'false 1');
+  assert.equal(await free('%del(*a)%(*d 7)%(*d) ^(*a)', old), '7 false');
+  console.log('PASS Free channel and viewer quotas, redemption, command, deletion, races, legacy and downgrade');
+}
+
 for (const source of ['$(user', '%(x', '$(user))', '"unterminated', '%[one,two']) {
   assert.ok(parse(source).error, `${source} must report a parse error`);
 }

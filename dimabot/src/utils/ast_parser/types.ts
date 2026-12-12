@@ -264,12 +264,13 @@ export interface ExecutionContext {
     countModified?: boolean;
     timerDepth?: number;
     saveResponses: () => Promise<void>;
-    saveChannelVariable: (name: string, value: string) => Promise<void>;
+    // Free requires explicit acceptance. Paid contexts also support legacy void hooks.
+    saveChannelVariable: (name: string, value: string) => Promise<boolean | void>;
     loadChannelVariable: (name: string) => Promise<string>;
-    deleteChannelVariable: (name: string) => Promise<void>;
-    saveUserVariable: (name: string, value: string, userId: string) => Promise<void>;
+    deleteChannelVariable: (name: string) => Promise<boolean | void>;
+    saveUserVariable: (name: string, value: string, userId: string) => Promise<boolean | void>;
     loadUserVariable: (name: string, userId: string) => Promise<string>;
-    deleteUserVariable: (name: string, userId: string) => Promise<void>;
+    deleteUserVariable: (name: string, userId: string) => Promise<boolean | void>;
 }
 
 export interface ParseResult {

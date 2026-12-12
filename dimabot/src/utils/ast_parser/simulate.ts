@@ -14,6 +14,7 @@ import { createExecutionContext, getAllRegisteredFunctions, renderAstWithSourceR
 import { unescapeRenderedText } from './render.js';
 import { registerAllFunctions } from './functions/index.js';
 import { resolveArgumentPlaceholders } from '../../handlers/special_parser.handler.js';
+import { canSaveAstVariable } from '../ast_variable_limits.js';
 import { normalizeTarget } from './functions/shoutout_target.js';
 import { INTERACTION_READ_FUNCTIONS } from './functions/interaction.functions.js';
 import type { AstSimulationCache, ExecutionContext } from './types.js';
@@ -179,7 +180,8 @@ export function findProblems(reply: string): string[] {
 interface State {
     count: number;
     channel: Map<string, string>;
-    users: Map<string, string>;
+    // Name → viewer ID → value. Only names with at least one active viewer count.
+    users: Map<string, Map<string, string>>;
     cache: MemoryCache;
 }
 
@@ -197,7 +199,26 @@ async function runOnce(input: SimulationInput, run: SimulationRunInput, state: S
         return result;
     }
 
-    const userKey = (name: string, userId: string) => `${userId}:${name}`;
+    const saveChannelVariable = async (name: string, value: string) => {
+        if (value === '') state.channel.delete(name);
+        else {
+            if (input.plan === 'free' && !canSaveAstVariable(state.channel.keys(), name, false)) return false;
+            state.channel.set(name, value);
+        }
+        return true;
+    };
+    const saveUserVariable = async (name: string, value: string, target: string) => {
+        const viewers = state.users.get(name);
+        if (value === '') {
+            viewers?.delete(target);
+            if (!viewers?.size) state.users.delete(name);
+        } else {
+            if (input.plan === 'free' && !canSaveAstVariable(state.users.keys(), name, true)) return false;
+            if (viewers) viewers.set(target, value);
+            else state.users.set(name, new Map([[target, value]]));
+        }
+        return true;
+    };
     const context: ExecutionContext = createExecutionContext({
         broadcasterId: 'test-channel',
         userId: `test-${login}`,
@@ -219,12 +240,12 @@ async function runOnce(input: SimulationInput, run: SimulationRunInput, state: S
         scopeName: 'test',
         commandName: 'test',
         variables: new Map(Object.entries(placeholders.variables ?? {})),
-        saveChannelVariable: async (name, value) => { state.channel.set(name, value); },
+        saveChannelVariable,
         loadChannelVariable: async (name) => state.channel.get(name) ?? '',
-        deleteChannelVariable: async (name) => { state.channel.delete(name); },
-        saveUserVariable: async (name, value, target) => { state.users.set(userKey(name, target), value); },
-        loadUserVariable: async (name, target) => state.users.get(userKey(name, target)) ?? '',
-        deleteUserVariable: async (name, target) => { state.users.delete(userKey(name, target)); },
+        deleteChannelVariable: (name) => saveChannelVariable(name, ''),
+        saveUserVariable,
+        loadUserVariable: async (name, target) => state.users.get(name)?.get(target) ?? '',
+        deleteUserVariable: (name, target) => saveUserVariable(name, '', target),
         simulation: {
             cache: state.cache,
             resolveViewerId: target => run.targetLookup === 'not_found' ? null : `test-${target}`,
@@ -313,7 +334,9 @@ export async function simulateCommand(input: SimulationInput): Promise<Simulatio
 
     const variables: Record<string, string> = {};
     for (const [name, value] of first.state.channel) variables[`channel ${name}`] = value;
-    for (const [key, value] of first.state.users) variables[`viewer ${key.replace(/^test-/, '')}`] = value;
+    for (const [name, viewers] of first.state.users) {
+        for (const [id, value] of viewers) variables[`viewer ${id.replace(/^test-/, '')}:${name}`] = value;
+    }
     for (const [key, value] of first.state.cache.entries()) variables[`cache ${key.split(':').slice(-2).join(':')}`] = value;
 
     const result: SimulationResult = {

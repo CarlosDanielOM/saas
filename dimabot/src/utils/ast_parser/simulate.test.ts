@@ -58,12 +58,40 @@ test('multi-command setup: a saved voice from !voice is used by !s for that view
     assert.equal(result.variables['viewer sam:voice'], 'gojo');
 });
 
-test('database variables follow plan rules: Free cannot write them', async () => {
-    const body = '%(**voice gojo) saved %(**voice)';
-    const premium = await simulateCommand(parseSimulationInput({ body, plan: 'premium' }));
-    const free = await simulateCommand(parseSimulationInput({ body, plan: 'free' }));
-    assert.equal(premium.runs[0].reply, 'saved gojo');
-    assert.notEqual(free.runs[0].reply, 'saved gojo');
+test('Free counts active channel names, including arrays once, and reuses deleted slots', async () => {
+    const result = await simulateCommand(parseSimulationInput({
+        plan: 'free',
+        runs: [
+            { body: '%(*a 1) %(*b 2) %(*items[] red) %(*items[] blue) %(*a 3) %(*d 4) %(*a) %(*items[1]) ^(*d)' },
+            { body: '^(*d) %del(*b) %(*d 4) ^(*b) %(*d)' },
+            { body: '%(*a %(missing)) ^(*a) %(*e 5) %(*e)' },
+        ],
+    }));
+    assert.deepEqual(result.runs.map(run => run.reply), ['3 blue false', 'false false 4', 'false 5']);
+    assert.deepEqual(result.variables, { 'channel items': '["red","blue"]', 'channel d': '4', 'channel e': '5' });
+});
+
+test('Free shares one viewer name across viewers until the last value is deleted', async () => {
+    const result = await simulateCommand(parseSimulationInput({
+        plan: 'free',
+        runs: [
+            { user: 'Sam', body: '%(**score 1) %(**score(alex) 2) %(**score) %(**score(alex))' },
+            { user: 'Jo', body: '%(**rank 7) ^(**rank) %(**score 3) %(**score)' },
+            { user: 'Sam', body: '%del(**score) %(**score(jo) %(missing)) %(**rank 7) ^(**rank) ^(**score(jo))' },
+            { user: 'Alex', body: '%(**score) %del(**score) %(**rank[] gold) %(**rank[0])' },
+        ],
+    }));
+    assert.deepEqual(result.runs.map(run => run.reply), ['1 2', 'false 3', 'false false', '2 gold']);
+    assert.deepEqual(result.variables, { 'viewer alex:rank': '["gold"]' });
+});
+
+test('only Free limits persistent names and the two limits do not restrict cache variables', async () => {
+    const body = '%(*a 1) %(*b 2) %(*c 3) %(*d 4) %(**a 1) %(**b 2) '
+        + '%(#a 1) %(#b 2) %(#c 3) %(#d 4) %(##a 5) %(##b 6) ^(*d) ^(**a) ^(**b) %(#d) %(##b)';
+    for (const plan of ['free', 'premium', 'pro']) {
+        const result = await simulateCommand(parseSimulationInput({ body, plan }));
+        assert.equal(result.runs[0].reply, plan === 'free' ? 'false true false 4 6' : 'true true true 4 6', plan);
+    }
 });
 
 test('literal argument binding and syntax problem detection', async () => {

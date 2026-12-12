@@ -206,10 +206,6 @@ async function resolveVariableTarget(
     return { context, userId: await lookup };
 }
 
-function canWriteDbVariables(plan: 'free' | 'premium' | 'pro'): boolean {
-    return plan === 'premium' || plan === 'pro';
-}
-
 function getMaxLoopDepth(plan: 'free' | 'premium' | 'pro'): number {
     switch (plan) {
         case 'free':
@@ -445,6 +441,33 @@ async function checkArrayKeyExists(
     return checkKeyExists(name, storage, context, targetUserId);
 }
 
+// Only the store knows the channel-wide quota. A refused write must leave
+// reads and existence checks in this execution seeing the previous value.
+async function writePersistentVariable(
+    context: ExecutionContext,
+    storage: 'db' | 'dbUser',
+    name: string,
+    targetUserId: string,
+    value?: string
+): Promise<void> {
+    let accepted: boolean | void;
+    if (storage === 'db') {
+        accepted = value === undefined
+            ? await context.deleteChannelVariable?.(name)
+            : await context.saveChannelVariable?.(name, value);
+    } else {
+        accepted = value === undefined
+            ? await context.deleteUserVariable?.(name, targetUserId)
+            : await context.saveUserVariable?.(name, value, targetUserId);
+    }
+    if (accepted === false || (context.userPlan === 'free' && accepted !== true)) return;
+
+    const cache = storage === 'db' ? context.commandVariables : context.userCommandVariables;
+    const key = storage === 'db' ? name : buildCacheKey(context, name, targetUserId);
+    if (value) cache.set(key, value);
+    else cache.delete(key); // Explicit deletion or an empty-string tombstone.
+}
+
 async function saveValueToStorage(
     name: string,
     storage: VariableStorage,
@@ -453,10 +476,6 @@ async function saveValueToStorage(
     targetUserId: string
 ): Promise<void> {
     const strippedName = stripVarPrefix(name, storage);
-
-    if ((storage === 'db' || storage === 'dbUser') && !canWriteDbVariables(context.userPlan)) {
-        return;
-    }
 
     switch (storage) {
         case 'memory': {
@@ -473,13 +492,8 @@ async function saveValueToStorage(
         }
 
         case 'db':
-            await context.saveChannelVariable(strippedName, value);
-            context.commandVariables.set(strippedName, value);
-            break;
-
         case 'dbUser':
-            await context.saveUserVariable(strippedName, value, targetUserId);
-            context.userCommandVariables.set(buildCacheKey(context, strippedName, targetUserId), value);
+            await writePersistentVariable(context, storage, strippedName, targetUserId, value);
             break;
     }
 }
@@ -551,13 +565,7 @@ async function deleteValueFromStorage(
         case 'db':
         case 'dbUser': {
             if (!accessor) {
-                if (storage === 'db') {
-                    await context.deleteChannelVariable(strippedName);
-                    context.commandVariables.delete(strippedName);
-                } else {
-                    await context.deleteUserVariable(strippedName, targetUserId);
-                    context.userCommandVariables.delete(buildCacheKey(context, strippedName, targetUserId));
-                }
+                await writePersistentVariable(context, storage, strippedName, targetUserId);
             } else if (accessor.type === 'clear' || accessor.type === 'remove') {
                 const currentValue = await getValueFromStorage(name, storage, context, targetUserId);
 

@@ -8,6 +8,7 @@ import { createExecutionContext, renderAstWithSourceReference } from '../utils/a
 import { unescapeRenderedText } from '../utils/ast_parser/render.js';
 import { registerAllFunctions } from '../utils/ast_parser/functions/index.js';
 import type { ExecutionContext, CommandReferenceState, CommandReferenceRequest } from '../utils/ast_parser/types.js';
+import { saveFreeVariable } from './ast_variable_quota.js';
 import { resolveAuthoredAstUserLevel } from './special_parser.userlevel.js';
 import type { AstEffectContext } from '../utils/ast_parser/effects.js';
 
@@ -238,39 +239,49 @@ async function loadScopedVariable(
 
 async function saveScopedVariable(
     channelID: string,
-    scopeType: string,
-    scopeName: string,
+    plan: ExecutionContext['userPlan'],
     variableName: string,
     value: string,
-    userId: string = ''
-): Promise<void> {
-    const baseQuery = { channelID, scopeType, scopeName, userId };
-    // Keep the unique login index satisfied without reserving a reusable Twitch login.
-    // Existing documents retain their original login, which is never used for identity.
-    const update = {
-        $set: { [`variables.${variableName}`]: value },
-        $setOnInsert: { ...baseQuery, userLogin: userId ? `id:${userId}` : '' }
-    };
-
-    try {
+    userId: string
+): Promise<boolean> {
+    if (!channelID || !variableName || /[.\0]/.test(variableName) || variableName.startsWith('$')
+        || ['__proto__', 'constructor', 'prototype'].includes(variableName)) return false;
+    const baseQuery = { channelID, scopeType: VARIABLE_SCOPE_TYPE, scopeName: VARIABLE_SCOPE_NAME, userId };
+    const field = `variables.${variableName}`;
+    const paid = plan === 'premium' || plan === 'pro';
+    const write = async () => {
+        const update = {
+            $set: { [field]: value },
+            // The unique login index must not reserve reusable Twitch logins.
+            $setOnInsert: { ...baseQuery, userLogin: userId ? `id:${userId}` : '' }
+        };
+        const options = paid ? {} : { maxTimeMS: 1500 };
         try {
-            await AstVariablesSchema.findOneAndUpdate(baseQuery, update, { upsert: true }).exec();
+            await AstVariablesSchema.findOneAndUpdate(baseQuery, update, { ...options, upsert: true }).exec();
         } catch (error) {
             // A concurrent first write may have inserted this ID. Never retry by login.
             if (!(error && typeof error === 'object' && 'code' in error && error.code === 11000)) throw error;
-            if (!await AstVariablesSchema.findOneAndUpdate(baseQuery, update).exec()) throw error;
+            if (!await AstVariablesSchema.findOneAndUpdate(baseQuery, update, options).exec()) throw error;
         }
+        return true;
+    };
+    try {
+        if (value === '') {
+            // Retain a tombstone only when removing the field would revive a legacy value.
+            const legacy = await AstVariablesSchema.exists({
+                channelID, userId, scopeType: { $ne: VARIABLE_SCOPE_TYPE }, [field]: { $exists: true }
+            });
+            if (legacy) return await write();
+            await AstVariablesSchema.updateOne(baseQuery, { $unset: { [field]: 1 } }).exec();
+            return true;
+        }
+        if (paid) return await write();
+        return await saveFreeVariable(channelID, Boolean(userId), variableName, write);
     } catch (error) {
         console.error('Error saving AST scoped variable:', {
-            channelID,
-            scopeType,
-            scopeName,
-            userId,
-            variableName,
-            error: error instanceof Error ? error.message : String(error),
-            stack: error instanceof Error ? error.stack : undefined,
-            timestamp: new Date().toISOString()
+            channelID, userId, variableName, error: error instanceof Error ? error.message : String(error)
         });
+        return false;
     }
 }
 
@@ -318,6 +329,7 @@ export async function createSpecialExecutionContext(
     const resolvedScopeAliases = normalizeScopeNames(context.scopeAliases || [])
         .filter((name) => name !== resolvedScopeName);
 
+    const userPlan = context.userPlan || (streamer?.plan_tier as 'free' | 'premium' | 'pro' | undefined) || 'free';
     return createExecutionContext({
         broadcasterId: context.channelID,
         ...(context.commandReferenceState ?? {}),
@@ -325,7 +337,7 @@ export async function createSpecialExecutionContext(
         userId: extracted.userID || '',
         userLogin: extracted.userLogin || '',
         userDisplayName: extracted.userName || '',
-        userPlan: context.userPlan || (streamer?.plan_tier as 'free' | 'premium' | 'pro' | undefined) || 'free',
+        userPlan,
         userLevel: effectiveUserLevel,
         enforceFunctionPermissions: false,
         // Streamer-authored AST executes with an explicit authorization
@@ -349,19 +361,13 @@ export async function createSpecialExecutionContext(
         scopeAliases: resolvedScopeAliases,
         commandName: resolvedScopeName,
         variables,
-        saveChannelVariable: async (name: string, value: string) => {
-            await saveScopedVariable(context.channelID, VARIABLE_SCOPE_TYPE, VARIABLE_SCOPE_NAME, name, value, '');
-        },
-        loadChannelVariable: async (name: string) => {
-            return loadScopedVariable(context.channelID, VARIABLE_SCOPE_TYPE, VARIABLE_SCOPE_NAME, name, '');
-        },
-        deleteChannelVariable: async (name: string) => {
-            await saveScopedVariable(context.channelID, VARIABLE_SCOPE_TYPE, VARIABLE_SCOPE_NAME, name, '');
-        },
+        saveChannelVariable: (name, value) => saveScopedVariable(context.channelID, userPlan, name, value, ''),
+        loadChannelVariable: name => loadScopedVariable(context.channelID, VARIABLE_SCOPE_TYPE, VARIABLE_SCOPE_NAME, name),
+        deleteChannelVariable: name => saveScopedVariable(context.channelID, userPlan, name, '', ''),
         saveUserVariable: (name, value, userId) =>
-            saveScopedVariable(context.channelID, VARIABLE_SCOPE_TYPE, VARIABLE_SCOPE_NAME, name, value, userId),
+            saveScopedVariable(context.channelID, userPlan, name, value, userId),
         deleteUserVariable: (name, userId) =>
-            saveScopedVariable(context.channelID, VARIABLE_SCOPE_TYPE, VARIABLE_SCOPE_NAME, name, '', userId),
+            saveScopedVariable(context.channelID, userPlan, name, '', userId),
         loadUserVariable: (name, userId) =>
             loadScopedVariable(context.channelID, VARIABLE_SCOPE_TYPE, VARIABLE_SCOPE_NAME, name, userId)
     });

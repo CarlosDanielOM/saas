@@ -70,13 +70,17 @@ const l = (lang: Lang, en: string, es: string) => (lang === 'es' ? es : en);
  */
 export const SAFE_BUILT_IN_FUNCS: ReadonlySet<string> = new Set(['commands', 'followage', 'sumimetro', 'amor']);
 
+const VARIABLE_BASICS =
+    '%(name) reads and %(name value) writes a variable. Unprefixed variables last one run. # and ## cache for 24 h, '
+    + '* and ** persist. Double prefixes keep separate values per viewer. Free allows 3 distinct * names and '
+    + '1 ** name across all viewers per channel. Each array counts once. Extra names are ignored. Premium and Pro have no name limit. ';
+
 /** Shared with the model in every write tool description. */
 export const COMMAND_LANGUAGE_BASICS =
     'Command language basics (the reply body): plain text is posted in chat as typed. $(fn args) calls a function, '
     + 'e.g. $(user) = who typed it, $(touser) = the first word typed after the command (or the user), $(random 6) = 0 to 5 (a 1-6 dice: *($(random 6) + 1)), '
     + '$(tts $(user) says: &t), $(ban $(user) 60). &p1 &p2 … = words typed after the command, &t = the rest of the '
-    + 'message. %(name) reads and %(name value) writes a variable (no prefix: this run only; # cache 24 h; ## cache '
-    + 'per viewer; * and ** database, Premium/Pro). *(condition ? yes : no) does logic and math, e.g. '
+    + 'message. ' + VARIABLE_BASICS + '*(condition ? yes : no) does logic and math, e.g. '
     + '%(#wins *(%(#wins) + 1)). ^(name) checks a variable exists, #(other) runs another command. Double quotes and '
     + '${ } only work inside a prefix. Look functions up with search_ast_functions and read the docs when unsure. '
     + 'ALWAYS run the body through test_command (as a viewer, with and without an argument) and fix every problem '
@@ -91,8 +95,7 @@ export const COMMAND_LANGUAGE_BASICS_MCP =
     'Reply language: plain text is posted as typed. Through MCP only reply functions work: $(user) (who typed it), $(touser) '
     + '(the first word after the command, or the user), $(randomuser), $(random N) (0 to N-1), $(count), $(scount), '
     + '$(followage), text helpers such as $(upper text) or $(replace a b text), Twitch reads such as $(twitch.game) or '
-    + '$(twitch.viewers). &p1 &p2 … = words after the command, &t = all of them. %(name) reads and %(name value) writes a '
-    + 'variable (no prefix: this run; # cache 24 h; ## per viewer; * and ** database, Premium/Pro); ^(name) checks one '
+    + '$(twitch.viewers). &p1 &p2 … = words after the command, &t = all of them. ' + VARIABLE_BASICS + '^(name) checks one '
     + 'exists. *(…) is logic and math, e.g. %(#wins *(%(#wins) + 1)); a 1-6 dice roll is *($(random 6) + 1). Double '
     + 'quotes and ${ } only work inside a prefix. TTS, moderation, rewards, running other commands and blocks are refused: '
     + 'set them up on the website. Check functions with search_ast_functions, and ALWAYS run the reply through '

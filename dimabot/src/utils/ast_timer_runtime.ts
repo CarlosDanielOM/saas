@@ -158,11 +158,12 @@ export async function executeAstTimerJob(job: AstTimerJob): Promise<void> {
         scopeAliases: saved.scopeAliases, eventData: {
             ...saved.eventData, chatter_user_id: saved.userId,
             chatter_user_login: saved.userLogin, chatter_user_name: saved.userDisplayName
-        }, eventsubData: saved.eventsubData, userPlan: saved.userPlan, userLevel: saved.userLevel,
+        }, eventsubData: saved.eventsubData, userLevel: saved.userLevel,
         argument: saved.argument, count: saved.count, extraContext: saved.extraContext
     });
     const context: ExecutionContext = {
-        ...base, ...saved, variables: new Map(saved.variables), arrays: new Map(saved.arrays),
+        // A delayed command uses the channel's current storage allowance.
+        ...base, ...saved, userPlan: base.userPlan, variables: new Map(saved.variables), arrays: new Map(saved.arrays),
         loopVars: new Map(saved.loopVars), visitedCommands: new Set(saved.visitedCommands)
     };
     const result = await evaluate(job.body, context);
