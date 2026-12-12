@@ -12,8 +12,11 @@ export interface MediaSources { alpha: boolean; sources: MediaSource[] }
 /** Codecs this computer decodes in hardware (a preference only: the step-down protects playback). */
 export interface HardwareCodecs { vp9: boolean; hevc: boolean }
 export type PlayableKind = 'video' | 'image' | 'audio';
-/** One URL to try and the copy it is (null: the plain link, which redirects to a copy the page can't name). */
-export interface PlaybackSource { url: string; kind: MediaSourceKind | null }
+/**
+ * One URL to try and the copy it is (null: the plain link, which redirects to a copy the page can't name). `alpha`:
+ * the file has transparency (every candidate keeps it; its VP9 copy decodes in software).
+ */
+export interface PlaybackSource { url: string; kind: MediaSourceKind | null; alpha?: true }
 
 const NO_HARDWARE: HardwareCodecs = { vp9: false, hevc: false };
 const KINDS: ReadonlySet<string> = new Set(['vp9', 'hevc', 'h264', 'webp', 'original']);
@@ -41,10 +44,15 @@ export function mediaAssetId(url: string, apiBase: string): string | null {
   return mediaSourcesUrl(url, apiBase) === null ? null : parse(url)!.pathname.split('/')[2].toLowerCase();
 }
 
-/** The URL with its media fragment set to start at `seconds` (resuming a copy that already played, never from zero). */
+/**
+ * The URL with its media fragment set to start at `seconds` (resuming a copy that already played, never from zero).
+ * An end time the link had (`#t=2,8`) stays while it is still ahead.
+ */
 export function withStartTime(url: string, seconds: number): string {
-  const base = url.split('#')[0];
-  return Number.isFinite(seconds) && seconds > 0 ? `${base}#t=${Math.round(seconds * 1000) / 1000}` : url;
+  if (!Number.isFinite(seconds) || seconds <= 0) return url;
+  const [base, fragment = ''] = url.split('#');
+  const start = Math.round(seconds * 1000) / 1000, end = Number(/(?:^|&)t=[\d.]*,(\d+(?:\.\d+)?)(?:$|&)/.exec(fragment)?.[1]);
+  return `${base}#t=${start}${end > start ? `,${end}` : ''}`;
 }
 
 /** The start time (seconds) a `#t=` fragment gives a link, if any. */
@@ -80,15 +88,16 @@ export function playbackCandidates(data: MediaSources | null, plainUrl: string, 
 
 /** playbackCandidates with the copy each URL is (`kind` null for the plain link). */
 export function playbackSources(data: MediaSources | null, plainUrl: string, codecs: HardwareCodecs): PlaybackSource[] {
-  const fragment = mediaFragment(plainUrl);
+  const fragment = mediaFragment(plainUrl), alpha = data?.alpha === true;
   const out: PlaybackSource[] = [];
+  const add = (url: string, kind: MediaSourceKind | null) => out.push(alpha ? { url, kind, alpha } : { url, kind });
   for (const source of data?.sources ?? []) {
-    if (source.kind === 'vp9' && !codecs.vp9 && !data!.alpha) continue;
+    if (source.kind === 'vp9' && !codecs.vp9 && !alpha) continue;
     if (source.kind === 'hevc' && !codecs.hevc) continue;
     const url = fragment && !source.url.includes('#') ? source.url + fragment : source.url;
-    if (!out.some(item => item.url === url)) out.push({ url, kind: source.kind });
+    if (!out.some(item => item.url === url)) add(url, source.kind);
   }
-  if (!data?.sources.some(source => source.kind === 'original') && !out.some(item => item.url === plainUrl)) out.push({ url: plainUrl, kind: null });
+  if (!data?.sources.some(source => source.kind === 'original') && !out.some(item => item.url === plainUrl)) add(plainUrl, null);
   return out;
 }
 
@@ -126,12 +135,56 @@ export async function resolvePlaybackCandidates(url: string, kind: PlayableKind,
   return (await resolvePlaybackSources(url, kind, apiBase, signal)).map(source => source.url);
 }
 
-/** resolvePlaybackCandidates with the copy each URL is: no lookup or no answer = the plain link, kind unknown (null). */
-export async function resolvePlaybackSources(url: string, kind: PlayableKind, apiBase: string, signal: AbortSignal): Promise<PlaybackSource[]> {
+/**
+ * resolvePlaybackCandidates with the copy each URL is: no lookup or no answer = the plain link, kind unknown (null).
+ * `early`: this showing's own `/sources` answer, already asked (SourcesPrefetch); it replaces the lookup.
+ */
+export async function resolvePlaybackSources(url: string, kind: PlayableKind, apiBase: string, signal: AbortSignal, early?: Promise<MediaSources | null> | null): Promise<PlaybackSource[]> {
   const sources = kind === 'audio' ? null : mediaSourcesUrl(url, apiBase);
   if (!sources) return [{ url, kind: null }];
-  const [codecs, data] = await Promise.all([kind === 'video' ? hardwareCodecs() : NO_HARDWARE, fetchMediaSources(sources, signal)]);
+  const [codecs, data] = await Promise.all([kind === 'video' ? hardwareCodecs() : NO_HARDWARE, early ?? fetchMediaSources(sources, signal)]);
   return playbackSources(data, url, codecs);
+}
+
+/** How long after it was asked an early `/sources` answer may still start its event's players (else they ask again). */
+export const EARLY_SOURCES_MAX_AGE_MS = SOURCES_TIMEOUT_MS;
+
+/**
+ * `/sources` asked early for one event: the OBS page asks a plain trigger's copies together with the event's details
+ * (the file is already in the socket event) instead of after them, and its players take that answer once the details
+ * confirmed the same file. Not a cache: one lookup per event, `/sources` stays `no-store`, an answer serves only its
+ * own event's players and only within EARLY_SOURCES_MAX_AGE_MS of being asked, and the event's end (or a different
+ * file in the details) drops and aborts it.
+ */
+export class SourcesPrefetch {
+  private readonly lookups = new Map<string, { url: string; at: number; controller: AbortController; answer: Promise<MediaSources | null> }>();
+  private readonly now: () => number;
+  private readonly fetcher: (url: string, signal: AbortSignal) => Promise<MediaSources | null>;
+  constructor(now: () => number = () => performance.now(), fetcher = fetchMediaSources) { this.now = now; this.fetcher = fetcher; }
+  /** Asks the copies of `url` for event `key` now; nothing for audio or links without copies, nor twice. */
+  start(key: string, url: string, kind: PlayableKind, apiBase: string): void {
+    const sources = kind === 'audio' ? null : mediaSourcesUrl(url, apiBase);
+    if (!sources || this.lookups.get(key)?.url === url) return;
+    this.drop(key);
+    // Only events in flight or playing hold one (each ends with drop); the bound is a safety net.
+    if (this.lookups.size >= 64) this.drop(this.lookups.keys().next().value!);
+    const controller = new AbortController();
+    this.lookups.set(key, { url, at: this.now(), controller, answer: this.fetcher(sources, controller.signal) });
+  }
+  /** Event `key`'s early answer for exactly `url`, while fresh enough; else null (the player asks itself). */
+  take(key: string | number | null, url: string): Promise<MediaSources | null> | null {
+    const lookup = key === null ? undefined : this.lookups.get(String(key));
+    return lookup && lookup.url === url && this.now() - lookup.at <= EARLY_SOURCES_MAX_AGE_MS ? lookup.answer : null;
+  }
+  /** The event ended, failed or turned out to play another file: its lookup is aborted and forgotten. */
+  drop(key: string): void {
+    const lookup = this.lookups.get(key);
+    if (!lookup) return;
+    this.lookups.delete(key);
+    lookup.controller.abort();
+  }
+  clear(): void { for (const key of [...this.lookups.keys()]) this.drop(key); }
+  get size(): number { return this.lookups.size; }
 }
 
 /**
@@ -151,6 +204,8 @@ export interface PlaybackAttempt {
   readonly blocked: boolean;
   /** The copy each candidate is, by index (null = unknown); absent when the attempt was resolved from plain URLs. */
   readonly kinds?: readonly (MediaSourceKind | null)[];
+  /** `/sources` said the file has transparency. */
+  readonly alpha?: true;
 }
 
 /** A new attempt: links that can't have copies play at once, without waiting for anything. */
@@ -164,10 +219,11 @@ export function startAttempt(url: string, kind: PlayableKind, apiBase: string): 
  * copies whose start window would be too short are skipped without loading.
  */
 export function resolvedAttempt(attempt: PlaybackAttempt, candidates: readonly (string | PlaybackSource)[], elapsedMs?: number): PlaybackAttempt {
-  const sources = candidates.map(item => typeof item === 'string' ? { url: item, kind: null } : item);
+  const sources = candidates.map((item): PlaybackSource => typeof item === 'string' ? { url: item, kind: null } : item);
   const list = sources.length ? sources.map(source => source.url) : [attempt.url];
   const kinds = sources.length ? sources.map(source => source.kind) : [null];
-  return { ...attempt, resolving: false, candidates: list, kinds, index: attempt.budget ? firstPlayable(list.length, 0, elapsedMs) : 0, blocked: false };
+  const alpha = sources.some(source => source.alpha) ? { alpha: true as const } : {};
+  return { ...attempt, resolving: false, candidates: list, kinds, ...alpha, index: attempt.budget ? firstPlayable(list.length, 0, elapsedMs) : 0, blocked: false };
 }
 
 /** Which copy the current candidate is; null while resolving, after failing, or when unknown (the plain link). */
@@ -339,9 +395,11 @@ const decodeAnswers = new Map<MediaSourceKind, boolean | null>();
 /**
  * What the browser says about hardware decode of a copy's format: true (supported and power efficient), false
  * (unsupported or software), null (no check for this kind: WebP, the original; or no API, a rejection, over 300 ms).
- * Checked once per page per kind; only for reports, never for choosing a copy.
+ * Checked once per page per kind; only for reports, never for choosing a copy. A VP9 copy with transparency (`alpha`)
+ * is false: Chromium (OBS's browser too) decodes alpha VP9 in software only, whatever the check says about VP9.
  */
-export function hardwareDecode(kind: MediaSourceKind | null): Promise<boolean | null> {
+export function hardwareDecode(kind: MediaSourceKind | null, alpha = false): Promise<boolean | null> {
+  if (alpha && kind === 'vp9') return Promise.resolve(false);
   const contentType = kind ? DECODE_TYPES[kind] : undefined;
   if (!kind || !contentType) return Promise.resolve(null);
   let check = decodeChecks.get(kind);
@@ -362,8 +420,9 @@ export function hardwareDecode(kind: MediaSourceKind | null): Promise<boolean | 
   return check;
 }
 
-/** The settled hardwareDecode answer for `kind`: true/false/null, or undefined while not asked or pending. */
-export function knownHardwareDecode(kind: MediaSourceKind | null): boolean | null | undefined {
+/** The settled hardwareDecode answer for `kind` (`alpha` as there): true/false/null, or undefined while not asked or pending. */
+export function knownHardwareDecode(kind: MediaSourceKind | null, alpha = false): boolean | null | undefined {
+  if (alpha && kind === 'vp9') return false;
   if (!kind || !DECODE_TYPES[kind]) return null;
   return decodeAnswers.has(kind) ? decodeAnswers.get(kind)! : undefined;
 }
@@ -586,6 +645,8 @@ export class StallWatch {
   private hasStarted = false;
   /** A copy of the file had started and failed: each later copy gets a fixed deadline (replacementDeadline). */
   private fixed = false;
+  /** That copy was given up because it got stuck (restart(true)): the last candidate then gets no deadline at all. */
+  private patient = false;
   /** The candidate whose deadline is set for the current file, the budget time it passes at, and whether it passed. */
   private token: DeadlineToken | null = null;
   private deadlineAt = 0;
@@ -601,7 +662,7 @@ export class StallWatch {
     if (key === this.key) return;
     this.cancel();
     this.key = key; this.begun = this.clock.now(); this.pausedFor = 0; this.pausedAt = null; this.hasStarted = false;
-    this.token = null; this.passed = false; this.fixed = false;
+    this.token = null; this.passed = false; this.fixed = false; this.patient = false;
   }
   /** Whether the current file has started (no deadlines after that). */
   get started(): boolean { return this.hasStarted; }
@@ -611,7 +672,7 @@ export class StallWatch {
   reset(): void {
     this.cancel();
     this.key = undefined; this.pausedFor = 0; this.pausedAt = null; this.hasStarted = false; this.token = null; this.passed = false;
-    this.fixed = false;
+    this.fixed = false; this.patient = false;
   }
   /** Budget used (ms) for skipping copies on a step-down: none once a copy started, or after one had (fixed deadlines). */
   skipElapsed(): number | undefined { return this.fixed || this.hasStarted ? undefined : this.elapsed(); }
@@ -624,14 +685,16 @@ export class StallWatch {
    * Candidate `index` of `count` (`url`) is mounted for `key`: its one deadline is set the first time; watching the
    * same candidate again (a re-render, after `stop`) keeps that deadline instead of starting a new one.
    */
-  watch(key: unknown, index: number, count: number, url: string): void {
+  watch(key: unknown, index: number, count: number, url: string, fromRecovery = false): void {
     this.begin(key);
     if (this.hasStarted) { this.cancel(); return; }
     const token = this.token;
     if (!token || token.index !== index || token.url !== url) {
       this.cancel();
       const elapsed = this.elapsed();
-      const deadline = this.fixed ? replacementDeadline(index, count) : this.deadline(index, count, elapsed);
+      const recovering = this.patient || fromRecovery;
+      const deadline = recovering && index >= count - 1 ? Infinity
+        : recovering || this.fixed ? replacementDeadline(index, count) : this.deadline(index, count, elapsed);
       this.token = { key, index, url }; this.deadlineAt = elapsed + deadline; this.passed = false;
     }
     this.schedule();
@@ -671,18 +734,21 @@ export class StallWatch {
   }
   /**
    * Like drop, for a copy that failed after the file had started (it played, then erred): the copy replacing it is
-   * watched again, with a fixed deadline of its own (replacementDeadline), and so is each copy after it.
+   * watched again, with a fixed deadline of its own (replacementDeadline), and so is each copy after it. `patient`: the
+   * copy got stuck (no error): the last candidate is then never given up for being slow, only for an error.
    */
-  restart(): void {
+  restart(patient = false): void {
     this.drop();
-    if (this.hasStarted) { this.hasStarted = false; this.fixed = true; }
+    if (this.hasStarted) { this.hasStarted = false; this.fixed = true; this.patient = patient; }
   }
+  /** The play phase of a held frame inherits the same recovery deadlines as its start. */
+  get recovering(): boolean { return this.patient; }
   /** Whether a deadline timer runs now (tests). */
   get watching(): boolean { return this.timer !== null; }
 
   private schedule(): void {
     const token = this.token;
-    if (!token || this.passed || this.hasStarted || this.pausedAt !== null || this.timer !== null) return;
+    if (!token || this.passed || this.hasStarted || this.pausedAt !== null || this.timer !== null || this.deadlineAt === Infinity) return;
     this.timer = this.clock.setTimeout(() => {
       // A timer that outlived its candidate (cancelled too late) must not move the player.
       if (this.token !== token) return;
@@ -693,6 +759,88 @@ export class StallWatch {
     if (this.timer !== null) this.clock.clearTimeout(this.timer);
     this.timer = null;
   }
+}
+
+/** Whether the page is hidden (an OBS source out of view, a background tab): media is throttled, so no stall counts. */
+export function pageHidden(): boolean {
+  return typeof document !== 'undefined' && document.hidden === true;
+}
+
+/**
+ * Tells one copy's real stalls apart, for the copy reports and for stuck-copy recovery. A stall begins with a `waiting`
+ * after the copy played (`playing`) while the page is visible and no seek runs (`seeking` … `seeked`: a loop's wrap, a
+ * resume at a position and the timed controller's seeks fire `waiting` too, and a fast one finishes before its `waiting`
+ * arrives, so the element's own `seeking` can't tell); it ends with `playing`, a pause, an end, `emptied`, a seek, the
+ * page hiding (`hide`) or `reset` (another copy). `begin`/`end` follow it. While it lasts, `stuck` runs when no media
+ * bytes arrived (`progress`) for STALL_MS: the download stopped. One that still moves, however slowly, never counts.
+ */
+export class StallTracker {
+  private readonly on: { begin?: () => void; end?: () => void; stuck?: () => void };
+  private readonly clock: StallClock;
+  private played = false;
+  private seeking = false;
+  private stalled = false;
+  private timer: unknown = null;
+  constructor(on: { begin?: () => void; end?: () => void; stuck?: () => void }, clock: StallClock = SYSTEM_CLOCK) { this.on = on; this.clock = clock; }
+  /** Whether a stall of the copy lasts now. */
+  get stalledNow(): boolean { return this.stalled; }
+  /** A media event of the copy; `hidden`: the page is hidden now. */
+  event(type: string, hidden = pageHidden()): void {
+    if (type === 'waiting') {
+      if (!this.played || this.seeking || hidden || this.stalled) return;
+      this.stalled = true;
+      this.on.begin?.();
+      this.arm();
+    } else if (type === 'progress') {
+      if (this.stalled) this.arm();
+    } else if (type === 'seeked') {
+      this.seeking = false;
+    } else if (type === 'playing' || type === 'seeking' || type === 'pause' || type === 'ended' || type === 'emptied') {
+      if (type === 'playing') this.played = true;
+      if (type === 'seeking') this.seeking = true; else if (type !== 'pause' && type !== 'ended') this.seeking = false;
+      this.close();
+    }
+  }
+  /** A download can stay stuck across a hidden interval without a second waiting event. */
+  visibility(element: Element | null | undefined): void {
+    if (pageHidden()) this.hide();
+    else if (element instanceof HTMLVideoElement && !element.paused && !element.seeking && element.readyState < 3) this.event('waiting');
+  }
+  /** The page hid: an open stall ends here (hidden time is not a stall). */
+  hide(): void { this.close(); }
+  /** Another copy (or none): nothing has played or stalled yet. */
+  reset(): void { this.close(); this.played = false; this.seeking = false; }
+  private arm(): void {
+    if (this.timer !== null) this.clock.clearTimeout(this.timer);
+    this.timer = this.clock.setTimeout(() => { this.timer = null; if (this.stalled) this.on.stuck?.(); }, STALL_MS);
+  }
+  private close(): void {
+    if (this.timer !== null) this.clock.clearTimeout(this.timer);
+    this.timer = null;
+    if (!this.stalled) return;
+    this.stalled = false;
+    this.on.end?.();
+  }
+}
+
+/** Seconds buffered from the playhead on (0 when the playhead's range is missing or unknown). */
+export function bufferedAhead(element: { currentTime?: number; buffered?: { length: number; start(index: number): number; end(index: number): number } } | null | undefined): number {
+  const ranges = element?.buffered, time = element?.currentTime;
+  if (!ranges || typeof time !== 'number' || !Number.isFinite(time)) return 0;
+  for (let index = 0; index < ranges.length; index++) if (ranges.start(index) <= time + 0.05 && time < ranges.end(index)) return ranges.end(index) - time;
+  return 0;
+}
+
+/** A stuck copy holding at least this much ahead of its playhead (seconds) waits for its decoder, not its download. */
+export const STUCK_AHEAD_S = 0.5;
+
+/**
+ * Whether a stuck copy (StallTracker) gives way to the next copy, which resumes where it stopped: another candidate is
+ * left (the last one is never given up for a stall), the file has no transparency (its only other copy is the heavy
+ * alpha original, which a stuck download would not help and may not even decode), and the playhead ran out of data.
+ */
+export function leavesStuckCopy(attempt: PlaybackAttempt, element: (Parameters<typeof bufferedAhead>[0] & { paused?: boolean; seeking?: boolean }) | undefined): boolean {
+  return !!element && !element.paused && !element.seeking && !pageHidden() && attempt.budget && !attempt.alpha && hasNextCandidate(attempt) && bufferedAhead(element) < STUCK_AHEAD_S;
 }
 
 /** A copy of a file as its deadlines know it: the request (`key`), its index of `count`, and its URL. */
@@ -726,7 +874,7 @@ export class PlayWatch {
     this.watch = new StallWatch(expired, clock, playDeadline);
   }
   /** The copy is asked to play (`play`), or held; `waiting` = for a gesture. */
-  request(copy: PlayCopy, state: { play: boolean; waiting: boolean }): void {
+  request(copy: PlayCopy, state: { play: boolean; waiting: boolean }, recovering = false): void {
     const watch = this.watch;
     if (!watch.runs(copy.key)) { if (!state.play) return; watch.begin(copy.key); }
     this.held = !state.play; this.waiting = state.waiting;
@@ -734,7 +882,7 @@ export class PlayWatch {
     if (state.play) {
       // Another copy played this showing: this one replaces it with a fixed deadline.
       if (watch.started) watch.restart();
-      watch.watch(copy.key, copy.index, copy.count, copy.url);
+      watch.watch(copy.key, copy.index, copy.count, copy.url, recovering);
     }
     watch.hold(this.held || this.waiting);
   }
@@ -788,20 +936,20 @@ export function askToPlay(watches: { start: StallWatch; play: PlayWatch }, copy:
     watches.start.hold(state.waiting);
     return;
   }
-  watches.play.request(copy, state);
+  watches.play.request(copy, state, watches.start.recovering);
 }
 
 /**
  * A layer copy failed (error, refusal, missed deadline): `elapsed` is the budget its step-down skips copies with, and
  * `stepped()` runs once it stepped down. A copy in its play phase (frame 0 shown, never played) passes the play deadline
  * on to the next copy; before any start the start budget goes on; after a start (it played, then failed) the next copy
- * gets a fixed deadline of its own (StallWatch.restart).
+ * gets a fixed deadline of its own (StallWatch.restart; `stuck`: patient with the last one).
  */
-export function copyFailed(watches: { start: StallWatch; play: PlayWatch }, url: string): { elapsed: number | undefined; stepped: () => void } {
+export function copyFailed(watches: { start: StallWatch; play: PlayWatch }, url: string, stuck = false): { elapsed: number | undefined; stepped: () => void } {
   const playPhase = watches.play.armedFor(url);
   return {
     elapsed: playPhase ? watches.play.skipElapsed() : watches.start.skipElapsed(),
-    stepped: () => { if (playPhase) watches.start.drop(); else watches.start.restart(); watches.play.drop(); }
+    stepped: () => { if (playPhase) watches.start.drop(); else watches.start.restart(stuck); watches.play.drop(); }
   };
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MIN_CANDIDATE_MS, ORIGINAL_RESERVE_MS, PlayWatch, STALL_MS, START_BUDGET_MS, SoundRefusal, StallWatch, alreadyStarted, askToPlay, callsPlay, controllerHolds, copyFailed, firstFrameHeld, playDeadline, playRejected, playTicket, replacementDeadline, ticketCurrent, timedVideoHeld, currentCandidate, markBlocked, stopMedia, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, candidateKind, mediaAssetId, playbackSources, resolvePlaybackSources, ShowingMeter, copyReportPayload, hardwareDecode, knownHardwareDecode, playbackQuality, startAttempt, startDeadline, startsPlayback, stepDown, withStartTime, type DeadlineToken, type MediaSources, type PlayCopy, type PlaybackAttempt, type StallClock, newFrames, type CountedFrames } from './media-sources';
+import { EARLY_SOURCES_MAX_AGE_MS, MIN_CANDIDATE_MS, ORIGINAL_RESERVE_MS, PlayWatch, STUCK_AHEAD_S, SourcesPrefetch, StallTracker, bufferedAhead, leavesStuckCopy, STALL_MS, START_BUDGET_MS, SoundRefusal, StallWatch, alreadyStarted, askToPlay, callsPlay, controllerHolds, copyFailed, firstFrameHeld, playDeadline, playRejected, playTicket, replacementDeadline, ticketCurrent, timedVideoHeld, currentCandidate, markBlocked, stopMedia, hasNextCandidate, mediaSourcesUrl, playbackCandidates, readMediaSources, resolvePlaybackCandidates, resolvedAttempt, candidateKind, mediaAssetId, playbackSources, resolvePlaybackSources, ShowingMeter, copyReportPayload, hardwareDecode, knownHardwareDecode, playbackQuality, startAttempt, startDeadline, startsPlayback, stepDown, withStartTime, type DeadlineToken, type MediaSources, type PlayCopy, type PlaybackAttempt, type StallClock, newFrames, type CountedFrames } from './media-sources';
 
 const API = 'https://api.example.test';
 const ID = '0123456789abcdef01234567';
@@ -458,8 +458,8 @@ describe('a layer video after a frame-0 start: the play deadline', () => {
     const shown = () => currentCandidate(attempt);
     const shownCopy = (): PlayCopy => ({ key: FILE, index: attempt.index, count: attempt.candidates.length, url: shown()! });
     const mount = () => { element = fakeVideo(); watches.start.watch(FILE, attempt.index, attempt.candidates.length, shown()!); };
-    const fail = (url: string) => {
-      const failure = copyFailed(watches, url);
+    const fail = (url: string, stuck = false) => {
+      const failure = copyFailed(watches, url, stuck);
       const next = stepDown(attempt, url, undefined, failure.elapsed);
       if (!next) return;
       failure.stepped(); attempt = next;
@@ -478,9 +478,25 @@ describe('a layer video after a frame-0 start: the play deadline', () => {
     const frame = (held: boolean) => { element.readyState = 4; watches.start.event('loadeddata', held); };
     /** The copy's real `playing` event. */
     const playing = () => { watches.start.event('playing'); watches.play.playing(shown()!, false); };
-    return { advance, ask, tick, frame, playing, fail: () => fail(shown()!), element: () => element, watches, shown, failures: () => failures };
+    return { advance, ask, tick, frame, playing, fail: () => fail(shown()!), stuck: () => fail(shown()!, true), element: () => element, watches, shown, failures: () => failures };
   }
 
+  it('keeps recovery deadlines when the replacement is held at frame zero', () => {
+    const l = layer();
+    l.ask(true); l.playing(); l.stuck();
+    l.frame(true); l.ask(true); l.advance(STALL_MS);
+    expect(l.shown()).toBe(ORIGINAL);
+    l.frame(true); l.ask(true); l.advance(60_000);
+    expect(l.shown()).toBe(ORIGINAL);
+    expect(l.failures()).toBe(0);
+  });
+  it('restores the original deadline when a recovered copy plays and then errors', () => {
+    const l = layer();
+    l.ask(true); l.playing(); l.stuck();
+    l.ask(true); l.playing(); l.fail();
+    l.advance(ORIGINAL_RESERVE_MS);
+    expect(l.failures()).toBe(1);
+  });
   it('gives each copy and the original the same share as its start deadline', () => {
     expect(playDeadline(0, 3, 0)).toBe(2750); // min(3500, 5500 / 2)
     expect(playDeadline(0, 2, 0)).toBe(STALL_MS);
@@ -920,5 +936,177 @@ describe('measuring a showing (copy reports)', () => {
     const summary = { kind: 'vp9' as const, stepDowns: 0, failed: false, loadMs: 650, startMs: 400, stalls: 0, stallMs: 0, dropped: 1, frames: 300, hw: true, durationMs: 9000 };
     expect(copyReportPayload(ID, summary, 'p-1', 'ev-1')).toEqual({ assetId: ID, playId: 'p-1', eventId: 'ev-1', ...summary });
     expect(copyReportPayload(ID, summary, 'p-1', PLAIN)).not.toHaveProperty('eventId');
+  });
+});
+
+describe('a copy that gets stuck while it plays', () => {
+  const ranges = (...pairs: [number, number][]) => ({ length: pairs.length, start: (i: number) => pairs[i][0], end: (i: number) => pairs[i][1] });
+  function tracker() {
+    const { clock, advance, pending } = fakeClock();
+    const log: string[] = [];
+    const stalls = new StallTracker({ begin: () => log.push('begin'), end: () => log.push('end'), stuck: () => log.push('stuck') }, clock);
+    const send = (...types: string[]) => { for (const type of types) stalls.event(type, false); };
+    return { stalls, log, send, advance, pending };
+  }
+  it('counts a stall only after the copy played, once per waiting run, until it plays again', () => {
+    const t = tracker();
+    t.send('waiting'); // still loading: the start deadline's business, not a stall
+    expect(t.log).toEqual([]);
+    t.send('playing', 'waiting', 'waiting');
+    expect([t.log, t.stalls.stalledNow]).toEqual([['begin'], true]);
+    t.send('playing');
+    expect([t.log, t.stalls.stalledNow]).toEqual([['begin', 'end'], false]);
+  });
+  it('a seek is never a stall, also when its `waiting` comes after the element already finished seeking', () => {
+    const t = tracker();
+    t.send('playing', 'seeking', 'waiting', 'seeked', 'playing'); // a loop's wrap or a resume at a position
+    t.send('seeking', 'pause', 'waiting', 'seeked');               // a pause during a seek keeps it a seek
+    expect(t.log).toEqual([]);
+    t.send('waiting');                                             // after the seek: a real one
+    expect(t.log).toEqual(['begin']);
+    t.send('seeking');                                             // a seek closes an open stall
+    expect(t.log).toEqual(['begin', 'end']);
+  });
+  it('hidden time, a pause on purpose and the end close a stall; a hidden page opens none', () => {
+    const t = tracker();
+    t.send('playing');
+    t.stalls.event('waiting', true);
+    expect(t.log).toEqual([]);
+    t.send('waiting'); t.stalls.hide();
+    t.send('waiting', 'pause');
+    t.send('playing', 'waiting', 'ended');
+    t.send('playing', 'waiting', 'emptied');
+    expect(t.log).toEqual(['begin', 'end', 'begin', 'end', 'begin', 'end', 'begin', 'end']);
+    expect(t.pending()).toBe(0);
+  });
+  it('calls a stall stuck only when no bytes arrived for STALL_MS; a slow download that still moves never is', () => {
+    const t = tracker();
+    t.send('playing', 'waiting');
+    for (let i = 0; i < 10; i++) { t.advance(STALL_MS - 1); t.send('progress'); } // 35 s of trickling bytes
+    expect(t.log).toEqual(['begin']);
+    t.advance(STALL_MS - 1); expect(t.log).toEqual(['begin']);
+    t.advance(1); expect(t.log).toEqual(['begin', 'stuck']);
+    t.advance(60_000); expect(t.log).toEqual(['begin', 'stuck']);
+    t.send('progress'); t.send('playing'); t.advance(60_000);
+    expect(t.log).toEqual(['begin', 'stuck', 'end']);
+  });
+  it('another copy starts over: nothing played, no seek, no stall', () => {
+    const t = tracker();
+    t.send('playing', 'seeking', 'waiting');
+    t.stalls.reset();
+    t.send('waiting');
+    expect(t.log).toEqual([]);
+    t.send('playing', 'waiting');
+    expect(t.log).toEqual(['begin']);
+    t.stalls.reset();
+    expect([t.log, t.pending()]).toEqual([['begin', 'end'], 0]);
+  });
+  it('measures what is buffered ahead of the playhead', () => {
+    expect(bufferedAhead({ currentTime: 4, buffered: ranges([0, 2], [3.98, 6.5]) })).toBeCloseTo(2.5);
+    expect(bufferedAhead({ currentTime: 6.5, buffered: ranges([0, 6.5]) })).toBe(0);
+    expect(bufferedAhead({ currentTime: 1, buffered: ranges() })).toBe(0);
+    expect(bufferedAhead(null)).toBe(0);
+    expect(bufferedAhead({ currentTime: Number.NaN, buffered: ranges([0, 9]) })).toBe(0);
+  });
+  it('gives a stuck copy up only for another one, never for a transparent file, and only when the playhead ran dry', () => {
+    const attempt = resolvedAttempt(startAttempt(PLAIN, 'video', API), playbackSources(all(), PLAIN, { vp9: true, hevc: true }), 0);
+    const dry = { currentTime: 3, buffered: ranges([0, 3.2]) }, decoding = { currentTime: 3, buffered: ranges([0, 3 + STUCK_AHEAD_S]) };
+    expect(leavesStuckCopy(attempt, dry)).toBe(true);
+    expect(leavesStuckCopy(attempt, { ...dry, paused: true })).toBe(false);
+    expect(leavesStuckCopy(attempt, { ...dry, seeking: true })).toBe(false);
+    expect(leavesStuckCopy(attempt, decoding)).toBe(false);
+    expect(leavesStuckCopy({ ...attempt, index: 3 }, dry)).toBe(false); // the last one plays on
+    expect(leavesStuckCopy({ ...attempt, budget: false }, dry)).toBe(false); // not a trigger file
+    const alpha = resolvedAttempt(startAttempt(PLAIN, 'video', API), playbackSources(all(true), PLAIN, NONE), 0);
+    expect(alpha.alpha).toBe(true);
+    expect(leavesStuckCopy(alpha, dry)).toBe(false);
+  });
+  it('the replacement resumes where the stuck copy was, keeping a time fragment\'s end', () => {
+    const attempt = resolvedAttempt(startAttempt(`${PLAIN}#t=2,30`, 'video', API), playbackSources(all(), `${PLAIN}#t=2,30`, NONE), 0);
+    expect(attempt.candidates[0]).toBe(`${copy('h264')}#t=2,30`);
+    const next = stepDown(attempt, attempt.candidates[0], 12.5, undefined)!;
+    expect(currentCandidate(next)).toBe(`${ORIGINAL}#t=12.5,30`);
+    expect(withStartTime(`${ORIGINAL}#t=2,8`, 9)).toBe(`${ORIGINAL}#t=9`);
+    expect(withStartTime(`${ORIGINAL}#t=,8`, 1)).toBe(`${ORIGINAL}#t=1,8`);
+  });
+  it('after a stuck copy, the next one gets STALL_MS to play and the last one no deadline (a slow original is not cut off)', () => {
+    const FILE = { url: PLAIN };
+    const { clock, advance, pending } = fakeClock();
+    const expired: string[] = [];
+    const watch = new StallWatch(token => expired.push(token.url), clock);
+    watch.begin(FILE); watch.watch(FILE, 0, 3, copy('vp9'));
+    watch.event('playing'); advance(20_000);
+    watch.restart(true);
+    watch.watch(FILE, 1, 3, copy('h264'));
+    advance(STALL_MS - 1); expect(expired).toEqual([]);
+    advance(1); expect(expired).toEqual([copy('h264')]);
+    watch.restart();
+    watch.watch(FILE, 2, 3, ORIGINAL);
+    advance(120_000); expect([expired, pending()]).toEqual([[copy('h264')], 0]);
+    watch.watch({ url: 'unrelated' }, 0, 1, ORIGINAL);
+    expect(watch.watching).toBe(true);
+    // A copy that played and then failed with an error still gives the original ORIGINAL_RESERVE_MS.
+    const NEXT = { url: PLAIN };
+    watch.begin(NEXT); watch.watch(NEXT, 0, 2, copy('h264')); watch.event('playing');
+    watch.restart(); watch.watch(NEXT, 1, 2, ORIGINAL);
+    advance(ORIGINAL_RESERVE_MS); expect(expired).toEqual([copy('h264'), ORIGINAL]);
+  });
+  it('a transparent VP9 copy reports software decoding', async () => {
+    expect(knownHardwareDecode('vp9', true)).toBe(false);
+    expect(await hardwareDecode('vp9', true)).toBe(false);
+    expect(knownHardwareDecode('original', true)).toBeNull();
+  });
+});
+
+describe('asking a plain trigger\'s copies with its details', () => {
+  const BODY = all();
+  function prefetch() {
+    let now = 0;
+    const asked: { url: string; signal: AbortSignal }[] = [];
+    const early = new SourcesPrefetch(() => now, async (url, signal) => { asked.push({ url, signal }); return BODY; });
+    return { early, asked, at: (ms: number) => { now = ms; } };
+  }
+  it('hands the answer only to its own event\'s players, for exactly the same file, while fresh', async () => {
+    const p = prefetch();
+    p.early.start('ev-1', PLAIN, 'video', API);
+    p.early.start('ev-1', PLAIN, 'video', API); // asked once
+    expect(p.asked.map(item => item.url)).toEqual([`${API}/media/${ID}/sources?k=sig`]);
+    expect(p.early.take('ev-2', PLAIN)).toBeNull();
+    expect(p.early.take(null, PLAIN)).toBeNull();
+    expect(p.early.take('ev-1', `${API}/media/${ID}?k=other`)).toBeNull();
+    p.at(EARLY_SOURCES_MAX_AGE_MS);
+    expect(await p.early.take('ev-1', PLAIN)).toBe(BODY);
+    p.at(EARLY_SOURCES_MAX_AGE_MS + 1);
+    expect(p.early.take('ev-1', PLAIN)).toBeNull(); // too old: the player asks itself
+  });
+  it('asks nothing for audio or links without copies; the event\'s end aborts and forgets its lookup', () => {
+    const p = prefetch();
+    p.early.start('a', PLAIN, 'audio', API);
+    p.early.start('b', 'https://clips.example.test/a.mp4', 'video', API);
+    expect([p.asked.length, p.early.size]).toEqual([0, 0]);
+    p.early.start('c', PLAIN, 'image', API);
+    p.early.drop('c');
+    expect([p.asked[0].signal.aborted, p.early.size, p.early.take('c', PLAIN)]).toEqual([true, 0, null]);
+    p.early.start('d', PLAIN, 'video', API); p.early.start('e', PLAIN, 'video', API);
+    p.early.clear();
+    expect(p.asked.slice(1).map(item => item.signal.aborted)).toEqual([true, true]);
+  });
+  it('holds at most 64 lookups (the oldest goes)', () => {
+    const p = prefetch();
+    for (let i = 0; i < 70; i++) p.early.start(`ev-${i}`, PLAIN, 'video', API);
+    expect(p.early.size).toBe(64);
+    expect(p.asked.filter(item => item.signal.aborted)).toHaveLength(6);
+    expect(p.early.take('ev-0', PLAIN)).toBeNull();
+    expect(p.early.take('ev-69', PLAIN)).not.toBeNull();
+  });
+  it('a player with an early answer does not ask again; an early failure plays the plain link', async () => {
+    let asked = 0;
+    globalThis.fetch = (async () => { asked++; return new Response('{}'); }) as typeof fetch;
+    const signal = new AbortController().signal;
+    expect((await resolvePlaybackSources(PLAIN, 'video', API, signal, Promise.resolve(BODY))).map(source => source.url)).toEqual([copy('h264'), ORIGINAL]);
+    expect(await resolvePlaybackSources(PLAIN, 'video', API, signal, Promise.resolve(null))).toEqual([{ url: PLAIN, kind: null }]);
+    expect(asked).toBe(0);
+    expect((await resolvePlaybackSources(PLAIN, 'image', API, signal, null)).map(source => source.url)).toEqual([PLAIN]); // its own lookup ('{}' = no answer)
+    expect(asked).toBe(1);
   });
 });

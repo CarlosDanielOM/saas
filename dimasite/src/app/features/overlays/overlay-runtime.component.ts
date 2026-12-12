@@ -22,7 +22,8 @@ import { siteBuild } from '../../shared/site-build';
 import { LiveWidgetEnv } from './widget-runtime/live-env';
 import { CUSTOM_WIDGET_ENV } from './widget-runtime/widget-env';
 import { MediaCopyReports } from './overlay-copy-reports';
-interface Event { platform?: OverlayPlatform; serialized?: boolean; id: string; kind: EventKind; triggerId?: string; media?: TestMedia; text?: string; tts?: { speechID: string; ownerClientId: string | null; durationMs: number }; layouts?: Record<string, AlertLayout>; look?: TriggerLook; snapshot?: Snapshot; revision?: number }
+import { SourcesPrefetch } from './media-sources';
+interface Event { platform?: OverlayPlatform; serialized?: boolean; id: string; kind: EventKind; triggerId?: string; hasLook?: true; media?: TestMedia; text?: string; tts?: { speechID: string; ownerClientId: string | null; durationMs: number }; layouts?: Record<string, AlertLayout>; look?: TriggerLook; snapshot?: Snapshot; revision?: number }
 interface Retry { attempts: number; timer?: ReturnType<typeof setTimeout> }
 /** Studio assets and Dima library pictures shown by the layouts (keyed by asset id or library id). */
 const layoutAssets = (layouts: AlertLayout[]) => layouts.flatMap(layout => layout.widgets).filter(part => part.visible && (part.kind === 'image' || part.kind === 'video') && (part.assetId || part.kind === 'image' && part.library)).map(part => part.assetId || part.library!);
@@ -33,7 +34,7 @@ const retryable = (error: unknown) => error instanceof TimeoutError || error ins
 interface Playing { assets: Map<string, PreparedAsset>; event: Event; widgets: OverlayWidget[]; snapshot: Snapshot; pending: Set<string>; timers: Map<string, ReturnType<typeof setTimeout>> }
 @Component({
   selector: 'app-overlay-runtime', imports: [OverlaySceneRendererComponent], changeDetection: ChangeDetectionStrategy.OnPush,
-  providers: [LiveWidgetEnv, { provide: CUSTOM_WIDGET_ENV, useExisting: LiveWidgetEnv }, MediaCopyReports],
+  providers: [LiveWidgetEnv, { provide: CUSTOM_WIDGET_ENV, useExisting: LiveWidgetEnv }, MediaCopyReports, { provide: SourcesPrefetch, useFactory: () => new SourcesPrefetch() }],
   template: `@if (snapshot(); as scene) {
     <app-overlay-scene-renderer [scene]="scene" [jobs]="playing()" [publicId]="publicId" [audioOwner]="rendererClientId()" [viewport]="viewport()" [states]="widgetStates()" [clockOffset]="clockOffset()"
       (started)="renderedStarted($event)" (ready)="renderedReady($event)" (ended)="renderedEnded($event)" (failed)="renderedEnded($event,true)"
@@ -62,6 +63,8 @@ export class OverlayRuntimeComponent {
   }
   readonly playing = signal<Playing[]>([]);
   private readonly api = inject(OverlayApi);
+  /** Plain trigger files: their copies are asked together with the event's details (SourcesPrefetch). */
+  private readonly prefetch = inject(SourcesPrefetch);
   private readonly assetCache = new OverlayAssetCache();
   readonly publicId = inject(ActivatedRoute).snapshot.paramMap.get('publicId') || '';
   private readonly receiptKey = 'overlay-playback:' + this.publicId;
@@ -282,6 +285,12 @@ export class OverlayRuntimeComponent {
   private alertBoxes(event: Event): string[] { return alertPlacementIds(this.snapshot()?.widgets ?? [],event.kind); }
   private async start(event: Event) {
     const generation = this.generation, connectionEpoch = this.connectionEpoch;
+    // A plain trigger file (no look) that a layer of this page plays is known from the socket event: its copies are
+    // asked now, alongside the details (a retry does not ask again). The player uses the answer only once the details,
+    // which confirm this source may play the event, name the same file.
+    const plays = event.kind === 'trigger' && !event.hasLook && !event.tts && !!this.snapshot()?.widgets.some(w => w.visible && w.kind === 'trigger' && matchesTrigger(w, event.triggerId));
+    const media = plays ? event.media : undefined;
+    if (media?.url && !this.eventRetries.has(event.id)) this.prefetch.start(event.id, media.url.startsWith('/') ? this.api.base + media.url : media.url, media.type, this.api.base);
     try {
       const identity = new URLSearchParams({ clientId: this.clientId, socketId: this.socket.id ?? '' });
       const full = await this.api.request<Event>('GET', `public/${this.publicId}/events/${event.id}?${identity}`);
@@ -305,6 +314,7 @@ export class OverlayRuntimeComponent {
       const assets = new Map<string, PreparedAsset>();
       // A trigger look carries plain playback URLs (no Studio assets): nothing to download first, but its text waits for the font.
       const look = eventLook(full);
+      if (look || this.prefetch.take(event.id, full.media?.url ?? '') === null) this.prefetch.drop(event.id);
       if (look) {
         full.look = absoluteLook(look, this.api.base);
         if (look.layout.widgets.some(part => part.visible && part.kind === 'text')) await Promise.race([this.fonts, new Promise(resolve => setTimeout(resolve, 1500))]);
@@ -326,6 +336,7 @@ export class OverlayRuntimeComponent {
       for (const w of widgets) job.timers.set(w.id, setTimeout(() => this.finishPlacement(event.id, w.id), placementMountSeconds(full,w) * 1000));
     } catch (error) {
       if (this.disposed || generation !== this.generation || this.completed.has(event.id)) return;
+      this.prefetch.drop(event.id);
       this.reportIssue('event');
       if (event.tts) { this.finish(event.id, 'delivery_error'); return; }
       if (!retryable(error)) { this.finish(event.id); return; }
@@ -374,7 +385,7 @@ export class OverlayRuntimeComponent {
     if (this.completed.has(id)) return;
     const event = this.playing().find(p => p.event.id === id)?.event ?? this.inFlight.get(id) ?? this.queue.find(event => event.id === id);
     if (event?.tts?.ownerClientId === this.clientId && !this.replayIds.has(id) && this.socket.connected) this.socket.emit('overlay-speech-ended', { eventId: id, speechID: event.tts.speechID, reason });
-    this.cancelEventRetry(id);
+    this.cancelEventRetry(id); this.prefetch.drop(id);
     this.seen.add(id); this.inFlight.delete(id); this.queue = this.queue.filter(event => event.id !== id);
     this.boxes.delete(id);
     const job = this.playing().find(p => p.event.id === id); job?.timers.forEach(clearTimeout); job?.assets.forEach(asset => asset.release());
@@ -385,5 +396,5 @@ export class OverlayRuntimeComponent {
     if (this.active === id) this.active = null;
     this.next();
   }
-  private clear() { this.widgetStates.set({}); this.stateTransport.reset(); this.generation++; this.assetCache.clear(); this.playing().forEach(p => p.assets.forEach(asset => asset.release())); clearTimeout(this.snapshotRetry.timer); this.snapshotRetry = { attempts: 0 }; this.targetRevision = -1; this.refreshing = false; this.eventRetries.forEach(retry => clearTimeout(retry.timer)); this.eventRetries.clear(); this.playing().forEach(p => p.timers.forEach(clearTimeout)); this.playing.set([]); this.queue = []; this.inFlight.clear(); this.boxes.clear(); this.active = null; this.snapshot.set(null); }
+  private clear() { this.widgetStates.set({}); this.stateTransport.reset(); this.generation++; this.assetCache.clear(); this.prefetch.clear(); this.playing().forEach(p => p.assets.forEach(asset => asset.release())); clearTimeout(this.snapshotRetry.timer); this.snapshotRetry = { attempts: 0 }; this.targetRevision = -1; this.refreshing = false; this.eventRetries.forEach(retry => clearTimeout(retry.timer)); this.eventRetries.clear(); this.playing().forEach(p => p.timers.forEach(clearTimeout)); this.playing.set([]); this.queue = []; this.inFlight.clear(); this.boxes.clear(); this.active = null; this.snapshot.set(null); }
 }

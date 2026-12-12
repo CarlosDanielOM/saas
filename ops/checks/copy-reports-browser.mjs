@@ -40,7 +40,8 @@ try {
       else if (m.includes('"media-played"')) reports.push(JSON.parse(m.slice(m.indexOf(',') + 1))[1]);
     });
   });
-  await runtime.route('**/*', route => {
+  let lookups = 0, releaseEvent;
+  await runtime.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin === new URL(base).origin) return route.continue();
     if (url.hostname === 'copies.fixture.invalid') {
@@ -50,7 +51,12 @@ try {
     }
     if (url.origin !== api) return route.abort();
     const sources = url.pathname.match(/^\/media\/([0-9a-f]{24})\/sources$/);
+    if (sources && sources[1] === asset(1)) {
+      assert.equal(url.searchParams.get('k'), 'fixturesignature00000a');
+      lookups++;
+    }
     if (sources) return route.fulfill({ json: { data: { alpha: false, sources: files[sources[1]].sources } }, headers: { 'cache-control': 'private, no-store' } });
+    if (url.pathname.includes('/events/') && releaseEvent) await releaseEvent.promise;
     if (url.pathname.includes('/events/')) return route.fulfill({ json: { data: events.get(url.pathname.split('/').at(-1)) } });
     if (url.pathname.startsWith('/overlay-studio/public/')) return route.fulfill({ json: { data: { revision, snapshot } } });
     return route.abort();
@@ -58,11 +64,38 @@ try {
   const source = await runtime.newPage(); source.on('pageerror', e => errors.push(e.message));
   await source.goto(base + '/overlays/' + publicId); await source.locator('.canvas').waitFor();
 
-  async function show(id, assetId, type, { end = true } = {}) {
+  async function show(id, assetId, type, { end = true, refused = false } = {}) {
     events.set(id, { id, kind: 'trigger', snapshot: structuredClone(snapshot), media: { type, url: `${api}/media/${assetId}?k=fixturesignature00000a`, title: id, volume: .5 } });
-    send('overlay-event', { id, kind: 'trigger' });
+    if (refused) await source.evaluate(() => {
+      const play = HTMLMediaElement.prototype.play;
+      window.attempts = 0;
+      HTMLMediaElement.prototype.play = function () {
+        window.attempts++;
+        if (window.attempts === 1) return Promise.reject(new DOMException('Gesture required', 'NotAllowedError'));
+        HTMLMediaElement.prototype.play = play;
+        return play.call(this);
+      };
+    });
+    const early = assetId === asset(1);
+    const before = lookups;
+    if (early) releaseEvent = Promise.withResolvers();
+    send('overlay-event', { id, kind: 'trigger', media: early ? events.get(id).media : undefined });
+    if (early) {
+      // Hold the authorized details back until the signed lookup starts. The media must wait for them.
+      try {
+        await until(() => lookups > before, 'copy lookup parallel to event details');
+        assert.equal(await source.locator('[data-event="trigger"] video').count(), 0);
+      } finally { releaseEvent.resolve(); releaseEvent = undefined; }
+    }
     if (end && type === 'video') {
       const video = source.locator('[data-event="trigger"] video');
+      if (refused) {
+        const retry = source.locator('[data-event="trigger"] app-overlay-media button');
+        await retry.waitFor({ timeout: 5000 });
+        await video.evaluate(v => v.dispatchEvent(new Event('canplay')));
+        assert.equal(await source.evaluate(() => window.attempts), 1, 'canplay must wait for the user gesture');
+        await retry.press('Enter');
+      }
       await until(async () => await video.count() === 1 && await video.evaluate(v => !v.paused && v.readyState >= 2 && v.currentTime > 0.2), `${id} plays`);
       await video.evaluate(v => v.dispatchEvent(new Event('ended')));
     }
@@ -80,6 +113,10 @@ try {
   assert.equal(typeof vp9.playId, 'string');
   console.log('PASS a VP9 copy that plays: kind vp9, no step-down, start/load times, frames shown');
 
+  const repeat = await show('repeat-event', asset(1), 'video', { refused: true });
+  assert.equal(repeat.kind, 'vp9');
+  assert.equal(lookups, 2, 'one fresh signed copy lookup per event, including a repeat');
+
   const fallback = await show('fallback-event', asset(2), 'video');
   assert.deepEqual([fallback.kind, fallback.failed, fallback.stepDowns], ['original', false, 1], JSON.stringify(fallback));
   console.log('PASS a missing VP9 copy steps down: kind original, one copy switch');
@@ -94,7 +131,7 @@ try {
   console.log('PASS no copy plays: a failed report without a kind');
 
   // One report per showing, and nothing in any report (or anything else the page sent) names a media or storage URL.
-  assert.equal(reports.length, 4, JSON.stringify(reports));
+  assert.equal(reports.length, 5, JSON.stringify(reports));
   for (const report of reports) assert(!/https?:|fixture\.invalid|\?k=|\.webm|\.png|\.webp/.test(JSON.stringify(report)), JSON.stringify(report));
   assert(!frames.some(m => m.includes('media-played') && m.includes('copies.fixture.invalid')));
   assert.deepEqual(errors, []);
