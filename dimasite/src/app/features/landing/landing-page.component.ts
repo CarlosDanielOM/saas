@@ -220,7 +220,13 @@ export class LandingPageComponent implements OnInit {
       note: this.t('landing.pricingMatrix.item20')
     },
     { label: this.t('landing.pricingMatrix.item21'), free: 'X', premium: 'Check', pro: 'Check' },
-    { label: this.t('landing.pricingMatrix.item22'), free: 'Cache (24h)', premium: 'Cache + DB', pro: 'Cache + DB' },
+    {
+      label: this.t('landing.pricingMatrix.item22'),
+      free: this.t('landing.pricingMatrix.variablesFree'),
+      premium: this.t('landing.pricingMatrix.variablesPaid'),
+      pro: this.t('landing.pricingMatrix.variablesPaid'),
+      note: this.t('landing.pricingMatrix.variablesNote')
+    },
     { label: 'TTS', free: this.t('landing.pricingMatrix.item23'), premium: this.t('landing.pricingMatrix.item23'), pro: this.t('landing.pricingMatrix.item23') },
     { label: this.t('landing.pricingMatrix.item24'), free: '1', premium: '2', pro: '3' },
     {
