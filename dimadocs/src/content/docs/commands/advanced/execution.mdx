@@ -51,11 +51,13 @@ How permissions are enforced depends on what triggered the run:
 |-------|------|---------|-----|
 | Loop nesting depth | 2 | 3 | 4 |
 | Loop iterations | 25 | 50 | 100 |
-| Saving to database variables (`%(*name ...)`, `%(**name ...)`) | Not saved | Yes | Yes |
+| Database variable names | 3 `*` + 1 `**` | No such cap | No such cap |
 | Temporary VIP and moderator days in AST functions | Days ignored; role remains | Yes | Yes |
 | Roulette functions | Yes | Yes | Yes |
 
-On Free, database variable writes are silently skipped with no error—the command finishes normally, but the value isn't stored. Reading existing database values still works.
+On Free, each channel gets three `*` names and one `**` name. Every viewer has their own value for that `**` name. Commands, redemptions and events share these limits. At the limit, you can still update existing values. The command silently skips writes to additional names.
+
+If you switch to Free and exceed either limit, you can still read and delete values. To resume saving in that category, remove enough names to get back within its limit. Use `%del(*wins)` to delete a whole variable. A `**` name becomes available when the last viewer’s value is deleted.
 
 Free permits up to two nested loop levels (a loop inside a loop), Premium permits three, and Pro permits four.
 

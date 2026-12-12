@@ -43,7 +43,7 @@ Here is how that command runs:
 3. Replies with the updated total—for example, `Carlos has 3 wins!`.
 
 <Aside type="note">
-`#wins` lives in cache and expires 24 hours after its most recent update. If you need a counter that sticks around permanently, switch to a database variable (`*wins`), which requires Premium or Pro.
+`#wins` lives in cache and expires 24 hours after its most recent update. If you need a counter that sticks around permanently, switch to a database variable (`*wins`), available on every plan.
 </Aside>
 
 ## Important: variables are not built in
@@ -118,12 +118,12 @@ A few AST limits and storage options scale with the streamer's plan:
 |---------|------|---------|-----|
 | Memory variables | Yes | Yes | Yes |
 | Cache variables (`#`, `##`) | Yes | Yes | Yes |
-| Database variables (`*`, `**`) | Writes are ignored | Yes | Yes |
+| Database variables (`*`, `**`) | 3 channel names + 1 per-viewer name | No such cap | No such cap |
 | Loops nested inside each other | 2 | 3 | 4 |
 | Passes per loop | 25 | 50 | 100 |
 
 <Aside type="note">
-Saving to database variables requires Premium or Pro, while cache values expire 24 hours after each write. See [Variables and storage](/commands/advanced/syntax/#variables-and-storage) for the full breakdown.
+Free can save three channel-wide `*` names and one per-viewer `**` name. Cache values expire 24 hours after each write. See [Variables and storage](/commands/advanced/syntax/#variables-and-storage) for the full breakdown.
 </Aside>
 
 ## Recommended workflow

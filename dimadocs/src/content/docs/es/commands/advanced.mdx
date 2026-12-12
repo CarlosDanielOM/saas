@@ -43,7 +43,7 @@ Así funciona paso a paso:
 3. Publica el total actualizado, por ejemplo `Carlos tiene 3 wins!`.
 
 <Aside type="note">
-`#wins` se guarda en caché y expira 24 horas después de su último cambio. Si necesitas un contador permanente, usa una variable de base de datos (`*wins`), disponible en Premium o Pro.
+`#wins` se guarda en caché y expira 24 horas después de su último cambio. Si necesitas un contador permanente, usa una variable de base de datos (`*wins`), disponible en todos los planes.
 </Aside>
 
 ## Importante: las variables no vienen creadas
@@ -118,12 +118,12 @@ Algunas capacidades y límites de AST dependen del plan del streamer:
 |---------|--------|---------|-----|
 | Variables en memoria | Sí | Sí | Sí |
 | Variables de caché (`#`, `##`) | Sí | Sí | Sí |
-| Variables de base de datos (`*`, `**`) | Las escrituras se ignoran | Sí | Sí |
+| Variables de base de datos (`*`, `**`) | 3 nombres del canal + 1 por espectador | Sin ese límite | Sin ese límite |
 | Bucles anidados uno dentro de otro | 2 | 3 | 4 |
 | Iteraciones por bucle | 25 | 50 | 100 |
 
 <Aside type="note">
-Guardar en variables de base de datos requiere Premium o Pro, mientras que los valores de caché expiran 24 horas después de cada escritura. Revisa [Variables y almacenamiento](/es/commands/advanced/syntax/#variables-y-almacenamiento) para todos los detalles.
+Gratis permite guardar tres nombres `*` del canal y un nombre `**` con un valor distinto para cada espectador. Los valores de caché expiran 24 horas después de cada escritura. Revisa [Variables y almacenamiento](/es/commands/advanced/syntax/#variables-y-almacenamiento) para todos los detalles.
 </Aside>
 
 ## Flujo recomendado

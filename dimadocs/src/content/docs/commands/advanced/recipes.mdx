@@ -21,7 +21,23 @@ $(user) has %(#wins) wins!
 The first line initializes `#wins` to `1` if it doesn't exist yet and increments it by `1` on every run after that; the second line posts the updated total.
 
 - Cache variables (`#`) expire **24 hours after their last write**. If a full day passes without anyone running the command, the count resets.
-- When the count needs to last permanently, switch to a database variable: `%(*wins ...)` for a channel-wide counter, or `%(**wins ...)` for a per-viewer counter. **Database writes need Premium or Pro.** On Free, writes are skipped silently without an error. See [Execution, Errors & Limits](/commands/advanced/execution/).
+- When the count needs to last permanently, switch to a database variable: `%(*wins ...)` for a channel-wide counter, or `%(**wins ...)` for a per-viewer counter. Free supports three `*` names and one `**` name per channel. Premium and Pro have no such cap. See [Execution, Errors & Limits](/commands/advanced/execution/).
+
+### Count each viewer's check-ins
+
+Put the increment in the redemption response. The first redemption sets the count to 1.
+
+```bash
+*( ^(**checkin) ? %(**checkin *(%(**checkin) + 1)) : %(**checkin 1) )
+```
+
+Use this response for `!checkin` to show the viewer's count without increasing it.
+
+```bash
+$(user) — Check-ins: *(^(**checkin) ? %(**checkin) : 0)
+```
+
+Each viewer has their own count. The redemption and command share one saved name, `**checkin`.
 
 ### Look up another viewer's value
 
@@ -171,7 +187,7 @@ See [Execution, Errors & Limits](/commands/advanced/execution/#command-reference
 |---------|--------|---------|
 | Count or start a count | `*(^(#x) ? %(#x *(%(#x) + 1)) : %(#x 1))` | Initialize a missing counter or add `1` |
 | Viewer lookup | `%(##rank(&p1))` | Read a cached value saved for a specific viewer |
-| Persistent viewer value | `%(**rank(&p1))` | Read a viewer's database value (requires Premium or Pro to save) |
+| Persistent viewer value | `%(**rank(&p1))` | Read a viewer's database value |
 | Condition | `*(condition ? YES : NO)` | Pick one of two outputs |
 | Conditional action | `*(condition ? ACTION : "")` | Run an action only when a condition is true |
 | Timed action | `$(timer seconds "message" $(action))` | Schedule a message and action to run later, at most once |

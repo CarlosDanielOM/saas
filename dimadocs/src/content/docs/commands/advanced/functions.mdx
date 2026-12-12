@@ -23,7 +23,7 @@ Most action functions output nothing when they succeed and return a short error 
 
 - **Your own commands** follow the access level set on the command itself. Function role metadata does not normally add a second gate, though individual functions may still enforce context rules. For instance, if you give everyone access to a command that calls `$(ban ...)`, regular viewers can fire it—always match command access to the power of the actions inside.
 - **AI chat requests through the bot personality** are checked differently: when a viewer asks the AI assistant to perform an action, the minimum role listed in the **Access** column applies (Moderator is level 7; Editor is level 8).
-- **Plans:** Temporary VIP and moderator durations require **Premium or Pro**, and saving to database variables (`%(*name ...)`, `%(**name ...)`) also requires **Premium or Pro**. Roulette functions work on Free.
+- **Plans:** Temporary VIP and moderator durations require **Premium or Pro**. Free can save three channel-wide `*` names and one `**` name with a separate value for each viewer. See [Variables and storage](/commands/advanced/syntax/#variables-and-storage). Roulette functions work on Free.
 
 ## User functions
 

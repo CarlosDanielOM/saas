@@ -21,7 +21,23 @@ $(user) tiene %(#wins) victorias!
 La primera línea crea `#wins` con `1` si todavía no existe y le suma `1` en cada uso siguiente; la segunda línea muestra el total actualizado.
 
 - Las variables de caché (`#`) vencen **24 horas después de su última escritura**. Si pasa un día completo sin que nadie use el comando, el conteo vuelve a empezar.
-- Si necesitas un contador permanente, usa una variable de base de datos: `%(*wins ...)` para llevar un conteo del canal o `%(**wins ...)` para uno por espectador. **Las escrituras en base de datos requieren Premium o Pro.** En el plan Gratis, la escritura se omite sin error. Consulta [Ejecución, errores y límites](/es/commands/advanced/execution/).
+- Si necesitas un contador permanente, usa una variable de base de datos: `%(*wins ...)` para llevar un conteo del canal o `%(**wins ...)` para uno por espectador. Gratis admite tres nombres `*` y un nombre `**` por canal. Premium y Pro no tienen ese límite. Consulta [Ejecución, errores y límites](/es/commands/advanced/execution/).
+
+### Contar los check-ins de cada espectador
+
+Pon el incremento en la respuesta del canje. El primer canje inicia el conteo en 1.
+
+```bash
+*( ^(**checkin) ? %(**checkin *(%(**checkin) + 1)) : %(**checkin 1) )
+```
+
+Usa esta respuesta para que `!checkin` muestre el conteo sin aumentarlo.
+
+```bash
+$(user) — Check-ins: *(^(**checkin) ? %(**checkin) : 0)
+```
+
+Cada espectador tiene su propio conteo. El canje y el comando comparten un solo nombre guardado, `**checkin`.
 
 ### Consultar el valor de otro espectador
 
@@ -171,7 +187,7 @@ Consulta [Ejecución, errores y límites](/es/commands/advanced/execution/) para
 |--------|----------|----------------|
 | Contar o iniciar un conteo | `*(^(#x) ? %(#x *(%(#x) + 1)) : %(#x 1))` | Crear un contador si falta o sumarle `1` |
 | Consulta de espectador | `%(##rank(&p1))` | Leer un valor en caché guardado para un espectador |
-| Valor persistente de espectador | `%(**rank(&p1))` | Leer un valor de base de datos del espectador (requiere Premium o Pro para guardar) |
+| Valor persistente de espectador | `%(**rank(&p1))` | Leer un valor de base de datos del espectador |
 | Condición | `*(condición ? SÍ : NO)` | Elegir entre dos resultados |
 | Acción condicional | `*(condición ? ACCIÓN : "")` | Ejecutar una acción solo cuando se cumple la condición |
 | Acción con tiempo | `$(timer segundos "mensaje" $(acción))` | Programar un mensaje y una acción una sola vez más tarde |

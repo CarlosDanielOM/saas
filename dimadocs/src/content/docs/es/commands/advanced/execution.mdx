@@ -51,11 +51,13 @@ Cómo se validan los permisos depende de qué originó el comando:
 |--------|--------|---------|-----|
 | Profundidad de bucles anidados | 2 | 3 | 4 |
 | Iteraciones de bucle | 25 | 50 | 100 |
-| Guardar en variables de base de datos (`%(*nombre ...)`, `%(**nombre ...)`) | No se guarda | Sí | Sí |
+| Nombres de variables de base de datos | 3 `*` + 1 `**` | Sin ese límite | Sin ese límite |
 | Días temporales de VIP y moderador en funciones AST | Se ignoran los días; el rol permanece | Sí | Sí |
 | Funciones de ruleta | Sí | Sí | Sí |
 
-En el plan Gratis, las escrituras en variables de base de datos se omiten sin arrojar error: el comando corre normal, pero el valor no se conserva. Las lecturas siguen funcionando.
+En Gratis, cada canal puede guardar tres nombres con `*` y uno con `**`. Cada espectador tiene su propio valor para ese nombre `**`. Todos los comandos, canjes y eventos comparten estos límites. Si llegas al límite, puedes actualizar los valores existentes. El comando omite los nombres adicionales sin mostrar un error.
+
+Si vuelves al plan Gratis y superas un límite, puedes leer y eliminar valores. Para volver a guardar en esa categoría, elimina los nombres sobrantes. Usa `%del(*wins)` para eliminar una variable completa. El nombre `**` se libera cuando se borra el valor del último espectador.
 
 El plan Gratis permite dos niveles de bucles anidados (un bucle dentro de otro), Premium permite tres y Pro permite cuatro.
 

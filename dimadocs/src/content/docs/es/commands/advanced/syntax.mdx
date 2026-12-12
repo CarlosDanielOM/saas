@@ -49,8 +49,8 @@ Las variables solo existen hasta que tú las creas, y el prefijo que pones antes
 | ninguno | Memoria | Solo mientras dura la ejecución actual | Gratis | `%(temp)` |
 | `#` | Caché | 24 horas desde la última escritura | Gratis | `%(#wins)` |
 | `##` | Caché, por espectador | 24 horas desde la última escritura | Gratis | `%(##chips)` |
-| `*` | Base de datos | Permanente | Premium / Pro | `%(*wins)` |
-| `**` | Base de datos, por espectador | Permanente | Premium / Pro | `%(**rank)` |
+| `*` | Base de datos | Permanente | Todos los planes | `%(*wins)` |
+| `**` | Base de datos, por espectador | Permanente | Todos los planes | `%(**rank)` |
 
 El acceso a cada tipo de almacenamiento depende del plan del streamer, no del espectador.
 
@@ -59,7 +59,8 @@ El acceso a cada tipo de almacenamiento depende del plan del streamer, no del es
 1. Cada escritura en una variable `#` o `##` reinicia su reloj de 24 horas. Leerla no extiende el plazo.
 2. Si una variable expiró o nunca se creó, se lee **vacía**, no como `0`.
 3. Asignar siempre sobrescribe el valor anterior: `%(#wins 1)` fija el valor en `1`, no le suma 1.
-4. En el plan Gratis, las escrituras en variables `*` y `**` se ignoran en silencio, sin error.
+4. En Gratis, cada canal puede guardar tres nombres distintos `*` y un nombre `**`. El nombre `**` guarda un valor independiente para cada espectador. Estos cupos se comparten entre triggers, como canjes y comandos. Premium y Pro no tienen ese límite.
+5. Al llegar al límite, puedes actualizar los nombres existentes. Las escrituras en nombres adicionales se ignoran sin error. Las lecturas y eliminaciones siguen funcionando. `%del` libera un nombre cuando desaparece su último valor.
 
 ```bash
 %(#wins 1)

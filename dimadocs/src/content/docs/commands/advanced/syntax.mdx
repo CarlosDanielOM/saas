@@ -49,8 +49,8 @@ Variables only exist once you create them, and the prefix in front of a variable
 | none | Memory | Only for the current command run | Free | `%(temp)` |
 | `#` | Cache | 24 hours after the last write | Free | `%(#wins)` |
 | `##` | Cache, per viewer | 24 hours after the last write | Free | `%(##chips)` |
-| `*` | Database | Permanent | Premium / Pro | `%(*wins)` |
-| `**` | Database, per viewer | Permanent | Premium / Pro | `%(**rank)` |
+| `*` | Database | Permanent | All plans | `%(*wins)` |
+| `**` | Database, per viewer | Permanent | All plans | `%(**rank)` |
 
 Storage eligibility follows the streamer's plan, not the viewer's.
 
@@ -59,7 +59,8 @@ Storage eligibility follows the streamer's plan, not the viewer's.
 1. Writing to a `#` or `##` variable resets its 24-hour clock. Simply reading it does not refresh the timer.
 2. Reading an expired or never-set variable returns **blank**, not `0`.
 3. Writing always overwrites the existing value: `%(#wins 1)` sets the value to `1` instead of adding 1.
-4. On Free, writes to `*` and `**` variables are silently ignored with no error message.
+4. On Free, each channel can save three distinct `*` names and one `**` name. The `**` name holds a separate value for each viewer. These quotas are shared across triggers, including redemptions and commands. Premium and Pro have no such cap.
+5. At the limit, you can update existing names. Writes to additional names are silently ignored. Reads and deletes still work. `%del` frees a name when its last value is gone.
 
 ```bash
 %(#wins 1)
