@@ -469,9 +469,14 @@ function parseVarTarget(
         const selectorResult = parseExpression(tokens, i + 1, registry);
         userSelector = selectorResult.node;
         i = selectorResult.newIndex;
-        if (tokens[i] === ')') {
-            i++;
+        if (tokens[i] !== ')') {
+            // A malformed selector such as (alice-bob) can span several tokens.
+            // Keep it invalid instead of treating it as a write to (alice).
+            const end = findTopLevelToken(tokens, ')', startIndex + 1, tokens.length);
+            i = end < 0 ? tokens.length : end;
+            userSelector = { type: 'literal', value: tokens.slice(startIndex, i + 1).join('') };
         }
+        i++;
     }
 
     let accessor: ArrayAccessor | undefined;

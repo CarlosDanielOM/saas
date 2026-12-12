@@ -29,6 +29,20 @@ test('per-viewer counter: cache variables persist across runs for the same viewe
     assert.deepEqual(result.runs.map((run) => run.reply), ['You have said hi 1 time!', 'You have said hi 2 times!', 'You have said hi 1 time!']);
 });
 
+test('viewer selectors use offline identities across stores and omitted arguments still select self', async () => {
+    const result = await simulateCommand(parseSimulationInput({
+        body: '%(##rank(&p1) 3) %(**rank(&p1) 4)',
+        runs: [
+            { user: 'Sam', argument: '@Alex' },
+            { user: 'Alex', body: '%(##rank(&p1)) %(**rank(&p1))' },
+            { user: 'Sam', body: '^(##rank) ^(**rank)' },
+            { user: 'Sam', body: '^(##rank(alex)) ^(**rank(alex))', targetLookup: 'not_found' }
+        ]
+    }));
+    assert.deepEqual(result.runs.map(run => run.reply), ['', '3 4', 'false false', 'false false']);
+    assert.deepEqual(outbound, []);
+});
+
 test('multi-command setup: a saved voice from !voice is used by !s for that viewer only (Premium)', async () => {
     const voice = '%(**voice &p1) Voice saved: &p1';
     const speech = '*(^(**voice) ? $(tts.clone "${%(**voice)}" $(user) dice: &t) : $(tts $(user) dice: &t))';

@@ -21,7 +21,8 @@ test('renders AST sumimetro messages through the supplied parser', async () => {
         async (text, context) => {
             calls.push({ text, context });
             return { parsedText: 'vtluciel obtuvo 42%', count: 0, countModified: false };
-        }
+        },
+        '312'
     );
 
     assert.equal(result.parsedText, 'vtluciel obtuvo 42%');
@@ -32,6 +33,7 @@ test('renders AST sumimetro messages through the supplied parser', async () => {
             scopeType: 'command',
             scopeName: 'sumimetro',
             eventData: {
+                chatter_user_id: '312',
                 chatter_user_login: 'vtluciel',
                 chatter_user_name: 'vtluciel',
                 badges: []

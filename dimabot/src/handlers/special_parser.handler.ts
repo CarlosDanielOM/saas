@@ -185,10 +185,6 @@ function normalizeScopeNames(scopeNames: string[]): string[] {
     return [...new Set(normalized)];
 }
 
-function normalizeUserLogin(userLogin: string): string {
-    return String(userLogin || '').trim().replace(/^@+/, '').toLowerCase();
-}
-
 // Persistent AST variables belong to a channel (and optionally a user),
 // regardless of which command, event, redemption, or timer executes the AST.
 const VARIABLE_SCOPE_TYPE = 'global';
@@ -199,23 +195,10 @@ async function loadScopedVariable(
     scopeType: string,
     scopeName: string,
     variableName: string,
-    userId: string = '',
-    userLogin: string = ''
+    userId: string = ''
 ): Promise<string> {
     try {
-        const query: FilterQuery<IAstVariables> = {
-            channelID,
-            scopeType,
-            scopeName
-        };
-
-        const normalizedLogin = normalizeUserLogin(userLogin);
-        if (normalizedLogin) {
-            query.userLogin = normalizedLogin;
-        } else {
-            query.userId = userId;
-        }
-
+        const query: FilterQuery<IAstVariables> = { channelID, scopeType, scopeName, userId };
         const doc = await AstVariablesSchema.findOne(query).select({ variables: 1 }).exec();
         if (doc?.variables?.has(variableName)) {
             return doc.variables.get(variableName) ?? '';
@@ -244,7 +227,6 @@ async function loadScopedVariable(
             scopeType,
             scopeName,
             userId,
-            userLogin,
             variableName,
             error: error instanceof Error ? error.message : String(error),
             stack: error instanceof Error ? error.stack : undefined,
@@ -260,78 +242,30 @@ async function saveScopedVariable(
     scopeName: string,
     variableName: string,
     value: string,
-    userId: string = '',
-    userLogin: string = ''
+    userId: string = ''
 ): Promise<void> {
-    const normalizedLogin = normalizeUserLogin(userLogin);
-    const baseQuery: FilterQuery<IAstVariables> = {
-        channelID,
-        scopeType,
-        scopeName,
-        ...(userId ? { userId } : { userLogin: normalizedLogin })
-    };
-
+    const baseQuery = { channelID, scopeType, scopeName, userId };
+    // Keep the unique login index satisfied without reserving a reusable Twitch login.
+    // Existing documents retain their original login, which is never used for identity.
     const update = {
-        $set: {
-            [`variables.${variableName}`]: value
-        },
-        $setOnInsert: {
-            channelID,
-            scopeType,
-            scopeName,
-            userId,
-            userLogin: normalizedLogin
-        }
+        $set: { [`variables.${variableName}`]: value },
+        $setOnInsert: { ...baseQuery, userLogin: userId ? `id:${userId}` : '' }
     };
 
     try {
-        await AstVariablesSchema.findOneAndUpdate(baseQuery, update, { upsert: true }).exec();
-    } catch (error) {
-        const mongoCode = typeof error === 'object' && error !== null && 'code' in error
-            ? Number((error as { code?: unknown }).code)
-            : undefined;
-
-        if (mongoCode === 11000 && userId && normalizedLogin) {
-            try {
-                await AstVariablesSchema.findOneAndUpdate(
-                    { channelID, scopeType, scopeName, userLogin: normalizedLogin },
-                    {
-                        $set: {
-                            [`variables.${variableName}`]: value
-                        },
-                        $setOnInsert: {
-                            channelID,
-                            scopeType,
-                            scopeName,
-                            userId,
-                            userLogin: normalizedLogin
-                        }
-                    },
-                    { upsert: true }
-                ).exec();
-                return;
-            } catch (fallbackError) {
-                console.error('Error saving AST scoped variable (fallback):', {
-                    channelID,
-                    scopeType,
-                    scopeName,
-                    userId,
-                    userLogin,
-                    variableName,
-                    error: fallbackError instanceof Error ? fallbackError.message : String(fallbackError),
-                    stack: fallbackError instanceof Error ? fallbackError.stack : undefined,
-                    timestamp: new Date().toISOString()
-                });
-                return;
-            }
+        try {
+            await AstVariablesSchema.findOneAndUpdate(baseQuery, update, { upsert: true }).exec();
+        } catch (error) {
+            // A concurrent first write may have inserted this ID. Never retry by login.
+            if (!(error && typeof error === 'object' && 'code' in error && error.code === 11000)) throw error;
+            if (!await AstVariablesSchema.findOneAndUpdate(baseQuery, update).exec()) throw error;
         }
-
+    } catch (error) {
         console.error('Error saving AST scoped variable:', {
             channelID,
             scopeType,
             scopeName,
             userId,
-            userLogin,
             variableName,
             error: error instanceof Error ? error.message : String(error),
             stack: error instanceof Error ? error.stack : undefined,
@@ -424,74 +358,12 @@ export async function createSpecialExecutionContext(
         deleteChannelVariable: async (name: string) => {
             await saveScopedVariable(context.channelID, VARIABLE_SCOPE_TYPE, VARIABLE_SCOPE_NAME, name, '');
         },
-        saveUserVariable: async (name: string, value: string, targetUserLogin?: string) => {
-            const userId = extracted.userID || '';
-            const userLogin = extracted.userLogin || '';
-            const normalizedTargetLogin = normalizeUserLogin(targetUserLogin || '');
-            if (!userId && !normalizedTargetLogin) {
-                return;
-            }
-            const isOtherUser = normalizedTargetLogin && normalizedTargetLogin !== normalizeUserLogin(userLogin);
-            // A selected login needs a distinct userId for the existing unique
-            // index. If a real-id document already exists, saveScopedVariable
-            // falls back to its unique userLogin index.
-            const selectedUserId = isOtherUser ? `login:${normalizedTargetLogin}` : userId;
-            await saveScopedVariable(
-                context.channelID,
-                VARIABLE_SCOPE_TYPE,
-                VARIABLE_SCOPE_NAME,
-                name,
-                value,
-                selectedUserId,
-                normalizedTargetLogin || userLogin
-            );
-        },
-        deleteUserVariable: async (name: string, targetUserLogin?: string) => {
-            const userId = extracted.userID || '';
-            const userLogin = extracted.userLogin || '';
-            const normalizedTargetLogin = normalizeUserLogin(targetUserLogin || '');
-            if (!userId && !normalizedTargetLogin) {
-                return;
-            }
-            await saveScopedVariable(
-                context.channelID,
-                VARIABLE_SCOPE_TYPE,
-                VARIABLE_SCOPE_NAME,
-                name,
-                '',
-                normalizedTargetLogin ? '' : userId,
-                normalizedTargetLogin || userLogin
-            );
-        },
-        loadUserVariable: async (name: string, targetUserLogin?: string) => {
-            const userId = extracted.userID || '';
-            const userLogin = extracted.userLogin || '';
-            const normalizedTargetLogin = normalizeUserLogin(targetUserLogin || '');
-
-            if (!userId && !normalizedTargetLogin) {
-                console.error('AST user-scoped variable read skipped: missing userId', {
-                    channelID: context.channelID,
-                    scopeType: VARIABLE_SCOPE_TYPE,
-                    scopeName: VARIABLE_SCOPE_NAME,
-                    variableName: name,
-                    timestamp: new Date().toISOString()
-                });
-                return '';
-            }
-
-            const preferredUserId = normalizedTargetLogin ? '' : userId;
-            const preferredUserLogin = normalizedTargetLogin || userLogin;
-            const value = await loadScopedVariable(
-                context.channelID,
-                VARIABLE_SCOPE_TYPE,
-                VARIABLE_SCOPE_NAME,
-                name,
-                preferredUserId,
-                preferredUserLogin
-            );
-
-            return value;
-        }
+        saveUserVariable: (name, value, userId) =>
+            saveScopedVariable(context.channelID, VARIABLE_SCOPE_TYPE, VARIABLE_SCOPE_NAME, name, value, userId),
+        deleteUserVariable: (name, userId) =>
+            saveScopedVariable(context.channelID, VARIABLE_SCOPE_TYPE, VARIABLE_SCOPE_NAME, name, '', userId),
+        loadUserVariable: (name, userId) =>
+            loadScopedVariable(context.channelID, VARIABLE_SCOPE_TYPE, VARIABLE_SCOPE_NAME, name, userId)
     });
 }
 

@@ -3,7 +3,7 @@ import Commands from "../classes/command.class.js";
 import { parseSpecialCommands } from '../handlers/special_parser.handler.js';
 import { isAstSumimetroMessage, renderAstSumimetroMessage } from './sumimetro_ast_message.js';
 
-export const sumimetroCommand = async (channelID: string, user: string, touser: string, commandName: string): Promise<any> => {
+export const sumimetroCommand = async (channelID: string, user: string, touser: string, commandName: string, userId = ''): Promise<any> => {
     const cache = await getDragonflyClient();
     let commandMessage = null;
 
@@ -22,7 +22,8 @@ export const sumimetroCommand = async (channelID: string, user: string, touser: 
             channelID,
             user,
             commandName,
-            parseSpecialCommands
+            parseSpecialCommands,
+            userId
         );
 
         return {

@@ -8,27 +8,48 @@ mock.module('../databases/dragonfly.database.js', {
     namedExports: {
         getDragonflyClient: async () => ({
             get: async (key: string) => stored.get(key) ?? null,
-            set: async (key: string, value: string) => { stored.set(key, value); },
-            expire: async () => true
+            set: async (key: string, value: string, options: unknown) => {
+                assert.deepEqual(options, { EX: 86400 });
+                stored.set(key, value);
+            },
+            exists: async (key: string) => Number(stored.has(key)),
+            del: async (key: string) => stored.delete(key)
         })
     }
 });
+mock.module('../header.js', { namedExports: { getTwitchAppHeader: async () => ({}) } });
 
 const { createExecutionContext, evaluate } = await import('./evaluator.js');
 
-test('selected user cache writes do not overwrite the caller', async () => {
-    const context = createExecutionContext({
-        broadcasterId: 'channel',
-        scopeName: 'command',
-        userId: 'caller-id',
-        userLogin: 'caller'
+test('one fresh Helix lookup per execution resolves both stores, including after login reuse', async (t) => {
+    const lookups: string[] = [];
+    let owner = '101';
+    t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+        const login = new URL(url).searchParams.get('login')!;
+        lookups.push(login);
+        assert.ok(options.signal instanceof AbortSignal);
+        return Response.json({ data: [{ login, id: owner }] });
     });
-    const { ast, error } = parse('%(##score 3) %(##score(alice) 7) %(##score) %(##score(alice))');
-    assert.equal(error, undefined);
-
-    const result = await evaluate(ast, context);
-
-    assert.equal(result.value, '3 7');
-    assert.equal(stored.get('twitch:channel:variable:score:id:caller-id'), '3');
-    assert.equal(stored.get('twitch:channel:variable:score:login:alice'), '7');
+    const run = async (source: string, userId = '100', userLogin = 'caller') => {
+        const context = createExecutionContext({
+            broadcasterId: 'channel', userId, userLogin, userPlan: 'premium',
+            loadUserVariable: async (_name, id) => id
+        });
+        const { ast, error } = parse(source);
+        assert.equal(error, undefined);
+        return (await evaluate(ast, context)).value;
+    };
+    const prefix = 'twitch:channel:variable:score:';
+    stored.set(prefix + 'login:alice', 'legacy');
+    assert.equal(await run('%(##score 3) %(##score(@Alice)[] 7) %(##score(alice)[] 8) %(##score(caller)) %(**score(ALICE))'), '3 101');
+    assert.deepEqual(lookups, ['alice']);
+    assert.equal(stored.get(prefix + 'id:100'), '3');
+    assert.equal(stored.get(prefix + 'id:101'), '["7","8"]');
+    assert.equal(await run('%(##score[0]) ^(##score(@renamed)[1])', '101', 'renamed'), '7 true');
+    assert.deepEqual(lookups, ['alice']);
+    owner = '102';
+    assert.equal(await run('^(##score(alice)) %(**score(alice))'), 'false 102');
+    assert.deepEqual(lookups, ['alice', 'alice']);
+    assert.equal(await run('%del(##score(renamed)[0]) %(##score[0]) %del(##score) ^(##score)', '101', 'renamed'), '8 false');
+    assert.deepEqual([...stored], [[prefix + 'login:alice', 'legacy'], [prefix + 'id:100', '3']]);
 });

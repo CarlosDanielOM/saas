@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { parse } from './parser.js';
@@ -20,25 +20,30 @@ test('deleting a persistent channel variable removes the stored value', async ()
     assert.equal(result.value, 'false');
 });
 
+mock.module('../../functions/users/get_user_by_login.users.js', { namedExports: {
+    getTwitchUserByLogin: async (login: string) => ({ error: false, data: { id: login === 'alice' ? '101' : '102', login } })
+} });
+
 test('deleting and editing a selected user array affects only that user', async () => {
     const stored = new Map([
-        ['items:alice', '["a","b"]'],
-        ['items:bob', '["x","y"]']
+        ['items:101', '["a","b"]'],
+        ['items:102', '["x","y"]']
     ]);
     const makeContext = () => createExecutionContext({
         userPlan: 'premium',
+        broadcasterId: 'channel',
         userId: 'caller-id',
         userLogin: 'caller',
-        loadUserVariable: async (name, login) => stored.get(`${name}:${login ?? 'caller'}`) ?? '',
-        saveUserVariable: async (name, value, login) => { stored.set(`${name}:${login ?? 'caller'}`, value); },
-        deleteUserVariable: async (name, login) => { stored.delete(`${name}:${login ?? 'caller'}`); }
+        loadUserVariable: async (name, userId) => stored.get(`${name}:${userId}`) ?? '',
+        saveUserVariable: async (name, value, userId) => { stored.set(`${name}:${userId}`, value); },
+        deleteUserVariable: async (name, userId) => { stored.delete(`${name}:${userId}`); }
     });
 
     await evaluate(parse('%del(**items(bob)[0])').ast, makeContext());
-    assert.equal(stored.get('items:bob'), '["y"]');
-    assert.equal(stored.get('items:alice'), '["a","b"]');
+    assert.equal(stored.get('items:102'), '["y"]');
+    assert.equal(stored.get('items:101'), '["a","b"]');
 
     await evaluate(parse('%del(**items(alice))').ast, makeContext());
-    assert.equal(stored.has('items:alice'), false);
-    assert.equal(stored.get('items:bob'), '["y"]');
+    assert.equal(stored.has('items:101'), false);
+    assert.equal(stored.get('items:102'), '["y"]');
 });

@@ -7,6 +7,7 @@ interface SumimetroAstParserContext {
     scopeType: 'command';
     scopeName: string;
     eventData: {
+        chatter_user_id: string;
         chatter_user_login: string;
         chatter_user_name: string;
         badges: [];
@@ -47,13 +48,15 @@ export async function renderAstSumimetroMessage(
     channelID: string,
     user: string,
     commandName: string,
-    parseAst: SumimetroAstParser
+    parseAst: SumimetroAstParser,
+    userId: string
 ): Promise<Awaited<ReturnType<SumimetroAstParser>>> {
     const result = await parseAst(message, {
         channelID,
         scopeType: 'command',
         scopeName: commandName,
         eventData: {
+            chatter_user_id: userId,
             chatter_user_login: user,
             chatter_user_name: user,
             badges: []

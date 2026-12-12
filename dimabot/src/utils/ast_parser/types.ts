@@ -207,6 +207,7 @@ export interface AstMessage {
 export interface AstSimulation {
     /** In-memory stand-in for the Dragonfly calls cache variables make. */
     cache: AstSimulationCache;
+    resolveViewerId(login: string): string | null;
     /** Return `{ value }` to use instead of running the function, or undefined to run it for real. */
     callFunction(name: string, args: unknown[], context: ExecutionContext): Promise<{ value: unknown } | undefined>;
 }
@@ -266,9 +267,9 @@ export interface ExecutionContext {
     saveChannelVariable: (name: string, value: string) => Promise<void>;
     loadChannelVariable: (name: string) => Promise<string>;
     deleteChannelVariable: (name: string) => Promise<void>;
-    saveUserVariable: (name: string, value: string, targetUserLogin?: string) => Promise<void>;
-    loadUserVariable: (name: string, targetUserLogin?: string) => Promise<string>;
-    deleteUserVariable: (name: string, targetUserLogin?: string) => Promise<void>;
+    saveUserVariable: (name: string, value: string, userId: string) => Promise<void>;
+    loadUserVariable: (name: string, userId: string) => Promise<string>;
+    deleteUserVariable: (name: string, userId: string) => Promise<void>;
 }
 
 export interface ParseResult {

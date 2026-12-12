@@ -21,24 +21,25 @@ interface GetUserByLoginResponse {
     data?: TwitchUserData;
 }
 
-export async function getTwitchUserByLogin(login: string, skipCache: boolean = false): Promise<GetUserByLoginResponse> {
+export async function getTwitchUserByLogin(login: string, skipCache: boolean = false, signal?: AbortSignal): Promise<GetUserByLoginResponse> {
     try {
         const appHeader = await getTwitchAppHeader();
 
         const response = await fetch(
             getTwitchHelixUrl('users', `login=${login}`),
             {
+                signal,
                 headers: appHeader as unknown as Record<string, string>
             }
         );
 
         const data = await response.json();
 
-        if (data.error) {
+        if (!response.ok || data.error) {
             return {
                 error: true,
-                message: data.message,
-                status: data.status
+                message: data.message || response.statusText,
+                status: data.status ?? response.status
             };
         }
 

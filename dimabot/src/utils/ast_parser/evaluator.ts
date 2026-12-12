@@ -132,16 +132,9 @@ function safeCompare(left: string, operator: InternalComparisonOperator, right: 
     }
 }
 
-function buildCacheKey(
-    platform: string,
-    channelId: string,
-    varName: string,
-    userScope?: string
-): string {
-    if (userScope) {
-        return `${platform}:${channelId}:variable:${varName}:${userScope}`;
-    }
-    return `${platform}:${channelId}:variable:${varName}`;
+function buildCacheKey(context: ExecutionContext, name: string, userId: string): string {
+    const key = `${context.platform}:${context.broadcasterId}:variable:${name}`;
+    return userId ? `${key}:id:${userId}` : key;
 }
 
 // Resolves an array index expression value against an array length.
@@ -160,54 +153,57 @@ async function cacheFor(context: ExecutionContext): Promise<DragonflyClient> {
     return context.simulation ? context.simulation.cache as unknown as DragonflyClient : getDragonflyClient();
 }
 
-// Iterates the user identity keys for a channel variable, stopping on a hit.
-async function walkCacheKeys(
-    name: string,
-    storage: VariableStorage,
-    context: ExecutionContext,
-    targetUserLogin: string | undefined,
-    fn: (key: string, redis: DragonflyClient) => Promise<boolean | void>
-): Promise<boolean> {
-    const redis = await cacheFor(context);
-    const strippedName = stripVarPrefix(name, storage);
-    const userScopeCandidates = storage === 'cacheUser'
-        ? getCacheUserScopeCandidates(context, targetUserLogin)
-        : [undefined];
-
-    for (const userScope of userScopeCandidates) {
-        const key = buildCacheKey(context.platform, context.broadcasterId, strippedName, userScope);
-        const hit = await fn(key, redis);
-        if (hit === true) return true;
-    }
-
-    return false;
+async function lookupViewerId(login: string): Promise<string | null> {
+    const { getTwitchUserByLogin } = await import('../../functions/users/get_user_by_login.users.js');
+    const signal = AbortSignal.timeout(2500);
+    // Also bound the wait for app credentials, which precedes the abortable fetch.
+    const result = await Promise.race([
+        getTwitchUserByLogin(login, true, signal),
+        new Promise<null>(resolve => signal.addEventListener('abort', () => resolve(null), { once: true }))
+    ]);
+    const user = result?.data;
+    if (!result || result.error || !user || user.login?.toLowerCase() !== login) return null;
+    return typeof user.id === 'string' && /^[1-9]\d{0,29}$/.test(user.id) ? user.id : null;
 }
 
-function normalizeUserLogin(login: string): string {
-    return String(login || '').trim().replace(/^@+/, '').toLowerCase();
-}
-
-function getCacheUserScopeCandidates(context: ExecutionContext, targetUserLogin?: string): string[] {
-    const normalizedTarget = normalizeUserLogin(String(targetUserLogin || ''));
-    if (normalizedTarget && normalizedTarget !== normalizeUserLogin(context.userLogin)) {
-        return [`login:${normalizedTarget}`];
+// Resolve once per operation, before any array access or storage call. An empty ID
+// is reserved for channel variables. A missing viewer must never use that scope.
+async function resolveVariableTarget(
+    context: ExecutionContext, storage: VariableStorage, selector?: AstNode
+): Promise<{ context: ExecutionContext; userId: string | null }> {
+    if (storage !== 'cacheUser' && storage !== 'dbUser') return { context, userId: '' };
+    const selected = selector ? await evaluate(selector, context) : undefined;
+    context = selected?.context ?? context;
+    const raw = String(selected?.value ?? '').trim();
+    const login = raw.replace(/^@/, '').toLowerCase();
+    // An omitted argument in e.g. ##rank(&p1) has always meant the caller.
+    const emptyArgument = !raw && (selector?.type === 'literal' && selector.value === ''
+        || selector?.type === 'getVar' && selector.name.startsWith('cmd_arg_') && context.variables.has(selector.name));
+    // $(user) may be a localized display name that cannot be another account's login.
+    const localizedSelf = /[^\x00-\x7f]/.test(raw) && raw === context.userDisplayName;
+    if (!context.broadcasterId || (selector && !emptyArgument && !localizedSelf && !/^@?[a-zA-Z0-9_]{1,25}$/.test(raw))) {
+        return { context, userId: null };
     }
-
-    const candidates: string[] = [];
-    if (context.userId) {
-        candidates.push(`id:${context.userId}`);
+    if (!selector || emptyArgument || localizedSelf || login === context.userLogin.trim().replace(/^@/, '').toLowerCase()) {
+        const id = context.userId;
+        return { context, userId: id && !/^(?:unknown|0)$|[:\s]/i.test(id) ? id : null };
     }
-    const normalizedCurrentLogin = normalizeUserLogin(context.userLogin);
-    if (normalizedCurrentLogin) {
-        candidates.push(`login:${normalizedCurrentLogin}`);
+    if (context.simulation) return { context, userId: context.simulation.resolveViewerId(login) };
+
+    // Context copies share this map. Memoize failures too, but never reuse a
+    // login-to-ID mapping across executions (Twitch can reassign the login).
+    const reads = context.sharedReads ??= new Map();
+    const key = `variableViewer:${login}`;
+    let lookup = reads.get(key) as Promise<string | null> | undefined;
+    if (!lookup) {
+        // Nested loops must not turn a single command into unbounded Helix traffic.
+        if (reads.size >= 25 && [...reads.keys()].filter(k => k.startsWith('variableViewer:')).length >= 25) {
+            return { context, userId: null };
+        }
+        lookup = lookupViewerId(login).catch(() => null);
+        reads.set(key, lookup);
     }
-
-    return candidates.length > 0 ? [...new Set(candidates)] : ['id:unknown'];
-}
-
-function getUserVariableCacheKey(name: string, context: ExecutionContext, targetUserLogin?: string): string {
-    const login = normalizeUserLogin(targetUserLogin || context.userLogin);
-    return `${login ? `login:${login}` : `id:${context.userId || 'unknown'}`}:${name}`;
+    return { context, userId: await lookup };
 }
 
 function canWriteDbVariables(plan: 'free' | 'premium' | 'pro'): boolean {
@@ -313,7 +309,7 @@ async function getValueFromStorage(
     name: string,
     storage: VariableStorage,
     context: ExecutionContext,
-    targetUserLogin?: string
+    targetUserId: string
 ): Promise<string> {
     const strippedName = stripVarPrefix(name, storage);
 
@@ -328,16 +324,9 @@ async function getValueFromStorage(
 
         case 'cache':
         case 'cacheUser': {
-            let found = '';
-            await walkCacheKeys(name, storage, context, targetUserLogin, async (key, redis) => {
-                const cached = await redis.get(key);
-                if (cached !== null && cached !== undefined) {
-                    found = cached;
-                    return true;
-                }
-                return false;
-            });
-            return found;
+            const key = buildCacheKey(context, strippedName, targetUserId);
+            const redis = await cacheFor(context);
+            return await redis.get(key) ?? '';
         }
 
         case 'db': {
@@ -353,11 +342,11 @@ async function getValueFromStorage(
         }
 
         case 'dbUser': {
-            const cacheKey = getUserVariableCacheKey(strippedName, context, targetUserLogin);
+            const cacheKey = buildCacheKey(context, strippedName, targetUserId);
             if (context.userCommandVariables.has(cacheKey)) {
                 return context.userCommandVariables.get(cacheKey) ?? '';
             }
-            const loadedValue = await context.loadUserVariable(strippedName, targetUserLogin);
+            const loadedValue = await context.loadUserVariable(strippedName, targetUserId);
             if (loadedValue !== undefined && loadedValue !== null && loadedValue !== '') {
                 context.userCommandVariables.set(cacheKey, loadedValue);
                 return loadedValue;
@@ -374,13 +363,13 @@ async function getArrayFromStorage(
     name: string,
     storage: VariableStorage,
     context: ExecutionContext,
-    targetUserLogin?: string
+    targetUserId: string
 ): Promise<string[]> {
     if (name === 'responses' && storage === 'memory') {
         return context.commandResponses;
     }
 
-    const value = await getValueFromStorage(name, storage, context, targetUserLogin);
+    const value = await getValueFromStorage(name, storage, context, targetUserId);
     if (!value) return [];
 
     try {
@@ -395,7 +384,7 @@ async function checkKeyExists(
     name: string,
     storage: VariableStorage,
     context: ExecutionContext,
-    targetUserLogin?: string
+    targetUserId: string
 ): Promise<boolean> {
     const strippedName = stripVarPrefix(name, storage);
 
@@ -408,10 +397,9 @@ async function checkKeyExists(
 
         case 'cache':
         case 'cacheUser': {
-            return walkCacheKeys(name, storage, context, targetUserLogin, async (key, redis) => {
-                const exists = await redis.exists(key);
-                return exists === 1;
-            });
+            const key = buildCacheKey(context, strippedName, targetUserId);
+            const redis = await cacheFor(context);
+            return await redis.exists(key) === 1;
         }
 
         case 'db': {
@@ -427,11 +415,11 @@ async function checkKeyExists(
         }
 
         case 'dbUser': {
-            const cacheKey = getUserVariableCacheKey(strippedName, context, targetUserLogin);
+            const cacheKey = buildCacheKey(context, strippedName, targetUserId);
             if (context.userCommandVariables.has(cacheKey)) {
                 return true;
             }
-            const loadedValue = await context.loadUserVariable(strippedName, targetUserLogin);
+            const loadedValue = await context.loadUserVariable(strippedName, targetUserId);
             if (loadedValue !== undefined && loadedValue !== null && loadedValue !== '') {
                 context.userCommandVariables.set(cacheKey, loadedValue);
                 return true;
@@ -448,13 +436,13 @@ async function checkArrayKeyExists(
     name: string,
     storage: VariableStorage,
     context: ExecutionContext,
-    targetUserLogin?: string
+    targetUserId: string
 ): Promise<boolean> {
     if (name === 'responses' && storage === 'memory') {
         return context.commandResponses.length > 0;
     }
 
-    return checkKeyExists(name, storage, context, targetUserLogin);
+    return checkKeyExists(name, storage, context, targetUserId);
 }
 
 async function saveValueToStorage(
@@ -462,7 +450,7 @@ async function saveValueToStorage(
     storage: VariableStorage,
     value: string,
     context: ExecutionContext,
-    targetUserLogin?: string
+    targetUserId: string
 ): Promise<void> {
     const strippedName = stripVarPrefix(name, storage);
 
@@ -478,28 +466,9 @@ async function saveValueToStorage(
 
         case 'cache':
         case 'cacheUser': {
+            const key = buildCacheKey(context, strippedName, targetUserId);
             const redis = await cacheFor(context);
-            if (storage === 'cacheUser') {
-                const userScopeCandidates = getCacheUserScopeCandidates(context, targetUserLogin);
-                for (const userScope of userScopeCandidates) {
-                    const key = buildCacheKey(
-                        context.platform,
-                        context.broadcasterId,
-                        strippedName,
-                        userScope
-                    );
-                    await redis.set(key, value);
-                    await redis.expire(key, 86400);
-                }
-            } else {
-                const key = buildCacheKey(
-                    context.platform,
-                    context.broadcasterId,
-                    strippedName
-                );
-                await redis.set(key, value);
-                await redis.expire(key, 86400);
-            }
+            await redis.set(key, value, { EX: 86400 });
             break;
         }
 
@@ -509,8 +478,8 @@ async function saveValueToStorage(
             break;
 
         case 'dbUser':
-            await context.saveUserVariable(strippedName, value, targetUserLogin);
-            context.userCommandVariables.set(getUserVariableCacheKey(strippedName, context, targetUserLogin), value);
+            await context.saveUserVariable(strippedName, value, targetUserId);
+            context.userCommandVariables.set(buildCacheKey(context, strippedName, targetUserId), value);
             break;
     }
 }
@@ -519,8 +488,8 @@ async function deleteValueFromStorage(
     name: string,
     storage: VariableStorage,
     context: ExecutionContext,
-    accessor?: ArrayAccessor,
-    targetUserLogin?: string
+    accessor: ArrayAccessor | undefined,
+    targetUserId: string
 ): Promise<void> {
     const strippedName = stripVarPrefix(name, storage);
 
@@ -555,32 +524,26 @@ async function deleteValueFromStorage(
 
         case 'cache':
         case 'cacheUser': {
+            const key = buildCacheKey(context, strippedName, targetUserId);
+            const redis = await cacheFor(context);
             if (!accessor || accessor.type === 'clear') {
-                // Delete entire variable / clear entire array
-                await walkCacheKeys(name, storage, context, targetUserLogin, async (key, redis) => {
-                    await redis.del(key);
-                });
+                await redis.del(key);
             } else if (accessor.type === 'remove') {
-                // Remove specific index
                 const idxResult = await evaluate(accessor.index, context);
-                await walkCacheKeys(name, storage, context, targetUserLogin, async (key, redis) => {
-                    const value = await redis.get(key);
-                    if (!value) return;
-
-                    try {
-                        const arr = JSON.parse(value);
-                        if (!Array.isArray(arr)) return;
-
-                        const idx = resolveArrayIndex(idxResult.value, arr.length);
-                        if (idx >= 0) {
-                            arr.splice(idx, 1);
-                            await redis.set(key, JSON.stringify(arr));
-                            await redis.expire(key, 86400);
-                        }
-                    } catch {
-                        // Not a JSON array, ignore
-                    }
-                });
+                const value = await redis.get(key);
+                if (!value) return;
+                let arr: unknown;
+                try {
+                    arr = JSON.parse(value);
+                } catch {
+                    return;
+                }
+                if (!Array.isArray(arr)) return;
+                const idx = resolveArrayIndex(idxResult.value, arr.length);
+                if (idx >= 0) {
+                    arr.splice(idx, 1);
+                    await redis.set(key, JSON.stringify(arr), { EX: 86400 });
+                }
             }
             break;
         }
@@ -592,11 +555,11 @@ async function deleteValueFromStorage(
                     await context.deleteChannelVariable(strippedName);
                     context.commandVariables.delete(strippedName);
                 } else {
-                    await context.deleteUserVariable(strippedName, targetUserLogin);
-                    context.userCommandVariables.delete(getUserVariableCacheKey(strippedName, context, targetUserLogin));
+                    await context.deleteUserVariable(strippedName, targetUserId);
+                    context.userCommandVariables.delete(buildCacheKey(context, strippedName, targetUserId));
                 }
             } else if (accessor.type === 'clear' || accessor.type === 'remove') {
-                const currentValue = await getValueFromStorage(name, storage, context, targetUserLogin);
+                const currentValue = await getValueFromStorage(name, storage, context, targetUserId);
 
                 if (currentValue) {
                     try {
@@ -612,7 +575,7 @@ async function deleteValueFromStorage(
                                 }
                             }
                             const newValue = JSON.stringify(arr);
-                            await saveValueToStorage(name, storage, newValue, context, targetUserLogin);
+                            await saveValueToStorage(name, storage, newValue, context, targetUserId);
                         }
                     } catch {
                         // Not a JSON array, ignore
@@ -708,14 +671,8 @@ export async function evaluate(node: AstNode, context: ExecutionContext): Promis
         case 'getVar': {
             const getNode = node as GetVarNode;
             const { name, storage, accessor, userSelector } = getNode;
-            let targetUserLogin: string | undefined;
-            let workingContext = context;
-
-            if ((storage === 'cacheUser' || storage === 'dbUser') && userSelector) {
-                const selectorResult = await evaluate(userSelector, workingContext);
-                targetUserLogin = String(selectorResult.value ?? '').trim();
-                workingContext = selectorResult.context;
-            }
+            const { context: workingContext, userId: targetUserId } = await resolveVariableTarget(context, storage, userSelector);
+            if (targetUserId === null) return { value: '', context: workingContext };
 
             if (name === 'responses' && storage === 'memory') {
                 if (!accessor) {
@@ -750,11 +707,11 @@ export async function evaluate(node: AstNode, context: ExecutionContext): Promis
             }
 
             if (!accessor) {
-                const value = await getValueFromStorage(name, storage, workingContext, targetUserLogin);
+                const value = await getValueFromStorage(name, storage, workingContext, targetUserId);
                 return { value, context: workingContext };
             }
 
-            const arrayData = await getArrayFromStorage(name, storage, workingContext, targetUserLogin);
+            const arrayData = await getArrayFromStorage(name, storage, workingContext, targetUserId);
 
             switch (accessor.type) {
                 case 'array': {
@@ -786,14 +743,8 @@ export async function evaluate(node: AstNode, context: ExecutionContext): Promis
         case 'setVar': {
             const setNode = node as SetVarNode;
             const { name, storage, value, accessor, userSelector } = setNode;
-            let targetUserLogin: string | undefined;
-            let workingContext = context;
-
-            if ((storage === 'cacheUser' || storage === 'dbUser') && userSelector) {
-                const selectorResult = await evaluate(userSelector, workingContext);
-                targetUserLogin = String(selectorResult.value ?? '').trim();
-                workingContext = selectorResult.context;
-            }
+            const { context: workingContext, userId: targetUserId } = await resolveVariableTarget(context, storage, userSelector);
+            if (targetUserId === null) return { value: '', context: workingContext };
 
             const valueResult = await evaluate(value, workingContext);
             const valueStr = String(valueResult.value);
@@ -822,16 +773,16 @@ export async function evaluate(node: AstNode, context: ExecutionContext): Promis
             }
 
             if (!accessor) {
-                await saveValueToStorage(name, storage, valueStr, currentContext, targetUserLogin);
+                await saveValueToStorage(name, storage, valueStr, currentContext, targetUserId);
                 return { value: '', context: currentContext };
             }
 
-            const arrayData = await getArrayFromStorage(name, storage, currentContext, targetUserLogin);
+            const arrayData = await getArrayFromStorage(name, storage, currentContext, targetUserId);
 
             switch (accessor.type) {
                 case 'append': {
                     arrayData.push(...appendValues);
-                    await saveValueToStorage(name, storage, JSON.stringify(arrayData), currentContext, targetUserLogin);
+                    await saveValueToStorage(name, storage, JSON.stringify(arrayData), currentContext, targetUserId);
                     return { value: '', context: currentContext };
                 }
 
@@ -840,7 +791,7 @@ export async function evaluate(node: AstNode, context: ExecutionContext): Promis
                     const index = resolveArrayIndex(indexResult.value, arrayData.length);
                     if (index >= 0) {
                         arrayData[index] = valueStr;
-                        await saveValueToStorage(name, storage, JSON.stringify(arrayData), indexResult.context, targetUserLogin);
+                        await saveValueToStorage(name, storage, JSON.stringify(arrayData), indexResult.context, targetUserId);
                     }
                     return { value: '', context: indexResult.context };
                 }
@@ -900,14 +851,8 @@ export async function evaluate(node: AstNode, context: ExecutionContext): Promis
         case 'exists': {
             const existsNode = node as ExistsNode;
             const { name, storage, accessor, userSelector } = existsNode;
-            let targetUserLogin: string | undefined;
-            let workingContext = context;
-
-            if ((storage === 'cacheUser' || storage === 'dbUser') && userSelector) {
-                const selectorResult = await evaluate(userSelector, workingContext);
-                targetUserLogin = String(selectorResult.value ?? '').trim();
-                workingContext = selectorResult.context;
-            }
+            const { context: workingContext, userId: targetUserId } = await resolveVariableTarget(context, storage, userSelector);
+            if (targetUserId === null) return { value: 'false', context: workingContext };
 
             if (name === 'responses' && storage === 'memory') {
                 if (!accessor) {
@@ -937,11 +882,11 @@ export async function evaluate(node: AstNode, context: ExecutionContext): Promis
             }
 
             if (!accessor) {
-                const exists = await checkKeyExists(name, storage, workingContext, targetUserLogin);
+                const exists = await checkKeyExists(name, storage, workingContext, targetUserId);
                 return { value: exists ? 'true' : 'false', context: workingContext };
             }
 
-            const arrayExists = await checkArrayKeyExists(name, storage, workingContext, targetUserLogin);
+            const arrayExists = await checkArrayKeyExists(name, storage, workingContext, targetUserId);
 
             switch (accessor.type) {
                 case 'array': {
@@ -952,7 +897,7 @@ export async function evaluate(node: AstNode, context: ExecutionContext): Promis
                     if (!arrayExists) {
                         return { value: 'false', context: workingContext };
                     }
-                    const arrayData = await getArrayFromStorage(name, storage, workingContext, targetUserLogin);
+                    const arrayData = await getArrayFromStorage(name, storage, workingContext, targetUserId);
                     const indexResult = await evaluate(accessor.index, workingContext);
                     const exists = resolveArrayIndex(indexResult.value, arrayData.length) >= 0;
                     return { value: exists ? 'true' : 'false', context: indexResult.context };
@@ -962,7 +907,7 @@ export async function evaluate(node: AstNode, context: ExecutionContext): Promis
                     if (!arrayExists) {
                         return { value: 'false', context: workingContext };
                     }
-                    const arrayData = await getArrayFromStorage(name, storage, workingContext, targetUserLogin);
+                    const arrayData = await getArrayFromStorage(name, storage, workingContext, targetUserId);
                     return { value: arrayData.length > 0 ? 'true' : 'false', context: workingContext };
                 }
 
@@ -976,16 +921,10 @@ export async function evaluate(node: AstNode, context: ExecutionContext): Promis
         case 'deleteVar': {
             const delNode = node as DeleteVarNode;
             const { name, storage, accessor, userSelector } = delNode;
-            let targetUserLogin: string | undefined;
-            let workingContext = context;
+            const { context: workingContext, userId: targetUserId } = await resolveVariableTarget(context, storage, userSelector);
+            if (targetUserId === null) return { value: '', context: workingContext };
 
-            if ((storage === 'cacheUser' || storage === 'dbUser') && userSelector) {
-                const selectorResult = await evaluate(userSelector, workingContext);
-                targetUserLogin = String(selectorResult.value ?? '').trim();
-                workingContext = selectorResult.context;
-            }
-
-            await deleteValueFromStorage(name, storage, workingContext, accessor, targetUserLogin);
+            await deleteValueFromStorage(name, storage, workingContext, accessor, targetUserId);
             return { value: '', context: workingContext };
         }
 

@@ -459,7 +459,7 @@ export const messageHandler = async (channelID: string, messageEventData: IChatM
         try {
         switch(commandFunc) {
             case 'sumimetro':
-                res = await indexCommands.sumimetro(channelID, messageEventData.chatter_user_login!, messageEventData.message.text.split(`!${command}`)[1].trim(), command);
+                res = await indexCommands.sumimetro(channelID, messageEventData.chatter_user_login!, messageEventData.message.text.split(`!${command}`)[1].trim(), command, messageEventData.chatter_user_id);
                 break;
             case 'promo':
                 if (!streamerArgument) {

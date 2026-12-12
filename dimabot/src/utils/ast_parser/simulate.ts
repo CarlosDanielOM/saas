@@ -197,7 +197,7 @@ async function runOnce(input: SimulationInput, run: SimulationRunInput, state: S
         return result;
     }
 
-    const userKey = (name: string, target?: string) => `${normalizeLogin(target || login)}:${name}`;
+    const userKey = (name: string, userId: string) => `${userId}:${name}`;
     const context: ExecutionContext = createExecutionContext({
         broadcasterId: 'test-channel',
         userId: `test-${login}`,
@@ -227,6 +227,7 @@ async function runOnce(input: SimulationInput, run: SimulationRunInput, state: S
         deleteUserVariable: async (name, target) => { state.users.delete(userKey(name, target)); },
         simulation: {
             cache: state.cache,
+            resolveViewerId: target => run.targetLookup === 'not_found' ? null : `test-${target}`,
             async callFunction(name, args) {
                 if (PURE_FUNCTIONS.has(name)) return undefined;
                 const call = { function: name, args: args.map((arg) => String(arg ?? '')) };
@@ -312,7 +313,7 @@ export async function simulateCommand(input: SimulationInput): Promise<Simulatio
 
     const variables: Record<string, string> = {};
     for (const [name, value] of first.state.channel) variables[`channel ${name}`] = value;
-    for (const [key, value] of first.state.users) variables[`viewer ${key}`] = value;
+    for (const [key, value] of first.state.users) variables[`viewer ${key.replace(/^test-/, '')}`] = value;
     for (const [key, value] of first.state.cache.entries()) variables[`cache ${key.split(':').slice(-2).join(':')}`] = value;
 
     const result: SimulationResult = {

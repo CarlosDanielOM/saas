@@ -8,6 +8,12 @@ const mongoose = createRequire('/app/package.json')('mongoose');
 
 await mongoose.connect(process.env.MONGO_URI);
 const redis = await getDragonflyClient('AST global behavior check');
+await redis.set('app:twitch:token', 'fixture', { EX: 300 });
+globalThis.fetch = async input => {
+    const url = new URL(input.url ?? input);
+    assert.equal(url.href, 'https://api.twitch.tv/helix/users?login=alice');
+    return Response.json({ data: [{ id: '101', login: 'alice' }] });
+};
 const collection = mongoose.connection.db.collection('astvariables');
 
 async function run(source, channelID, scopeType, scopeName, userId = 'viewer-id', userLogin = 'viewer') {
