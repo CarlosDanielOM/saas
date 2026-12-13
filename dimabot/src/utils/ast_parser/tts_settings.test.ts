@@ -17,7 +17,6 @@ mock.module('../../functions/chats/speech.chat.js', { namedExports: {
         return { error: false, message: 'Queued' };
     }
 } });
-mock.module('../posthog_events.js', { namedExports: { trackTts: () => {} } });
 const { registerTtsFunctions } = await import('./functions/tts.functions.js');
 registerTtsFunctions();
 

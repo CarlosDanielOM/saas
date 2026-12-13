@@ -9,7 +9,6 @@ mock.module('../../functions/chats/control_tts.chat.js', { namedExports: { getTt
   calls.push([channel, action]); return { error: failed, message: 'fixture unavailable' };
 } } });
 mock.module('../tts/queue_default_tts.util.js', { namedExports: { queueDefaultTts: async () => assert.fail('control must not synthesize') } });
-mock.module('../posthog_events.js', { namedExports: { trackTts: () => {} } });
 const { registerTtsFunctions } = await import('./functions/tts.functions.js');
 registerTtsFunctions();
 const run = async (source: string, userLevel = 7, platform: 'twitch' | 'kick' = 'twitch') => (await evaluate(parse(source).ast,

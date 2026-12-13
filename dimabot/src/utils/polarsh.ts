@@ -10,7 +10,6 @@ import {
   type AiUsageContextInput,
   type PolarUsageMetadataShape,
 } from "./ai_usage_event.js";
-import { trackAiUsageRecorded } from "./posthog_events.js";
 import { buildQueuedAiUsageReceipt, enqueueAiUsageReceipt } from "./ai_usage_ledger.js";
 
 const INGEST_LOCK_PREFIX = "locks:polar-ingest:";
@@ -148,22 +147,6 @@ interface EventData {
   metadata: AccountingMetadata & PolarUsageMetadataShape;
 }
 
-function trackAcceptedUsage(eventData: EventData, context: AiUsageContext): void {
-  try {
-    trackAiUsageRecorded({
-      context,
-      credits: eventData.metadata.credits,
-      reason: eventData.metadata.reason,
-      polarCostAmount: eventData.metadata._cost?.amount,
-      inputTokens: eventData.metadata._llm?.inputTokens,
-      outputTokens: eventData.metadata._llm?.outputTokens,
-      totalTokens: eventData.metadata._llm?.totalTokens,
-    });
-  } catch {
-    // Analytics must never interrupt billing or durable queueing.
-  }
-}
-
 /**
  * What the provider reported it charged for one OpenRouter call, in USD, for the usage receipt: the
  * prompt and completion split, else the single upstream figure, else `usage.cost`. Null when it reported
@@ -218,7 +201,6 @@ async function projectAcceptedUsage(
       }, { channelId: channelID, destination: "both" });
     }
   }
-  trackAcceptedUsage(eventData, context);
   return debited;
 }
 
@@ -622,16 +604,6 @@ export async function grantPolarAiCredits(
         message: "PolarSH grant credits ingest incomplete",
         details: ingestResult,
       };
-    }
-
-    try {
-      trackAiUsageRecorded({
-        context: usageContext,
-        credits: -credits,
-        reason: options.reason,
-      });
-    } catch {
-      // Analytics must never interrupt a successful credit grant.
     }
 
     if (options.channelID) {

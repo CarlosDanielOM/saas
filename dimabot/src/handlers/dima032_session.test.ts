@@ -81,7 +81,6 @@ mock.module('../server/websocket.js', { namedExports: { getIO: () => ({ _nsps: l
 mock.module('../classes/twitch_streamers.class.js', { defaultExport: { getTwitchAccountById: async () => ({ plan_tier: 'free' }) } });
 mock.module('../utils/billing.js', { namedExports: { isAiCreditsExhausted: async () => false, getAiCredits: async () => ({ status: 'available' }) } });
 mock.module('../utils/tts_usage.js', { namedExports: { trackTtsUsage: async () => { usage++; } } });
-mock.module('../utils/posthog_events.js', { namedExports: { trackAiOperation: () => {} } });
 mock.module('../utils/tts/tts_playback_timeout.util.js', { namedExports: { getTtsPlaybackTimeoutMs: async () => playbackTimeoutMs } });
 mock.module('../server/services/tts/speech_output.js', { namedExports: { PUBLIC_SPEECH_DIR: '/tmp/tts-controls', buildPublicPath: (channel: string, speech: string) => `/speech/audio/${channel}/${speech}`, ensureSpeechOutputDir: async () => '/tmp/tts-controls' } });
 for (const provider of ['fish', 'kokoro']) mock.module(`../server/services/tts/${provider}_tts.service.js`, { namedExports: {

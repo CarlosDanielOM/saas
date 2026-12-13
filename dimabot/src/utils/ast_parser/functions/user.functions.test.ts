@@ -25,9 +25,6 @@ mock.module('../../../utils/tts/queue_default_tts.util.js', {
         }
     }
 });
-mock.module('../../../utils/posthog_events.js', {
-    namedExports: { trackTts: () => {} }
-});
 
 const { registerUserFunctions } = await import('./user.functions.js');
 const { registerTtsFunctions } = await import('./tts.functions.js');

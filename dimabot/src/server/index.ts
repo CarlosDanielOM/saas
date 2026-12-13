@@ -27,7 +27,6 @@ import { getPolarShClient } from '../utils/polarsh.js';
 import { info, error } from '../utils/logger.js';
 import { reconcileLiveSessionsOnStartup, startStreamAnalyticsWorker } from '../utils/stream_analytics.js';
 import { startSiteAnalytics, refreshSiteAnalyticsSnapshot } from '../utils/siteanalytics.js';
-import startSDKLogger from '../utils/opentelemetry_posthog.js';
 import { initializeOAuth } from './oauth/service.js';
 import { startDesktopAiRuntime } from '../desktop_ai/service.js';
 import { startSiteAgentRuntime } from '../site_agent/runner.js';
@@ -43,7 +42,6 @@ await getQdrantConnection('Server');
 await getPolarShClient('Server');
 // Initialize PubSub for clip queue
 await pubSubManager.init();
-startSDKLogger('Server').start();
 //! Qdrant Start Up
 await QdrantStartUp();
 

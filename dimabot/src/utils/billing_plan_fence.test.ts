@@ -10,7 +10,6 @@ let activeCache: unknown;
 mock.module('./databases/dragonfly.database.js', { namedExports: { getDragonflyClient: async () => activeCache } });
 mock.module('./crypto.js', { namedExports: { decrypt: () => null } });
 mock.module('./logger.js', { namedExports: { error: async () => {}, info: () => {}, debug: async () => {}, warn: () => {} } });
-mock.module('./posthog_events.js', { namedExports: { identifyStreamer: () => {} } });
 mock.module('dotenv/config', { namedExports: {} });
 const { TwitchStreamers } = await import('../classes/twitch_streamers.class.js');
 

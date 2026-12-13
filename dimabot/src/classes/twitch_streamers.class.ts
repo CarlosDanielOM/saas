@@ -7,7 +7,6 @@ import UsersSchema, { type IUsers } from '../schemas/users.schema.js';
 import type { ITwitchAccountCache } from '../interfaces/cache/twitch_account.cache.interface.js';
 import type { IUsersCache } from '../interfaces/cache/users.cache.interface.js';
 import { debug, error, info, warn } from "../utils/logger.js";
-import { identifyStreamer } from "../utils/posthog_events.js";
 import { CHECK_PLAN_ACCOUNTS_SCRIPT, PLAN_CACHE_VERSION_FIELD, WRITE_PLAN_ACCOUNT_SCRIPT,
     planCacheFenceKey, planCacheVersion } from '../utils/plan_cache_fence.js';
 
@@ -146,9 +145,6 @@ export class TwitchStreamers {
                 accepted.push(user);
 
                 await cache.sAdd(`streamers:by:id`, twitchAccount!.id);
-
-                // Identify in PostHog on load (deduped per process; re-fires on rename)
-                identifyStreamer(twitchAccount!.id, twitchAccount?.name ?? '');
             }
 
             info({ message: 'Accounts added to cache' }, { destination: 'console' });
@@ -439,9 +435,6 @@ export class TwitchStreamers {
                 if (!await writeAccount(cache, user, accountCache)) continue;
                 await cache.sAdd('streamers:by:id', id);
                 await cache.del('twitch:accounts');
-
-                // Identify in PostHog on first lazy load (deduped per process; re-fires on rename)
-                identifyStreamer(twitchAccount.id, twitchAccount.name ?? '');
 
                 return accountCache;
             }

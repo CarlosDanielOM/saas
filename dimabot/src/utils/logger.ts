@@ -1,10 +1,7 @@
 import { recordLog } from './observability/telemetry.js';
 import { getDragonflyClient } from './databases/dragonfly.database.js';
-import { logs } from '@opentelemetry/api-logs';
 
 type LogDestination = 'cache' | 'console' | 'both';
-
-let openLog = logs.getLogger('DomDimaBot')
 
 interface LogOptions {
     destination?: LogDestination;
@@ -126,8 +123,6 @@ async function log(level: string, data: any, options?: LogOptions): Promise<LogR
             };
         }
     }
-
-    openLog.emit({severityText: level, body: data, attributes: (options as any)})
 
     const overallSuccess = cacheResult.success && consoleResult.success;
     const errors = [cacheResult.error, consoleResult.error].filter(Boolean);

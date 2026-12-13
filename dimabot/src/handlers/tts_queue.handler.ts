@@ -36,7 +36,6 @@ import { resolveTtsForCreditStatus } from "../utils/tts/tts_credit_fallback.util
 import { normalizeTtsProvider, resolveStandardVoice } from "../utils/tts/kokoro_voices.util.js";
 import { promiseWithTimeout } from "../utils/tts/tts_deadline.util.js";
 import { getTtsPlaybackTimeoutMs } from "../utils/tts/tts_playback_timeout.util.js";
-import { trackAiOperation } from "../utils/posthog_events.js";
 import { recordActivity } from "../utils/activity_log.js";
 import { recordTtsPlayback } from "../utils/tts/tts_activity.js";
 import { enqueueTtsSession, popTtsSession } from '../utils/tts/tts_session.util.js';
@@ -398,22 +397,6 @@ class TtsQueueHandler {
 
     await enqueueTtsSession(this.cache!, payload.channelID, speechID, queueItem.timestamp, JSON.stringify(queueItem));
 
-    try {
-      trackAiOperation({
-        requestId: usageRequestID,
-        channelID: payload.channelID,
-        category: "tts",
-        operation: "synthesize",
-        source: payload.source,
-        lifecycle: "queued",
-        requestedProvider: payload.provider,
-        resourceType: "speech",
-        resourceId: speechID,
-      });
-    } catch {
-      // Analytics must never interrupt queueing.
-    }
-
     if (!processingActive) {
       await this.cache!.set(processingKey, "pending", {
         EX: TTS_PROCESSING_TTL_SECONDS,
@@ -528,7 +511,6 @@ class TtsQueueHandler {
         queueItem.timestamp ||= Date.now();
         observe('queue_wait', 'tts', Math.max(0, Date.now() - queueItem.timestamp), 'ok', channelID);
         const requestedProvider = queueItem.provider;
-        let fallbackReason: string | undefined;
 
         this.activeSpeechIds.set(channelID, speechID);
         await this.cache!.set(`twitch:${channelID}:tts:processing`, speechID, {
@@ -588,32 +570,12 @@ class TtsQueueHandler {
           const beforeCredits = queueItem;
           queueItem = resolveTtsForCreditStatus(queueItem, creditStatus, streamer?.plan_tier);
           if (queueItem.provider !== requestedProvider) {
-            fallbackReason = creditStatus;
             recordVoiceProblem(channelID, beforeCredits, { outcome: 'skipped',
               reason: creditStatus === 'exhausted' ? 'no_credits' : 'credit_check_failed', fallback: queueItem.provider });
           }
         }
 
         if (!queueItem.text.trim()) {
-          try {
-            trackAiOperation({
-              requestId: usageRequestID,
-              channelID,
-              category: "tts",
-              operation: "synthesize",
-              source: queueItem.source,
-              lifecycle: "failed",
-              requestedProvider,
-              actualProvider: queueItem.provider,
-              fallbackReason,
-              errorCode: "empty_text_after_fallback",
-              resourceType: "speech",
-              resourceId: speechID,
-              latencyMs: Date.now() - queueItem.timestamp,
-            });
-          } catch {
-            // Analytics must never interrupt queue processing.
-          }
           recordVoiceProblem(channelID, queueItem, { outcome: 'skipped', reason: 'empty_text_after_fallback',
             requested: queueItem.provider !== requestedProvider ? requestedProvider : undefined });
           await this.cleanupSpeech(channelID, speechID, true);
@@ -669,7 +631,6 @@ class TtsQueueHandler {
           const failedProvider = queueItem.provider;
           const providerError = synthesisResult.message;
           queueItem = resolveTtsForCreditStatus(queueItem, "unavailable");
-          fallbackReason = `${failedProvider}_synthesis_failed`;
           recordVoiceProblem(channelID, failedItem, { outcome: 'failed', reason: 'synthesis_failed', fallback: queueItem.provider, error: providerError });
           if (queueItem.text.trim()) {
             synthesisResult = await synthesize();
@@ -699,26 +660,6 @@ class TtsQueueHandler {
           recordVoiceProblem(channelID, queueItem, fallbackSkipped
             ? { outcome: 'skipped', reason: 'empty_text_after_fallback', requested }
             : { outcome: 'failed', reason: 'synthesis_failed', requested, error: synthesisResult.message });
-
-          try {
-            trackAiOperation({
-              requestId: usageRequestID,
-              channelID,
-              category: "tts",
-              operation: "synthesize",
-              source: queueItem.source,
-              lifecycle: "failed",
-              requestedProvider,
-              actualProvider: queueItem.provider,
-              fallbackReason,
-              errorCode: "synthesis_failed",
-              resourceType: "speech",
-              resourceId: speechID,
-              latencyMs: Date.now() - queueItem.timestamp,
-            });
-          } catch {
-            // Analytics must never interrupt queue processing.
-          }
 
           await this.cleanupSpeech(channelID, speechID, true);
           continue;
@@ -755,25 +696,6 @@ class TtsQueueHandler {
                 : String(trackingError),
             timestamp: new Date().toISOString(),
           });
-        }
-
-        try {
-          trackAiOperation({
-            requestId: usageRequestID,
-            channelID,
-            category: "tts",
-            operation: "synthesize",
-            source: queueItem.source,
-            lifecycle: "completed",
-            requestedProvider,
-            actualProvider: queueItem.provider,
-            fallbackReason,
-            resourceType: "speech",
-            resourceId: speechID,
-            latencyMs: Date.now() - queueItem.timestamp,
-          });
-        } catch {
-          // Analytics must never interrupt queue processing.
         }
 
         this.currentFiles.set(

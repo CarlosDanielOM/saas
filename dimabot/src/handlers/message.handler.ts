@@ -43,7 +43,6 @@ import { recordStreamCommandEvent, recordStreamMessageEvent } from "../utils/str
 import { captureStreamActivity } from '../utils/stream_activity.js';
 import { appendAssistantTurnToThread, resolveUserThreadForMessage } from "../utils/ai/threading/thread_router.js";
 import { endMessageHandlerMetric, recordRedisOpsEstimate, startMessageHandlerMetric } from "../utils/observability/bot_runtime_metrics.js";
-import { trackCommand } from "../utils/posthog_events.js";
 import { splitAiResponseForTwitch, removeAiReplyRecipientTag } from "../utils/twitch/chat_message_chunks.js";
 import { parseTimerFrequencyInput } from "../utils/timer_policy.js";
 import type { AstEffectContext } from '../utils/ast_parser/effects.js';
@@ -821,18 +820,6 @@ export const messageHandler = async (channelID: string, messageEventData: IChatM
                 actorLabel: messageEventData.chatter_user_name, occurredAt: new Date(receivedAt),
                 outcome: res?.error || commandFailed ? 'error' : 'ok' }).catch(error => console.error('Command tracking failed', error));
         }
-
-        // Track command execution in PostHog
-        trackCommand({
-            channelID,
-            channelName: STREAMER.name,
-            command: commandLower,
-            status: res?.error ? 'error' : 'success',
-            userID: messageEventData.chatter_user_id || 'unknown',
-            username: messageEventData.chatter_user_name || 'unknown',
-            arguments: streamerArgument || undefined,
-            errorMessage: res?.error ? res.message : undefined,
-        });
 
         if (shouldTrackCommandUsage) {
             void recordStreamCommandEvent({ channelID }).catch((analyticsError) => {

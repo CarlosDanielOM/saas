@@ -21,9 +21,6 @@ mock.module('./billing.js', {
 mock.module('./logger.js', {
   namedExports: { error: async () => {}, info: () => {} },
 });
-mock.module('./posthog_events.js', {
-  namedExports: { trackAiUsageRecorded: () => {} },
-});
 const receiptInputs: Array<Record<string, any>> = [];
 mock.module('./ai_usage_ledger.js', {
   namedExports: {

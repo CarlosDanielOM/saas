@@ -87,7 +87,7 @@ Page version tracking and compatibility removal are documented in [Overlay Studi
 
 ## Owner Admin Console
 
-See [ADMIN_CONSOLE.md](./ADMIN_CONSOLE.md) for the owner console, activity trail and checks. Record activity through `recordActivity` and its guarded wrappers only; row construction and recording must never throw into the caller. Register new owner-only routes with the wrappers in `src/server/routes/admin_site/shared.ts`. Usage receipt enrichment is receipt-only: keep Polar and PostHog billing events unchanged.
+See [ADMIN_CONSOLE.md](./ADMIN_CONSOLE.md) for the owner console, activity trail and checks. Record activity through `recordActivity` and its guarded wrappers only; row construction and recording must never throw into the caller. Register new owner-only routes with the wrappers in `src/server/routes/admin_site/shared.ts`. Usage receipt enrichment is receipt-only: keep Polar billing events unchanged.
 
 ## Polar Usage Events
 

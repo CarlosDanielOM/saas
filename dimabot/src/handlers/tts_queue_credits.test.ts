@@ -70,8 +70,6 @@ for (const provider of ['fish', 'kokoro']) {
     },
   } });
 }
-const operations: Array<Record<string, any>> = [];
-mock.module('../utils/posthog_events.js', { namedExports: { trackAiOperation: (event: Record<string, any>) => { operations.push(event); } } });
 const { ttsQueueHandler, ttsRequestSources } = await import('./tts_queue.handler.js');
 const { setActivityLogSinkForTests, pendingActivityRowsForTests } = await import('../utils/activity_log.js');
 const flushedRows: Array<Record<string, any>> = [];
@@ -492,7 +490,6 @@ test('voice requests that fall back or fail leave one activity row per provider 
     };
     creditStatus = 'available';
     usageCalls.length = 0;
-    operations.length = 0;
     assert.deepEqual(await run('activity-c'), [
       { name: 'fish', outcome: 'failed', reason: 'synthesis_failed', fallback: 'kokoro', requested: undefined },
     ]);
@@ -501,7 +498,6 @@ test('voice requests that fall back or fail leave one activity row per provider 
     assert.equal(usageCalls[0].characters, 5);
     assert.equal(usageCalls[0].usage.source, 'ast');
     assert.deepEqual(usageCalls[0].usage.receipt, { actor: { id: '42', login: 'Viewer', name: 'Viewer' }, voice: 'af_heart', model: undefined, source: 'redemption' });
-    assert.ok(operations.length > 0 && operations.every(event => event.source === 'ast'), 'PostHog keeps reporting a reward as ast');
     synthesizeImpls.kokoro = originalKokoro;
 
     // Nothing is left to say once the Fish-only cue is removed.

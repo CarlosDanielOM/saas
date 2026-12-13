@@ -11,7 +11,6 @@ mock.module('../utils/databases/dragonfly.database.js', { namedExports: { getDra
 mock.module('../utils/logger.js', { namedExports: { error: async () => ({}), info: async () => ({}) } });
 mock.module('../utils/billing.js', { namedExports: { recordAiCreditUsage: forbidden('recordAiCreditUsage') } });
 mock.module('../utils/ai_usage_ledger.js', { namedExports: { buildQueuedAiUsageReceipt: forbidden('buildQueuedAiUsageReceipt'), enqueueAiUsageReceipt: forbidden('enqueueAiUsageReceipt') } });
-mock.module('../utils/posthog_events.js', { namedExports: { trackAiUsageRecorded: forbidden('trackAiUsageRecorded') } });
 mock.module('../utils/ai_usage_event.js', { namedExports: { createAiUsageContext: forbidden('createAiUsageContext'), enrichPolarUsageMetadata: forbidden('enrichPolarUsageMetadata') } });
 process.env.POLARSH_OAT = 'test-token';
 const { ingestPolarNamedEvents } = await import('../utils/polarsh.js');

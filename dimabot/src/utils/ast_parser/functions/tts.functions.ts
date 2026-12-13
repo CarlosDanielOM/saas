@@ -2,32 +2,7 @@ import { formatTtsStatus } from '../../tts/tts_status.js';
 import { queueDefaultTts } from '../../../utils/tts/queue_default_tts.util.js';
 import { emoteNamesFromEventData } from '../../../utils/tts/normalize_tts_message.util.js';
 import { registerFunction, type FunctionHandler } from '../evaluator.js';
-import { trackTts } from '../../../utils/posthog_events.js';
 import { resolveKokoroVoice } from '../../../utils/tts/kokoro_voices.util.js';
-
-/**
- * Result from queueTts - includes both the output string and metadata for tracking
- */
-interface QueueTtsResult {
-    output: string;
-    success: boolean;
-    mode: 'speak' | 'clone';
-    provider?: 'fish' | 'kokoro';
-    errorMessage?: string;
-}
-
-/**
- * Resolve the user identity attached to TTS analytics. When the AST runs
- * without a triggering chatter (timers, nested command refs, server-side
- * renders), attribute the event to the channel instead of sending empty
- * user fields to PostHog.
- */
-function resolveTrackingIdentity(ctx: Parameters<FunctionHandler>[1]): { userID: string; username: string } {
-    return {
-        userID: ctx.userId || ctx.broadcasterId,
-        username: ctx.userDisplayName || ctx.userLogin || ctx.streamer?.name || ctx.broadcasterId
-    };
-}
 
 function parseRawArgument(args: unknown[], fallback?: string): string {
     if (args.length > 0) {
@@ -67,7 +42,7 @@ async function queueTts(
     message: string,
     ctx: Parameters<FunctionHandler>[1],
     cloneName?: string
-): Promise<QueueTtsResult> {
+): Promise<string> {
     const result = await queueDefaultTts({
         channelID: ctx.broadcasterId,
         rawMessage: message,
@@ -82,30 +57,7 @@ async function queueTts(
         emoteNames: emoteNamesFromEventData(ctx.eventData)
     });
 
-    return {
-        output: result.error ? result.message : '',
-        success: !result.error,
-        mode: mode === 'clone' ? 'clone' : 'speak',
-        provider: mode === 'clone' ? 'fish' : mode === 'kokoro' ? 'kokoro' : undefined,
-        errorMessage: result.error ? result.message : undefined
-    };
-}
-
-/** Analytics for one spoken request: `ttsType` is the function name actually called (new or legacy). */
-function track(ctx: Parameters<FunctionHandler>[1], ttsType: string, message: string, result: QueueTtsResult, provider?: QueueTtsResult['provider']): void {
-    trackTts({
-        channelID: ctx.broadcasterId,
-        channelName: ctx.streamer?.name || ctx.broadcasterId,
-        source: 'ast',
-        ttsType,
-        characters: message.length,
-        message,
-        status: result.success ? 'success' : 'error',
-        mode: result.mode,
-        provider: provider ?? result.provider,
-        ...resolveTrackingIdentity(ctx),
-        errorMessage: result.errorMessage,
-    });
+    return result.error ? result.message : '';
 }
 
 /** `$(tts message)`: the channel's default tier (Standard or AI Voices). */
@@ -114,9 +66,7 @@ const ttsSpeakHandler: FunctionHandler = async (args, ctx) => {
     if (!message) {
         return 'Usage: $(tts message)';
     }
-    const result = await queueTts('default', message, ctx);
-    track(ctx, 'tts', message, result);
-    return result.output;
+    return queueTts('default', message, ctx);
 };
 
 /** A leading Standard voice id (`af_heart`, `em_alex`, …) picks that voice; anything else is the message. */
@@ -136,9 +86,7 @@ function createStandardHandler(ttsType: 'tts.standard' | 'tts.speak' | 'tts.pipe
         // Only the new name takes a leading voice id; stored $(tts.speak …)/$(tts.piper …) text is read as written.
         const { voice, message } = ttsType === 'tts.standard' ? splitStandardVoice(args, ctx.argument) : { voice: undefined, message: parseRawArgument(args, ctx.argument) };
         if (!message) return `Usage: $(${ttsType} message)`;
-        const result = voice ? await queueTts('kokoro', message, ctx, voice) : await queueTts('speak', message, ctx);
-        track(ctx, ttsType, message, result, 'kokoro');
-        return result.output;
+        return voice ? queueTts('kokoro', message, ctx, voice) : queueTts('speak', message, ctx);
     };
 }
 
@@ -174,9 +122,7 @@ const ttsAiHandler: FunctionHandler = async (args, ctx) => {
     if (!message) {
         return 'Usage: $(tts.ai message)';
     }
-    const result = await queueTts('clone', message, ctx, voice);
-    track(ctx, 'tts.ai', message, result, 'fish');
-    return result.output;
+    return queueTts('clone', message, ctx, voice);
 };
 
 /** Legacy `$(tts.clone voice message)` / `$(tts.fish voice message)`: AI Voices with a required voice. */
@@ -188,9 +134,7 @@ function createCloneHandler(ttsType: 'tts.clone' | 'tts.fish'): FunctionHandler 
             return `Usage: $(${ttsType} clone_name message)`;
         }
 
-        const result = await queueTts('clone', message, ctx, cloneName);
-        track(ctx, ttsType, message, result, 'fish');
-        return result.output;
+        return queueTts('clone', message, ctx, cloneName);
     };
 }
 
@@ -201,9 +145,7 @@ const ttsFishHandler = createCloneHandler('tts.fish');
 const ttsKokoroHandler: FunctionHandler = async (args, ctx) => {
     const { cloneName: voice, message } = parseCloneArgument(args, ctx.argument);
     if (!voice || !message) return 'Usage: $(tts.kokoro voice_name text)';
-    const result = await queueTts('kokoro', message, ctx, voice);
-    track(ctx, 'tts.kokoro', message, result, 'kokoro');
-    return result.output;
+    return queueTts('kokoro', message, ctx, voice);
 };
 
 export function registerTtsFunctions(): void {

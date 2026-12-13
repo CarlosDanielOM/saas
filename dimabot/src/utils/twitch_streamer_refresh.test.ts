@@ -16,7 +16,6 @@ const cache = {
 };
 mock.module('./databases/dragonfly.database.js', { namedExports: { getDragonflyClient: async () => cache } });
 mock.module('./logger.js', { namedExports: { error: async () => {}, info: async () => {}, debug: async () => {}, warn: async () => {} } });
-mock.module('./posthog_events.js', { namedExports: { identifyStreamer: () => {} } });
 mock.module('./tokens.js', { namedExports: {
     refreshTwitchToken: async () => { refreshCalls++; const token = await refreshBehavior(); if (token) access = token; return { token, kind: token ? 'success' : 'transient_failure', expiresIn: 3600 }; },
     getAppToken: async () => null, getBotToken: async () => null

@@ -163,7 +163,7 @@ export function instrumentFetch(): void {
             : url.hostname === 'api.twitch.tv' ? 'twitch' : url.hostname === 'openrouter.ai' ? 'openrouter'
             : url.hostname.includes('qdrant') ? 'qdrant' : url.hostname === 'dima-server' || url.hostname === '127.0.0.1' ? 'internal-api'
             : 'external';
-        if (['us.i.posthog.com', 'dima-analytics'].includes(url.hostname)) return original(input, init);
+        if (url.hostname === 'dima-analytics') return original(input, init);
         const span = beginSpan('http_client', `${provider} ${init?.method || (input instanceof Request ? input.method : 'GET')}`);
         return span.run(async () => {
             const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));

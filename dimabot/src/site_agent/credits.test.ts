@@ -112,7 +112,6 @@ mock.module('../schemas/users.schema.js', {
 });
 const logAt = (level: string) => async (data: Record<string, unknown>) => { logs.push({ level, data }); return {}; };
 mock.module('../utils/logger.js', { namedExports: { error: logAt('error'), warn: logAt('warn'), info: logAt('info') } });
-mock.module('../utils/posthog_events.js', { namedExports: { trackAiUsageRecorded: () => {} } });
 mock.module('../utils/ai_usage_ledger.js', {
     namedExports: {
         buildQueuedAiUsageReceipt: (input: Record<string, unknown>) => { receipts.push(input); return input; },
