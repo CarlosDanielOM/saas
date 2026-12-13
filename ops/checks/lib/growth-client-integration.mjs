@@ -23,7 +23,7 @@ const common = {
 const items = [
     { type: 'visit', anon_ref, source: 'referral', campaign: 'español' },
     { type: 'signup', anon_ref, creator_ref },
-    { ...common, type: 'module_used', module: 'tts', tts_characters: countCodePoints('ñ🚀😀a'), voice_tier: 'ai' },
+    { ...common, type: 'module_used', module: 'tts', tts_characters: countCodePoints('ñ🚀😀a'), voice_tier: 'ai', measured_by: 'provider', input_origin: 'kick', credits_spent: 6 },
     { ...common, type: 'module_used', module: 'commands', command_kind: 'built_in' },
     { ...common, type: 'module_used', module: 'overlays', overlay_seconds: 42 },
     { ...common, type: 'module_used', module: 'moderation', action: 'ban', outcome: 'applied', reason: 'follow_bot', initiator: 'automatic' },
@@ -49,10 +49,40 @@ const recap = await wrap();
 assert.equal(recap.uses, 4);
 assert.equal(recap.identified_streams, 1);
 assert.deepEqual(recap.measurements, {
-    tts_characters: 4, stream_seconds: 3600, overlay_seconds: 42,
+    tts_credits_spent: 6, tts_characters: 4, stream_seconds: 3600, overlay_seconds: 42,
     commands_by_kind: { built_in: 1 }, tts_by_tier: { ai: 1 },
     moderation: [{ action: 'ban', reason: 'follow_bot', initiator: 'automatic', count: 1 }],
 });
+if (process.env.GROWTH_OUTBOX_TEST_MONGO_URI) {
+    const uri = 'mongodb://mongo:27017/growth_outbox_test';
+    assert.equal(process.env.GROWTH_OUTBOX_TEST_MONGO_URI, uri);
+    const { MongoClient } = await import('mongodb');
+    const growth = await import('./index.js');
+    const mongo = new MongoClient(uri, { serverSelectionTimeoutMS: 5000 });
+    try {
+        const queue = mongo.db().collection('events');
+        await growth.ensureGrowthOutboxIndexes(queue);
+        const tts = items[2];
+        assert.equal(await growth.enqueueGrowthEvent(queue, tts), 'queued');
+        assert.equal(await growth.enqueueGrowthEvent(queue, tts), 'duplicate');
+        const result = await growth.deliverGrowthOutbox(queue, growth.createFetchDelivery(config));
+        assert.equal(result.sent, 1);
+        assert.equal(await queue.countDocuments(), 0);
+        assert.equal((await wrap()).uses, 4);
+        console.log('Verified MongoDB outbox replay and exact acknowledgement from Go');
+    } finally {
+        await mongo.close();
+    }
+}
+for (const [role, product_action, ingestKey] of [
+    ['product', 'command_saved', process.env.GROWTH_PRODUCT_KEY],
+    ['business', 'credit_pack_purchased', process.env.GROWTH_BUSINESS_KEY],
+]) {
+    const scoped = createGrowthClient({ url, hmacKey: config.hmacKey, role, ingestKey });
+    assert.ok(scoped.submit({ creator_ref, occurred_at, type: 'product_action', product_action,
+        event_id: ids.eventId({ type: 'product_action', receipt: product_action }) }));
+    assert.equal((await scoped.close()).sent, 1);
+}
 await client.eraseCreator(creator_ref);
 assert.equal((await wrap()).uses, 0);
 const retry = createGrowthClient(config);

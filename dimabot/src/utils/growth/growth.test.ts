@@ -360,3 +360,27 @@ test('failed erasure allows future activity for the creator and linked visitor',
     assert.ok(client.submit(visit));
     assert.equal((await client.close()).sent, 2);
 });
+
+test('TTS measurements keep input and meter separate and cannot claim offer eligibility', () => {
+    const details = { module: 'tts', input_origin: 'twitch', credits_spent: 5, measured_by: 'provider', tts_characters: 3 };
+    assert.equal(serializeEvent(moduleUsed(details)).measured_by, 'provider');
+    for (const bad of [{ input_origin: 'kick' }, { tts_characters: undefined }, { measured_by: 'platform' },
+        { module: 'commands' }, { credits_spent: 0.1 }, { purpose: 'same_product_offers' }]) {
+        assert.throws(() => serializeEvent(moduleUsed({ ...details, ...bad })), GrowthValidationError);
+    }
+});
+
+test('one client accepts only the actions assigned to its credential', async () => {
+    const action = { type: 'product_action', creator_ref: REF(2), product_action: 'command_saved', occurred_at: AT,
+        event_id: ids.eventId({ type: 'product_action', receipt: 'save' }) } as const;
+    assert.throws(() => serializeEvent({ ...action, channel_ref: REF(1) } as GrowthEvent), GrowthValidationError);
+    for (const role of ['runtime', 'product', 'business'] as const) {
+        const { fetch, calls } = mockFetch(() => 200);
+        const client = createGrowthClient({ ...CONFIG, role }, { fetch });
+        assert.equal(client.submit(moduleUsed()), role === 'runtime');
+        assert.equal(client.submit(action), role === 'product');
+        assert.equal(client.submit({ ...action, product_action: 'credit_pack_purchased' }), role === 'business');
+        assert.equal((await client.close()).sent, 1);
+        assert.equal(calls[0].url.endsWith('/v1/' + (role === 'runtime' ? '' : role + '-') + 'events'), true);
+    }
+});

@@ -9,7 +9,9 @@ export const MAX_BATCH_BYTES = 64 * 1024;
 export interface GrowthClientConfig {
     /** Private base URL, e.g. http://dima-growth:3212 (GROWTH_URL). */
     url: string;
-    /** Bearer for POST /v1/events (GROWTH_INGEST_KEY). */
+    /** Instantiate one client per credential. The default is runtime only. */
+    role?: 'runtime' | 'product' | 'business';
+    /** Supply only the matching role's key. */
     ingestKey: string;
     /** Secret for refs and event IDs, at least 32 bytes (GROWTH_HMAC_KEY). */
     hmacKey: string;
@@ -106,7 +108,9 @@ export function createGrowthClient(config: GrowthClientConfig, deps: GrowthClien
     const base = validateConfig(config);
     const ids = createGrowthIds(config.hmacKey);
     const root = base.pathname.replace(/\/+$/, '');
-    const eventsUrl = `${base.origin}${root}/v1/events`;
+    const role = config.role ?? 'runtime';
+    if (!['runtime', 'product', 'business'].includes(role)) throw new TypeError('invalid growth role');
+    const eventsUrl = `${base.origin}${root}/v1/${role === 'runtime' ? '' : role + '-'}events`;
     const creatorUrl = `${base.origin}${root}/v1/creator`;
     const ingestAuth = `Bearer ${config.ingestKey}`;
     const eraseAuth = config.eraseKey && `Bearer ${config.eraseKey}`;
@@ -161,6 +165,9 @@ export function createGrowthClient(config: GrowthClientConfig, deps: GrowthClien
         let entry: Entry;
         try {
             const serialized = serializeEvent(event);
+            const required = serialized.type !== 'product_action' ? 'runtime'
+                : serialized.product_action === 'credit_pack_purchased' ? 'business' : 'product';
+            if (role !== required) { s.rejectedInvalid++; return false; }
             entry = { event: serialized, body: JSON.stringify(serialized), attempts: 0 };
         } catch {
             s.rejectedInvalid++;

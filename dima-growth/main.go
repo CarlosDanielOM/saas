@@ -35,6 +35,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if err := configureTrust(pcfg, cfg.PGCert); err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 

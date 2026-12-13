@@ -11,14 +11,16 @@ import (
 // Quantities never contribute to module usage counts. A successful moderation
 // event represents one action, not one unique person or a verified bot.
 type eventDetails struct {
-	TTSCharacters  int
-	OverlaySeconds int
-	StreamSeconds  int
-	VoiceTier      string
-	CommandKind    string
-	Action         string
-	Reason         string
-	Initiator      string
+	InputOrigin, MeasuredBy, ProductAction string
+	CreditsSpent                           int
+	TTSCharacters                          int
+	OverlaySeconds                         int
+	StreamSeconds                          int
+	VoiceTier                              string
+	CommandKind                            string
+	Action                                 string
+	Reason                                 string
+	Initiator                              string
 }
 
 var (
@@ -27,7 +29,7 @@ var (
 	actions       = set("ban", "timeout", "message_deleted", "attack_mitigated")
 	reasons       = set("follow_bot", "spam", "ads", "self_promotion", "profanity", "insults", "scam", "raid", "rule", "other")
 	initiators    = set("automatic", "manual")
-	numericFields = set("count", "stream_seconds", "overlay_seconds", "tts_characters")
+	numericFields = set("count", "stream_seconds", "overlay_seconds", "tts_characters", "credits_spent")
 )
 
 func parseDetails(e *Event, f map[string]string, i int) error {
@@ -35,13 +37,25 @@ func parseDetails(e *Event, f map[string]string, i int) error {
 	for key, v := range f {
 		valid := true
 		switch key {
-		case "tts_characters", "overlay_seconds", "stream_seconds":
+		case "product_action":
+			valid = dashboardActions[v] || v == purchase
+			d.ProductAction = v
+		case "input_origin":
+			valid = e.Module == "tts" && (v == e.Platform || v == "creator_template" || v == "dashboard" || v == "unknown")
+			d.InputOrigin = v
+		case "measured_by":
+			valid = e.Module == "tts" && f["tts_characters"] != "" && (v == "provider" || v == "cdom")
+			d.MeasuredBy = v
+		case "tts_characters", "overlay_seconds", "stream_seconds", "credits_spent":
 			n, err := strconv.Atoi(v)
 			if err != nil || !countShape.MatchString(v) {
 				valid = false
 				break
 			}
 			switch key {
+			case "credits_spent":
+				valid = e.Module == "tts"
+				d.CreditsSpent = n
 			case "tts_characters":
 				valid = e.Module == "tts" && n <= 1000000
 				d.TTSCharacters = n
@@ -76,6 +90,7 @@ func (d eventDetails) fingerprintDetails(write func(string)) {
 	for _, pair := range [][2]string{
 		{"tts_characters", strconv.Itoa(d.TTSCharacters)}, {"overlay_seconds", strconv.Itoa(d.OverlaySeconds)},
 		{"stream_seconds", strconv.Itoa(d.StreamSeconds)}, {"voice_tier", d.VoiceTier}, {"command_kind", d.CommandKind},
+		{"input_origin", d.InputOrigin}, {"measured_by", d.MeasuredBy}, {"credits_spent", strconv.Itoa(d.CreditsSpent)}, {"product_action", d.ProductAction},
 		{"action", d.Action}, {"reason", d.Reason}, {"initiator", d.Initiator},
 	} {
 		if pair[1] != "" && pair[1] != "0" {
@@ -96,6 +111,7 @@ type moderationTotal struct {
 	Count     int64  `json:"count"`
 }
 type measurements struct {
+	TTSCredits     int64             `json:"tts_credits_spent"`
 	TTSCharacters  int64             `json:"tts_characters"`
 	OverlaySeconds int64             `json:"overlay_seconds"`
 	StreamSeconds  int64             `json:"stream_seconds"`
@@ -110,10 +126,10 @@ func measure(ctx context.Context, tx pgx.Tx, from, to time.Time, creator string)
 	result := measurements{Commands: map[string]int64{}, Voices: map[string]int64{}, Moderation: []moderationTotal{}}
 	query := `SELECT coalesce(command_kind,''),coalesce(voice_tier,''),coalesce(moderation_action,''),
     coalesce(moderation_reason,''),coalesce(initiator,''),coalesce(sum(activity_count),0),
-    coalesce(sum(tts_characters),0),coalesce(sum(overlay_seconds),0),coalesce(sum(stream_seconds),0)
-    FROM growth_events WHERE occurred_at >= $1 AND occurred_at <= $2 AND
+    coalesce(sum(tts_characters),0),coalesce(sum(overlay_seconds),0),coalesce(sum(stream_seconds),0),coalesce(sum(credits_spent),0)
+    FROM growth_analytics_events WHERE occurred_at >= $1 AND occurred_at <= $2 AND
     (command_kind IS NOT NULL OR voice_tier IS NOT NULL OR moderation_action IS NOT NULL OR
-     tts_characters IS NOT NULL OR overlay_seconds IS NOT NULL OR stream_seconds IS NOT NULL)`
+     credits_spent IS NOT NULL OR tts_characters IS NOT NULL OR overlay_seconds IS NOT NULL OR stream_seconds IS NOT NULL)`
 	args := []any{from, to}
 	if creator != "" {
 		query += " AND creator_ref=$3"
@@ -127,10 +143,11 @@ func measure(ctx context.Context, tx pgx.Tx, from, to time.Time, creator string)
 	for rows.Next() {
 		var kind, tier string
 		var item moderationTotal
-		var chars, overlay, stream int64
-		if err := rows.Scan(&kind, &tier, &item.Action, &item.Reason, &item.Initiator, &item.Count, &chars, &overlay, &stream); err != nil {
+		var chars, overlay, stream, credits int64
+		if err := rows.Scan(&kind, &tier, &item.Action, &item.Reason, &item.Initiator, &item.Count, &chars, &overlay, &stream, &credits); err != nil {
 			return result, err
 		}
+		result.TTSCredits += credits
 		result.TTSCharacters += chars
 		result.OverlaySeconds += overlay
 		result.StreamSeconds += stream

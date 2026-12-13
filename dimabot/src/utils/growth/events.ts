@@ -8,7 +8,10 @@ export const SCOPES = ['authorized', 'ecosystem'] as const;
 export const SOURCES = ['direct', 'referral', 'search', 'social', 'email', 'paid', 'twitch', 'kick', 'docs', 'partner', 'other'] as const;
 export const MODULES = ['commands', 'timers', 'overlays', 'triggers', 'tts', 'moderation', 'alerts', 'ai',
     'rewards', 'sounds', 'widgets', 'analytics', 'goals', 'roulettes', 'pets', 'clips', 'games'] as const;
-export const EVENT_TYPES = ['visit', 'signup', 'link', 'module_used', 'stream_ended'] as const;
+export const EVENT_TYPES = ['visit', 'signup', 'link', 'module_used', 'stream_ended', 'product_action'] as const;
+export const PRODUCT_ACTIONS = ['command_saved', 'overlay_saved', 'voice_selected', 'editor_limit_reached', 'credit_pack_purchased'] as const;
+export const INPUT_ORIGINS = ['twitch', 'kick', 'creator_template', 'dashboard', 'unknown'] as const;
+export const MEASUREMENT_SOURCES = ['provider', 'cdom'] as const;
 export const COMMAND_KINDS = ['custom', 'built_in'] as const;
 export const VOICE_TIERS = ['standard', 'ai'] as const;
 export const MODERATION_ACTIONS = ['ban', 'timeout', 'message_deleted', 'attack_mitigated'] as const;
@@ -50,6 +53,9 @@ export interface ModuleUsedEvent extends Common {
     command_kind?: (typeof COMMAND_KINDS)[number];
     /** module 'tts' only; Unicode code points (see `countCodePoints`). */
     tts_characters?: number;
+    input_origin?: (typeof INPUT_ORIGINS)[number];
+    measured_by?: (typeof MEASUREMENT_SOURCES)[number];
+    credits_spent?: number;
     voice_tier?: (typeof VOICE_TIERS)[number];
     /** module 'overlays' only. */
     overlay_seconds?: number;
@@ -68,7 +74,12 @@ export interface StreamEndedEvent extends Common {
     creator_ref?: string;
     stream_seconds: number;
 }
-export type GrowthEvent = VisitEvent | SignupEvent | LinkEvent | ModuleUsedEvent | StreamEndedEvent;
+export interface ProductActionEvent extends Common {
+    type: 'product_action';
+    creator_ref: string;
+    product_action: (typeof PRODUCT_ACTIONS)[number];
+}
+export type GrowthEvent = ProductActionEvent | VisitEvent | SignupEvent | LinkEvent | ModuleUsedEvent | StreamEndedEvent;
 
 /** Wire form: whitelisted fields only, frozen. */
 export type SerializedEvent = Readonly<Record<string, string | number>>;
@@ -133,15 +144,16 @@ const ALLOWED: Record<EventType, { required: string[]; optional: string[] }> = {
     visit: { required: ['anon_ref', 'source'], optional: ['campaign'] },
     signup: { required: ['creator_ref'], optional: ['anon_ref'] },
     link: { required: ['anon_ref', 'creator_ref'], optional: [] },
+    product_action: { required: ['creator_ref', 'product_action'], optional: [] },
     module_used: {
         required: ['platform', 'channel_ref', 'scope', 'module'],
-        optional: ['creator_ref', 'stream_ref', 'count', 'command_kind', 'tts_characters', 'voice_tier', 'overlay_seconds', 'action', 'reason', 'initiator', 'outcome'],
+        optional: ['creator_ref', 'stream_ref', 'count', 'command_kind', 'tts_characters', 'voice_tier', 'input_origin', 'measured_by', 'credits_spent', 'overlay_seconds', 'action', 'reason', 'initiator', 'outcome'],
     },
     stream_ended: { required: ['platform', 'channel_ref', 'stream_ref', 'scope', 'stream_seconds'], optional: ['creator_ref'] },
 };
 const KNOWN_FIELDS = new Set(Object.values(ALLOWED).flatMap(({ required, optional }) => [...required, ...optional]));
 const MODULE_FIELDS: Record<string, Module> = {
-    command_kind: 'commands', tts_characters: 'tts', voice_tier: 'tts', overlay_seconds: 'overlays',
+    command_kind: 'commands', tts_characters: 'tts', voice_tier: 'tts', input_origin: 'tts', measured_by: 'tts', credits_spent: 'tts', overlay_seconds: 'overlays',
     action: 'moderation', reason: 'moderation', initiator: 'moderation', outcome: 'moderation',
 };
 const MODERATION_TUPLE = ['action', 'reason', 'initiator', 'outcome'] as const;
@@ -181,6 +193,14 @@ export function serializeEvent(input: GrowthEvent): SerializedEvent {
             case 'count': intIn(k, v, 1, MAX_COUNT); break;
             case 'command_kind': if (!has(COMMAND_KINDS, v)) fail(k, 'must be custom or built_in'); break;
             case 'tts_characters': intIn(k, v, 1, MAX_TTS_CHARACTERS); break;
+            case 'product_action': if (!has(PRODUCT_ACTIONS, v)) fail(k, 'unknown product action'); break;
+            case 'input_origin':
+                if (!has(INPUT_ORIGINS, v) || (has(PLATFORMS, v) && v !== e.platform)) fail(k, 'invalid input origin');
+                break;
+            case 'measured_by':
+                if (!has(MEASUREMENT_SOURCES, v) || !present('tts_characters')) fail(k, 'requires a known source and character count');
+                break;
+            case 'credits_spent': intIn(k, v, 1, 9_999_999); break;
             case 'voice_tier': if (!has(VOICE_TIERS, v)) fail(k, 'must be standard or ai'); break;
             case 'overlay_seconds': intIn(k, v, 1, MAX_OVERLAY_SECONDS); break;
             case 'stream_seconds': intIn(k, v, 1, MAX_STREAM_SECONDS); break;

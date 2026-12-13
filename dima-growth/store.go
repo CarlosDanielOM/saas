@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -114,7 +115,7 @@ func applySchema(ctx context.Context, pool *pgxpool.Pool) error {
 		return err
 	}
 	// No arguments: pgx sends this as one simple-protocol multi-statement query.
-	if _, err := tx.Exec(ctx, schemaSQL+"\n"+wrapSchema+"\n"+measurementSchema); err != nil {
+	if _, err := tx.Exec(ctx, schemaSQL+"\n"+wrapSchema+"\n"+measurementSchema+"\n"+policySchema); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -137,10 +138,10 @@ func (s *pgStore) ready(ctx context.Context) error {
 const insertEventSQL = `
 INSERT INTO growth_events (event_id, type, occurred_at, fingerprint, anon_ref, creator_ref, channel_ref,
     stream_ref, platform, scope, module, source, campaign, activity_count,
-    tts_characters,voice_tier,overlay_seconds,stream_seconds,command_kind,moderation_action,moderation_reason,initiator)
+    tts_characters,voice_tier,overlay_seconds,stream_seconds,command_kind,moderation_action,moderation_reason,initiator,input_origin,measured_by,credits_spent)
 VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''),
     NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, 0),
-    NULLIF($15,0),NULLIF($16,''),NULLIF($17,0),NULLIF($18,0),NULLIF($19,''),NULLIF($20,''),NULLIF($21,''),NULLIF($22,''))
+    NULLIF($15,0),NULLIF($16,''),NULLIF($17,0),NULLIF($18,0),NULLIF($19,''),NULLIF($20,''),NULLIF($21,''),NULLIF($22,''),NULLIF($23,''),NULLIF($24,''),NULLIF($25,0))
 ON CONFLICT (event_id) DO NOTHING`
 
 const upsertLinkSQL = `
@@ -182,14 +183,21 @@ func ingestOnce(ctx context.Context, pool *pgxpool.Pool, events []Event) (ingest
 		return res, err
 	}
 
+	if err := guardAnalytics(ctx, tx, events); err != nil {
+		return res, err
+	}
 	// 1. Insert every event; RowsAffected 0 means the event_id already exists
 	// (earlier request or earlier in this batch).
 	b := &pgx.Batch{}
 	for i := range events {
 		e := &events[i]
+		if e.Type == "product_action" {
+			b.Queue(insertProductSQL, e.ID, e.CreatorRef, productOrigin(e.ProductAction), e.ProductAction, e.OccurredAt, e.fingerprint[:])
+			continue
+		}
 		b.Queue(insertEventSQL, e.ID, e.Type, e.OccurredAt, e.fingerprint[:], e.AnonRef, e.CreatorRef,
 			e.ChannelRef, e.StreamRef, e.Platform, e.Scope, e.Module, e.Source, e.Campaign, e.Count,
-			e.TTSCharacters, e.VoiceTier, e.OverlaySeconds, e.StreamSeconds, e.CommandKind, e.Action, e.Reason, e.Initiator)
+			e.TTSCharacters, e.VoiceTier, e.OverlaySeconds, e.StreamSeconds, e.CommandKind, e.Action, e.Reason, e.Initiator, e.InputOrigin, e.MeasuredBy, e.CreditsSpent)
 	}
 	inserted := make([]bool, len(events))
 	var existing []string
@@ -205,7 +213,11 @@ func ingestOnce(ctx context.Context, pool *pgxpool.Pool, events []Event) (ingest
 	// 2. Duplicates must match the stored fingerprint exactly.
 	if len(existing) > 0 {
 		stored := make(map[string][]byte, len(existing))
-		rows, err := tx.Query(ctx, `SELECT event_id, fingerprint FROM growth_events WHERE event_id = ANY($1)`, existing)
+		lookup := `SELECT event_id, fingerprint FROM growth_events WHERE event_id = ANY($1)`
+		if events[0].Type == "product_action" {
+			lookup = `SELECT event_id,fingerprint FROM growth_product_events WHERE event_id=ANY($1)`
+		}
+		rows, err := tx.Query(ctx, lookup, existing)
 		if err != nil {
 			return res, err
 		}
@@ -354,7 +366,7 @@ func (s *pgStore) cleanup(ctx context.Context, now time.Time) (int64, error) {
 	}
 	cutoff := historyStart(now)
 	var total int64
-	for _, q := range []string{deleteOldEventsSQL, deleteOldLinksSQL, deleteOldDailySQL, deleteOldStreamsSQL, deleteErasedSQL} {
+	for _, q := range []string{deleteOldEventsSQL, deleteOldLinksSQL, deleteOldDailySQL, deleteOldStreamsSQL, deleteErasedSQL, deleteOldProductsSQL} {
 		for i := 0; i < cleanupMaxBatches; i++ {
 			qctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			tag, err := pool.Exec(qctx, q, cutoff, cleanupBatchSize)
@@ -373,6 +385,10 @@ func (s *pgStore) cleanup(ctx context.Context, now time.Time) (int64, error) {
 
 // safeErr describes an error without connection strings, hosts, users or data.
 func safeErr(err error) string {
+	var certErr *tls.CertificateVerificationError
+	if errors.As(err, &certErr) {
+		return "database certificate verification failed"
+	}
 	var pgErr *pgconn.PgError
 	switch {
 	case err == nil:

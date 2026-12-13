@@ -119,7 +119,7 @@ echo 'Verified PostgreSQL writes, retries, atomic conflicts, strict UTF-8, role 
 # against global and creator-scoped activity, including unrelated creators.
 mod=$(use 1300 "$middle" twitch authorized moderation 1 | jq -c '.+{action:"ban",reason:"follow_bot",initiator:"automatic",outcome:"applied"}')
 manual=$(echo "$mod" | jq -c '.event_id=("a"*32)|.reason="scam"|.initiator="manual"')
-tts=$(use 1301 "$middle" twitch authorized tts 3 |jq -c '.+{tts_characters:777,voice_tier:"standard"}')
+tts=$(use 1301 "$middle" twitch authorized tts 3 |jq -c '.+{tts_characters:777,voice_tier:"standard",credits_spent:52,input_origin:"twitch",measured_by:"provider"}')
 custom=$(use 1302 "$middle" twitch authorized commands 4 |jq -c '.command_kind="custom"')
 duration=$(use 1303 "$middle" twitch authorized overlays 2 |jq -c '.overlay_seconds=640')
 ended=$(use 1304 "$middle" twitch authorized commands 1 |jq -c 'del(.count,.module)|.type="stream_ended"|.stream_seconds=3600')
@@ -132,15 +132,84 @@ post 200 "$typed"
 check '.accepted==7'
 post 200 "$typed"
 check '.deduplicated==7'
+post 409 "$(batch "$(echo "$tts"|jq -c '.measured_by="cdom"')")"
+post 400 "$(batch "$(echo "$tts"|jq -c '.input_origin="kick"')")"
+request 200 -H "Authorization: Bearer $readkey" -H "X-Event-ID: $(echo "$tts"|jq -r .event_id)" "$base/v1/provenance"
+check '.trigger=="twitch" and .input_origin=="twitch" and .offer_rule=="runtime_excluded" and .fields.tts_characters.source=="provider" and .fields.credits_spent.source=="cdom_business" and (.fields|has("creator_ref")|not)'
 post 409 "$(batch "$(echo "$mod"|jq -c '.reason="spam"')")"
 post 409 "$(batch "$(echo "$ended"|jq -c '.event_id=("b"*32)')")"
 summary
-check '.measurements.tts_characters==788 and .measurements.overlay_seconds==640 and .measurements.stream_seconds==3600 and .measurements.commands_by_kind.custom==4 and .measurements.tts_by_tier.standard==3 and (.measurements.moderation|length)==2'
+check '.measurements.tts_credits_spent==52 and .measurements.tts_characters==788 and .measurements.overlay_seconds==640 and .measurements.stream_seconds==3600 and .measurements.commands_by_kind.custom==4 and .measurements.tts_by_tier.standard==3 and (.measurements.moderation|length)==2'
 request 200 -H "Authorization: Bearer $readkey" -H "X-Creator-Ref: $creator" "$wrap"
 check '.uses==428 and .measurements.stream_seconds==3600 and .measurements.tts_characters==777 and .identified_streams==2 and (.measurements.moderation|map(select(.action=="ban" and .reason=="follow_bot" and .initiator=="automatic").count)|add)==1'
 unrelated=$(use 1306 "$middle" kick authorized tts 3 |jq -c --arg owner "$other" '.creator_ref=$owner | .channel_ref=("d"*64) | .tts_characters=50')
 post 200 "$(batch "$unrelated")"
 check '.accepted==1'
+# Exercise the role boundary on the released HTTP binary as well as storage.
+prefs="$base/v1/preferences"
+header="X-Creator-Ref: $creator"
+getsignals() {
+    request 200 -H "Authorization: Bearer $GROWTH_SIGNALS_KEY" -H "$header" "$base/v1/signals?purpose=$1"
+}
+putprefs() {
+    request "$1" -X PUT -H "Authorization: Bearer $GROWTH_PREFERENCES_KEY" -H "$header" -H 'Content-Type: application/json' --data-binary "$2" "$prefs"
+}
+record() {
+    request "$1" -H "Authorization: Bearer $2" -H 'Content-Type: application/json' --data-binary "$4" "$base/v1/$3-events"
+}
+request 401 -H "Authorization: Bearer $writekey" -H "$header" "$prefs"
+request 401 -H "Authorization: Bearer $readkey" -H "$header" "$base/v1/signals?purpose=personalization"
+request 200 -H "Authorization: Bearer $GROWTH_PREFERENCES_KEY" -H "$header" "$prefs"
+check '.version==0 and .wrapped and .product_analytics and (.personalization or .same_product_offers or .cross_product_offers | not)'
+getsignals same_product_offers
+check '.signals=={}'
+grant='{"version":0,"wrapped":true,"product_analytics":true,"personalization":true,"same_product_offers":true,"cross_product_offers":true}'
+putprefs 400 '{"version":0}'
+putprefs 200 "$grant"
+check '.version==1'
+putprefs 200 "$grant"
+check '.version==1'
+putprefs 409 "$(echo "$grant"|jq '.wrapped=false')"
+# BusyBox has whole-second timestamps. Cross the grant second before emitting.
+sleep 1
+dashboard=$(jq -nc --arg ref "$creator" --arg at "$(date -u +%FT%TZ)" '{events:[{type:"product_action",creator_ref:$ref,event_id:("e"*32),occurred_at:$at,product_action:"command_saved"}]}')
+purchase=$(echo "$dashboard"|jq '.events[0]|=. + {event_id:("f"*32),product_action:"credit_pack_purchased"}')
+post 400 "$dashboard"
+record 401 "$writekey" product "$dashboard"
+record 400 "$GROWTH_PRODUCT_KEY" product "$purchase"
+record 400 "$GROWTH_BUSINESS_KEY" business "$dashboard"
+record 400 "$GROWTH_PRODUCT_KEY" product "$(echo "$dashboard"|jq '.events[0].platform="twitch"')"
+record 400 "$GROWTH_PRODUCT_KEY" product "$(echo "$dashboard"|jq '.events[0].purpose="personalization"')"
+record 200 "$GROWTH_PRODUCT_KEY" product "$dashboard"
+record 200 "$GROWTH_PRODUCT_KEY" product "$dashboard"
+check '.deduplicated==1'
+record 409 "$GROWTH_PRODUCT_KEY" product "$(echo "$dashboard"|jq '.events[0].product_action="voice_selected"')"
+record 200 "$GROWTH_BUSINESS_KEY" business "$purchase"
+summary
+check '.product_actions=={"command_saved":{"events":1,"creators":1},"credit_pack_purchased":{"events":1,"creators":1}}'
+
+request 200 -H "Authorization: Bearer $readkey" -H "X-Event-ID: $(echo "$purchase"|jq -r '.events[0].event_id')" "$base/v1/provenance?family=product"
+check '.origin=="cdom_business" and .fields.product_action.possible_uses==["product_analytics","same_product_offers"]'
+getsignals same_product_offers
+check '.signals=={"command_saved":1,"credit_pack_purchased":1}'
+for usecase in personalization cross_product_offers; do
+    getsignals "$usecase"
+    check '.signals=={"command_saved":1}'
+done
+putprefs 200 '{"version":1,"wrapped":false,"product_analytics":false,"personalization":false,"same_product_offers":false,"cross_product_offers":false}'
+request 403 -H "Authorization: Bearer $readkey" -H "$header" "$wrap"
+getsignals same_product_offers
+check '.signals=={}'
+post 409 "$(batch "$visit")"
+post 409 "$(batch "$tts")"
+record 409 "$GROWTH_PRODUCT_KEY" product "$dashboard"
+summary
+check '.visitors==0 and .active_creators==1 and .measurements.tts_characters==61 and .product_actions=={}'
+request 404 -H "Authorization: Bearer $readkey" -H "X-Event-ID: $(echo "$tts"|jq -r .event_id)" "$base/v1/provenance"
+putprefs 200 "$(echo "$grant"|jq '.version=2')"
+getsignals same_product_offers
+check '.signals=={}'
+echo 'Verified role isolation, provenance, offer scopes, opt-out and regrant'
 for key in "$writekey" "$readkey"; do
     request 401 -X DELETE -H "Authorization: Bearer $key" -H "X-Creator-Ref: $creator" "$base/v1/creator"
 done
@@ -157,6 +226,10 @@ request 200 -H "Authorization: Bearer $readkey" -H "X-Creator-Ref: $creator" "$w
 check '.uses==0 and .identified_streams==0 and .measurements.stream_seconds==0 and (.measurements.moderation|length)==0'
 request 200 -H "Authorization: Bearer $readkey" -H "X-Creator-Ref: $other" "$wrap"
 check '.uses==3 and .identified_streams==1 and .measurements.tts_characters==50'
+record 409 "$GROWTH_PRODUCT_KEY" product "$dashboard"
+putprefs 409 "$grant"
+getsignals same_product_offers
+check '.signals=={}'
 echo 'Verified typed units, action categories, duplicate stream ends, creator erasure and delayed retries'
 if [ -x /tmp/saas-fixtures/growth.test ]; then
     /tmp/saas-fixtures/growth.test -test.v -test.run '^Test(AnnualPostgres|Store)'
@@ -164,5 +237,9 @@ fi
 # Optional isolated integration fixture: compiled client, test driver and its own Node runtime.
 fixture=/tmp/saas-fixtures
 if [ -f "$fixture/client/integration.mjs" ]; then
+    if [ -f "$fixture/client/node_modules/mongodb/package.json" ]; then
+        export GROWTH_OUTBOX_TEST_MONGO_URI=mongodb://mongo:27017/growth_outbox_test
+        "$fixture/runtime/ld-linux-x86-64.so.2" --library-path "$fixture/runtime" "$fixture/runtime/node" "$fixture/client/outbox.test.js"
+    fi
     "$fixture/runtime/ld-linux-x86-64.so.2" --library-path "$fixture/runtime" "$fixture/runtime/node" "$fixture/client/integration.mjs"
 fi

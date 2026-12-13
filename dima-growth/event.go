@@ -59,7 +59,7 @@ func invalid(format string, args ...any) error {
 }
 
 var (
-	eventTypes = set("visit", "signup", "link", "module_used", "stream_ended")
+	eventTypes = set("visit", "signup", "link", "module_used", "stream_ended", "product_action")
 	platforms  = set("twitch", "kick")
 	scopes     = set("authorized", "ecosystem")
 	// Sources are a closed list so no raw URL or referrer text can be stored.
@@ -68,15 +68,16 @@ var (
 		"rewards", "sounds", "widgets", "analytics", "goals", "roulettes", "pets", "clips", "games")
 
 	knownFields = set("event_id", "occurred_at", "type", "anon_ref", "creator_ref", "channel_ref",
-		"stream_ref", "platform", "scope", "module", "source", "campaign", "count", "stream_seconds", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome")
+		"stream_ref", "platform", "scope", "module", "source", "campaign", "count", "stream_seconds", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome", "input_origin", "measured_by", "credits_spent", "product_action")
 
 	// Fields after the common three, per type.
 	typeSpecs = map[string]struct{ required, optional []string }{
-		"visit":        {required: []string{"anon_ref", "source"}, optional: []string{"campaign"}},
-		"signup":       {required: []string{"creator_ref"}, optional: []string{"anon_ref"}},
-		"link":         {required: []string{"anon_ref", "creator_ref"}},
-		"module_used":  {required: []string{"platform", "channel_ref", "scope", "module"}, optional: []string{"creator_ref", "stream_ref", "count", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome"}},
-		"stream_ended": {required: []string{"platform", "channel_ref", "stream_ref", "scope", "stream_seconds"}, optional: []string{"creator_ref"}},
+		"product_action": {required: []string{"creator_ref", "product_action"}},
+		"visit":          {required: []string{"anon_ref", "source"}, optional: []string{"campaign"}},
+		"signup":         {required: []string{"creator_ref"}, optional: []string{"anon_ref"}},
+		"link":           {required: []string{"anon_ref", "creator_ref"}},
+		"module_used":    {required: []string{"platform", "channel_ref", "scope", "module"}, optional: []string{"creator_ref", "stream_ref", "count", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome", "input_origin", "measured_by", "credits_spent"}},
+		"stream_ended":   {required: []string{"platform", "channel_ref", "stream_ref", "scope", "stream_seconds"}, optional: []string{"creator_ref"}},
 	}
 
 	// Fixed order for fingerprints.
@@ -222,7 +223,7 @@ func buildEvent(f map[string]string, idx int, now time.Time) (Event, error) {
 	}
 	spec, ok := typeSpecs[ev.Type]
 	if !eventTypes[ev.Type] || !ok {
-		return ev, invalid("events[%d].type: must be one of visit, signup, link, module_used, stream_ended", idx)
+		return ev, invalid("events[%d].type: must be one of visit, signup, link, module_used, stream_ended, product_action", idx)
 	}
 	t, err := parseOccurredAt(f["occurred_at"], now)
 	if err != nil {

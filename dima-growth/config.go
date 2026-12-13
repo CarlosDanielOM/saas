@@ -17,15 +17,19 @@ const (
 )
 
 type config struct {
-	EraseKey    string
-	DatabaseURL string
-	IngestKey   string
-	ReadKey     string
+	ProductKey, BusinessKey, PreferencesKey, SignalsKey, PGCert string
+	EraseKey                                                    string
+	DatabaseURL                                                 string
+	IngestKey                                                   string
+	ReadKey                                                     string
 }
 
 // loadConfig reads and checks the environment. Errors name variables, never values.
 func loadConfig(getenv func(string) string) (config, error) {
 	c := config{
+		ProductKey: getenv("GROWTH_PRODUCT_KEY"), BusinessKey: getenv("GROWTH_BUSINESS_KEY"),
+		PreferencesKey: getenv("GROWTH_PREFERENCES_KEY"), SignalsKey: getenv("GROWTH_SIGNALS_KEY"),
+		PGCert:      getenv("GROWTH_PG_CERT_DER"),
 		EraseKey:    getenv(envEraseKey),
 		DatabaseURL: getenv(envDatabase),
 		IngestKey:   getenv(envIngestKey),
@@ -34,22 +38,23 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if c.DatabaseURL == "" {
 		return c, errors.New(envDatabase + " is required")
 	}
-	if err := checkKey(envIngestKey, c.IngestKey); err != nil {
-		return c, err
-	}
-	if err := checkKey(envReadKey, c.ReadKey); err != nil {
-		return c, err
-	}
-	if subtle.ConstantTimeCompare([]byte(c.IngestKey), []byte(c.ReadKey)) == 1 {
-		return c, errors.New(envIngestKey + " and " + envReadKey + " must be different")
-	}
-	if c.EraseKey != "" {
-		if err := checkKey(envEraseKey, c.EraseKey); err != nil {
+	var keys []string
+	for _, pair := range [][2]string{{envIngestKey, c.IngestKey}, {envReadKey, c.ReadKey}, {envEraseKey, c.EraseKey},
+		{"GROWTH_PRODUCT_KEY", c.ProductKey}, {"GROWTH_BUSINESS_KEY", c.BusinessKey},
+		{"GROWTH_PREFERENCES_KEY", c.PreferencesKey}, {"GROWTH_SIGNALS_KEY", c.SignalsKey}} {
+		name, value := pair[0], pair[1]
+		if value == "" && name != envIngestKey && name != envReadKey {
+			continue
+		}
+		if err := checkKey(name, value); err != nil {
 			return c, err
 		}
-		if c.EraseKey == c.IngestKey || c.EraseKey == c.ReadKey {
-			return c, errors.New("erasure requires a separate key")
+		for _, previous := range keys {
+			if subtle.ConstantTimeCompare([]byte(previous), []byte(value)) == 1 {
+				return c, errors.New("growth role keys must differ")
+			}
 		}
+		keys = append(keys, value)
 	}
 	return c, nil
 }

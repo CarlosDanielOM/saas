@@ -33,6 +33,7 @@ type backend interface {
 }
 
 type server struct {
+	policyKeys   map[string][32]byte
 	eraseEnabled bool
 	eraseHash    [32]byte
 	store        backend
@@ -44,6 +45,7 @@ type server struct {
 
 func newServer(cfg config, store backend) *server {
 	return &server{
+		policyKeys:   roleKeys(cfg),
 		eraseEnabled: cfg.EraseKey != "", eraseHash: sha256.Sum256([]byte(cfg.EraseKey)),
 		store:      store,
 		ingestHash: sha256.Sum256([]byte(cfg.IngestKey)),
@@ -61,6 +63,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /v1/events", s.handleEvents)
 	mux.HandleFunc("GET /v1/summary", s.handleSummary)
 	mux.HandleFunc("GET /v1/wrap", s.handleWrap)
+	s.policyRoutes(mux)
 	return mux
 }
 
@@ -95,6 +98,9 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		unauthorized(w)
 		return
 	}
+	s.acceptEvents(w, r, "runtime")
+}
+func (s *server) acceptEvents(w http.ResponseWriter, r *http.Request, role string) {
 	if mt, params, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" ||
 		(params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8")) {
 		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json")
@@ -114,6 +120,12 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
+	}
+	for _, e := range events {
+		if role != eventRole(e) {
+			writeError(w, 400, "invalid_request", "event is not permitted on this route")
+			return
+		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), ingestTimeout)
 	defer cancel()

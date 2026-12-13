@@ -11,20 +11,21 @@ import (
 
 // summary holds aggregate counts only: no refs, IDs or campaign text.
 type summary struct {
-	Measurements       measurements     `json:"measurements"`
-	Window             summaryWindow    `json:"window"`
-	Visitors           int64            `json:"visitors"`
-	Signups            int64            `json:"signups"`
-	ActiveCreators     int64            `json:"active_creators"`
-	ActiveChannels     int64            `json:"active_channels"`
-	AuthorizedChannels int64            `json:"authorized_channels"`
-	EcosystemChannels  int64            `json:"ecosystem_channels"`
-	Creators3Plus      int64            `json:"creators_3plus"`
-	Modules            map[string]int64 `json:"modules"`
-	Funnel             []funnelStep     `json:"funnel"`
-	Attribution        attribution      `json:"attribution"`
-	Acquisition        []sourceRow      `json:"acquisition"`
-	Samples            samples          `json:"samples"`
+	ProductActions     map[string]productTotal `json:"product_actions"`
+	Measurements       measurements            `json:"measurements"`
+	Window             summaryWindow           `json:"window"`
+	Visitors           int64                   `json:"visitors"`
+	Signups            int64                   `json:"signups"`
+	ActiveCreators     int64                   `json:"active_creators"`
+	ActiveChannels     int64                   `json:"active_channels"`
+	AuthorizedChannels int64                   `json:"authorized_channels"`
+	EcosystemChannels  int64                   `json:"ecosystem_channels"`
+	Creators3Plus      int64                   `json:"creators_3plus"`
+	Modules            map[string]int64        `json:"modules"`
+	Funnel             []funnelStep            `json:"funnel"`
+	Attribution        attribution             `json:"attribution"`
+	Acquisition        []sourceRow             `json:"acquisition"`
+	Samples            samples                 `json:"samples"`
 }
 
 type summaryWindow struct {
@@ -55,6 +56,11 @@ type sourceRow struct {
 	Activated int64  `json:"activated"`
 }
 
+type productTotal struct {
+	Events   int64 `json:"events"`
+	Creators int64 `json:"creators"`
+}
+
 type samples struct {
 	Events              int64 `json:"events"`
 	VisitEvents         int64 `json:"visit_events"`
@@ -64,6 +70,8 @@ type samples struct {
 	ModuleActivityTotal int64 `json:"module_activity_total"`
 }
 
+// All grouped keys are validated ASCII enums or hex pseudonyms. Bytewise
+// collation avoids expensive locale comparisons on long shared prefixes.
 const summaryCountsSQL = `
 SELECT
     count(*),
@@ -72,36 +80,36 @@ SELECT
     count(*) FILTER (WHERE type = 'link'),
     count(*) FILTER (WHERE type = 'module_used'),
     coalesce(sum(activity_count) FILTER (WHERE type = 'module_used'), 0),
-    count(DISTINCT anon_ref) FILTER (WHERE type = 'visit'),
-    count(DISTINCT creator_ref) FILTER (WHERE type = 'module_used'),
-    count(DISTINCT platform || ':' || channel_ref) FILTER (WHERE type = 'module_used'),
-    count(DISTINCT platform || ':' || channel_ref) FILTER (WHERE type = 'module_used' AND scope = 'authorized'),
-    count(DISTINCT platform || ':' || channel_ref) FILTER (WHERE type = 'module_used' AND scope = 'ecosystem')
-FROM growth_events
+    count(DISTINCT anon_ref COLLATE "C") FILTER (WHERE type = 'visit'),
+    count(DISTINCT creator_ref COLLATE "C") FILTER (WHERE type = 'module_used'),
+    count(DISTINCT platform COLLATE "C" || ':' || channel_ref) FILTER (WHERE type = 'module_used'),
+    count(DISTINCT platform COLLATE "C" || ':' || channel_ref) FILTER (WHERE type = 'module_used' AND scope = 'authorized'),
+    count(DISTINCT platform COLLATE "C" || ':' || channel_ref) FILTER (WHERE type = 'module_used' AND scope = 'ecosystem')
+FROM growth_analytics_events
 WHERE occurred_at >= $1 AND occurred_at <= $2`
 
 // A creator's signup time is their earliest stored signup event.
 const summarySignupsSQL = `
 SELECT count(*) FROM (
-    SELECT min(occurred_at) AS signed_at FROM growth_events WHERE type = 'signup' AND occurred_at >= $3 GROUP BY creator_ref
+    SELECT min(occurred_at) AS signed_at FROM growth_analytics_events WHERE type = 'signup' AND occurred_at >= $3 GROUP BY creator_ref
 ) s WHERE signed_at >= $1 AND signed_at <= $2`
 
 const summaryCreators3PlusSQL = `
 SELECT count(*) FROM (
-    SELECT creator_ref FROM growth_events
+    SELECT creator_ref COLLATE "C" FROM growth_analytics_events
     WHERE type = 'module_used' AND creator_ref IS NOT NULL AND occurred_at >= $1 AND occurred_at <= $2
-    GROUP BY creator_ref HAVING count(DISTINCT module) >= 3
+    GROUP BY creator_ref COLLATE "C" HAVING count(DISTINCT module COLLATE "C") >= 3
 ) c`
 
 const summaryModulesSQL = `
-SELECT module, count(DISTINCT platform || ':' || channel_ref)
-FROM growth_events
+SELECT module COLLATE "C", count(DISTINCT platform COLLATE "C" || ':' || channel_ref)
+FROM growth_analytics_events
 WHERE type = 'module_used' AND occurred_at >= $1 AND occurred_at <= $2
-GROUP BY module`
+GROUP BY module COLLATE "C"`
 
 const summaryVisitorsBySourceSQL = `
-SELECT source, count(DISTINCT anon_ref)
-FROM growth_events
+SELECT source, count(DISTINCT anon_ref COLLATE "C")
+FROM growth_analytics_events
 WHERE type = 'visit' AND occurred_at >= $1 AND occurred_at <= $2
 GROUP BY source`
 
@@ -112,18 +120,18 @@ GROUP BY source`
 const summaryAttributionSQL = `
 WITH signed AS (
     SELECT creator_ref, min(occurred_at) AS signed_at
-    FROM growth_events WHERE type = 'signup' AND occurred_at >= $3 GROUP BY creator_ref
+    FROM growth_analytics_events WHERE type = 'signup' AND occurred_at >= $3 GROUP BY creator_ref
 ), touch AS (
     SELECT DISTINCT ON (s.creator_ref) s.creator_ref, s.signed_at, v.source
     FROM signed s
     JOIN growth_identity_links l ON l.creator_ref = s.creator_ref AND l.linked_at >= $3 AND l.linked_at <= $2
-    JOIN growth_events v ON v.type = 'visit' AND v.anon_ref = l.anon_ref
+    JOIN growth_analytics_events v ON v.type = 'visit' AND v.anon_ref = l.anon_ref
         AND v.occurred_at >= $1 AND v.occurred_at <= s.signed_at
     WHERE s.signed_at >= $1 AND s.signed_at <= $2
     ORDER BY s.creator_ref, v.occurred_at, v.event_id
 ), scored AS (
     SELECT t.source, EXISTS (
-        SELECT 1 FROM growth_events m
+        SELECT 1 FROM growth_analytics_events m
         WHERE m.type = 'module_used' AND m.creator_ref = t.creator_ref
           AND m.occurred_at >= t.signed_at AND m.occurred_at <= $2) AS activated
     FROM touch t
@@ -208,6 +216,29 @@ func (s *pgStore) summary(ctx context.Context, days int, now time.Time) (*summar
 		r.Signups, r.Activated = signups, activated
 		out.Attribution.AttributedSignups += signups
 		out.Attribution.AttributedActivated += activated
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// A save is distinct from a runtime use. Counting purchases here never
+	// places buyers into a promotional audience.
+	rows, err = tx.Query(ctx, `SELECT e.product_action,count(*),count(DISTINCT e.creator_ref COLLATE "C")
+ FROM growth_product_events e WHERE occurred_at BETWEEN $1 AND $2
+ AND NOT EXISTS (SELECT FROM growth_preferences p WHERE p.creator_ref=e.creator_ref AND NOT p.product_analytics)
+ GROUP BY e.product_action`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out.ProductActions = map[string]productTotal{}
+	for rows.Next() {
+		var action string
+		var total productTotal
+		if err := rows.Scan(&action, &total.Events, &total.Creators); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out.ProductActions[action] = total
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {

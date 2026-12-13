@@ -86,6 +86,13 @@ func readWrap(ctx context.Context, pool *pgxpool.Pool, ref string, year int, sta
 		return result, err
 	}
 	defer tx.Rollback(context.Background())
+	var disabled bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM growth_preferences WHERE creator_ref=$1 AND NOT (wrapped AND product_analytics))", ref).Scan(&disabled); err != nil {
+		return result, err
+	}
+	if disabled {
+		return result, errWrapDisabled
+	}
 	rows, err := tx.Query(ctx, wrapQuery, ref, year, start, end)
 	if err != nil {
 		return result, err
@@ -175,6 +182,10 @@ func wrapHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		result, err := readWrap(ctx, pool, ref, year, start, end)
+		if err == errWrapDisabled {
+			writeError(w, 403, "disabled", "recap disabled")
+			return
+		}
 		if err != nil {
 			slog.Error("recap query failed", "reason", safeErr(err))
 			writeError(w, http.StatusServiceUnavailable, "unavailable", "summary unavailable")

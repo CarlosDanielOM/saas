@@ -91,7 +91,7 @@ func TestStoreUpgradeAndErase(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, err = tx.Exec(ctx, schemaSQL+"\n"+wrapSchema+"\n"+measurementSchema); err != nil {
+		if _, err = tx.Exec(ctx, schemaSQL+"\n"+wrapSchema+"\n"+measurementSchema+"\n"+policySchema+"\n"+measurementSchema); err != nil {
 			t.Fatal(err)
 		}
 	}

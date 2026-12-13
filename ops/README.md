@@ -125,9 +125,15 @@ The helper deploys the exact verified image and manages only the `analytics` ser
 
 ## Growth first install and releases
 
-`growth` runs locally as a private service on the `databases` network and connects through `DATABASE_URL` to a dedicated UTF8 database on private PostgreSQL, with TLS required. Keep the former local database for rollback. Never publish credentials, connection strings or resolved configuration. The TypeScript event library is disconnected. No browser calls this service.
+`growth` runs locally as a private service on the `databases` network and connects through `DATABASE_URL` to a dedicated UTF8 database on private PostgreSQL, with TLS required. Keep the former local database for rollback. Never publish credentials, connection strings or resolved configuration. The TypeScript event library and optional runtime outbox are disconnected; no browser calls this service. This step adds no live wiring or billing or forecast changes.
 
-For a later external database or credential change, use the [configuration-change workflow](#configuration-changes). Run `config-begin growth` before editing the private configuration, update `DATABASE_URL` (and the separate `GROWTH_ERASE_KEY` when needed) without exposing values, then `config-plan` and `config-apply` with a suitable read-only check. Confirm readiness and the intended database connection privately. Database provisioning, migration and data movement require separately reviewed procedures. Preserve the old database and a viable rollback path.
+The candidate requires `GROWTH_PG_CERT_DER`: comma-separated base64 DER trust anchors for certificates valid for `postgres`. It verifies that DNS name, requires TLS 1.2 or newer, SCRAM and channel binding; for rotation configure both old and new anchors during overlap, then remove the old anchor after verifying the new connection. Only the disposable PostgreSQL test endpoint has a no-anchor exception. Keep anchors and credentials private.
+
+Use distinct role keys for runtime ingest, read/provenance, product, business, preferences, signals and erasure; optional roles are unavailable without their keys. Give callers only their own role key, and never place privileged role keys in shared producer configuration. See the [policy contract](../dima-growth/README.md#policy-roles-and-provenance).
+
+For a later external database or credential change, use the [configuration-change workflow](#configuration-changes). Run `config-begin growth` before editing the private configuration, update `DATABASE_URL`, trust anchors or role keys as needed without exposing values, then `config-plan` and `config-apply` with a suitable read-only check. Confirm readiness and the intended database connection privately. Database provisioning, migration and data movement require separately reviewed procedures. Preserve the old database and a viable rollback path.
+
+After live collection begins, keep a rollback image that enforces preferences and erases product actions. The older v2 image can read the upgraded schema but lacks those controls.
 
 The original `growth-init` and local PostgreSQL role/database provisioning were the historical first-install path only. Do not rerun them for the current external setup. If recovering that historical installation, inspect existing resources and the private install receipt before any action. Retain the database and credentials. Use the standard workflow for subsequent releases.
 
@@ -143,7 +149,7 @@ scripts/saas-ops cleanup growth-<run-id>
 
 The check uses disposable PostgreSQL and test settings. For the optional annual PostgreSQL check, compile the fixture from `dima-growth/` with `CGO_ENABLED=0 go test -c -o ../tmp/growth-fixtures/growth.test` (create the fixture directory first), then add `--fixtures tmp/growth-fixtures` to the verify command from the repository root. See the [growth contract](../dima-growth/README.md) and host resource rules in [AGENTS.md](../AGENTS.md).
 
-The optional end-to-end client test runs only on disposable PostgreSQL. In the same fixture directory, put the compiled client JS files, an ESM `package.json` and [the driver](checks/lib/growth-client-integration.mjs) named `integration.mjs` under `client/`. Put a Linux x64 Node executable, its dynamic loader and libraries under `runtime/`. Keep the fixture out of the image and delete it after testing.
+For an optional end-to-end MongoDB outbox test, add `--dependency mongo` alongside `--dependency postgres` and pass the fixture directory with `--fixtures tmp/growth-fixtures`; both dependencies are disposable. Include the compiled `outbox.test.js` and MongoDB driver with its runtime dependencies under `client/node_modules/` for the outbox checks. When the driver is present the check runs the queue tests against disposable MongoDB and replays a queued event through the Go service. In the same fixture directory, put the compiled client JS files, an ESM `package.json` and [the driver](checks/lib/growth-client-integration.mjs) named `integration.mjs` under `client/`. Put a Linux x64 Node executable, its dynamic loader and libraries under `runtime/`. Keep the fixture out of the image and delete it after testing.
 
 ## Host stats sidecar
 

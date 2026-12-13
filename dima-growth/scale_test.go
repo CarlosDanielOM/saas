@@ -29,6 +29,10 @@ func TestStoreTargetScale(t *testing.T) {
 		}
 	}
 	elapsed := time.Since(start)
+	// Run with planner statistics like the long-lived production tables.
+	if _, err := store.pool.Load().Exec(ctx, "ANALYZE growth_events; ANALYZE growth_preferences; ANALYZE growth_identity_links"); err != nil {
+		t.Fatal(err)
+	}
 	tick := time.Now()
 	report, err := store.summary(ctx, 30, now)
 	if err != nil || report.ActiveCreators != 1000 || report.Creators3Plus != 1000 || report.Samples.ModuleActivityTotal != 40000 {
