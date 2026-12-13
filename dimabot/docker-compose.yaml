@@ -63,7 +63,9 @@ services:
     container_name: dima-cron
     command: node dist/workers/cron.index.js
     restart: always
-    env_file: .env
+    env_file:
+      - .env
+      - .env.growth-cron.local
     stop_grace_period: 30s
     networks:
       - web-proxy
