@@ -1,3 +1,4 @@
+import { ensureMetricDays, expireMetrics, compactDay, legacyDays as pendingDays } from './metric-partitions.mjs';
 import pg from 'pg';
 export const BOUNDS = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000, 60000, 300000, 1e12];
 const text = (v, max = 100) => typeof v === 'string' && v.length <= max && !/[\u0000-\u001f]/.test(v);
@@ -51,6 +52,8 @@ export async function migrate(pool) {
       count bigint NOT NULL, sum double precision NOT NULL, max double precision NOT NULL, histogram bigint[] NOT NULL,
       PRIMARY KEY (resolution, at, service, kind, name, channel, outcome)
     ) PARTITION BY RANGE (at);
+    ALTER TABLE analytics_metrics ADD COLUMN IF NOT EXISTS sample_at timestamptz,
+      ADD COLUMN IF NOT EXISTS sample_value double precision;
     CREATE TABLE IF NOT EXISTS analytics_spans (
       at timestamptz NOT NULL, trace_id text NOT NULL, span_id text NOT NULL, parent_id text,
       service text NOT NULL, channel text NOT NULL, kind text NOT NULL, name text NOT NULL,
@@ -80,28 +83,42 @@ export async function migrate(pool) {
   await partitions(pool);
 }
 export async function partitions(pool, now = Date.now()) {
+  await ensureMetricDays(pool, now);
   // Identifiers and dates are generated locally, never supplied through the API.
   for (let offset = -1; offset <= 2; offset++) {
     const date = new Date(now + offset * 86400000).toISOString().slice(0, 10);
     const tomorrow = new Date(Date.parse(date) + 86400000).toISOString().slice(0, 10);
     const suffix = date.replaceAll('-', '');
-    for (const table of ['metrics', 'spans', 'logs', 'resources']) await pool.query(`CREATE TABLE IF NOT EXISTS analytics_${table}_${suffix} PARTITION OF analytics_${table} FOR VALUES FROM ('${date}') TO ('${tomorrow}')`);
+    for (const table of ['spans', 'logs', 'resources']) await pool.query(`CREATE TABLE IF NOT EXISTS analytics_${table}_${suffix} PARTITION OF analytics_${table} FOR VALUES FROM ('${date}') TO ('${tomorrow}')`);
   }
 }
 export async function retain(pool) {
   await partitions(pool);
   await pool.query("DELETE FROM analytics_batches WHERE received_at < now() - interval '2 days'");
-  // Coarser aggregates are written at ingestion. Never average percentiles.
-  await pool.query("DELETE FROM analytics_metrics WHERE (resolution=10 AND at < now()-interval '2 days') OR (resolution=60 AND at < now()-interval '30 days')");
-  const children = await pool.query("SELECT relname FROM pg_class WHERE relname ~ '^analytics_(metrics|spans|logs|resources)_[0-9]{8}$'");
+  const children = await pool.query("SELECT relname FROM pg_class WHERE relname ~ '^analytics_(spans|logs|resources)_[0-9]{8}$'");
   for (const { relname } of children.rows) {
-    const [, table, day] = /^analytics_(metrics|spans|logs|resources)_(\d{8})$/.exec(relname);
+    const [, table, day] = /^analytics_(spans|logs|resources)_(\d{8})$/.exec(relname);
     const expiry = Date.parse(`${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`) + 86400000;
-    const days = { metrics: 365, spans: 3, logs: 7, resources: 30 }[table];
+    const days = { spans: 3, logs: 7, resources: 30 }[table];
     if (expiry < Date.now() - days * 86400000) await pool.query(`DROP TABLE ${relname}`);
   }
   await pool.query("DELETE FROM analytics_audit WHERE at < now()-interval '365 days'");
+  await expireMetrics(pool);
+  // A deployment-day leaf can still receive late observations. Convert one
+  // closed day per pass so normal retention also finishes the transition.
+  const day = (await pendingDays(pool))[0];
+  if (day && day < new Date(Date.now()-3600000).toISOString().slice(0,10).replaceAll('-',''))
+    await compactDay(pool, day);
 }
+
+// Use the same rule for ingestion and short overview reads. Legacy minutes
+// already contain their ten-second rows, including on the day of the switch.
+const MINUTE_ONLY = `((kind='runtime' AND service='cron')
+  OR (kind IN ('worker','queue_run') AND outcome='idle')
+  OR (kind IN ('database','db','cache') AND outcome='ok'))`;
+const NO_HISTOGRAM = `kind='runtime' AND right(name,3)<>'_ms'`;
+const HISTOGRAM_SUM = `CASE WHEN ${NO_HISTOGRAM} THEN '{}'::bigint[]
+  ELSE ARRAY[${BOUNDS.map((_, i) => `sum(histogram[${i + 1}])`).join(',')}]::bigint[] END`;
 
 export async function ingest(pool, batch) {
   validateBatch(batch);
@@ -112,15 +129,29 @@ export async function ingest(pool, batch) {
     if (!receipt.rowCount) { await db.query('ROLLBACK'); return false; }
     // A JSON recordset avoids a query per observation and keeps ingestion bounded.
     if (batch.metrics.length) await db.query(`
+      WITH observations AS (
+        SELECT $2::text AS service, m.*
+        FROM jsonb_to_recordset($1::jsonb) AS m(at double precision, kind text, name text, channel text, outcome text,
+          count bigint, sum double precision, max double precision, histogram bigint[])
+      ), buckets AS (
+        SELECT m.*, resolution,
+          CASE WHEN resolution=10 AND kind='runtime' AND service IN ('api','bot') THEN 30 ELSE resolution END AS width
+        FROM observations m CROSS JOIN (VALUES (10),(60),(3600),(86400)) AS r(resolution)
+        WHERE resolution<>10 OR NOT ${MINUTE_ONLY}
+      )
       INSERT INTO analytics_metrics AS existing
-      SELECT resolution, to_timestamp(floor(m.at / 1000 / resolution) * resolution), $2, kind, name, channel, outcome,
-             sum(count), sum(sum), max(max), ARRAY[${BOUNDS.map((_, i) => `sum(histogram[${i + 1}])`).join(',')}]
-      FROM jsonb_to_recordset($1::jsonb) AS m(at double precision, kind text, name text, channel text, outcome text, count bigint, sum double precision, max double precision, histogram bigint[])
-      CROSS JOIN (VALUES (10),(60),(3600)) AS r(resolution)
-      GROUP BY resolution, floor(m.at / 1000 / resolution), kind, name, channel, outcome
+        (resolution,at,service,kind,name,channel,outcome,count,sum,max,histogram,sample_at,sample_value)
+      SELECT resolution, to_timestamp(floor(at / 1000 / width) * width), service, kind, name, channel, outcome,
+             sum(count), sum(sum), max(max), ${HISTOGRAM_SUM},
+             to_timestamp(max(at)/1000), (array_agg(sum/count ORDER BY at DESC))[1]
+      FROM buckets
+      GROUP BY 1,2,3,4,5,6,7
       ON CONFLICT (resolution, at, service, kind, name, channel, outcome) DO UPDATE SET
         count=existing.count+excluded.count, sum=existing.sum+excluded.sum, max=greatest(existing.max,excluded.max),
-        histogram=ARRAY[${BOUNDS.map((_, i) => `existing.histogram[${i + 1}]+excluded.histogram[${i + 1}]`).join(',')}]
+        histogram=CASE WHEN cardinality(excluded.histogram)=0 THEN excluded.histogram
+          ELSE ARRAY[${BOUNDS.map((_, i) => `existing.histogram[${i + 1}]+excluded.histogram[${i + 1}]`).join(',')}] END,
+        sample_at=greatest(existing.sample_at,excluded.sample_at),
+        sample_value=CASE WHEN existing.sample_at>excluded.sample_at THEN existing.sample_value ELSE excluded.sample_value END
     `, [JSON.stringify(batch.metrics), batch.service]);
     if (batch.spans.length) await db.query(`INSERT INTO analytics_spans SELECT to_timestamp(at/1000), "traceId", "spanId", "parentId", $2, channel, kind, name, outcome, duration, partial
       FROM jsonb_to_recordset($1::jsonb) AS s(at double precision,"traceId" text,"spanId" text,"parentId" text,channel text,kind text,name text,outcome text,duration double precision,partial boolean)
@@ -135,8 +166,7 @@ export async function ingest(pool, batch) {
 export function rangeQuery(query) {
   const minutes = Number(query.minutes || 60);
   if (![15, 60, 360, 1440, 10080, 43200, 525600].includes(minutes)) throw Object.assign(new Error('Unsupported time range'), { status: 400 });
-  // Every resolution stores the same sums and histograms, so wide ranges read the coarsest buckets their chart needs.
-  return { minutes, resolution: minutes <= 60 ? 10 : minutes <= 1440 ? 60 : 3600 };
+  return { minutes, resolution: minutes <= 60 ? 10 : minutes <= 1440 ? 60 : minutes <= 43200 ? 3600 : 86400 };
 }
 export function scopeSql(grant, params, filters = {}) {
   const parts = [];
@@ -150,29 +180,55 @@ export function scopeSql(grant, params, filters = {}) {
   return parts.length ? ' AND ' + parts.join(' AND ') : '';
 }
 
-const HISTOGRAM_SUM = `ARRAY[${BOUNDS.map((_, i) => `sum(histogram[${i + 1}])`).join(',')}]`;
 export async function overview(pool, grant, query) {
   const { minutes, resolution } = rangeQuery(query);
-  const now = Date.now(), since = new Date(now - minutes * 60000), step = minutes > 1440 ? 3600 : 60;
+  const now = Date.now(), since = new Date(now - minutes * 60000), step = Math.max(60, resolution);
   const params = [resolution, since];
+  let buckets = 'resolution=$1 AND at>=$2';
+  if (resolution === 10) {
+    // Include a compact bucket crossing the left edge only if its latest sample
+    // is in range. Pick one tier per outcome even when both exist in history.
+    buckets = `at>=$2::timestamptz-interval '60 seconds' AND coalesce(sample_at,at)>=$2
+      AND ((resolution=$1 AND NOT ${MINUTE_ONLY}) OR (resolution=60 AND ${MINUTE_ONLY}))`;
+  } else if (resolution === 86400) {
+    // A legacy leaf can contain a partial deployment-day rollup. Use its
+    // complete hourly rows until compaction replaces the whole UTC day.
+    const days = await pendingDays(pool);
+    if (days.length) {
+      params.push(days);
+      const legacy = `(at AT TIME ZONE 'UTC')::date=ANY($3::date[])`;
+      buckets = `at>=$2 AND ((resolution=$1 AND NOT (${legacy})) OR
+        (resolution=3600 AND at>=($3::date[])[1]::timestamp AT TIME ZONE 'UTC' AND ${legacy}))`;
+    }
+  }
   const scope = scopeSql(grant, params, query);
   // Aggregate in PostgreSQL: one row per series and outcome, so totals are complete for every range.
+  // PostgreSQL compares arrays lexicographically. Keep one [time,value] pair
+  // per group instead of sorting and materializing its entire sample history.
   const totalsQuery = pool.query(`SELECT service,kind,name,channel,outcome,sum(count) AS count,sum(sum) AS sum,max(max) AS max,${HISTOGRAM_SUM} AS histogram,
-      max(at) AS last_at,(array_agg(sum/count ORDER BY at DESC))[1] AS last_value
-    FROM analytics_metrics WHERE resolution=$1 AND at>=$2${scope} GROUP BY service,kind,name,channel,outcome`, params);
+      max(coalesce(sample_at,at)) AS last_at,
+      (max(ARRAY[extract(epoch FROM coalesce(sample_at,at))::double precision,coalesce(sample_value,sum/count)]))[2] AS last_value,
+      max(at) FILTER (WHERE sample_at IS NULL) AS legacy_at
+    FROM analytics_metrics WHERE ${buckets}${scope} GROUP BY service,kind,name,channel,outcome`, params);
+  // HTTP and chat always have ten-second rows, so skip the minute partitions.
+  const timelineBuckets = resolution === 10 ? `resolution=$1 AND ${buckets}` : buckets;
   const timelineQuery = pool.query(`SELECT floor(extract(epoch FROM at)/${step})*${step}*1000 AS at,kind,sum(count) AS count
-    FROM analytics_metrics WHERE resolution=$1 AND at>=$2 AND kind IN ('http','chat')${scope} GROUP BY 1,2`, params);
-  // Coarse buckets would blur gauges and freshness, so the latest value per series comes from recent fine buckets.
-  const recentParams = [new Date(Math.max(since, now - 900000))];
-  let fine = '(resolution=10 AND at>=$1)';
-  if (resolution === 3600) { recentParams.push(new Date(Math.max(since, now - 86400000))); fine += ' OR (resolution=60 AND at>=$2)'; }
-  const recentScope = scopeSql(grant, recentParams, query);
-  const recentQuery = resolution === 10 ? { rows: [] } : pool.query(`SELECT service,kind,name,channel,max(at) AS at,(array_agg(sum/count ORDER BY at DESC,resolution))[1] AS value
-    FROM analytics_metrics WHERE (${fine})${recentScope}
-    GROUP BY service,kind,name,channel`, recentParams);
-  const [totalRows, timeRows, recentRows] = (await Promise.all([totalsQuery, timelineQuery, recentQuery])).map(result => result.rows);
+    FROM analytics_metrics WHERE ${timelineBuckets} AND kind IN ('http','chat')${scope} GROUP BY 1,2`, params);
+  const [totalRows, timeRows] = (await Promise.all([totalsQuery, timelineQuery])).map(result => result.rows);
   const grouped = new Map(), latest = new Map(), times = new Map();
-  for (const row of recentRows) latest.set(JSON.stringify([row.service, row.kind, row.name, row.channel]), row);
+  // Only legacy rollups need a separate lookup to recover a finer reading.
+  const lookback = resolution === 10 ? minutes * 60000 : resolution >= 3600 ? 86400000 : 900000;
+  if (totalRows.some(row => row.legacy_at && row.legacy_at >= now - lookback - resolution * 1000)) {
+    const recentParams = [resolution === 10 ? since : new Date(now - 900000)];
+    let fine = '(resolution=10 AND at>=$1)';
+    if (resolution >= 3600) { recentParams.push(new Date(now - lookback)); fine += ' OR (resolution=60 AND at>=$2)'; }
+    const recentScope = scopeSql(grant, recentParams, query);
+    const recent = await pool.query(`SELECT DISTINCT ON (service,kind,name,channel)
+        service,kind,name,channel,coalesce(sample_at,at) AS at,coalesce(sample_value,sum/count) AS value
+      FROM analytics_metrics WHERE (${fine})${recentScope}
+      ORDER BY service,kind,name,channel,coalesce(sample_at,at) DESC,resolution`, recentParams);
+    for (const row of recent.rows) latest.set(JSON.stringify([row.service, row.kind, row.name, row.channel]), row);
+  }
   for (const row of totalRows) {
     const key = JSON.stringify([row.service, row.kind, row.name, row.channel]);
     if (!grouped.has(key)) grouped.set(key, []);

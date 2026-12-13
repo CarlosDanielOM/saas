@@ -24,7 +24,7 @@ The first-install script writes `dima-analytics/.env` with mode `0600`. It gener
 
 ## Data flow and collection
 
-The API, bot, and cron processes aggregate bounded metric labels in memory and flush every 10 seconds into the Redis list `observability:v1:inbox`. Metrics are bucketed into 10-second, 60-second, and one-hour aggregates in PostgreSQL. Each process limits pending metric series, spans, logs, batch sizes, and the Redis inbox; when a buffer is full or Redis is unavailable, telemetry is dropped rather than blocking application requests. The Redis inbox expires after one hour, and the analytics consumer keeps an in-progress batch so it can resume after a restart.
+The API, bot, and cron processes aggregate bounded metric labels in memory and flush every 10 seconds into the Redis list `observability:v1:inbox`. PostgreSQL stores 10-second, 60-second, hourly, and daily metric aggregates. API and bot runtime metrics use 30-second buckets in the 10-second tier; cron runtime, idle worker and queue-run, and successful database and cache metrics start at the 60-second tier. Each process limits pending metric series, spans, logs, batch sizes, and the Redis inbox; when a buffer is full or Redis is unavailable, telemetry is dropped rather than blocking application requests. The Redis inbox expires after one hour, and the analytics consumer keeps an in-progress batch so it can resume after a restart.
 
 Metrics are aggregated without sampling. Traces are sampled at 1%; spans lasting at least one second and error spans are also retained when not sampled and marked partial. Only warning, error, and fatal log records are sent, and their fields come from a fixed metadata allowlist. Telemetry excludes chat text, command arguments, HTTP bodies and query strings, database statements, headers, and credentials.
 
@@ -40,13 +40,21 @@ The collector also fetches the read-only [`dima-hoststats`](../dima-hoststats/RE
 
 The service accepts analytics requests only after resolving the bearer token to a Twitch identity. Browser-supplied user IDs are not trusted. The configured owner receives system-wide access. The owner can grant other users `viewer` or `investigator` access, optionally restricted to channel IDs, service names, and an expiry. Grant changes are recorded in the audit table.
 
-Viewers can query metric overviews and resources when their grant has no channel restrictions; channel-scoped grants are denied access to resources. Investigators can also query traces and logs. Channel and service grant filters are always applied in addition to query filters. Overview ranges are limited to supported presets from 15 minutes through 365 days. Overviews are aggregated in PostgreSQL, so their totals are complete for every range: 15-minute and 1-hour ranges read 10-second buckets, 6- and 24-hour ranges read 60-second buckets, and longer ranges read one-hour buckets, while the latest value per series comes from recent finer buckets. Resource responses keep the newest sample per series in about 360 time slots per range. Trace lists, trace detail, and log lists are capped, so those responses may be partial.
+Viewers can query metric overviews and resources when their grant has no channel restrictions; channel-scoped grants are denied access to resources. Investigators can also query traces and logs. Channel and service grant filters are always applied in addition to query filters. Overview ranges are limited to supported presets from 15 minutes through 365 days. PostgreSQL aggregates the selected buckets: 15-minute and 1-hour ranges use the 10-second tier and the 60-second tier for minute-only series; 6- and 24-hour ranges use 60-second buckets; 7- and 30-day ranges use hourly buckets; and the 365-day range uses daily buckets, except that legacy leaf days use hourly buckets until conversion. The latest value per series is taken from the aggregate's latest sample, with a finer-bucket lookup for legacy rollups. Resource responses keep the newest sample per series in about 360 time slots per range. Trace lists, trace detail, and log lists are capped, so those responses may be partial.
 
 The API reports latency percentiles as histogram upper bounds. Missing buckets mean no data was observed, not zero activity. Unsampled long/error traces are partial, and no trace view guarantees a complete request path. Data is aggregated and bounded; this service is not a raw request archive.
 
 ## Retention
 
-The hourly retention task keeps metric aggregates at 10-second resolution for 2 days, 60-second resolution for 30 days, and one-hour resolution for 365 days. Trace spans are retained for 3 days, logs for 7 days, and resource samples for 30 days. Ingestion batch receipts expire after 2 days, and grant audit records after 365 days. Retention is enforced by dropping expired daily partitions and deleting expired aggregate rows.
+The hourly retention task keeps metric aggregates in the fine tier for at least 6 hours, 60-second aggregates for at least 7 days, hourly aggregates for at least 90 days, and daily aggregates for at least 365 days. Fine partitions expire by hour; the other metric tiers expire by UTC day, so data can remain until the end of its partition. Trace spans are retained for at least 3 days, logs for at least 7 days, and resource samples for at least 30 days, with daily partition expiry. Ingestion batch receipts expire after 2 days, and grant audit records after 365 days. Retention drops expired partitions and deletes expired receipts and audit records.
+
+Legacy metric leaf days are converted to partitioned tiers one closed day per retention pass, after the one-hour ingestion window. To run the one-off conversion oldest first on an existing service, use:
+
+```bash
+docker exec dima-analytics node src/compact-history.mjs
+```
+
+Append a UTC date in `YYYYMMDD` format to select one closed day. Each eligible day is converted in its own transaction; retained rows and rebuilt daily aggregates are checked before the legacy partition is replaced. The active day and the preceding ingestion window are left for a later pass.
 
 ## First install and later releases
 

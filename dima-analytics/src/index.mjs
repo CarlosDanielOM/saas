@@ -157,7 +157,7 @@ export async function start(config=configFromEnv()) {
   };
   const timers=[setInterval(()=>void drain(),1000)];
   if(config.collectors){const collect=()=>collectors.sample().then(()=>{health.collectorError=false;}).catch(()=>{health.collectorError=true;});timers.push(setInterval(()=>void collect(),30000));void collect();}
-  timers.push(setInterval(()=>void retain(pool).catch(()=>{health.collectorError=true;}),3600000));
+  timers.push(setInterval(()=>void retain(pool).catch(error=>{health.collectorError=true;console.warn('Analytics retention failed',error.code ?? 'validation');}),3600000));
   const close=async()=>{stopping=true;timers.forEach(clearInterval);server.close();await collectors.close();await channelNames.close();await redis.quit().catch(()=>redis.destroy());await pool.end();};
   return {server,close,health,pool,redis};
 }
