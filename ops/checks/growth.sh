@@ -115,6 +115,54 @@ post 200 "$(batch "$guest")"
 summary
 check '.active_channels==3 and .active_creators==1 and .ecosystem_channels==2 and .samples.module_activity_total==419'
 echo 'Verified PostgreSQL writes, retries, atomic conflicts, strict UTF-8, role separation, adoption and annual recaps'
+# Exercise the new fields on the release binary. Validate the same report
+# against global and creator-scoped activity, including unrelated creators.
+mod=$(use 1300 "$middle" twitch authorized moderation 1 | jq -c '.+{action:"ban",reason:"follow_bot",initiator:"automatic",outcome:"applied"}')
+manual=$(echo "$mod" | jq -c '.event_id=("a"*32)|.reason="scam"|.initiator="manual"')
+tts=$(use 1301 "$middle" twitch authorized tts 3 |jq -c '.+{tts_characters:777,voice_tier:"standard"}')
+custom=$(use 1302 "$middle" twitch authorized commands 4 |jq -c '.command_kind="custom"')
+duration=$(use 1303 "$middle" twitch authorized overlays 2 |jq -c '.overlay_seconds=640')
+ended=$(use 1304 "$middle" twitch authorized commands 1 |jq -c 'del(.count,.module)|.type="stream_ended"|.stream_seconds=3600')
+organic=$(use 1305 "$middle" twitch ecosystem tts 1 |jq -c 'del(.creator_ref,.stream_ref)|.tts_characters=11')
+for item in "$(echo "$mod"|jq -c '.outcome="already_banned"')" "$(echo "$mod"|jq -c 'del(.reason)')" "$(echo "$tts"|jq -c '.tts_characters=1.5')" "$(echo "$ended"|jq -c '.stream_seconds=604801')"; do
+    post 400 "$(batch "$item")"
+done
+typed=$(batch "$mod,$manual,$tts,$custom,$duration,$ended,$organic")
+post 200 "$typed"
+check '.accepted==7'
+post 200 "$typed"
+check '.deduplicated==7'
+post 409 "$(batch "$(echo "$mod"|jq -c '.reason="spam"')")"
+post 409 "$(batch "$(echo "$ended"|jq -c '.event_id=("b"*32)')")"
+summary
+check '.measurements.tts_characters==788 and .measurements.overlay_seconds==640 and .measurements.stream_seconds==3600 and .measurements.commands_by_kind.custom==4 and .measurements.tts_by_tier.standard==3 and (.measurements.moderation|length)==2'
+request 200 -H "Authorization: Bearer $readkey" -H "X-Creator-Ref: $creator" "$wrap"
+check '.uses==428 and .measurements.stream_seconds==3600 and .measurements.tts_characters==777 and .identified_streams==2 and (.measurements.moderation|map(select(.action=="ban" and .reason=="follow_bot" and .initiator=="automatic").count)|add)==1'
+unrelated=$(use 1306 "$middle" kick authorized tts 3 |jq -c --arg owner "$other" '.creator_ref=$owner | .channel_ref=("d"*64) | .tts_characters=50')
+post 200 "$(batch "$unrelated")"
+check '.accepted==1'
+for key in "$writekey" "$readkey"; do
+    request 401 -X DELETE -H "Authorization: Bearer $key" -H "X-Creator-Ref: $creator" "$base/v1/creator"
+done
+request 400 -X DELETE -H "Authorization: Bearer $GROWTH_ERASE_KEY" "$base/v1/creator"
+for attempt in 1 2; do
+    request 200 -X DELETE -H "Authorization: Bearer $GROWTH_ERASE_KEY" -H "X-Creator-Ref: $creator" "$base/v1/creator"
+    check '.erased==true'
+done
+post 409 "$(batch "$visit")"
+post 409 "$(batch "$mod")"
+summary
+check '.visitors==0 and .active_creators==1 and .samples.events==3 and .measurements.tts_characters==61 and (.measurements.moderation|length)==0'
+request 200 -H "Authorization: Bearer $readkey" -H "X-Creator-Ref: $creator" "$wrap"
+check '.uses==0 and .identified_streams==0 and .measurements.stream_seconds==0 and (.measurements.moderation|length)==0'
+request 200 -H "Authorization: Bearer $readkey" -H "X-Creator-Ref: $other" "$wrap"
+check '.uses==3 and .identified_streams==1 and .measurements.tts_characters==50'
+echo 'Verified typed units, action categories, duplicate stream ends, creator erasure and delayed retries'
 if [ -x /tmp/saas-fixtures/growth.test ]; then
     /tmp/saas-fixtures/growth.test -test.v -test.run '^Test(AnnualPostgres|Store)'
+fi
+# Optional isolated integration fixture: compiled client, test driver and its own Node runtime.
+fixture=/tmp/saas-fixtures
+if [ -f "$fixture/client/integration.mjs" ]; then
+    "$fixture/runtime/ld-linux-x86-64.so.2" --library-path "$fixture/runtime" "$fixture/runtime/node" "$fixture/client/integration.mjs"
 fi

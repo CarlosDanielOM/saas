@@ -27,6 +27,7 @@ const (
 
 // Event is one validated, normalized event. Absent optional fields are "".
 type Event struct {
+	eventDetails
 	ID         string
 	Type       string
 	OccurredAt time.Time // UTC, microsecond precision (PostgreSQL timestamptz)
@@ -58,7 +59,7 @@ func invalid(format string, args ...any) error {
 }
 
 var (
-	eventTypes = set("visit", "signup", "link", "module_used")
+	eventTypes = set("visit", "signup", "link", "module_used", "stream_ended")
 	platforms  = set("twitch", "kick")
 	scopes     = set("authorized", "ecosystem")
 	// Sources are a closed list so no raw URL or referrer text can be stored.
@@ -67,14 +68,15 @@ var (
 		"rewards", "sounds", "widgets", "analytics", "goals", "roulettes", "pets", "clips", "games")
 
 	knownFields = set("event_id", "occurred_at", "type", "anon_ref", "creator_ref", "channel_ref",
-		"stream_ref", "platform", "scope", "module", "source", "campaign", "count")
+		"stream_ref", "platform", "scope", "module", "source", "campaign", "count", "stream_seconds", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome")
 
 	// Fields after the common three, per type.
 	typeSpecs = map[string]struct{ required, optional []string }{
-		"visit":       {required: []string{"anon_ref", "source"}, optional: []string{"campaign"}},
-		"signup":      {required: []string{"creator_ref"}, optional: []string{"anon_ref"}},
-		"link":        {required: []string{"anon_ref", "creator_ref"}},
-		"module_used": {required: []string{"platform", "channel_ref", "scope", "module"}, optional: []string{"creator_ref", "stream_ref", "count"}},
+		"visit":        {required: []string{"anon_ref", "source"}, optional: []string{"campaign"}},
+		"signup":       {required: []string{"creator_ref"}, optional: []string{"anon_ref"}},
+		"link":         {required: []string{"anon_ref", "creator_ref"}},
+		"module_used":  {required: []string{"platform", "channel_ref", "scope", "module"}, optional: []string{"creator_ref", "stream_ref", "count", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome"}},
+		"stream_ended": {required: []string{"platform", "channel_ref", "stream_ref", "scope", "stream_seconds"}, optional: []string{"creator_ref"}},
 	}
 
 	// Fixed order for fingerprints.
@@ -191,18 +193,18 @@ func readEventObject(dec *json.Decoder, idx int) (map[string]string, error) {
 		}
 		switch v := tok.(type) {
 		case string:
-			if key == "count" {
-				return nil, invalid("events[%d].count: must be a JSON integer", idx)
+			if numericFields[key] {
+				return nil, invalid("events[%d].%s: must be a JSON integer", idx, key)
 			}
 			fields[key] = v
 		case json.Number:
-			if key != "count" {
+			if !numericFields[key] {
 				return nil, invalid("events[%d].%s: must be a string", idx, key)
 			}
 			fields[key] = v.String()
 		default:
-			if key == "count" {
-				return nil, invalid("events[%d].count: must be a JSON integer", idx)
+			if numericFields[key] {
+				return nil, invalid("events[%d].%s: must be a JSON integer", idx, key)
 			}
 			return nil, invalid("events[%d].%s: must be a string", idx, key)
 		}
@@ -220,7 +222,7 @@ func buildEvent(f map[string]string, idx int, now time.Time) (Event, error) {
 	}
 	spec, ok := typeSpecs[ev.Type]
 	if !eventTypes[ev.Type] || !ok {
-		return ev, invalid("events[%d].type: must be one of visit, signup, link, module_used", idx)
+		return ev, invalid("events[%d].type: must be one of visit, signup, link, module_used, stream_ended", idx)
 	}
 	t, err := parseOccurredAt(f["occurred_at"], now)
 	if err != nil {
@@ -295,6 +297,9 @@ func buildEvent(f map[string]string, idx int, now time.Time) (Event, error) {
 	ev.Campaign = f["campaign"]
 	if ev.Type == "module_used" && ev.Count == 0 {
 		ev.Count = 1
+	}
+	if err := parseDetails(&ev, f, idx); err != nil {
+		return ev, err
 	}
 	ev.fingerprint = fingerprint(&ev)
 	return ev, nil
@@ -401,6 +406,7 @@ func fingerprint(e *Event) [32]byte {
 		write(name)
 		write(values[name])
 	}
+	e.fingerprintDetails(write)
 	var out [32]byte
 	copy(out[:], h.Sum(nil))
 	return out

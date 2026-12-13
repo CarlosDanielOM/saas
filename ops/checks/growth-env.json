@@ -1,5 +1,6 @@
 {
   "DATABASE_URL": "postgres://postgres@postgres:5432/observability_test?sslmode=disable",
   "GROWTH_INGEST_KEY": "fixture-only-growth-ingest-key-000000000000000000000000000000000",
+  "GROWTH_ERASE_KEY": "fixture-only-growth-erasure-000000000000000000000000000000000",
   "GROWTH_READ_KEY": "fixture-only-growth-reader-key-000000000000000000000000000000000"
 }

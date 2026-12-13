@@ -1,0 +1,65 @@
+// Copied into the isolated growth fixture next to the compiled TypeScript client.
+import assert from 'node:assert/strict';
+
+assert.equal(process.env.SAAS_TARGET, 'growth');
+assert.equal(process.env.DATABASE_URL, 'postgres://postgres@postgres:5432/observability_test?sslmode=disable');
+const { createGrowthClient, countCodePoints } = await import('./index.js');
+const url = 'http://127.0.0.1:3212';
+const config = {
+    url,
+    ingestKey: process.env.GROWTH_INGEST_KEY,
+    eraseKey: process.env.GROWTH_ERASE_KEY,
+    hmacKey: 'fixture-'.repeat(6),
+};
+const client = createGrowthClient(config);
+const { ids } = client;
+const creator_ref = ids.creatorRef('creator-test');
+const anon_ref = ids.anonRef('anonymous-test');
+const occurred_at = new Date(Date.now() - 60_000);
+const common = {
+    creator_ref, scope: 'authorized', platform: 'kick',
+    channel_ref: ids.channelRef('kick', 'c'), stream_ref: ids.streamRef('kick', 'c', 's'),
+};
+const items = [
+    { type: 'visit', anon_ref, source: 'referral', campaign: 'español' },
+    { type: 'signup', anon_ref, creator_ref },
+    { ...common, type: 'module_used', module: 'tts', tts_characters: countCodePoints('ñ🚀😀a'), voice_tier: 'ai' },
+    { ...common, type: 'module_used', module: 'commands', command_kind: 'built_in' },
+    { ...common, type: 'module_used', module: 'overlays', overlay_seconds: 42 },
+    { ...common, type: 'module_used', module: 'moderation', action: 'ban', outcome: 'applied', reason: 'follow_bot', initiator: 'automatic' },
+    { ...common, type: 'stream_ended', stream_seconds: 3600 },
+].map((e, i) => ({
+    ...e, occurred_at,
+    event_id: e.type === 'stream_ended' ? ids.streamEndedEventId('kick', 'c', 's') : ids.eventId({ type: e.type, receipt: 'r' + i }),
+}));
+
+async function wrap() {
+    const response = await fetch(url + '/v1/wrap?year=' + occurred_at.getUTCFullYear(), {
+        headers: { authorization: 'Bearer ' + process.env.GROWTH_READ_KEY, 'X-Creator-Ref': creator_ref },
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+}
+
+for (const expected of [7, 14]) {
+    for (const item of items) assert.ok(client.submit(item));
+    assert.equal((await client.flush()).sent, expected);
+}
+const recap = await wrap();
+assert.equal(recap.uses, 4);
+assert.equal(recap.identified_streams, 1);
+assert.deepEqual(recap.measurements, {
+    tts_characters: 4, stream_seconds: 3600, overlay_seconds: 42,
+    commands_by_kind: { built_in: 1 }, tts_by_tier: { ai: 1 },
+    moderation: [{ action: 'ban', reason: 'follow_bot', initiator: 'automatic', count: 1 }],
+});
+await client.eraseCreator(creator_ref);
+assert.equal((await wrap()).uses, 0);
+const retry = createGrowthClient(config);
+assert.ok(retry.submit(items[2]));
+assert.ok(retry.submit({ ...items[0], anon_ref: ids.anonRef('other'), event_id: ids.eventId({ type: 'visit', receipt: 'ok' }) }));
+const stats = await retry.close();
+assert.equal(stats.rejectedByServer, 1);
+assert.equal(stats.sent, 1);
+await client.close();
+console.log('Growth client and engine passed signup, Unicode, typed measurements, ban reasons, replay, erasure and conflict isolation');

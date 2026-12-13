@@ -19,6 +19,9 @@ import (
 //go:embed schema.sql
 var schemaSQL string
 
+//go:embed measurements.sql
+var measurementSchema string
+
 const (
 	startupTimeout    = 30 * time.Second
 	attemptTimeout    = 5 * time.Second
@@ -38,7 +41,12 @@ type conflictError struct {
 	Reason string
 }
 
-func (e *conflictError) Error() string { return fmt.Sprintf("events[%d]: %s", e.Index, e.Reason) }
+func (e *conflictError) Error() string {
+	if e.Index < 0 {
+		return e.Reason
+	}
+	return fmt.Sprintf("events[%d]: %s", e.Index, e.Reason)
+}
 
 type ingestResult struct {
 	Accepted     int `json:"accepted"`
@@ -106,7 +114,7 @@ func applySchema(ctx context.Context, pool *pgxpool.Pool) error {
 		return err
 	}
 	// No arguments: pgx sends this as one simple-protocol multi-statement query.
-	if _, err := tx.Exec(ctx, schemaSQL+"\n"+wrapSchema); err != nil {
+	if _, err := tx.Exec(ctx, schemaSQL+"\n"+wrapSchema+"\n"+measurementSchema); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -128,9 +136,11 @@ func (s *pgStore) ready(ctx context.Context) error {
 
 const insertEventSQL = `
 INSERT INTO growth_events (event_id, type, occurred_at, fingerprint, anon_ref, creator_ref, channel_ref,
-    stream_ref, platform, scope, module, source, campaign, activity_count)
+    stream_ref, platform, scope, module, source, campaign, activity_count,
+    tts_characters,voice_tier,overlay_seconds,stream_seconds,command_kind,moderation_action,moderation_reason,initiator)
 VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''),
-    NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, 0))
+    NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, 0),
+    NULLIF($15,0),NULLIF($16,''),NULLIF($17,0),NULLIF($18,0),NULLIF($19,''),NULLIF($20,''),NULLIF($21,''),NULLIF($22,''))
 ON CONFLICT (event_id) DO NOTHING`
 
 const upsertLinkSQL = `
@@ -149,6 +159,10 @@ func (s *pgStore) ingest(ctx context.Context, events []Event) (ingestResult, err
 	for attempt := 1; attempt <= ingestAttempts; attempt++ {
 		var res ingestResult
 		res, err = ingestOnce(ctx, pool, events)
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "growth_stream_end_once" {
+			return ingestResult{}, &conflictError{Index: -1, Reason: "stream end was already recorded"}
+		}
 		if err == nil || !retryable(err) || ctx.Err() != nil {
 			return res, err
 		}
@@ -164,13 +178,18 @@ func ingestOnce(ctx context.Context, pool *pgxpool.Pool, events []Event) (ingest
 	}
 	defer tx.Rollback(context.Background())
 
+	if err := guardErasure(ctx, tx, events); err != nil {
+		return res, err
+	}
+
 	// 1. Insert every event; RowsAffected 0 means the event_id already exists
 	// (earlier request or earlier in this batch).
 	b := &pgx.Batch{}
 	for i := range events {
 		e := &events[i]
 		b.Queue(insertEventSQL, e.ID, e.Type, e.OccurredAt, e.fingerprint[:], e.AnonRef, e.CreatorRef,
-			e.ChannelRef, e.StreamRef, e.Platform, e.Scope, e.Module, e.Source, e.Campaign, e.Count)
+			e.ChannelRef, e.StreamRef, e.Platform, e.Scope, e.Module, e.Source, e.Campaign, e.Count,
+			e.TTSCharacters, e.VoiceTier, e.OverlaySeconds, e.StreamSeconds, e.CommandKind, e.Action, e.Reason, e.Initiator)
 	}
 	inserted := make([]bool, len(events))
 	var existing []string
@@ -243,7 +262,7 @@ func ingestOnce(ctx context.Context, pool *pgxpool.Pool, events []Event) (ingest
 	// Only newly claimed IDs contribute to the recap, even after re-batching.
 	var activity []string
 	for i, e := range events {
-		if inserted[i] && e.Type == "module_used" && e.CreatorRef != "" {
+		if inserted[i] && (e.Type == "module_used" || e.Type == "stream_ended") && e.CreatorRef != "" {
 			activity = append(activity, e.ID)
 		}
 	}
@@ -317,6 +336,8 @@ DELETE FROM growth_wrap_daily WHERE day < $1 AND ctid IN
 	deleteOldStreamsSQL = `
 DELETE FROM growth_wrap_streams WHERE last_day < $1 AND ctid IN
     (SELECT ctid FROM growth_wrap_streams WHERE last_day < $1 ORDER BY last_day LIMIT $2)`
+	deleteErasedSQL = `DELETE FROM growth_erased WHERE digest IN
+    (SELECT digest FROM growth_erased WHERE erased_at < $1 ORDER BY erased_at LIMIT $2) AND erased_at < $1`
 	deleteOldEventsSQL = `
 DELETE FROM growth_events WHERE event_id IN (
     SELECT event_id FROM growth_events WHERE occurred_at < $1 ORDER BY occurred_at LIMIT $2)`
@@ -333,7 +354,7 @@ func (s *pgStore) cleanup(ctx context.Context, now time.Time) (int64, error) {
 	}
 	cutoff := historyStart(now)
 	var total int64
-	for _, q := range []string{deleteOldEventsSQL, deleteOldLinksSQL, deleteOldDailySQL, deleteOldStreamsSQL} {
+	for _, q := range []string{deleteOldEventsSQL, deleteOldLinksSQL, deleteOldDailySQL, deleteOldStreamsSQL, deleteErasedSQL} {
 		for i := 0; i < cleanupMaxBatches; i++ {
 			qctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			tag, err := pool.Exec(qctx, q, cutoff, cleanupBatchSize)

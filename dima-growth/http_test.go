@@ -21,6 +21,8 @@ type fakeStore struct {
 	sum       *summary
 }
 
+func (f *fakeStore) erase(context.Context, string) error { return f.readyErr }
+
 func (f *fakeStore) ready(context.Context) error { return f.readyErr }
 
 func (f *fakeStore) ingest(_ context.Context, evs []Event) (ingestResult, error) {

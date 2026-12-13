@@ -11,6 +11,7 @@ import (
 
 // summary holds aggregate counts only: no refs, IDs or campaign text.
 type summary struct {
+	Measurements       measurements     `json:"measurements"`
 	Window             summaryWindow    `json:"window"`
 	Visitors           int64            `json:"visitors"`
 	Signups            int64            `json:"signups"`
@@ -210,6 +211,10 @@ func (s *pgStore) summary(ctx context.Context, days int, now time.Time) (*summar
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out.Measurements, err = measure(ctx, tx, from, to, "")
+	if err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {

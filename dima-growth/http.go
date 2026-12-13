@@ -26,21 +26,25 @@ const (
 
 // backend is what the handlers need from storage; tests use a fake.
 type backend interface {
+	erase(context.Context, string) error
 	ready(ctx context.Context) error
 	ingest(ctx context.Context, events []Event) (ingestResult, error)
 	summary(ctx context.Context, days int, now time.Time) (*summary, error)
 }
 
 type server struct {
-	store      backend
-	ingestHash [32]byte
-	readHash   [32]byte
-	now        func() time.Time
-	wrap       atomic.Pointer[http.HandlerFunc] // set once the database is ready
+	eraseEnabled bool
+	eraseHash    [32]byte
+	store        backend
+	ingestHash   [32]byte
+	readHash     [32]byte
+	now          func() time.Time
+	wrap         atomic.Pointer[http.HandlerFunc] // set once the database is ready
 }
 
 func newServer(cfg config, store backend) *server {
 	return &server{
+		eraseEnabled: cfg.EraseKey != "", eraseHash: sha256.Sum256([]byte(cfg.EraseKey)),
 		store:      store,
 		ingestHash: sha256.Sum256([]byte(cfg.IngestKey)),
 		readHash:   sha256.Sum256([]byte(cfg.ReadKey)),
@@ -52,6 +56,7 @@ func (s *server) setWrap(h http.HandlerFunc) { s.wrap.Store(&h) }
 
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("DELETE /v1/creator", s.handleErase)
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("POST /v1/events", s.handleEvents)
 	mux.HandleFunc("GET /v1/summary", s.handleSummary)

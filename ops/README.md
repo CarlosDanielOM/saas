@@ -125,11 +125,14 @@ The helper deploys the exact verified image and manages only the `analytics` ser
 
 ## Growth first install and releases
 
-`growth` is a private service on the `databases` network. For its first install only, run `scripts/saas-ops growth-init` before planning. It creates private credentials and refuses an existing service, database or role. The verified first deploy provisions the dedicated PostgreSQL role and database. If installation stops partway through, inspect the existing resources before retrying. Leave the database and credentials intact during recovery. Keep credentials and resolved configuration private. Subsequent releases skip `growth-init`. After a rolled-back first install, inspect the private run folder’s `install.log` if present. Build and verify a fresh run with the same database URL. Runtime limits and health checks may be corrected before that build. Deploy can reuse the retained database only if its cluster, database and owner identifiers and privileges match the latest rolled-back installation. A partial database setup without that receipt needs separate reviewed recovery.
+`growth` runs locally as a private service on the `databases` network and connects through `DATABASE_URL` to a dedicated UTF8 database on private PostgreSQL, with TLS required. Keep the former local database for rollback. Never publish credentials, connection strings or resolved configuration. The TypeScript event library is disconnected. No browser calls this service.
+
+For a later external database or credential change, use the [configuration-change workflow](#configuration-changes). Run `config-begin growth` before editing the private configuration, update `DATABASE_URL` (and the separate `GROWTH_ERASE_KEY` when needed) without exposing values, then `config-plan` and `config-apply` with a suitable read-only check. Confirm readiness and the intended database connection privately. Database provisioning, migration and data movement require separately reviewed procedures. Preserve the old database and a viable rollback path.
+
+The original `growth-init` and local PostgreSQL role/database provisioning were the historical first-install path only. Do not rerun them for the current external setup. If recovering that historical installation, inspect existing resources and the private install receipt before any action. Retain the database and credentials. Use the standard workflow for subsequent releases.
 
 ```bash
 scripts/saas-ops list
-scripts/saas-ops growth-init  # first install only
 scripts/saas-ops plan growth
 scripts/saas-ops build growth
 scripts/saas-ops verify growth-<run-id> --dependency postgres \
@@ -139,6 +142,8 @@ scripts/saas-ops cleanup growth-<run-id>
 ```
 
 The check uses disposable PostgreSQL and test settings. For the optional annual PostgreSQL check, compile the fixture from `dima-growth/` with `CGO_ENABLED=0 go test -c -o ../tmp/growth-fixtures/growth.test` (create the fixture directory first), then add `--fixtures tmp/growth-fixtures` to the verify command from the repository root. See the [growth contract](../dima-growth/README.md) and host resource rules in [AGENTS.md](../AGENTS.md).
+
+The optional end-to-end client test runs only on disposable PostgreSQL. In the same fixture directory, put the compiled client JS files, an ESM `package.json` and [the driver](checks/lib/growth-client-integration.mjs) named `integration.mjs` under `client/`. Put a Linux x64 Node executable, its dynamic loader and libraries under `runtime/`. Keep the fixture out of the image and delete it after testing.
 
 ## Host stats sidecar
 

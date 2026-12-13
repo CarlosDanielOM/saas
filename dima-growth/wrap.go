@@ -26,11 +26,11 @@ WITH activity AS MATERIALIZED (
     SELECT creator_ref, (occurred_at AT TIME ZONE 'UTC')::date AS day,
            platform, channel_ref, module, stream_ref, activity_count
     FROM growth_events
-    WHERE event_id=ANY($1) AND type='module_used' AND creator_ref IS NOT NULL
+    WHERE event_id=ANY($1) AND type IN ('module_used','stream_ended') AND creator_ref IS NOT NULL
 ), daily AS (
     INSERT INTO growth_wrap_daily (creator_ref,day,platform,channel_ref,module,uses)
     SELECT creator_ref,day,platform,channel_ref,module,sum(activity_count)
-    FROM activity GROUP BY 1,2,3,4,5 ORDER BY 1,2,3,4,5
+    FROM activity WHERE module IS NOT NULL GROUP BY 1,2,3,4,5 ORDER BY 1,2,3,4,5
     ON CONFLICT (creator_ref,day,platform,channel_ref,module)
     DO UPDATE SET uses=growth_wrap_daily.uses + EXCLUDED.uses
 )
@@ -45,23 +45,24 @@ WHERE growth_wrap_streams.last_day < EXCLUDED.last_day`, ids)
 }
 
 type yearWrap struct {
-	WindowStart string           `json:"window_start"`
-	WindowEnd   string           `json:"window_end_inclusive"`
-	Year        int              `json:"year"`
-	TimeZone    string           `json:"time_zone"`
-	Total       int64            `json:"uses"`
-	ActiveDays  int              `json:"active_days"`
-	Streak      int              `json:"longest_streak_days"`
-	Channels    int              `json:"active_channels"`
-	Streams     int              `json:"identified_streams"`
-	First       string           `json:"first_active_day,omitempty"`
-	Last        string           `json:"last_active_day,omitempty"`
-	Peak        string           `json:"busiest_day,omitempty"`
-	PeakUses    int64            `json:"busiest_day_uses"`
-	Favorite    string           `json:"top_module,omitempty"`
-	Monthly     [12]int64        `json:"monthly_uses"`
-	Modules     map[string]int64 `json:"modules"`
-	Platforms   map[string]int64 `json:"platforms"`
+	Measurements measurements     `json:"measurements"`
+	WindowStart  string           `json:"window_start"`
+	WindowEnd    string           `json:"window_end_inclusive"`
+	Year         int              `json:"year"`
+	TimeZone     string           `json:"time_zone"`
+	Total        int64            `json:"uses"`
+	ActiveDays   int              `json:"active_days"`
+	Streak       int              `json:"longest_streak_days"`
+	Channels     int              `json:"active_channels"`
+	Streams      int              `json:"identified_streams"`
+	First        string           `json:"first_active_day,omitempty"`
+	Last         string           `json:"last_active_day,omitempty"`
+	Peak         string           `json:"busiest_day,omitempty"`
+	PeakUses     int64            `json:"busiest_day_uses"`
+	Favorite     string           `json:"top_module,omitempty"`
+	Monthly      [12]int64        `json:"monthly_uses"`
+	Modules      map[string]int64 `json:"modules"`
+	Platforms    map[string]int64 `json:"platforms"`
 }
 
 // One snapshot and bounded result cardinality even for very busy channels.
@@ -80,7 +81,12 @@ ORDER BY 1,2`
 
 func readWrap(ctx context.Context, pool *pgxpool.Pool, ref string, year int, start, end time.Time) (yearWrap, error) {
 	result := yearWrap{WindowStart: start.Format(time.DateOnly), WindowEnd: end.Format(time.DateOnly), Year: year, TimeZone: "UTC", Modules: map[string]int64{}, Platforms: map[string]int64{}}
-	rows, err := pool.Query(ctx, wrapQuery, ref, year, start, end)
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return result, err
+	}
+	defer tx.Rollback(context.Background())
+	rows, err := tx.Query(ctx, wrapQuery, ref, year, start, end)
 	if err != nil {
 		return result, err
 	}
@@ -129,7 +135,14 @@ func readWrap(ctx context.Context, pool *pgxpool.Pool, ref string, year int, sta
 			result.Streams = int(n)
 		}
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return result, err
+	}
+	result.Measurements, err = measure(ctx, tx, start, end.AddDate(0, 0, 1).Add(-time.Microsecond), ref)
+	if err != nil {
+		return result, err
+	}
+	return result, tx.Commit(ctx)
 }
 
 func wrapWindow(now time.Time, year int) (time.Time, time.Time, bool) {
