@@ -41,28 +41,37 @@ await cache.hSet('token:report-owner',{id:'533538623',login:'cdom201',display_na
 await cache.hSet('token:report-other',{id:'222',login:'someone',display_name:'Other'});
 await cache.hSet('token:report-login',{id:'223',login:'cdom201',display_name:'Other'});
 const report=(part,token)=>call('/admin-site/growth/'+part,'GET',undefined,token);
-for(const name of ['ecosystem','summary','commercial']) {
+for(const name of ['ecosystem','summary','commercial','insights','experiments','health']) {
   assert.equal((await report(name)).status,401);
   assert.equal((await report(name,'report-other')).status,403);
   assert.equal((await report(name,'report-login')).status,403);
   const response=await report(name,'report-owner');
   assert.equal(response.status,200);
   assert.equal(response.headers.get('cache-control'),'no-store');
-  assert.deepEqual((await response.json()).data,{window:{days:30},endpoint:'/v1/'+name});
+  const {data}=await response.json();
+  if(name==='health') {
+    assert.ok(Date.parse(data.as_of)>0);
+    assert.ok(Array.isArray(data.producers) && Array.isArray(data.commercial));
+    assert.deepEqual(data.queues.map(q=>q.name).sort(),['product','runtime']);
+    assert.doesNotMatch(JSON.stringify(data),/creator_ref|anon_ref|event_id|fixture-|Bearer|mongodb:/);
+  } else assert.deepEqual(data,{window:{days:30},endpoint:'/v1/'+name});
   assert.equal((await report(name+'?creator_ref=x','report-owner')).status,400);
 }
-assert.equal((await report('ecosystem?days=30','report-owner')).status,400);
+for(const name of ['ecosystem','experiments','health']) assert.equal((await report(name+'?days=30','report-owner')).status,400);
 for(const query of ['7&days=365','90.0','-1','31','1e1','']) {
-  assert.equal((await report('commercial?days='+query,'report-owner')).status,400);
+  for(const name of ['commercial','insights']) assert.equal((await report(name+'?days='+query,'report-owner')).status,400);
 }
-for (const days of [7,30,90,365]) {
-  const data=await (await report('commercial?days='+days,'report-owner')).json();
+for (const days of [7,30,90,365]) for(const name of ['commercial','insights']) {
+  const data=await (await report(name+'?days='+days,'report-owner')).json();
   assert.equal(data.data.window.days,days);
 }
 fs.writeFileSync(dir+'/report-down','');
-const down=await report('commercial','report-owner');
+assert.equal((await report('health','report-owner')).status,200);
+for(const name of ['commercial','insights','experiments']) {
+const down=await report(name,'report-owner');
 assert.equal(down.status,503);
 assert.doesNotMatch(await down.text(),/internal fixture detail|fixture-ADMIN/);
+}
 fs.unlinkSync(dir+'/report-down');
 assert.equal((await report('commercial','report-owner')).status,200);
 console.log('Verified private aggregate reports, owner checks, window validation, outage and retry');
@@ -186,4 +195,12 @@ assert.equal(await (await queues()).product.countDocuments({creator_ref:otherRef
 assert.ok(await Users.exists({_id:owner._id}));
 assert.ok(calls().some(c=>c.role==='ERASE'&&c.ref===ids.creatorRef(String(other._id))));
 console.log('Verified API acquisition, owner roles, multi-account login, grant, execution and failed/successful erasure');
+const {healthCounters}=await import('/app/dist/utils/growth/health_counters.js');
+await healthCounters().stop();
+const deliveryStats=(await (await report('health','report-owner')).json()).data;
+const producer=deliveryStats.producers.find(p=>p.name==='api');
+assert.ok(producer?.queued>=1 && Date.parse(producer.last_event_at)>0 && Date.parse(producer.last_seen_at)>0);
+assert.ok(deliveryStats.queues.some(q=>q.name==='runtime' && q.accepted>=1));
+assert.doesNotMatch(JSON.stringify(deliveryStats),/creator_ref|anon_ref|event_id|fixture-|Bearer|mongodb:|private|customerId/);
+console.log('Verified api producer counters and runtime acknowledgements');
 process.exit(0);

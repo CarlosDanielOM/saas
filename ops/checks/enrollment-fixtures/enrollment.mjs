@@ -23,7 +23,7 @@ globalThis.fetch = async (input, options={}) => {
   if (url.hostname !== 'dima-growth') return original(input,options);
   const headers = new Headers(options.headers);
   const ref = headers.get('X-Creator-Ref');
-  if (['/v1/commercial','/v1/ecosystem','/v1/summary'].includes(url.pathname)) {
+  if (['/v1/commercial','/v1/ecosystem','/v1/summary','/v1/insights','/v1/experiments'].includes(url.pathname)) {
     assert.equal(method,'GET');
     assert.equal(headers.get('Authorization'), 'Bearer '+process.env.GROWTH_ADMIN_READ_KEY);
     assert.equal(ref,null);

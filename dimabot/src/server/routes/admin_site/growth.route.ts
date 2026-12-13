@@ -4,24 +4,32 @@ import { AdminRequestError, ownerGet } from './shared.js';
 
 export const adminGrowthRouter = express.Router();
 const origin = 'http://dima-growth:3212';
-const reports = ['ecosystem', 'summary', 'commercial'] as const;
+const reports = ['ecosystem', 'summary', 'commercial', 'insights', 'experiments', 'health'] as const;
 type Report = typeof reports[number];
 
 export function reportPath(report: Report, query: Record<string, unknown>): string {
-    if (!reports.includes(report) || Object.keys(query).some(k => k !== 'days' || report === 'ecosystem')) {
+    const fixed = report === 'ecosystem' || report === 'experiments' || report === 'health';
+    if (!reports.includes(report) || Object.keys(query).some(k => k !== 'days' || fixed)) {
         throw new AdminRequestError('Unknown report option');
     }
+    // Health comes from our local delivery queues, even during a growth outage.
+    if (report === 'health') return 'local:health';
+    if (fixed) return '/v1/' + report;
     const days = query.days === undefined ? '30' : query.days;
     if (typeof days !== 'string' || !['7','30','90','365'].includes(days)) {
         throw new AdminRequestError('Choose a 7, 30, 90 or 365 day window');
     }
-    return '/v1/' + report + (report === 'ecosystem' ? '' : '?days=' + days);
+    return '/v1/' + report + '?days=' + days;
 }
 
 // Coalesce simultaneous owner requests. Do not retain completed results across
 // preference changes. Never forward a browser URL, header, token or body.
 const pending = new Map<string, Promise<unknown>>();
 async function read(path: string) {
+    if (path === 'local:health') {
+        const { growthHealth } = await import('../../../utils/growth/health.js');
+        return growthHealth();
+    }
     const key = process.env.GROWTH_ADMIN_READ_KEY;
     if (!key || process.env.GROWTH_URL !== origin) throw new Error('Growth reporting unavailable');
     const response = await fetch(origin + path, {
