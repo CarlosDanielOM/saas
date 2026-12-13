@@ -17,6 +17,7 @@ services:
     env_file:
       - .env
       - .env.tts.local
+      - .env.growth-api.local
     environment:
       # The Standard voice: our own Kokoro server (Smally2, private network); OpenRouter is its fallback.
       KOKORO_TTS_URL: http://10.10.0.30:8880
@@ -39,7 +40,9 @@ services:
     container_name: dima-bot
     command: node dist/bot/index.js
     restart: always
-    env_file: .env
+    env_file:
+      - .env
+      - .env.growth-bot.local
     environment:
       INTERNAL_API_URL: http://dima-server:3000
       PUBLIC_API_URL: https://api.domdimabot.com
