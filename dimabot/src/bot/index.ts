@@ -1,3 +1,4 @@
+import { closeGrowth, startGrowth } from '../utils/growth/enrollment.js';
 import { startTelemetry, instrumentFetch } from '../utils/observability/telemetry.js';
 import dotenv from 'dotenv';
 import path from 'path';
@@ -38,6 +39,12 @@ await getMongoDBConnection('Bot');
 await getQdrantConnection('Bot');
 await getPolarShClient('Bot');
 startSDKLogger('Bot').start();
+startGrowth('bot');
+if (process.env.GROWTH_URL) process.once('SIGTERM', () => {
+    // Let independent shutdown listeners finish even when the growth queue is empty.
+    void Promise.allSettled([closeGrowth(), new Promise(resolve => setTimeout(resolve, 1500))])
+        .then(() => process.exit(0));
+});
 startBotRuntimeMetricsLoop();
 
 // Initialize PubSub for clip queue
