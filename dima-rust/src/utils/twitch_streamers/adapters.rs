@@ -841,29 +841,3 @@ impl DirectoryCache for RedisStreamerCache {
         })
     }
 }
-
-#[cfg(feature = "twitch-streamers-posthog")]
-pub struct PosthogStreamerIdentities {
-    client: std::sync::Arc<posthog_rs::Client>,
-    identities: crate::utils::posthog::StreamerIdentities,
-}
-#[cfg(feature = "twitch-streamers-posthog")]
-impl PosthogStreamerIdentities {
-    pub fn new(client: std::sync::Arc<posthog_rs::Client>) -> Self {
-        Self {
-            client,
-            identities: Default::default(),
-        }
-    }
-}
-#[cfg(feature = "twitch-streamers-posthog")]
-impl super::StreamerIdentitySink for PosthogStreamerIdentities {
-    fn identify<'a>(&'a self, id: &'a str, name: &'a str) -> DirectoryFuture<'a, ()> {
-        Box::pin(async move {
-            if let Some(event) = self.identities.identify(id, name) {
-                self.client.capture(event);
-            }
-            Ok(())
-        })
-    }
-}

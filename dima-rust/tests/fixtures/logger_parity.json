@@ -1,8 +1,8 @@
 {
   "version": 1,
   "sources": {
-    "src/utils/logger.ts": "0c0c94539974a230ecad4a5a4236dfa6b53c2ce3f4242b3f58a558109407bc6d",
-    "src/utils/observability/telemetry.ts": "44c9a71e5699abf9ef49242beaf8b883bbc9825e977de29e371011912ce52c2b"
+    "src/utils/logger.ts": "58814d9850c364d7f3c76129c461119b67901705a0cafb2772954f6c833a53ed",
+    "src/utils/observability/telemetry.ts": "5ac1a60c7f0a5b1bbf89686bb97da20a75286ef6bdca2cee7f6847257a75f029"
   },
   "cases": [
     {
@@ -48,16 +48,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "trace",
-            "body": {
-              "function": "fixture.run",
-              "message": "local diagnostic",
-              "status": 200
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -97,19 +88,7 @@
           }
         ],
         "console": [],
-        "otel": [
-          {
-            "severityText": "trace",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "cache",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -148,19 +127,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "trace",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "console",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -214,19 +181,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "trace",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "both",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -277,16 +232,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "debug",
-            "body": {
-              "function": "fixture.run",
-              "message": "local diagnostic",
-              "status": 200
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -326,19 +272,7 @@
           }
         ],
         "console": [],
-        "otel": [
-          {
-            "severityText": "debug",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "cache",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -377,19 +311,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "debug",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "console",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -443,19 +365,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "debug",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "both",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -506,16 +416,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "info",
-            "body": {
-              "function": "fixture.run",
-              "message": "local diagnostic",
-              "status": 200
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -555,19 +456,7 @@
           }
         ],
         "console": [],
-        "otel": [
-          {
-            "severityText": "info",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "cache",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -606,19 +495,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "info",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "console",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -672,19 +549,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "info",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "both",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -735,16 +600,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "warn",
-            "body": {
-              "function": "fixture.run",
-              "message": "local diagnostic",
-              "status": 200
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -796,19 +652,7 @@
           }
         ],
         "console": [],
-        "otel": [
-          {
-            "severityText": "warn",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "cache",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -859,19 +703,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "warn",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "console",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -937,19 +769,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "warn",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "both",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -1012,16 +832,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": "fixture.run",
-              "message": "local diagnostic",
-              "status": 200
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -1073,19 +884,7 @@
           }
         ],
         "console": [],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "cache",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -1136,19 +935,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "console",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -1214,19 +1001,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "both",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -1289,16 +1064,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "fatal",
-            "body": {
-              "function": "fixture.run",
-              "message": "local diagnostic",
-              "status": 200
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -1350,19 +1116,7 @@
           }
         ],
         "console": [],
-        "otel": [
-          {
-            "severityText": "fatal",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "cache",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -1413,19 +1167,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "fatal",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "console",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -1491,19 +1233,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "fatal",
-            "body": {
-              "function": "fixture.run",
-              "attempt": 2
-            },
-            "attributes": {
-              "destination": "both",
-              "channelId": "1234"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -1547,15 +1277,7 @@
           }
         ],
         "console": [],
-        "otel": [
-          {
-            "severityText": "info",
-            "body": {},
-            "attributes": {
-              "destination": "cache"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -1587,15 +1309,7 @@
           }
         ],
         "console": [],
-        "otel": [
-          {
-            "severityText": "info",
-            "body": {},
-            "attributes": {
-              "destination": "cache"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -1627,15 +1341,7 @@
           }
         ],
         "console": [],
-        "otel": [
-          {
-            "severityText": "info",
-            "body": {},
-            "attributes": {
-              "destination": "cache"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -1667,15 +1373,7 @@
           }
         ],
         "console": [],
-        "otel": [
-          {
-            "severityText": "info",
-            "body": {},
-            "attributes": {
-              "destination": "cache"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -1707,15 +1405,7 @@
           }
         ],
         "console": [],
-        "otel": [
-          {
-            "severityText": "info",
-            "body": {},
-            "attributes": {
-              "destination": "cache"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -1747,15 +1437,7 @@
           }
         ],
         "console": [],
-        "otel": [
-          {
-            "severityText": "info",
-            "body": {},
-            "attributes": {
-              "destination": "cache"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [],
         "result": {
           "success": true,
@@ -1804,16 +1486,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": "fixture.options",
-              "status": 503
-            },
-            "attributes": {}
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -1876,18 +1549,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": "fixture.options",
-              "status": 503
-            },
-            "attributes": {
-              "platform": ""
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -1950,18 +1612,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": "fixture.options",
-              "status": 503
-            },
-            "attributes": {
-              "platform": "kick"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -2026,18 +1677,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": "fixture.options",
-              "status": 503
-            },
-            "attributes": {
-              "channelId": ""
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -2102,18 +1742,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": "fixture.options",
-              "status": 503
-            },
-            "attributes": {
-              "channelId": "owner-123"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -2178,18 +1807,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": "fixture.options",
-              "status": 503
-            },
-            "attributes": {
-              "channelId": "bad:channel"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -2255,19 +1873,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": "fixture.options",
-              "status": 503
-            },
-            "attributes": {
-              "platform": "twitch",
-              "channelId": "ñ😀"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -2318,12 +1924,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "warn",
-            "body": null
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -2371,12 +1972,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "warn",
-            "body": "a diagnostic"
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -2424,12 +2020,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "warn",
-            "body": 42
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -2477,12 +2068,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "warn",
-            "body": false
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -2542,16 +2128,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "warn",
-            "body": [
-              1,
-              "é😀",
-              null
-            ]
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -2638,25 +2215,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "warn",
-            "body": {
-              "function": "some function()",
-              "step": "😀é",
-              "status": 503,
-              "code": "E_TEST",
-              "errorCode": "error",
-              "operation": "op",
-              "provider": "provider",
-              "attempt": 3,
-              "durationMs": 1.25,
-              "token": "fixture-secret",
-              "message": "not metadata",
-              "error": "private"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -2744,22 +2303,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "warn",
-            "body": {
-              "function": [
-                "array"
-              ],
-              "operation": {
-                "nested": true
-              },
-              "step": null,
-              "status": false,
-              "code": 42
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -2822,16 +2366,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "warn",
-            "body": {
-              "function": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-              "step": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
-              "operation": "long operation"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -2892,15 +2427,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": false,
-              "operation": "fallback operation"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -2960,15 +2487,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": 0,
-              "operation": "fallback operation"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -3028,15 +2547,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": "",
-              "operation": "fallback operation"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -3096,15 +2607,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": [],
-              "operation": "fallback operation"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -3184,22 +2687,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": [
-                "nested",
-                [
-                  null,
-                  true,
-                  "é😀"
-                ]
-              ],
-              "operation": "fallback operation"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -3264,17 +2752,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": {
-                "nested": true
-              },
-              "operation": "fallback operation"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -3333,15 +2811,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": 1e-7,
-              "operation": "fallback operation"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -3401,15 +2871,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": 0.000001,
-              "operation": "fallback operation"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -3469,15 +2931,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": 100000000000000000000,
-              "operation": "fallback operation"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -3537,15 +2991,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": 1e+21,
-              "operation": "fallback operation"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,
@@ -3605,15 +3051,7 @@
             }
           }
         ],
-        "otel": [
-          {
-            "severityText": "error",
-            "body": {
-              "function": -1e-7,
-              "operation": "fallback operation"
-            }
-          }
-        ],
+        "otel": [],
         "metadata": [
           {
             "at": 1793100600000,

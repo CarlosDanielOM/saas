@@ -16,10 +16,9 @@
 //! in `default` or in a deployed worker profile:
 //!
 //! - `email`: Resend delivery of rendered emails (`utils::email`).
-//! - `posthog`: PostHog capture and `$identify` (`utils::posthog`).
 //! - `qdrant`: the official gRPC Qdrant client (`utils::qdrant`).
 //! - `s3`: S3-compatible uploads/deletes (`utils::s3`).
-//! - `otel`: OpenTelemetry log export to PostHog (`utils::otel`).
+//! - `otel`: OpenTelemetry log export over OTLP/HTTP (`utils::otel`).
 //! - `jwt`: Node-compatible email activation tokens (`utils::jwt`).
 //! - `re2-compat`: RE2-compatible user regexes on `regex` (`utils::re2_compat`).
 //! - `socketio`: socketioxide with socket.io's server defaults (`utils::socketio`).
@@ -72,12 +71,7 @@ mod tls_feature_tests {
     fn tls_configuration_has_a_provider_without_other_database_features() {
         // These features add aws-lc-rs as a second provider; the documented
         // startup call selects ring again.
-        #[cfg(any(
-            feature = "email",
-            feature = "posthog",
-            feature = "s3",
-            feature = "otel"
-        ))]
+        #[cfg(any(feature = "email", feature = "s3", feature = "otel"))]
         crate::utils::install_default_tls_provider();
 
         // Redis uses this exact builder. It panics without a selectable crypto

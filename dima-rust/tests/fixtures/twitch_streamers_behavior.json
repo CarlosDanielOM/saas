@@ -2,9 +2,8 @@
   "version": 1,
   "timezone": "UTC",
   "sources": {
-    "src/classes/twitch_streamers.class.ts": "68f1dcf78a3e1502d3aebac8b411d4220572396a7af810a8ca9014403c265694",
+    "src/classes/twitch_streamers.class.ts": "6e6870810fd28a424b432f9794d0dcf0e15c3d90c93bf13be71915e9af15eda0",
     "src/utils/tokens.ts": "b5265073a62aee18e5e3244628be6aa2ed8ae2aba58f05a3ab70d83987796ce4",
-    "src/utils/posthog_events.ts": "19a330a48e8f013f753b1a38d5e03b7d36fb2838e7de69426cd229c78c81086d",
     "src/utils/plan_cache_fence.ts": "2639f0021342fba252e7c9ef331dc42cdb9cc4eb19b5e063eda7d167ac7787ee"
   },
   "normalization": [
@@ -16,7 +15,6 @@
   ],
   "gaps": [
     "Provider transport retries are covered by the separate token lifecycle suite; this suite compares OAuth use while preserving the source fetch-attempt count.",
-    "The injected native identity sink checks publication requests; production PostHog transport and dedup adapter require the optional posthog profile.",
     "No live store adapters, real OAuth provider, cancellation scheduling, or cross-process Redis atomicity are exercised by these in-memory differential fixtures."
   ],
   "cases": [
@@ -94,14 +92,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -159,7 +155,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -219,26 +214,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -295,12 +276,6 @@
           },
           "ids": [
             "user"
-          ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
           ],
           "oauth_used": false,
           "acquisitions": 0,
@@ -386,26 +361,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -462,12 +423,6 @@
           },
           "ids": [
             "user"
-          ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
           ],
           "oauth_used": false,
           "acquisitions": 0,
@@ -553,26 +508,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -630,12 +571,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -657,14 +592,12 @@
           "records": {},
           "stored_credentials": {},
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -682,7 +615,6 @@
           "records": {},
           "stored_credentials": {},
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -795,26 +727,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -872,12 +790,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -907,14 +819,12 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -940,7 +850,6 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -970,14 +879,12 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -1003,7 +910,6 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -1105,14 +1011,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -1172,7 +1076,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -1256,14 +1159,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -1323,7 +1224,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -1430,14 +1330,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -1496,7 +1394,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -1518,14 +1415,12 @@
           "records": {},
           "stored_credentials": {},
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -1543,7 +1438,6 @@
           "records": {},
           "stored_credentials": {},
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -1614,14 +1508,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -1665,7 +1557,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -1695,14 +1586,12 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -1728,7 +1617,6 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -1807,14 +1695,12 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -1856,7 +1742,6 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -1925,14 +1810,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -1992,7 +1875,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -2085,26 +1967,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -2151,12 +2019,6 @@
           },
           "ids": [
             "user"
-          ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
           ],
           "oauth_used": false,
           "acquisitions": 0,
@@ -2228,26 +2090,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -2288,12 +2136,6 @@
           },
           "ids": [
             "user"
-          ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
           ],
           "oauth_used": false,
           "acquisitions": 0,
@@ -2353,7 +2195,7 @@
         ]
       },
       "classification": "approved-difference",
-      "reason": "Bulk native reconciliation deliberately publishes every Twitch identity in the user, while the source selects only the first. Both native cache hashes remain metadata-only; membership, identity requests and the report explicitly include both accounts.",
+      "reason": "Bulk native reconciliation deliberately publishes every Twitch identity in the user, while the source selects only the first. Both native cache hashes remain metadata-only; membership and the report explicitly include both accounts.",
       "source": {
         "result": [
           {
@@ -2437,26 +2279,12 @@
           "ids": [
             "first"
           ],
-          "identity_requests": [
-            [
-              "first",
-              "owner-first"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "first",
-              "properties": {
-                "channel_name": "owner-first"
-              }
-            }
-          ],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -2514,16 +2342,6 @@
           "ids": [
             "first",
             "second"
-          ],
-          "identity_requests": [
-            [
-              "first",
-              "owner-first"
-            ],
-            [
-              "second",
-              "owner-second"
-            ]
           ],
           "oauth_used": false,
           "acquisitions": 0,
@@ -2585,14 +2403,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -2614,7 +2430,6 @@
           "records": {},
           "stored_credentials": {},
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -2644,14 +2459,12 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -2677,7 +2490,6 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -2782,26 +2594,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -2858,12 +2656,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -2905,14 +2697,12 @@
             "user",
             "z"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -2946,7 +2736,6 @@
             "user",
             "z"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -2968,14 +2757,12 @@
           "records": {},
           "stored_credentials": {},
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -2993,7 +2780,6 @@
           "records": {},
           "stored_credentials": {},
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -3023,14 +2809,12 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -3056,7 +2840,6 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -3126,26 +2909,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -3193,12 +2962,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -3230,14 +2993,12 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -3263,493 +3024,6 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
-          "oauth_used": false,
-          "acquisitions": 0,
-          "releases": 0,
-          "locked": false
-        }
-      }
-    },
-    {
-      "name": "identity-first-and-repeat",
-      "operation": "identity",
-      "input": {
-        "hashes": {
-          "accounts:twitch:user:data": {
-            "id": "user",
-            "name": "owner-user",
-            "email": "user@example.invalid",
-            "plan_tier": "free",
-            "plan_tier_until": "",
-            "polar_sh_customer_id": "",
-            "actived": "true",
-            "chat_enabled": "true",
-            "access_token": "old-access",
-            "refresh_token": "old-refresh",
-            "expires_at": "1000",
-            "has_permissions": "true",
-            "up_to_date_permissions": "false",
-            "__polar_plan_version": ""
-          }
-        },
-        "ids": [
-          "user"
-        ]
-      },
-      "classification": "exact",
-      "reason": "Same public value and meaningful state after typed missing/error and sorted collection normalization.",
-      "source": {
-        "result": [
-          1,
-          1
-        ],
-        "state": {
-          "records": {
-            "accounts:twitch:user:data": {
-              "id": "user",
-              "name": "owner-user",
-              "email": "user@example.invalid",
-              "plan_tier": "free",
-              "plan_tier_until": "",
-              "polar_sh_customer_id": "",
-              "actived": "true",
-              "chat_enabled": "true",
-              "access_token": "old-access",
-              "refresh_token": "old-refresh",
-              "expires_at": "1000",
-              "has_permissions": "true",
-              "up_to_date_permissions": "false"
-            }
-          },
-          "stored_credentials": {
-            "user": {
-              "access_token": "old-access",
-              "refresh_token": "old-refresh",
-              "expires_at": "1000",
-              "has_permissions": true,
-              "up_to_date_permissions": false
-            }
-          },
-          "ids": [
-            "user"
-          ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ],
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
-          "oauth_used": false,
-          "acquisitions": 0,
-          "releases": 0,
-          "locked": false
-        },
-        "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
-          "oauth_requests": 0,
-          "lease_ms": [],
-          "sleeps": 0,
-          "db_reads": 2,
-          "log_actions": [],
-          "caller_present": null,
-          "caller": null
-        }
-      },
-      "expected": {
-        "result": {
-          "ok": [
-            1,
-            1
-          ]
-        },
-        "state": {
-          "records": {
-            "accounts:twitch:user:data": {
-              "id": "user",
-              "name": "owner-user",
-              "email": "user@example.invalid",
-              "plan_tier": "free",
-              "plan_tier_until": "",
-              "polar_sh_customer_id": "",
-              "actived": "true",
-              "chat_enabled": "true",
-              "access_token": "old-access",
-              "refresh_token": "old-refresh",
-              "expires_at": "1000",
-              "has_permissions": "true",
-              "up_to_date_permissions": "false"
-            }
-          },
-          "stored_credentials": {
-            "user": {
-              "access_token": "old-access",
-              "refresh_token": "old-refresh",
-              "expires_at": "1000",
-              "has_permissions": true,
-              "up_to_date_permissions": false
-            }
-          },
-          "ids": [
-            "user"
-          ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ],
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
-          "oauth_used": false,
-          "acquisitions": 0,
-          "releases": 0,
-          "locked": false
-        }
-      }
-    },
-    {
-      "name": "identity-rename",
-      "operation": "identity",
-      "input": {
-        "hashes": {
-          "accounts:twitch:user:data": {
-            "id": "user",
-            "name": "owner-user",
-            "email": "user@example.invalid",
-            "plan_tier": "free",
-            "plan_tier_until": "",
-            "polar_sh_customer_id": "",
-            "actived": "true",
-            "chat_enabled": "true",
-            "access_token": "old-access",
-            "refresh_token": "old-refresh",
-            "expires_at": "1000",
-            "has_permissions": "true",
-            "up_to_date_permissions": "false",
-            "__polar_plan_version": ""
-          }
-        },
-        "ids": [
-          "user"
-        ],
-        "rename": "renamed"
-      },
-      "classification": "exact",
-      "reason": "Same public value and meaningful state after typed missing/error and sorted collection normalization.",
-      "source": {
-        "result": [
-          1,
-          1,
-          1
-        ],
-        "state": {
-          "records": {
-            "accounts:twitch:user:data": {
-              "id": "user",
-              "name": "renamed",
-              "email": "user@example.invalid",
-              "plan_tier": "free",
-              "plan_tier_until": "",
-              "polar_sh_customer_id": "",
-              "actived": "true",
-              "chat_enabled": "true",
-              "access_token": "old-access",
-              "refresh_token": "old-refresh",
-              "expires_at": "1000",
-              "has_permissions": "true",
-              "up_to_date_permissions": "false"
-            }
-          },
-          "stored_credentials": {
-            "user": {
-              "access_token": "old-access",
-              "refresh_token": "old-refresh",
-              "expires_at": "1000",
-              "has_permissions": true,
-              "up_to_date_permissions": false
-            }
-          },
-          "ids": [
-            "user"
-          ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ],
-            [
-              "user",
-              "owner-user"
-            ],
-            [
-              "user",
-              "renamed"
-            ]
-          ],
-          "oauth_used": false,
-          "acquisitions": 0,
-          "releases": 0,
-          "locked": false
-        },
-        "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            },
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "renamed"
-              }
-            }
-          ],
-          "oauth_requests": 0,
-          "lease_ms": [],
-          "sleeps": 0,
-          "db_reads": 3,
-          "log_actions": [],
-          "caller_present": null,
-          "caller": null
-        }
-      },
-      "expected": {
-        "result": {
-          "ok": [
-            1,
-            1,
-            1
-          ]
-        },
-        "state": {
-          "records": {
-            "accounts:twitch:user:data": {
-              "id": "user",
-              "name": "renamed",
-              "email": "user@example.invalid",
-              "plan_tier": "free",
-              "plan_tier_until": "",
-              "polar_sh_customer_id": "",
-              "actived": "true",
-              "chat_enabled": "true",
-              "access_token": "old-access",
-              "refresh_token": "old-refresh",
-              "expires_at": "1000",
-              "has_permissions": "true",
-              "up_to_date_permissions": "false"
-            }
-          },
-          "stored_credentials": {
-            "user": {
-              "access_token": "old-access",
-              "refresh_token": "old-refresh",
-              "expires_at": "1000",
-              "has_permissions": true,
-              "up_to_date_permissions": false
-            }
-          },
-          "ids": [
-            "user"
-          ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ],
-            [
-              "user",
-              "owner-user"
-            ],
-            [
-              "user",
-              "renamed"
-            ]
-          ],
-          "oauth_used": false,
-          "acquisitions": 0,
-          "releases": 0,
-          "locked": false
-        }
-      }
-    },
-    {
-      "name": "identity-empty-name",
-      "operation": "identity",
-      "input": {
-        "hashes": {
-          "accounts:twitch:user:data": {
-            "id": "user",
-            "name": "owner-user",
-            "email": "user@example.invalid",
-            "plan_tier": "free",
-            "plan_tier_until": "",
-            "polar_sh_customer_id": "",
-            "actived": "true",
-            "chat_enabled": "true",
-            "access_token": "old-access",
-            "refresh_token": "old-refresh",
-            "expires_at": "1000",
-            "has_permissions": "true",
-            "up_to_date_permissions": "false",
-            "__polar_plan_version": ""
-          }
-        },
-        "ids": [
-          "user"
-        ],
-        "users": [
-          {
-            "accounts": [
-              {
-                "type": "twitch",
-                "id": "user",
-                "name": "",
-                "email": "user@example.invalid",
-                "access_token": {
-                  "iv": "fixture-only",
-                  "content": "old-access"
-                },
-                "refresh_token": {
-                  "iv": "fixture-only",
-                  "content": "old-refresh"
-                },
-                "access_token_expires_at": 1000,
-                "actived": true,
-                "chat_enabled": true,
-                "has_permissions": true,
-                "up_to_date_permissions": false
-              }
-            ],
-            "plan_tier": "free"
-          }
-        ]
-      },
-      "classification": "exact",
-      "reason": "Same public value and meaningful state after typed missing/error and sorted collection normalization.",
-      "source": {
-        "result": [
-          1,
-          1
-        ],
-        "state": {
-          "records": {
-            "accounts:twitch:user:data": {
-              "id": "user",
-              "name": "",
-              "email": "user@example.invalid",
-              "plan_tier": "free",
-              "plan_tier_until": "",
-              "polar_sh_customer_id": "",
-              "actived": "true",
-              "chat_enabled": "true",
-              "access_token": "old-access",
-              "refresh_token": "old-refresh",
-              "expires_at": "1000",
-              "has_permissions": "true",
-              "up_to_date_permissions": "false"
-            }
-          },
-          "stored_credentials": {
-            "user": {
-              "access_token": "old-access",
-              "refresh_token": "old-refresh",
-              "expires_at": "1000",
-              "has_permissions": true,
-              "up_to_date_permissions": false
-            }
-          },
-          "ids": [
-            "user"
-          ],
-          "identity_requests": [
-            [
-              "user",
-              ""
-            ],
-            [
-              "user",
-              ""
-            ]
-          ],
-          "oauth_used": false,
-          "acquisitions": 0,
-          "releases": 0,
-          "locked": false
-        },
-        "diagnostics": {
-          "posthog_events": [],
-          "oauth_requests": 0,
-          "lease_ms": [],
-          "sleeps": 0,
-          "db_reads": 2,
-          "log_actions": [],
-          "caller_present": null,
-          "caller": null
-        }
-      },
-      "expected": {
-        "result": {
-          "ok": [
-            1,
-            1
-          ]
-        },
-        "state": {
-          "records": {
-            "accounts:twitch:user:data": {
-              "id": "user",
-              "name": "",
-              "email": "user@example.invalid",
-              "plan_tier": "free",
-              "plan_tier_until": "",
-              "polar_sh_customer_id": "",
-              "actived": "true",
-              "chat_enabled": "true",
-              "access_token": "old-access",
-              "refresh_token": "old-refresh",
-              "expires_at": "1000",
-              "has_permissions": "true",
-              "up_to_date_permissions": "false"
-            }
-          },
-          "stored_credentials": {
-            "user": {
-              "access_token": "old-access",
-              "refresh_token": "old-refresh",
-              "expires_at": "1000",
-              "has_permissions": true,
-              "up_to_date_permissions": false
-            }
-          },
-          "ids": [
-            "user"
-          ],
-          "identity_requests": [
-            [
-              "user",
-              ""
-            ],
-            [
-              "user",
-              ""
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -3817,14 +3091,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -3870,7 +3142,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -3938,14 +3209,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -3991,7 +3260,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -4059,14 +3327,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 1,
           "lease_ms": [
             5000
@@ -4116,7 +3382,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
@@ -4184,14 +3449,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 1,
           "lease_ms": [
             5000
@@ -4241,7 +3504,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
@@ -4309,14 +3571,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 1,
           "lease_ms": [
             5000
@@ -4366,7 +3626,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
@@ -4434,14 +3693,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 1,
           "lease_ms": [
             5000
@@ -4491,7 +3748,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
@@ -4559,14 +3815,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 1,
           "lease_ms": [
             5000
@@ -4616,7 +3870,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
@@ -4684,14 +3937,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -4737,7 +3988,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -4810,26 +4060,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
           "oauth_requests": 1,
           "lease_ms": [
             5000
@@ -4871,7 +4107,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -4884,7 +4119,7 @@
       "operation": "token",
       "input": {},
       "classification": "approved-difference",
-      "reason": "Cold native token acquisition hydrates credentials and membership; metadata/id marker/identity remain owned by directory hydration.",
+      "reason": "Cold native token acquisition hydrates credentials and membership; metadata/id marker remain owned by directory hydration.",
       "source": {
         "result": "new-access",
         "state": {
@@ -4917,26 +4152,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
           "oauth_requests": 1,
           "lease_ms": [
             5000
@@ -4978,7 +4199,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
@@ -5042,14 +4262,12 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -5093,7 +4311,6 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -5157,14 +4374,12 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -5208,7 +4423,6 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -5272,14 +4486,12 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -5324,7 +4536,6 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -5388,14 +4599,12 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -5440,7 +4649,6 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -5504,14 +4712,12 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -5556,7 +4762,6 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -5579,14 +4784,12 @@
           "records": {},
           "stored_credentials": {},
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -5607,7 +4810,6 @@
           "records": {},
           "stored_credentials": {},
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -5675,14 +4877,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -5726,7 +4926,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -5739,7 +4938,7 @@
       "operation": "refresh",
       "input": {},
       "classification": "approved-difference",
-      "reason": "Native refresh-secret retrieval hydrates credential fields and membership; TS also publishes metadata/id marker and identifies.",
+      "reason": "Native refresh-secret retrieval hydrates credential fields and membership; TS also publishes metadata/id marker.",
       "source": {
         "result": "old-refresh",
         "state": {
@@ -5772,26 +4971,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -5827,7 +5012,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -5849,14 +5033,12 @@
           "records": {},
           "stored_credentials": {},
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -5874,7 +5056,6 @@
           "records": {},
           "stored_credentials": {},
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -5908,7 +5089,7 @@
         ]
       },
       "classification": "approved-difference",
-      "reason": "The getter returns the authoritative stored refresh secret, matching the source result, while preserving the existing partial cache tuple and permission flags without a DB-to-cache overwrite or metadata identity request.",
+      "reason": "The getter returns the authoritative stored refresh secret, matching the source result, while preserving the existing partial cache tuple and permission flags without a DB-to-cache overwrite.",
       "source": {
         "result": "old-refresh",
         "state": {
@@ -5941,26 +5122,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -6003,7 +5170,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -6038,7 +5204,7 @@
         ]
       },
       "classification": "approved-difference",
-      "reason": "The getter returns the authoritative stored refresh secret, matching the source result, while preserving the existing partial cache tuple and permission flags without a DB-to-cache overwrite or metadata identity request.",
+      "reason": "The getter returns the authoritative stored refresh secret, matching the source result, while preserving the existing partial cache tuple and permission flags without a DB-to-cache overwrite.",
       "source": {
         "result": "old-refresh",
         "state": {
@@ -6071,26 +5237,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -6134,7 +5286,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -6201,26 +5352,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -6263,7 +5400,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -6331,26 +5467,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [
-            [
-              "user",
-              "owner-user"
-            ]
-          ],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [
-            {
-              "distinctId": "user",
-              "properties": {
-                "channel_name": "owner-user"
-              }
-            }
-          ],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -6394,7 +5516,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -6458,14 +5579,12 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -6507,7 +5626,6 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -6571,14 +5689,12 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -6620,7 +5736,6 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -6650,14 +5765,12 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [],
           "sleeps": 0,
@@ -6683,7 +5796,6 @@
             }
           },
           "ids": [],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 0,
           "releases": 0,
@@ -6754,14 +5866,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 1,
           "lease_ms": [
             5000
@@ -6811,7 +5921,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
@@ -6886,14 +5995,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 1,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [
             5000
@@ -6942,7 +6049,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 1,
           "releases": 0,
@@ -7021,14 +6127,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 2,
           "releases": 1,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 1,
           "lease_ms": [
             5000,
@@ -7080,7 +6184,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 2,
           "releases": 1,
@@ -7155,14 +6258,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 2,
           "releases": 1,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 1,
           "lease_ms": [
             5000,
@@ -7214,7 +6315,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 2,
           "releases": 1,
@@ -7318,14 +6418,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 2,
           "releases": 0,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [
             5000,
@@ -7375,7 +6473,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 2,
           "releases": 0,
@@ -7447,14 +6544,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 1,
           "releases": 1,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 0,
           "lease_ms": [
             5000
@@ -7503,7 +6598,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": false,
           "acquisitions": 1,
           "releases": 1,
@@ -7572,14 +6666,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 3,
           "lease_ms": [
             5000
@@ -7629,7 +6721,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
@@ -7698,14 +6789,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 1,
           "lease_ms": [
             5000
@@ -7756,7 +6845,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
@@ -7825,14 +6913,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 1,
           "lease_ms": [
             5000
@@ -7882,7 +6968,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
@@ -7951,14 +7036,12 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,
           "locked": false
         },
         "diagnostics": {
-          "posthog_events": [],
           "oauth_requests": 1,
           "lease_ms": [
             5000
@@ -8008,7 +7091,6 @@
           "ids": [
             "user"
           ],
-          "identity_requests": [],
           "oauth_used": true,
           "acquisitions": 1,
           "releases": 1,

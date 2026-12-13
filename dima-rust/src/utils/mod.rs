@@ -107,8 +107,6 @@ pub mod jwt;
 pub mod mongo;
 #[cfg(feature = "otel")]
 pub mod otel;
-#[cfg(feature = "posthog")]
-pub mod posthog;
 #[cfg(feature = "qdrant")]
 pub mod qdrant;
 #[cfg(feature = "re2-compat")]
@@ -124,7 +122,6 @@ pub mod socketio;
     test,
     any(
         feature = "email",
-        feature = "posthog",
         feature = "s3",
         feature = "otel",
         feature = "twitch-client",
@@ -133,15 +130,9 @@ pub mod socketio;
 ))]
 pub(crate) mod test_http;
 
-/// Public PostHog project key hard-coded in `posthog_events.ts` and
-/// `opentelemetry_posthog.ts`. Project keys are write-only ingestion tokens
-/// meant to be embedded in clients; this is not a secret.
-#[cfg(any(feature = "posthog", feature = "otel"))]
-pub const POSTHOG_PROJECT_KEY: &str = "phc_ApcLd2XbNHavPCcyD9fFDVHxs7cCBPozWmSBFTqugfP";
-
 /// Installs ring as rustls's process-wide crypto provider.
 ///
-/// `email`, `posthog`, `s3`, and `otel` pull crates that compile rustls with
+/// `email`, `s3`, and `otel` pull crates that compile rustls with
 /// aws-lc-rs as well as ring, so rustls can no longer choose a default and
 /// `rustls::ClientConfig::builder()` panics. Their own HTTP clients and the
 /// MongoDB driver pass a provider explicitly; Redis TLS and any other code
@@ -149,12 +140,7 @@ pub const POSTHOG_PROJECT_KEY: &str = "phc_ApcLd2XbNHavPCcyD9fFDVHxs7cCBPozWmSBF
 /// these features; [`redis::get_redis_client`] also calls it. It keeps ring,
 /// the provider the database clients already use, and is a no-op when a
 /// default is already installed.
-#[cfg(any(
-    feature = "email",
-    feature = "posthog",
-    feature = "s3",
-    feature = "otel"
-))]
+#[cfg(any(feature = "email", feature = "s3", feature = "otel"))]
 pub fn install_default_tls_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }

@@ -36,7 +36,6 @@ async function map(user) {
     '../utils/databases/dragonfly.database.js': { getDragonflyClient: async () => cache },
     '../schemas/users.schema.js': { find: () => ({ select: () => ({ lean: async () => [user] }) }) },
     '../utils/logger.js': Object.fromEntries(['error', 'warn', 'info', 'debug'].map(key => [key, async () => {}])),
-    '../utils/posthog_events.js': { identifyStreamer: () => {} },
     '../utils/plan_cache_fence.js': fence,
   };
   const module = { exports: {} };

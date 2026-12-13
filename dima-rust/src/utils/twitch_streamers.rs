@@ -11,8 +11,6 @@ mod adapters;
 mod mapping;
 #[cfg(test)]
 mod tests;
-#[cfg(feature = "twitch-streamers-posthog")]
-pub use adapters::PosthogStreamerIdentities;
 pub use adapters::{MongoStreamerStore, NativeCredentials, RedisStreamerCache};
 pub use mapping::{format_plan_date, metadata_from_document};
 
@@ -285,9 +283,6 @@ pub trait StreamerCredentials: Send + Sync {
         })
     }
 }
-pub trait StreamerIdentitySink: Send + Sync {
-    fn identify<'a>(&'a self, id: &'a str, name: &'a str) -> DirectoryFuture<'a, ()>;
-}
 
 #[derive(Clone, Debug)]
 pub struct DirectoryConfig {
@@ -372,7 +367,6 @@ struct Inner {
     clock: Arc<dyn TokenClock>,
     config: DirectoryConfig,
     logger: Option<Arc<Logger>>,
-    identities: Option<Arc<dyn StreamerIdentitySink>>,
     hydration: Flights<StreamerAccount>,
     tokens: Flights<AccessToken>,
 }
@@ -407,7 +401,6 @@ impl TwitchStreamers {
                 clock,
                 config,
                 logger: None,
-                identities: None,
                 hydration: Flights::new(capacity),
                 tokens: Flights::new(capacity),
             }),
@@ -418,15 +411,6 @@ impl TwitchStreamers {
         Arc::get_mut(&mut self.inner)
             .ok_or(DirectoryError::Busy)?
             .logger = Some(logger);
-        Ok(self)
-    }
-    pub fn with_identities(
-        mut self,
-        sink: Arc<dyn StreamerIdentitySink>,
-    ) -> Result<Self, DirectoryError> {
-        Arc::get_mut(&mut self.inner)
-            .ok_or(DirectoryError::Busy)?
-            .identities = Some(sink);
         Ok(self)
     }
     pub async fn account_by_id(&self, id: &str) -> Result<StreamerAccount, DirectoryError> {
@@ -486,10 +470,7 @@ impl TwitchStreamers {
             }
             let mut records = self.inner.cache.read_accounts(&[id.to_owned()]).await?;
             match records.pop() {
-                Some(CachedStreamer::Present(account)) => {
-                    self.identify(&account.metadata).await;
-                    return Ok(account);
-                }
+                Some(CachedStreamer::Present(account)) => return Ok(account),
                 Some(CachedStreamer::Stale) => continue,
                 Some(CachedStreamer::Missing) => return Err(DirectoryError::Busy),
                 None => return Err(DirectoryError::InvalidData),
@@ -681,7 +662,6 @@ impl TwitchStreamers {
                     .publish(&account, &observed, Some(owner))
                     .await?;
                 report.published += 1;
-                self.identify(&account).await;
             }
             match page.next {
                 Some(next) => {
@@ -880,14 +860,6 @@ impl TwitchStreamers {
             Err(DirectoryError::Missing)
         } else {
             Ok(account.refresh_token)
-        }
-    }
-    async fn identify(&self, metadata: &StreamerMetadata) {
-        if let Some(sink) = &self.inner.identities
-            && let Err(error) = sink.identify(&metadata.id, &metadata.name).await
-        {
-            self.log(Level::Warn, "identify_failed", None, Some(error))
-                .await;
         }
     }
     async fn bounded<T>(

@@ -870,8 +870,9 @@ class Ops:
             self.docker("container", "rm", "--force", live["Id"], capture=True)
         print("Growth database and credentials retained for recovery.")
 
-    def deploy(self, run_id):
+    def deploy(self, run_id, retire_chunks=()):
         path, receipt, target = self.load(run_id)
+        require(not retire_chunks or target == TARGETS["site"], "Only site deployments can retire old chunks")
         self.intact(receipt)
         require(receipt["status"] == "verified" and not receipt["resources"], "Deployment requires a verified run with test resources cleaned up")
         self.artifact(path, receipt, target)
@@ -882,6 +883,15 @@ class Ops:
         if target.output:
             output = self.live_output(target, live)
             require(tree_hash(output) == receipt["baseline_bundle"], "Live bundle changed since build; create a new run")
+            # A decommissioned integration can survive ordinary asset retention.
+            # Only explicitly named, obsolete JS chunks backed up by this release qualify.
+            for chunk in retire_chunks:
+                require(re.fullmatch(r"chunk-[A-Z0-9]{8}\.js", chunk)
+                        and not (path / "bundle" / chunk).exists()
+                        and (output / chunk).is_file() and not (output / chunk).is_symlink(),
+                        "Only obsolete, regular site chunks can be retired")
+            if retire_chunks:
+                receipt["retired_chunks"] = sorted(set(retire_chunks))
             shutil.copytree(output, path / "previous-bundle")
             receipt["previous_bundle_digest"] = tree_hash(path / "previous-bundle")
         else:
@@ -893,6 +903,11 @@ class Ops:
         try:
             if target.output:
                 self.publish(path / "bundle", output)
+                for chunk in set(retire_chunks):
+                    old = output / chunk
+                    require(not old.is_symlink() and old.read_bytes() == (path / "previous-bundle" / chunk).read_bytes(),
+                            "Retired chunk changed during publication")
+                    old.unlink()
                 try:
                     receipt["assets_pruned"] = self.prune_assets(receipt["target"], output, path / "bundle", run_id)
                 except Exception as exc:  # housekeeping never fails a release
@@ -1239,7 +1254,10 @@ def main(argv=None):
     sub.add_argument("--fixtures", type=Path)
     sub.add_argument("--test-env", type=Path, help="JSON test settings; never inherits production .env")
     sub.add_argument("--dependency", action="append", choices=DEPENDENCIES, default=[])
-    for command in ("status", "deploy", "rollback", "cleanup"):
+    sub = commands.add_parser("deploy")
+    sub.add_argument("run")
+    sub.add_argument("--retire-chunk", action="append", default=[], help="site only: withdraw one obsolete hashed JS file, preserving it in the rollback")
+    for command in ("status", "rollback", "cleanup"):
         commands.add_parser(command).add_argument("run")
     sub = commands.add_parser("config-begin", help="start a Compose/.env change: record the running configuration as its restore point")
     sub.add_argument("target", choices=[n for n, t in TARGETS.items() if not t.output])
@@ -1281,6 +1299,8 @@ def main(argv=None):
             ops.build(args.target, args.source_dir)
         elif args.command == "verify":
             ops.verify(args.run, args.check, args.fixtures, args.test_env, args.dependency)
+        elif args.command == "deploy":
+            ops.deploy(args.run, args.retire_chunk)
         elif args.command == "prune":
             ops.prune(args.target)
         elif args.command == "config-begin":

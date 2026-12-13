@@ -2,7 +2,7 @@
   "version": 1,
   "timezone": "UTC",
   "sources": {
-    "src/classes/twitch_streamers.class.ts": "68f1dcf78a3e1502d3aebac8b411d4220572396a7af810a8ca9014403c265694",
+    "src/classes/twitch_streamers.class.ts": "6e6870810fd28a424b432f9794d0dcf0e15c3d90c93bf13be71915e9af15eda0",
     "src/utils/plan_cache_fence.ts": "2639f0021342fba252e7c9ef331dc42cdb9cc4eb19b5e063eda7d167ac7787ee"
   },
   "cases": [
@@ -696,7 +696,7 @@
   "consumerInventory": [
     {
       "file": "src/bot/index.ts",
-      "line": 46,
+      "line": 52,
       "method": "getTwitchAccountsFromDB"
     },
     {
@@ -716,7 +716,7 @@
     },
     {
       "file": "src/commands/duel.command.ts",
-      "line": 28,
+      "line": 31,
       "method": "getTwitchAccountById"
     },
     {
@@ -731,22 +731,22 @@
     },
     {
       "file": "src/commands/timer_manager.command.ts",
-      "line": 67,
+      "line": 79,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/commands/timer_manager.command.ts",
-      "line": 159,
+      "line": 181,
+      "method": "getTwitchAccountById"
+    },
+    {
+      "file": "src/commands/timer_manager.command.ts",
+      "line": 490,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/domain_events/chat_announcement_events.ts",
-      "line": 97,
-      "method": "getTwitchAccountById"
-    },
-    {
-      "file": "src/functions/channels/get_editors.channel.ts",
-      "line": 20,
+      "line": 100,
       "method": "getTwitchAccountById"
     },
     {
@@ -786,47 +786,52 @@
     },
     {
       "file": "src/functions/triggers/send_trigger.trigger.ts",
-      "line": 24,
+      "line": 32,
       "method": "getAccountTokenById"
     },
     {
       "file": "src/functions/triggers/send_trigger.trigger.ts",
-      "line": 30,
+      "line": 38,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/handlers/commands.handler.ts",
-      "line": 163,
+      "line": 164,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/handlers/eventsub.handler.ts",
-      "line": 59,
+      "line": 112,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/handlers/eventsub.handler.ts",
-      "line": 72,
+      "line": 127,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/handlers/eventsub.handler.ts",
-      "line": 74,
+      "line": 129,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/handlers/message.handler.ts",
-      "line": 61,
+      "line": 65,
+      "method": "getTwitchAccountById"
+    },
+    {
+      "file": "src/handlers/moderation.handler.ts",
+      "line": 199,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/handlers/redemption.handler.ts",
-      "line": 229,
+      "line": 250,
       "method": "getAccountTokenById"
     },
     {
       "file": "src/handlers/special_parser.handler.ts",
-      "line": 348,
+      "line": 293,
       "method": "getTwitchAccountById"
     },
     {
@@ -836,12 +841,12 @@
     },
     {
       "file": "src/handlers/tts_queue.handler.ts",
-      "line": 408,
+      "line": 543,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/overlays/interaction-subscriptions.ts",
-      "line": 49,
+      "line": 54,
       "method": "getTwitchAccountById"
     },
     {
@@ -856,7 +861,7 @@
     },
     {
       "file": "src/server/index.ts",
-      "line": 46,
+      "line": 48,
       "method": "getTwitchAccountsFromDB"
     },
     {
@@ -866,92 +871,92 @@
     },
     {
       "file": "src/server/routes/auth.route.ts",
-      "line": 628,
+      "line": 586,
       "method": "updateTwitchAccountsInCache"
     },
     {
       "file": "src/server/routes/auth.route.ts",
-      "line": 631,
+      "line": 589,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/routes/auth.route.ts",
-      "line": 713,
+      "line": 786,
       "method": "updateTwitchAccountsInCache"
     },
     {
       "file": "src/server/routes/auth.route.ts",
-      "line": 719,
+      "line": 792,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/routes/auth.route.ts",
-      "line": 1291,
+      "line": 1443,
       "method": "updateTwitchAccountsInCache"
     },
     {
       "file": "src/server/routes/auth.route.ts",
-      "line": 1293,
+      "line": 1445,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/routes/dashboard.route.ts",
-      "line": 171,
+      "line": 172,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/routes/dashboard.route.ts",
-      "line": 233,
+      "line": 234,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/routes/dashboard.route.ts",
-      "line": 296,
+      "line": 297,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/routes/follow_defense.route.ts",
-      "line": 105,
+      "line": 55,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/routes/moderation.route.ts",
-      "line": 63,
+      "line": 40,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/routes/speech.route.ts",
-      "line": 120,
+      "line": 122,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/routes/speech.route.ts",
-      "line": 183,
+      "line": 186,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/routes/speech.route.ts",
-      "line": 440,
+      "line": 436,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/routes/trigger.route.ts",
-      "line": 385,
+      "line": 686,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/routes/trigger.route.ts",
-      "line": 461,
+      "line": 762,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/routes/trigger.route.ts",
-      "line": 662,
+      "line": 992,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/routes/trigger.route.ts",
-      "line": 1064,
+      "line": 1432,
       "method": "getTwitchAccountById"
     },
     {
@@ -961,12 +966,12 @@
     },
     {
       "file": "src/server/routes/user.route.ts",
-      "line": 77,
+      "line": 86,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/routes/user.route.ts",
-      "line": 382,
+      "line": 445,
       "method": "updateTwitchAccountsInCache"
     },
     {
@@ -976,37 +981,47 @@
     },
     {
       "file": "src/server/services/tts/voice_preview.service.ts",
-      "line": 103,
+      "line": 99,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/websocket.ts",
-      "line": 66,
+      "line": 93,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/websocket.ts",
-      "line": 179,
+      "line": 206,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/websocket.ts",
-      "line": 232,
+      "line": 259,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/websocket.ts",
-      "line": 285,
+      "line": 318,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/server/websocket.ts",
-      "line": 346,
+      "line": 380,
       "method": "getTwitchAccountsFromCache"
     },
     {
+      "file": "src/site_agent/tools/write/settings/common.ts",
+      "line": 72,
+      "method": "getTwitchAccountById"
+    },
+    {
+      "file": "src/site_agent/usage.ts",
+      "line": 125,
+      "method": "getTwitchAccountById"
+    },
+    {
       "file": "src/utils/account_deletion.ts",
-      "line": 180,
+      "line": 220,
       "method": "updateTwitchAccountsInCache"
     },
     {
@@ -1016,7 +1031,7 @@
     },
     {
       "file": "src/utils/ai/memory/stream_memory_runner.ts",
-      "line": 231,
+      "line": 233,
       "method": "getTwitchAccountById"
     },
     {
@@ -1026,37 +1041,32 @@
     },
     {
       "file": "src/utils/ai/openrouter/ai.ts",
-      "line": 323,
+      "line": 377,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/utils/ai/openrouter/ai.ts",
-      "line": 782,
+      "line": 823,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/utils/ai/openrouter/messages.ai.ts",
-      "line": 105,
-      "method": "getTwitchAccountById"
-    },
-    {
-      "file": "src/utils/ai/openrouter/messages.ai.ts",
-      "line": 166,
+      "line": 120,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/utils/ai/tools/ast_parser.tool.ts",
-      "line": 115,
+      "line": 120,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/utils/ast_parser/functions/channel.functions.ts",
-      "line": 31,
+      "line": 33,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/utils/ast_parser/functions/channel.functions.ts",
-      "line": 281,
+      "line": 295,
       "method": "getTwitchAccountById"
     },
     {
@@ -1066,7 +1076,7 @@
     },
     {
       "file": "src/utils/ast_parser/functions/moderation.functions.ts",
-      "line": 290,
+      "line": 291,
       "method": "getTwitchAccountById"
     },
     {
@@ -1076,12 +1086,12 @@
     },
     {
       "file": "src/utils/ast_parser/functions/twitch.functions.ts",
-      "line": 69,
+      "line": 72,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/utils/ast_parser/functions/twitch.functions.ts",
-      "line": 97,
+      "line": 101,
       "method": "getTwitchAccountById"
     },
     {
@@ -1096,7 +1106,7 @@
     },
     {
       "file": "src/utils/eventsub.ts",
-      "line": 350,
+      "line": 361,
       "method": "getTwitchAccountById"
     },
     {
@@ -1116,7 +1126,7 @@
     },
     {
       "file": "src/utils/stream_analytics.ts",
-      "line": 1397,
+      "line": 1441,
       "method": "getTwitchStreamers"
     },
     {
@@ -1150,6 +1160,11 @@
       "method": "getAccountTokenById"
     },
     {
+      "file": "src/widget_feed/subscriptions.ts",
+      "line": 96,
+      "method": "getTwitchAccountById"
+    },
+    {
       "file": "src/workers/eventsub_reconciliation.worker.ts",
       "line": 76,
       "method": "getTwitchAccountsFromDB"
@@ -1161,39 +1176,44 @@
     },
     {
       "file": "src/workers/stream_analytics.worker.ts",
-      "line": 126,
+      "line": 137,
       "method": "getTwitchAccountsFromDB"
     },
     {
       "file": "src/workers/stream_memory.worker.ts",
-      "line": 200,
+      "line": 204,
       "method": "getTwitchStreamers"
     },
     {
       "file": "src/workers/stream_memory.worker.ts",
-      "line": 429,
+      "line": 420,
       "method": "getTwitchAccountsFromDB"
     },
     {
       "file": "src/workers/timer.worker.ts",
-      "line": 193,
+      "line": 202,
       "method": "getTwitchAccountById"
     },
     {
       "file": "src/workers/timer.worker.ts",
-      "line": 247,
+      "line": 256,
       "method": "getTwitchAccountsFromDB"
     }
   ],
   "cacheKeyOwners": [
     {
       "file": "src/classes/twitch_streamers.class.ts",
-      "sha256": "68f1dcf78a3e1502d3aebac8b411d4220572396a7af810a8ca9014403c265694",
+      "sha256": "6e6870810fd28a424b432f9794d0dcf0e15c3d90c93bf13be71915e9af15eda0",
       "note": "cache-key owner/reference; inspect actual operations before adoption"
     },
     {
       "file": "src/domain_events/polar_billing_events.ts",
       "sha256": "bf134b805840bfee44b94f861736976dc6739ac535e75c6bf2203ae11a54948d",
+      "note": "cache-key owner/reference; inspect actual operations before adoption"
+    },
+    {
+      "file": "src/handlers/revocation.handler.ts",
+      "sha256": "712237d3e55a64923cbcc7e8d419fee9f3ee4ffec9d5009b586d7577f8a9f818",
       "note": "cache-key owner/reference; inspect actual operations before adoption"
     },
     {
@@ -1203,12 +1223,12 @@
     },
     {
       "file": "src/server/routes/auth.route.ts",
-      "sha256": "05a6718d45f27365632ce7928a71a89d1b2e5a9e0e0e3a2a7dc919c8d17b806f",
+      "sha256": "66854837acc0d7a237b32c3c5ea1d402a6ef14ef94f7057157344b0de004f6b6",
       "note": "cache-key owner/reference; inspect actual operations before adoption"
     },
     {
       "file": "src/server/routes/user.route.ts",
-      "sha256": "ab7b5f5d89613dce5cac90f2f419b8aae1fe8516f9cbbaa358663837692094d7",
+      "sha256": "52e4fb22f31c09124e105de7b09fbba81369730c33698bc23cfa1df4ac7d6046",
       "note": "cache-key owner/reference; inspect actual operations before adoption"
     },
     {

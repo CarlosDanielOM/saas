@@ -106,7 +106,7 @@ mod tests {
         // Provider startup, flush and shutdown use its blocking transport outside
         // the async runtime, matching the existing shared OTEL provider contract.
         let provider = crate::utils::otel::logger_provider(
-            &format!("{}/i/v1/logs", recorder.base_url),
+            &format!("{}/v1/logs", recorder.base_url),
             "logger-fixture-key",
         )
         .unwrap();
@@ -141,7 +141,7 @@ mod tests {
         provider.force_flush().unwrap();
         let request = recorder.next(Duration::from_secs(20));
         assert_eq!(request.method, "POST");
-        assert_eq!(request.path, "/i/v1/logs");
+        assert_eq!(request.path, "/v1/logs");
         assert_eq!(
             request.header("authorization"),
             Some("Bearer logger-fixture-key")

@@ -19,7 +19,7 @@ const compiled = Object.fromEntries(Object.entries(source).map(([path, code]) =>
 const clone = value => JSON.parse(JSON.stringify(value));
 
 function run(input) {
-  const writes = [], output = [], exports = [];
+  const writes = [], output = [];
   const FakeMath = Object.create(Math);
   FakeMath.random = () => 0.25;
   class FixtureDate extends Date {
@@ -46,7 +46,7 @@ function run(input) {
     });
     return module.exports;
   }
-  const telemetry = load(compiled[paths[1]], { redis: { createClient() { throw Error('network forbidden'); } } });
+  const telemetry = load(compiled[paths[1]], { '../databases/redis_connection.js': { cacheConfigured: () => false }, redis: { createClient() { throw Error('network forbidden'); } } });
   telemetry.telemetryTesting.enable();
   telemetry.telemetryTesting.reset();
   const logger = load(compiled[paths[0]], {
@@ -55,10 +55,9 @@ function run(input) {
       set: async (key, raw) => { writes.push({ keyPrefix: key.slice(0, key.lastIndexOf(':') + 1), entry: JSON.parse(raw) }); },
       expire: async (_key, ttl) => { writes.at(-1).ttlSeconds = ttl; },
     }) },
-    '@opentelemetry/api-logs': { logs: { getLogger: () => ({ emit: record => exports.push(clone(record)) }) } },
   });
   return logger[input.level](input.data, input.options).then(result => ({
-    writes, console: output, otel: exports,
+    writes, console: output, otel: [],
     metadata: clone(telemetry.telemetryTesting.snapshot().logs),
     result: clone(result),
   }));

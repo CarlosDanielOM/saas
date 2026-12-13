@@ -773,6 +773,34 @@ class OpsTests(unittest.TestCase):
         self.assertEqual(self.saved()["status"], "rolled-back")
         self.assertEqual(self.ops.calls, [])
 
+    def test_retire_obsolete_chunks_only_and_restore_on_rollback(self):
+        output = self.website()
+        name = "chunk-ABCDEF12.js"
+        (output / name).write_text("retired SDK")
+        self.receipt.update(baseline_bundle=mod.tree_hash(output))
+        self.ops.save(self.path, self.receipt)
+        for invalid in ("old.js", "../" + name, "index.html", "chunk-XXXXXXXX.js"):
+            with self.assertRaises(mod.OpsError):
+                self.ops.deploy(RUN, [invalid])
+        with patch.object(self.ops, "verify_served"):
+            self.ops.deploy(RUN, [name])
+            self.assertFalse((output / name).exists())
+            self.assertTrue((output / "old.js").is_file())
+            self.assertEqual(self.saved()["retired_chunks"], [name])
+            self.ops.rollback(RUN)
+        self.assertEqual((output / name).read_text(), "retired SDK")
+
+    def test_retire_refuses_current_bundle_files(self):
+        output = self.website()
+        name = "chunk-ABCDEF12.js"
+        (output / name).write_text("same")
+        (self.path / "bundle" / name).write_text("same")
+        self.receipt.update(baseline_bundle=mod.tree_hash(output), artifact_digest=mod.tree_hash(self.path / "bundle"))
+        self.ops.save(self.path, self.receipt)
+        with self.assertRaises(mod.OpsError):
+            self.ops.deploy(RUN, [name])
+        self.assertEqual((output / name).read_text(), "same")
+
     def test_frontend_publish_refuses_wrong_mount(self):
         output = self.website()
         self.ops.current["Mounts"][0]["Source"] = str(self.root / "wrong")

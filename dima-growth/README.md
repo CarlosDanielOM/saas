@@ -1,6 +1,6 @@
 # dima-growth
 
-Private first-party product analytics in Go and PostgreSQL. It receives pseudonymous metadata and exposes summaries on the private `databases` network. It has no public port. The site, API and bot have producers for the enrollment scope below; collection starts with the migration and enabled producer configuration, without importing historical data. Experiments and a customer-facing analytics dashboard are future work. Billing, forecasts and PostHog are unchanged. The app runs locally and connects to a dedicated UTF8 database on private PostgreSQL through `DATABASE_URL` with TLS required. The former local database is retained for rollback.
+Private first-party product analytics in Go and PostgreSQL. It receives pseudonymous metadata and exposes summaries on the private `databases` network. It has no public port. The site, API and bot have producers for the enrollment scope below; collection starts with the migration and enabled producer configuration, without importing historical data. Experiments and a customer-facing analytics dashboard are future work. Billing and forecasts are separate from this collection. The app runs locally and connects to a dedicated UTF8 database on private PostgreSQL through `DATABASE_URL` with TLS required. The former local database is retained for rollback.
 
 ## Contract
 

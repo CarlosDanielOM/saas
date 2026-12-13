@@ -96,7 +96,7 @@ async fn matches_actual_typescript_json_contract() {
                 cache: Some(capture.clone()),
                 console: Some(capture.clone()),
                 metadata: Some(capture.clone()),
-                otel: Some(capture.clone()),
+                otel: None,
             },
             Arc::new(FixedClock(input["at"].as_i64().unwrap())),
             Arc::new(FixedId),

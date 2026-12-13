@@ -52,7 +52,6 @@ struct State {
     acquisitions: usize,
     releases: usize,
     lease_ms: Vec<u64>,
-    identity_requests: Vec<(String, String)>,
     logs: Vec<Value>,
 }
 #[derive(Clone)]
@@ -226,7 +225,6 @@ impl Fixture {
             acquisitions: 0,
             releases: 0,
             lease_ms: vec![],
-            identity_requests: vec![],
             logs: vec![],
         })))
     }
@@ -256,8 +254,6 @@ impl Fixture {
             DirectoryConfig::default(),
         )
         .unwrap()
-        .with_identities(Arc::new(self.clone()))
-        .unwrap()
         .with_logger(Arc::new(logger))
         .unwrap()
     }
@@ -283,7 +279,7 @@ impl Fixture {
             "expires_at":account.expires_at.map(|expiry| expiry.to_string()).unwrap_or_default(),
             "has_permissions":account.has_permissions,"up_to_date_permissions":account.up_to_date_permissions,
         }))).collect();
-        json!({"records":records,"stored_credentials":stored_credentials,"ids":state.ids,"identity_requests":state.identity_requests,"oauth_used":state.oauth_used,
+        json!({"records":records,"stored_credentials":stored_credentials,"ids":state.ids,"oauth_used":state.oauth_used,
             "acquisitions":state.acquisitions,"releases":state.releases,"locked":state.token_owner.is_some()})
     }
 }
@@ -777,18 +773,6 @@ impl OAuthExchange for Fixture {
         Box::pin(async { panic!("directory must not perform app OAuth") })
     }
 }
-impl StreamerIdentitySink for Fixture {
-    fn identify<'a>(&'a self, id: &'a str, name: &'a str) -> DirectoryFuture<'a, ()> {
-        Box::pin(async move {
-            self.0
-                .lock()
-                .unwrap()
-                .identity_requests
-                .push((id.into(), name.into()));
-            Ok(())
-        })
-    }
-}
 impl CacheSink for Fixture {
     fn store(&self, record: CacheRecord) -> SinkFuture<'_> {
         Box::pin(async move {
@@ -832,7 +816,7 @@ async fn reconcile(service: &TwitchStreamers) -> Value {
         Err(error) => json!({"error":error_name(error)}),
     }
 }
-async fn run(case: &Value, fixture: &Fixture, service: &TwitchStreamers) -> Value {
+async fn run(case: &Value, service: &TwitchStreamers) -> Value {
     let platform = if case["input"]["platform"] == "kick" {
         Platform::Kick
     } else {
@@ -854,18 +838,6 @@ async fn run(case: &Value, fixture: &Fixture, service: &TwitchStreamers) -> Valu
                 .map(|token| token.expose_secret().to_owned()),
         ),
         "refresh" => outcome(service.refresh_token(ID, platform).await),
-        "identity" => {
-            let mut results = vec![];
-            for _ in 0..2 {
-                let report = service.reconcile().await.unwrap();
-                results.push(report.published);
-            }
-            if let Some(rename) = case["input"].get("rename") {
-                fixture.0.lock().unwrap().users[0]["accounts"][0]["name"] = rename.clone();
-                results.push(service.reconcile().await.unwrap().published);
-            }
-            json!({"ok":results})
-        }
         other => panic!("unknown fixture operation {other}"),
     }
 }
@@ -875,7 +847,7 @@ async fn all_seven_public_methods_match_source_backed_behavior_and_explicit_impr
     let corpus: Value =
         serde_json::from_str(include_str!("fixtures/twitch_streamers_behavior.json")).unwrap();
     let cases = corpus["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 66);
+    assert_eq!(cases.len(), 63);
     let operations: BTreeSet<_> = cases
         .iter()
         .map(|case| case["operation"].as_str().unwrap())
@@ -890,7 +862,6 @@ async fn all_seven_public_methods_match_source_backed_behavior_and_explicit_impr
             "update",
             "token",
             "refresh",
-            "identity",
             "reconcile_account"
         ])
     );
@@ -903,7 +874,7 @@ async fn all_seven_public_methods_match_source_backed_behavior_and_explicit_impr
         );
         let fixture = Fixture::new(&case["input"]);
         let service = fixture.service();
-        let actual_result = run(case, &fixture, &service).await;
+        let actual_result = run(case, &service).await;
         let actual_state = fixture.observable();
         if actual_result != case["expected"]["result"] {
             failures.push(format!(

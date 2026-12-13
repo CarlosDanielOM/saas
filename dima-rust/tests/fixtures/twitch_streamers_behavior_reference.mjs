@@ -1,4 +1,4 @@
-// Source oracle: actual TS directory, token lifecycle and identity helper run in
+// Source oracle: actual TS directory and token lifecycle run in
 // a closed VM. No application import, environment credential, socket or timer.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -9,7 +9,7 @@ process.env.TZ = 'UTC';
 const root = new URL('../../../', import.meta.url);
 const require = createRequire(new URL('dimabot/package.json', root));
 const ts = require('typescript');
-const paths = ['src/classes/twitch_streamers.class.ts', 'src/utils/tokens.ts', 'src/utils/posthog_events.ts', 'src/utils/plan_cache_fence.ts'];
+const paths = ['src/classes/twitch_streamers.class.ts', 'src/utils/tokens.ts', 'src/utils/plan_cache_fence.ts'];
 const sources = Object.fromEntries(paths.map(path => [path, readFileSync(new URL(`dimabot/${path}`, root), 'utf8')]));
 const compile = text => ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
 function execute(text, modules, globals = {}, filename = 'source.js') {
@@ -19,7 +19,7 @@ function execute(text, modules, globals = {}, filename = 'source.js') {
   }, ...globals }, { filename });
   return module.exports;
 }
-const fence = execute(sources[paths[3]], {});
+const fence = execute(sources[paths[2]], {});
 const versionField = fence.PLAN_CACHE_VERSION_FIELD;
 const encrypted = content => ({ iv: 'fixture-only', content });
 const clone = value => structuredClone(value);
@@ -57,7 +57,7 @@ async function run(input, operation) {
   if (input.aggregate !== undefined) strings.set('twitch:accounts', typeof input.aggregate === 'string' ? input.aggregate : JSON.stringify(input.aggregate));
   let nowMs = 1_000_000;
   const acquisitions = [...(input.acquire ?? [])], held = [...(input.held ?? [])];
-  const logs = [], captures = [], identityRequests = [], oauthRequests = [], leases = [];
+  const logs = [], oauthRequests = [], leases = [];
   let releases = 0, sleeps = 0, dbReads = 0;
   const publish = fields => { hashes['accounts:twitch:user:data'] = { ...(hashes['accounts:twitch:user:data'] ?? {}), ...fields }; };
   const fail = name => { if (input.fault === name) throw new Error(`fixture-${name}`); };
@@ -125,17 +125,12 @@ async function run(input, operation) {
     clearTimeout: () => {},
   };
   const logger = Object.fromEntries(['error', 'warn', 'info', 'debug'].map(level => [level, async (data, options) => { logs.push({ level, data: clone(data), options: clone(options) }); }]));
-  const events = execute(sources[paths[2]], {
-    'posthog-node': { PostHog: class { identify(event) { captures.push(clone(event)); } } },
-    './ai_usage_event.js': { AI_USAGE_SCHEMA_VERSION: 1 },
-  }, globals, 'posthog_events.js');
   const tokenModule = {};
   const classModule = execute(sources[paths[0]], {
     'dotenv/config': {}, 'node:crypto': { randomUUID: () => 'fixture-owner' },
     '../utils/crypto.js': { decrypt: value => value?.content || null },
     '../utils/databases/dragonfly.database.js': { getDragonflyClient: async () => cache },
     '../schemas/users.schema.js': schema, '../utils/logger.js': logger,
-    '../utils/posthog_events.js': { identifyStreamer: (id, name) => { identityRequests.push([id, name]); events.identifyStreamer(id, name); } },
     '../utils/plan_cache_fence.js': fence, '../utils/tokens.js': tokenModule,
   }, globals, 'twitch_streamers.class.js');
   Object.assign(tokenModule, execute(sources[paths[1]], {
@@ -165,11 +160,6 @@ async function run(input, operation) {
         service, platform: input.platform ?? 'twitch',
       }, { filename: 'behavior_caller.js' });
       case 'refresh': return service.getAccountRefreshTokenById('user', input.platform ?? 'twitch');
-      case 'identity': {
-        const results = [await service.getTwitchAccountsFromDB(), await service.getTwitchAccountsFromDB()];
-        if (input.rename !== undefined) { users[0].accounts[0].name = input.rename; results.push(await service.getTwitchAccountsFromDB()); }
-        return results.map(result => result?.length ?? null);
-      }
       default: throw new Error(`unknown operation ${operation}`);
     }
   };
@@ -189,9 +179,9 @@ async function run(input, operation) {
     assert.ok(logs.filter(log => log.data.function === 'refreshTwitchToken').every(log => log.data.caller === tokenLogs[0].data.caller), 'OAuth lifecycle receives the originating caller');
   }
   return { result: result === undefined ? { undefined: true } : clone(result),
-    state: { records, stored_credentials: storedCredentials, ids: sorted(members), identity_requests: identityRequests, oauth_used: oauthRequests.length > 0,
+    state: { records, stored_credentials: storedCredentials, ids: sorted(members), oauth_used: oauthRequests.length > 0,
       acquisitions: leases.length, releases, locked: [...strings.keys()].some(key => key.startsWith('locks:')) },
-    diagnostics: { posthog_events: captures, oauth_requests: oauthRequests.length, lease_ms: leases, sleeps, db_reads: dbReads,
+    diagnostics: { oauth_requests: oauthRequests.length, lease_ms: leases, sleeps, db_reads: dbReads,
       log_actions: logs.filter(log => log.data.action).map(log => log.data.action), caller_present: tokenLogs.length ? tokenLogs.every(log => Boolean(log.data.caller)) : null,
       caller: tokenLogs[0]?.data.caller ?? null } };
 }
@@ -248,8 +238,8 @@ const metadataFor = id => Object.fromEntries(Object.entries(publicHash(hash(id))
 await add('db-publishes-both-twitch-identities', 'db', { users: [twoTwitch] }, {
   result: { ok: { published: 2, removed: 0, checked: 2 } },
   state: { records: { 'accounts:twitch:first:data': metadataFor('first'), 'accounts:twitch:second:data': metadataFor('second') },
-    ids: ['first', 'second'], identity_requests: [['first', 'owner-first'], ['second', 'owner-second']] },
-}, 'Bulk native reconciliation deliberately publishes every Twitch identity in the user, while the source selects only the first. Both native cache hashes remain metadata-only; membership, identity requests and the report explicitly include both accounts.');
+    ids: ['first', 'second'] },
+}, 'Bulk native reconciliation deliberately publishes every Twitch identity in the user, while the source selects only the first. Both native cache hashes remain metadata-only; membership and the report explicitly include both accounts.');
 await add('db-absent-account-removes-orphan', 'db', { ...withHash({}), users: [] }, { result: { ok: { published: 0, removed: 1, checked: 0 } }, state: { records: {}, ids: [] } }, 'Full reconciliation evicts authoritatively absent accounts and their membership instead of retaining stale hashes.');
 await add('db-read-failure', 'db', { fault: 'db_read' }, { result: { error: 'StoreUnavailable' } }, errorReason);
 await add('account-after-reconcile-missing-optional-expiry', 'reconcile_account', { hashes: { [key]: missingExpiry }, ids: ['user'], users: [user('user', {}, { access_token_expires_at: null, has_permissions: false })] }, {
@@ -260,9 +250,6 @@ await add('ids-empty', 'ids', { users: [] });
 await add('ids-cache-failure', 'ids', { fault: 'cache_read' }, { error: 'CacheUnavailable' }, errorReason);
 await add('update-metadata', 'update', withHash({}), { result: report }, 'The update wrapper maps to explicit metadata reconciliation and returns its report.');
 await add('update-store-failure', 'update', { fault: 'db_read' }, { result: { error: 'StoreUnavailable' } }, 'Rust reports refresh failure; the TypeScript update wrapper swallows the nested null result.');
-await add('identity-first-and-repeat', 'identity', withHash({}), { result: { ok: [1, 1] } });
-await add('identity-rename', 'identity', { ...withHash({}), rename: 'renamed' }, { result: { ok: [1, 1, 1] } });
-await add('identity-empty-name', 'identity', { ...withHash({}), users: [user('user', {}, { name: '' })] }, { result: { ok: [1, 1] } });
 for (const [name, changes] of [
   ['valid', { expires_at: '4600' }], ['skew-301', { expires_at: '1301' }], ['skew-300', { expires_at: '1300' }],
   ['skew-299', { expires_at: '1299' }], ['expired', {}], ['missing-expiry', { expires_at: '' }],
@@ -272,11 +259,11 @@ const coldNative = Object.fromEntries(Object.entries(credentials(hash())).map(([
 await add('twitch-token-cold-valid', 'token', { users: [user('user', {}, { access_token_expires_at: 4600 })] }, {
   result: { ok: 'old-access' }, state: { records: { [key]: { ...coldNative, expires_at: '4600' } },
     stored_credentials: { user: { access_token: 'old-access', refresh_token: 'old-refresh', expires_at: '4600', has_permissions: true, up_to_date_permissions: false } },
-    identity_requests: [], oauth_used: false, acquisitions: 0, releases: 0 },
+    oauth_used: false, acquisitions: 0, releases: 0 },
 }, 'Cold native credentials reuse the valid persisted token with its own expiry and publish credential fields plus membership; TS also hydrates metadata and performs OAuth.');
 await add('twitch-token-cold-expired', 'token', {}, {
-  state: { records: { [key]: { access_token: 'new-access', refresh_token: 'new-refresh', expires_at: '4600', has_permissions: 'true', up_to_date_permissions: 'true' } }, identity_requests: [] },
-}, 'Cold native token acquisition hydrates credentials and membership; metadata/id marker/identity remain owned by directory hydration.');
+  state: { records: { [key]: { access_token: 'new-access', refresh_token: 'new-refresh', expires_at: '4600', has_permissions: 'true', up_to_date_permissions: 'true' } } },
+}, 'Cold native token acquisition hydrates credentials and membership; metadata/id marker remain owned by directory hydration.');
 for (const [name, changes, error] of [
   ['valid', { expires_at: '4600' }, null], ['skew-301', { expires_at: '1301' }, null],
   ['skew-300', { expires_at: '1300' }, 'UnsupportedRefresh'], ['expired', {}, 'UnsupportedRefresh'],
@@ -284,23 +271,23 @@ for (const [name, changes, error] of [
 ]) await add(`kick-token-${name}`, 'token', { platform: 'kick', hashes: { [kickKey]: hash('user', changes) } }, error ? { error } : {}, error ? errorReason : null);
 await add('kick-token-missing', 'token', { platform: 'kick', users: [] }, { error: 'Missing' }, errorReason);
 await add('refresh-twitch-cached', 'refresh', withHash({}));
-await add('refresh-twitch-cold', 'refresh', {}, { state: { records: { [key]: coldNative }, identity_requests: [] } }, 'Native refresh-secret retrieval hydrates credential fields and membership; TS also publishes metadata/id marker and identifies.');
+await add('refresh-twitch-cold', 'refresh', {}, { state: { records: { [key]: coldNative } } }, 'Native refresh-secret retrieval hydrates credential fields and membership; TS also publishes metadata/id marker.');
 await add('refresh-twitch-missing', 'refresh', { users: [] });
 for (const [name, value] of [['missing', null], ['empty', '']]) {
   const fields = hash(); if (value === null) delete fields.refresh_token; else fields.refresh_token = value;
   await add(`refresh-twitch-partial-${name}`, 'refresh', { hashes: { [key]: fields }, ids: ['user'] }, {
-    state: { records: { [key]: publicHash(fields) }, identity_requests: [] },
-  }, 'The getter returns the authoritative stored refresh secret, matching the source result, while preserving the existing partial cache tuple and permission flags without a DB-to-cache overwrite or metadata identity request.');
+    state: { records: { [key]: publicHash(fields) } },
+  }, 'The getter returns the authoritative stored refresh secret, matching the source result, while preserving the existing partial cache tuple and permission flags without a DB-to-cache overwrite.');
 }
 const newerPartial = hash('user', { access_token: 'newer-access', expires_at: '', has_permissions: 'false', up_to_date_permissions: 'false' });
 delete newerPartial.refresh_token;
 await add('refresh-twitch-partial-preserves-newer-cache-and-false-permissions', 'refresh', {
   hashes: { [key]: newerPartial }, ids: ['user'],
-}, { state: { records: { [key]: publicHash(newerPartial) }, identity_requests: [] } },
+}, { state: { records: { [key]: publicHash(newerPartial) } } },
 'The getter returns the authoritative stored refresh secret after rechecking the stable partial tuple; it preserves newer cached access, unknown expiry and false permission flags rather than overwriting them with older stored credentials.');
 const tombstone = { access_token: '', refresh_token: '', expires_at: '', has_permissions: 'false', up_to_date_permissions: 'false' };
 await add('refresh-twitch-revocation-tombstone', 'refresh', withHash(tombstone), {
-  result: { error: 'Credentials(Revoked)' }, state: { records: { [key]: publicHash(hash('user', tombstone)) }, identity_requests: [] },
+  result: { error: 'Credentials(Revoked)' }, state: { records: { [key]: publicHash(hash('user', tombstone)) } },
 }, 'An explicit complete revocation tombstone must not be revived from stale stored credentials.');
 await add('refresh-kick-cached', 'refresh', { platform: 'kick', hashes: { [kickKey]: hash() } });
 await add('refresh-kick-empty', 'refresh', { platform: 'kick', hashes: { [kickKey]: hash('user', { refresh_token: '' }) } });
@@ -316,9 +303,6 @@ await add('oauth-revoked-clears-credentials', 'token', { ...withHash({}), oauth:
 await add('oauth-store-failure', 'token', { ...withHash({}), fault: 'db_write' }, { error: 'Credentials(PersistenceAfterOAuth)' }, errorReason);
 await add('oauth-cache-after-persistence-failure', 'token', { ...withHash({}), fault: 'cache_write' }, { error: 'Credentials(CacheAfterPersistence)' }, errorReason);
 // Source expectations guard oracle seams and all retained source-only assertions.
-assert.equal(cases.find(c => c.name === 'identity-first-and-repeat').source.diagnostics.posthog_events.length, 1);
-assert.equal(cases.find(c => c.name === 'identity-rename').source.diagnostics.posthog_events.length, 2);
-assert.equal(cases.find(c => c.name === 'identity-empty-name').source.diagnostics.posthog_events.length, 0);
 for (const c of cases) {
   assert.ok(c.expected.result.ok !== undefined || c.expected.result.error, c.name);
   if (c.operation === 'token' && c.source.state.oauth_used) assert.ok(c.source.diagnostics.oauth_requests >= 1, c.name);
@@ -327,7 +311,7 @@ for (const c of cases) {
 const artifact = {
   version: 1, timezone: 'UTC', sources: Object.fromEntries(paths.map(path => [path, createHash('sha256').update(sources[path]).digest('hex')])),
   normalization: ['TypeScript null maps to a named typed error; original null remains in source.result.', 'Collections are sorted by id for comparison; membership and full account contents remain asserted.', 'DB/update outputs explicitly map accepted full-user lists/void to metadata reconciliation reports.', 'Internal plan/directory generation fields and serialized aggregate maintenance are excluded; account values, membership and credential side effects remain asserted.', 'Native diagnostic payloads use explicit caller context; source stack caller presence and native caller/channel/action are separately asserted.'],
-  gaps: ['Provider transport retries are covered by the separate token lifecycle suite; this suite compares OAuth use while preserving the source fetch-attempt count.', 'The injected native identity sink checks publication requests; production PostHog transport and dedup adapter require the optional posthog profile.', 'No live store adapters, real OAuth provider, cancellation scheduling, or cross-process Redis atomicity are exercised by these in-memory differential fixtures.'],
+  gaps: ['Provider transport retries are covered by the separate token lifecycle suite; this suite compares OAuth use while preserving the source fetch-attempt count.', 'No live store adapters, real OAuth provider, cancellation scheduling, or cross-process Redis atomicity are exercised by these in-memory differential fixtures.'],
   cases,
 };
 const target = new URL('twitch_streamers_behavior.json', import.meta.url);
