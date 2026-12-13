@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { environment } from '../../environments/environment';
+import { GROWTH_OPT_OUT_KEY, GROWTH_VISITOR_KEY } from './growth-signals';
 import { createLandingActions } from './landing-actions';
 import { OAUTH_STATE_KEY, PENDING_PLAN_KEY } from './login-intent';
 import { readStoredSession, SESSION_KEY, SESSION_TTL_MS } from './stored-session';
@@ -7,7 +9,10 @@ import { readStoredSession, SESSION_KEY, SESSION_TTL_MS } from './stored-session
 const sdk = vi.hoisted(() => ({ init: vi.fn(), capture: vi.fn(), identify: vi.fn(), reset: vi.fn() }));
 vi.mock('posthog-js', () => ({ default: sdk }));
 
+const wasProduction = environment.production;
 function setup() {
+  environment.production = true;
+  vi.stubGlobal('navigator', { webdriver: false });
   vi.useFakeTimers();
   const values = new Map<string, string>();
   const storage = {
@@ -22,12 +27,16 @@ function setup() {
     location: { pathname: '/', hostname: 'example.test', href: 'https://example.test/?code=sensitive#private', assign }
   });
   vi.stubGlobal('window', page);
-  vi.stubGlobal('document', { title: 'Home' });
-  return { values, assign, page };
+  vi.stubGlobal('document', { title: 'Home', referrer: 'https://www.google.com/search?q=private' });
+  // Growth acquisition signals: never reach the network from tests.
+  const fetch = vi.fn(() => Promise.resolve({ ok: true }));
+  vi.stubGlobal('fetch', fetch);
+  return { values, assign, page, fetch };
 }
 
 describe('prerendered landing actions', () => {
   afterEach(() => {
+    environment.production = wasProduction;
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
@@ -63,6 +72,7 @@ describe('prerendered landing actions', () => {
     expect(assign).not.toHaveBeenCalled();
     page.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
     actions.login();
+    await vi.dynamicImportSettled();
     await vi.advanceTimersByTimeAsync(800);
     expect(assign).toHaveBeenCalledOnce();
   });
@@ -89,5 +99,47 @@ describe('prerendered landing actions', () => {
     vi.advanceTimersByTime(SESSION_TTL_MS - 15000);
     expect(readStoredSession()).toBeNull();
     expect(values.has(SESSION_KEY)).toBe(false);
+  });
+
+  it('sends one anonymous visit and a registration start, without credentials or URLs', async () => {
+    const { values, fetch } = setup();
+    const actions = createLandingActions();
+    createLandingActions();
+    actions.login();
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(800);
+    const bodies = fetch.mock.calls.map((call) => JSON.parse((call as unknown as [string, RequestInit])[1].body as string));
+    const visitor = JSON.parse(values.get(GROWTH_VISITOR_KEY) ?? '{}').id;
+    expect(visitor).toMatch(/^[0-9a-f]{32}$/);
+    expect(bodies).toEqual([
+      { event: 'visit', visitor, source: 'search' },
+      { event: 'registration_started', visitor }
+    ]);
+    for (const call of fetch.mock.calls) {
+      const [url, init] = call as unknown as [string, RequestInit];
+      expect(url).toMatch(/\/growth\/acquisition$/);
+      expect(init).toMatchObject({ method: 'POST', keepalive: true, credentials: 'omit', referrerPolicy: 'no-referrer' });
+      expect(JSON.stringify(init)).not.toMatch(/google|private|Authorization|token/);
+    }
+  });
+
+  it('sends nothing for a signed-in browser or after the local opt-out', async () => {
+    const first = setup();
+    first.values.set(SESSION_KEY, JSON.stringify({
+      token: 'test', createdAt: new Date().toISOString(), appUser: { twitch_user_id: '42' }, twitchUser: { id: '42' }
+    }));
+    createLandingActions().login();
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(800);
+    expect(first.fetch).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+
+    const second = setup();
+    second.values.set(GROWTH_OPT_OUT_KEY, '1');
+    createLandingActions().login();
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(800);
+    expect(second.fetch).not.toHaveBeenCalled();
+    expect(second.values.has(GROWTH_VISITOR_KEY)).toBe(false);
   });
 });

@@ -3012,6 +3012,50 @@
       "light": "Claro",
       "dark": "Oscuro"
     },
+    "data": {
+      "title": "Preferencias de datos",
+      "hint": "Elige cómo usa DomDimaBot la actividad de tu cuenta en sus propias estadísticas del producto.",
+      "loading": "Cargando tus preferencias de datos…",
+      "loadError": "No pudimos cargar tus preferencias de datos.",
+      "retry": "Intentar de nuevo",
+      "summaryOn": "Estadísticas del producto activadas · {{count}} de {{total}} usos opcionales activados",
+      "summaryOnRecap": "Estadísticas del producto y resumen anual activados · {{count}} de {{total}} usos opcionales activados",
+      "summaryOff": "Estadísticas del producto desactivadas: ninguna actividad nueva de tu cuenta entra en ellas",
+      "needsAnalytics": "Activa las estadísticas del producto para usar esto.",
+      "optionalTitle": "Opcionales, apagados hasta que los actives",
+      "optionalHint": "Cada uno solo usa la actividad desde que lo activas. Si lo desactivas, se detiene de inmediato.",
+      "choices": {
+        "product_analytics": {
+          "name": "Estadísticas del producto",
+          "desc": "Contar qué funciones usas y cuánto tiempo transmites, para ver qué funciona y mejorar DomDimaBot. Nunca tus mensajes del chat."
+        },
+        "wrapped": {
+          "name": "Resumen anual",
+          "desc": "Crear tu resumen personal del año a partir de estas estadísticas."
+        },
+        "personalization": {
+          "name": "Consejos personalizados",
+          "desc": "Ajustar los consejos y sugerencias de tu panel a cómo usas el bot."
+        },
+        "same_product_offers": {
+          "name": "Ofertas de DomDimaBot",
+          "desc": "Sugerirte planes o paquetes de créditos de DomDimaBot que vayan con tu forma de transmitir."
+        },
+        "cross_product_offers": {
+          "name": "Ofertas de nuestros otros productos",
+          "desc": "Sugerirte otros productos hechos por el equipo detrás de DomDimaBot."
+        }
+      },
+      "turningOff": "Si guardas con las estadísticas del producto desactivadas, también se desactiva: {{names}}. Tu historial no se borra; si vuelves a activar las estadísticas, regresa lo que todavía conservamos.",
+      "conflict": "Tus opciones cambiaron en otra pestaña o dispositivo. Cargamos las más recientes: revísalas y vuelve a guardar.",
+      "saveError": "No pudimos guardar tus opciones. Siguen aquí para que lo intentes de nuevo.",
+      "unsaved": "Cambios sin guardar",
+      "saving": "Guardando…",
+      "saved": "Opciones guardadas",
+      "save": "Guardar opciones",
+      "discard": "Deshacer cambios",
+      "scope": "Estas opciones solo cubren las estadísticas propias del producto de DomDimaBot. No cambian otras mediciones de este sitio, la facturación, los créditos ni los pronósticos de uso, y nunca borran tu historial."
+    },
     "shortcuts": {
       "title": "¿Buscas algo?",
       "settings": {

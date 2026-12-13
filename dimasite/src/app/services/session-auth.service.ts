@@ -6,6 +6,7 @@ import { catchError, forkJoin, map, Observable, of, switchMap, tap, throwError }
 import { environment } from '../../environments/environment';
 import { AnalyticsFlushService } from './analytics-flush.service';
 import { CheckoutIntentService } from './checkout-intent.service';
+import { forgetGrowthVisitor, pendingGrowthVisitor, sendRegistrationStarted } from './growth-signals';
 import { LinksService } from './links.service';
 import { OAUTH_STATE_KEY, storeOAuthState } from './login-intent';
 import { readStoredSession, SESSION_KEY, SESSION_TTL_MS } from './stored-session';
@@ -187,6 +188,8 @@ export class SessionAuthService {
       return;
     }
     const state = storeOAuthState();
+    // Signed-out visitors only (checked inside); fire and forget, never delays the redirect.
+    if (!this.hasValidSession()) sendRegistrationStarted();
     this.leaveFor(this.linksService.getTwitchAuthUrl(state));
   }
 
@@ -283,7 +286,9 @@ export class SessionAuthService {
       login: normalizedLogin,
       email: twitchUser.email,
       language: this.languageService.getCurrentLanguage(),
-      referralCode: referralCode || undefined
+      referralCode: referralCode || undefined,
+      // Anonymous landing pseudonym for signup attribution; absent when opted out or never created.
+      growthVisitor: pendingGrowthVisitor()
     }, {
       headers: { Authorization: `Bearer ${accessToken}` }
     }).pipe(
@@ -451,6 +456,8 @@ export class SessionAuthService {
       appUser,
       permissions: {}
     });
+    // The API has linked it (or not); a fresh pseudonym later can never be merged with this account.
+    forgetGrowthVisitor();
     this.syncLanguageFromSession(appUser.language);
   }
 

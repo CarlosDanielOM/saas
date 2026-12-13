@@ -103,6 +103,170 @@
               </span>
             </div>
           </section>
+
+          @if (isOwnAccountView()) {
+            <section
+              class="lf-tile lf-card lf-data"
+              id="data-preferences"
+              aria-labelledby="profile-data-title"
+              data-assistant-anchor="profile.data-preferences"
+              [attr.aria-busy]="dataPrefsLoad() === 'loading' || dataPrefsSaving()"
+            >
+              <div class="lf-card-head">
+                <span class="lf-card-head__icon" aria-hidden="true"><app-lf-icon name="shield"></app-lf-icon></span>
+                <div class="lf-card-head__copy">
+                  <h2 class="lf-h2" id="profile-data-title">{{ t('profile.data.title') }}</h2>
+                  <p class="lf-note">{{ t('profile.data.hint') }}</p>
+                </div>
+              </div>
+
+              @switch (dataPrefsLoad()) {
+                @case ('error') {
+                  <div class="lf-data__state" role="alert">
+                    <p class="lf-note lf-note--error">{{ t('profile.data.loadError') }}</p>
+                    <button type="button" class="lf-btn lf-btn--compact" (click)="loadDataPrefs()">
+                      <app-lf-icon name="refresh" [size]="16"></app-lf-icon> {{ t('profile.data.retry') }}
+                    </button>
+                  </div>
+                }
+                @case ('ready') {
+                  @if (dataPrefsDraft(); as draft) {
+                    <p class="lf-data__summary" [class.lf-data__summary--off]="!dataPrefsSaved()?.product_analytics">
+                      <span class="lf-data__dot" aria-hidden="true"></span>
+                      {{ dataPrefsSummary() }}
+                    </p>
+
+                    <form class="lf-data__form" novalidate (submit)="$event.preventDefault(); saveDataPrefs()">
+                      <fieldset class="lf-data__group" [disabled]="dataPrefsSaving()">
+                        <legend class="lf-visually-hidden">{{ t('profile.data.title') }}</legend>
+                        <ul class="lf-data__rows">
+                          <li class="lf-data__row">
+                            <span class="lf-data__copy">
+                              <strong id="data-choice-product_analytics">{{ t('profile.data.choices.product_analytics.name') }}</strong>
+                              <span id="data-choice-product_analytics-desc">{{ t('profile.data.choices.product_analytics.desc') }}</span>
+                            </span>
+                            <label class="lf-switch">
+                              <input
+                                type="checkbox"
+                                role="switch"
+                                data-growth-choice="product_analytics"
+                                [checked]="draft.product_analytics"
+                                aria-labelledby="data-choice-product_analytics"
+                                aria-describedby="data-choice-product_analytics-desc"
+                                (change)="onDataChoice('product_analytics', $event)"
+                              />
+                              <span class="lf-switch__track"></span>
+                            </label>
+                          </li>
+                          <li class="lf-data__row" [class.lf-data__row--locked]="dataChoiceLocked('wrapped')">
+                            <span class="lf-data__copy">
+                              <strong id="data-choice-wrapped">{{ t('profile.data.choices.wrapped.name') }}</strong>
+                              <span id="data-choice-wrapped-desc">
+                                {{ t('profile.data.choices.wrapped.desc') }}
+                                @if (dataChoiceLocked('wrapped')) {
+                                  <em class="lf-data__lock">{{ t('profile.data.needsAnalytics') }}</em>
+                                }
+                              </span>
+                            </span>
+                            <label class="lf-switch">
+                              <input
+                                type="checkbox"
+                                role="switch"
+                                data-growth-choice="wrapped"
+                                [checked]="draft.wrapped"
+                                [disabled]="dataChoiceLocked('wrapped')"
+                                aria-labelledby="data-choice-wrapped"
+                                aria-describedby="data-choice-wrapped-desc"
+                                (change)="onDataChoice('wrapped', $event)"
+                              />
+                              <span class="lf-switch__track"></span>
+                            </label>
+                          </li>
+                        </ul>
+
+                        <div class="lf-data__optional">
+                          <p class="lf-label" id="data-optional-title">{{ t('profile.data.optionalTitle') }}</p>
+                          <p class="lf-note">{{ t('profile.data.optionalHint') }}</p>
+                        </div>
+                        <ul class="lf-data__rows" aria-labelledby="data-optional-title">
+                          @for (choice of optionalChoices; track choice) {
+                            <li class="lf-data__row" [class.lf-data__row--locked]="dataChoiceLocked(choice)">
+                              <span class="lf-data__copy">
+                                <strong [id]="'data-choice-' + choice">{{ t('profile.data.choices.' + choice + '.name') }}</strong>
+                                <span [id]="'data-choice-' + choice + '-desc'">
+                                  {{ t('profile.data.choices.' + choice + '.desc') }}
+                                  @if (dataChoiceLocked(choice)) {
+                                    <em class="lf-data__lock">{{ t('profile.data.needsAnalytics') }}</em>
+                                  }
+                                </span>
+                              </span>
+                              <label class="lf-switch">
+                                <input
+                                  type="checkbox"
+                                  role="switch"
+                                  [attr.data-growth-choice]="choice"
+                                  [checked]="draft[choice]"
+                                  [disabled]="dataChoiceLocked(choice)"
+                                  [attr.aria-labelledby]="'data-choice-' + choice"
+                                  [attr.aria-describedby]="'data-choice-' + choice + '-desc'"
+                                  (change)="onDataChoice(choice, $event)"
+                                />
+                                <span class="lf-switch__track"></span>
+                              </label>
+                            </li>
+                          }
+                        </ul>
+                      </fieldset>
+
+                      @if (dataPrefsTurningOff()) {
+                        <p class="lf-data__warn" role="note">
+                          {{ t('profile.data.turningOff', { names: dataPrefsLostNames() }) }}
+                        </p>
+                      }
+                      @if (dataPrefsIssue() === 'conflict') {
+                        <p class="lf-field-error" role="alert">{{ t('profile.data.conflict') }}</p>
+                      } @else if (dataPrefsIssue() === 'failed') {
+                        <p class="lf-field-error" role="alert">{{ t('profile.data.saveError') }}</p>
+                      }
+
+                      <div class="lf-data__footer">
+                        <p class="lf-data__status" role="status">
+                          @if (dataPrefsSaving()) {
+                            {{ t('profile.data.saving') }}
+                          } @else if (dataPrefsDirty()) {
+                            {{ t('profile.data.unsaved') }}
+                          } @else if (dataPrefsJustSaved()) {
+                            <span class="lf-note--ok">{{ t('profile.data.saved') }}</span>
+                          }
+                        </p>
+                        <div class="lf-data__actions">
+                          @if (dataPrefsDirty()) {
+                            <button type="button" class="lf-btn" [disabled]="dataPrefsSaving()" (click)="discardDataPrefs()">
+                              {{ t('profile.data.discard') }}
+                            </button>
+                          }
+                          <button
+                            type="submit"
+                            class="lf-btn lf-btn--primary"
+                            data-growth-save
+                            [disabled]="!dataPrefsDirty()"
+                            [attr.aria-disabled]="dataPrefsSaving() || !dataPrefsDirty()"
+                          >
+                            {{ dataPrefsSaving() ? t('profile.data.saving') : t('profile.data.save') }}
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  }
+                }
+                @default {
+                  <p class="lf-note" role="status">{{ t('profile.data.loading') }}</p>
+                }
+              }
+
+              <p class="lf-note lf-data__scope">{{ t('profile.data.scope') }}</p>
+            </section>
+          }
         </div>
 
         <aside class="lf-col lf-col--side">

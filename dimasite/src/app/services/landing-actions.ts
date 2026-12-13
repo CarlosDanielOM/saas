@@ -82,6 +82,16 @@ export function createLandingActions() {
 
   refreshSession();
   capture('$pageview', { title: document.title });
+  // Anonymous acquisition visit for our own growth statistics (signed-out, public landing only).
+  // The landing still works if the optional chunk never loads. Start it now
+  // so an immediate sign-in can share the same visitor as the initial visit.
+  const acquisition = environment.production && !session
+    ? import('./growth-acquisition').then(signals => {
+        if (!onLanding() || readStoredSession()) return;
+        signals.sendLandingVisit(environment.DIMA_API);
+        return signals;
+      }).catch(() => undefined)
+    : Promise.resolve(undefined);
   setTimeout(loadAnalytics, 700);
   window.addEventListener('storage', event => {
     if (event.key === null || event.key === SESSION_KEY) refreshSession(true);
@@ -110,6 +120,10 @@ export function createLandingActions() {
 
     const attempt = Symbol();
     leaving = attempt;
+    // Only a real Twitch sign-in start counts; fire and forget (keepalive), never awaited.
+    void acquisition.then(signals => {
+      if (!session && leaving === attempt && onLanding()) signals?.sendRegistrationStarted(environment.DIMA_API);
+    });
     if (plan) {
       const properties = { source: 'landing_pricing', target_plan: plan };
       capture('checkout_intent_selected', properties);

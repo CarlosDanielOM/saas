@@ -1,9 +1,22 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, PLATFORM_ID, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { Subscription, firstValueFrom } from 'rxjs';
 
 import { AccountApiService } from '../../services/account-api.service';
 import { BillingService } from '../../services/billing.service';
+import { forgetGrowthVisitor, setGrowthOptOut } from '../../services/growth-signals';
+import {
+  GrowthChoice,
+  GrowthPreferences,
+  GrowthPreferencesApiService,
+  OPTIONAL_CHOICES,
+  applyGrowthChoice,
+  choicesLostWithoutAnalytics,
+  isGrowthConflict,
+  sameGrowthChoices
+} from '../../services/growth-preferences';
 
 import { LanguageService, SupportedLanguage } from '../../services/language.service';
 import { SessionAuthService } from '../../services/session-auth.service';
@@ -11,7 +24,7 @@ import { ThemePreference, ThemeService } from '../../services/theme.service';
 import { ToastService } from '../../services/toast.service';
 import { UpgradeService } from '../../services/upgrade.service';
 import { LfIconComponent, LfIconName } from '../../shared/lf-icon/lf-icon.component';
-import { getRouteParam } from '../../shared/utils/route-param.util';
+import { getRouteParam, watchRouteParam } from '../../shared/utils/route-param.util';
 
 interface ProfileShortcut {
   key: string;
@@ -21,6 +34,9 @@ interface ProfileShortcut {
 
 /** Danger zone actions. Both act on the signed-in account, never on a channel the user only helps on. */
 export type DangerAction = 'reset' | 'delete';
+
+type DataPrefsLoad = 'idle' | 'loading' | 'ready' | 'error';
+type DataPrefsSaveIssue = 'conflict' | 'failed' | null;
 
 const SHORTCUTS: readonly ProfileShortcut[] = [
   { key: 'settings', icon: 'users', path: 'settings' },
@@ -51,6 +67,11 @@ export class ProfilePageComponent {
   private readonly toast = inject(ToastService);
   private readonly dangerDialog = viewChild<ElementRef<HTMLElement>>('dangerDialog');
   private dangerTrigger: HTMLElement | null = null;
+  private readonly growthApi = inject(GrowthPreferencesApiService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+  private dataOwner = '';
+  private dataPrefsRequest: Subscription | null = null;
 
   readonly shortcuts = SHORTCUTS;
   readonly language = this.languageService.currentLanguage;
@@ -82,6 +103,54 @@ export class ProfilePageComponent {
   );
 
   readonly login = computed(() => (this.sessionAuth.session()?.twitchUser.login || '').trim().toLowerCase());
+
+  // ----- Data preferences (owner's own account only; hidden on a channel the user only helps on)
+  readonly optionalChoices = OPTIONAL_CHOICES;
+  private readonly routeStreamer = toSignal(watchRouteParam(this.route, 'streamer'), {
+    initialValue: getRouteParam(this.route, 'streamer')
+  });
+  /** True on the signed-in user's own channel URL, false in a delegated channel view. */
+  readonly isOwnAccountView = computed(() => {
+    const session = this.sessionAuth.session();
+    if (!session) return false;
+    const param = (this.routeStreamer() ?? '').trim().toLowerCase();
+    if (!param) return true;
+    const ownId = (session.appUser.twitch_user_id || session.twitchUser.id || '').trim().toLowerCase();
+    return param === this.login() || (!!ownId && param === ownId);
+  });
+  readonly dataPrefsLoad = signal<DataPrefsLoad>('idle');
+  readonly dataPrefsSaved = signal<GrowthPreferences | null>(null);
+  readonly dataPrefsDraft = signal<GrowthPreferences | null>(null);
+  readonly dataPrefsSaving = signal(false);
+  readonly dataPrefsIssue = signal<DataPrefsSaveIssue>(null);
+  /** Shown after a successful save until the next change. */
+  readonly dataPrefsJustSaved = signal(false);
+  readonly dataPrefsDirty = computed(() => {
+    const saved = this.dataPrefsSaved();
+    const draft = this.dataPrefsDraft();
+    return !!saved && !!draft && !sameGrowthChoices(saved, draft);
+  });
+  /** The draft turns product statistics off while the saved choices still have dependents on. */
+  readonly dataPrefsTurningOff = computed(() => {
+    const saved = this.dataPrefsSaved();
+    const draft = this.dataPrefsDraft();
+    return !!saved && !!draft && saved.product_analytics && !draft.product_analytics && choicesLostWithoutAnalytics(saved).length > 0;
+  });
+  /** Names of the saved choices that turning product statistics off will switch off. */
+  readonly dataPrefsLostNames = computed(() => {
+    const saved = this.dataPrefsSaved();
+    return saved ? choicesLostWithoutAnalytics(saved).map((key) => this.t(`profile.data.choices.${key}.name`)).join(', ') : '';
+  });
+  readonly dataPrefsSummary = computed(() => {
+    const saved = this.dataPrefsSaved();
+    if (!saved) return '';
+    if (!saved.product_analytics) return this.t('profile.data.summaryOff');
+    const optionalOn = OPTIONAL_CHOICES.filter((key) => saved[key]).length;
+    return this.t(saved.wrapped ? 'profile.data.summaryOnRecap' : 'profile.data.summaryOn', {
+      count: optionalOn,
+      total: OPTIONAL_CHOICES.length
+    });
+  });
   readonly displayName = computed(() => {
     const session = this.sessionAuth.session();
     return (
@@ -136,6 +205,107 @@ export class ProfilePageComponent {
       const dialog = this.dangerDialog();
       if (dialog) queueMicrotask(() => dialog.nativeElement.focus());
     });
+    // Load the owner's data preferences once their own account page is showing.
+    effect(() => {
+      const owner = this.sessionAuth.session()?.twitchUser.id ?? '';
+      if (owner !== this.dataOwner) {
+        // A sign-in in another tab can replace the account without unmounting this page.
+        this.dataOwner = owner;
+        this.dataPrefsRequest?.unsubscribe();
+        this.dataPrefsSaved.set(null);
+        this.dataPrefsDraft.set(null);
+        this.dataPrefsJustSaved.set(false);
+        this.dataPrefsSaving.set(false);
+        this.dataPrefsLoad.set('idle');
+      }
+      if (this.isBrowser && this.isOwnAccountView() && this.dataPrefsLoad() === 'idle') {
+        queueMicrotask(() => this.loadDataPrefs());
+      }
+    });
+    this.destroyRef.onDestroy(() => this.dataPrefsRequest?.unsubscribe());
+  }
+
+  loadDataPrefs(): void {
+    if (!this.isOwnAccountView() || this.dataPrefsLoad() === 'loading') return;
+    this.dataPrefsRequest?.unsubscribe();
+    this.dataPrefsIssue.set(null);
+    this.dataPrefsLoad.set('loading');
+    this.dataPrefsRequest = this.growthApi
+      .get()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (prefs) => {
+          this.acceptDataPrefs(prefs);
+          this.dataPrefsLoad.set('ready');
+        },
+        error: () => this.dataPrefsLoad.set('error')
+      });
+  }
+
+  /** Whether a dependent switch is locked because product statistics are off in the draft. */
+  dataChoiceLocked(choice: GrowthChoice): boolean {
+    return choice !== 'product_analytics' && !this.dataPrefsDraft()?.product_analytics;
+  }
+
+  onDataChoice(choice: GrowthChoice, event: Event): void {
+    const draft = this.dataPrefsDraft();
+    const input = event.target as HTMLInputElement;
+    if (!draft || this.dataPrefsSaving()) {
+      if (draft) input.checked = draft[choice];
+      return;
+    }
+    const next = applyGrowthChoice(draft, choice, input.checked);
+    // A locked dependent cannot turn on: keep the control in step with the draft.
+    input.checked = next[choice];
+    this.dataPrefsDraft.set(next);
+    this.dataPrefsJustSaved.set(false);
+    if (this.dataPrefsIssue() === 'failed') this.dataPrefsIssue.set(null);
+  }
+
+  discardDataPrefs(): void {
+    const saved = this.dataPrefsSaved();
+    if (!saved || this.dataPrefsSaving()) return;
+    this.dataPrefsDraft.set({ ...saved });
+    this.dataPrefsIssue.set(null);
+  }
+
+  async saveDataPrefs(): Promise<void> {
+    const draft = this.dataPrefsDraft();
+    const owner = this.dataOwner;
+    const stillOwner = () => owner === this.sessionAuth.session()?.twitchUser.id && !this.destroyRef.destroyed;
+    if (!draft || !stillOwner() || !this.isOwnAccountView() || this.dataPrefsSaving() || !this.dataPrefsDirty()) return;
+    this.dataPrefsSaving.set(true);
+    this.dataPrefsIssue.set(null);
+    this.dataPrefsJustSaved.set(false);
+    try {
+      const saved = await firstValueFrom(this.growthApi.put(draft));
+      if (!stillOwner()) return;
+      this.acceptDataPrefs(saved);
+      this.dataPrefsJustSaved.set(true);
+    } catch (error) {
+      if (!stillOwner()) return;
+      if (isGrowthConflict(error)) {
+        // Someone saved first (another tab or device): show their choices, never overwrite them.
+        this.dataPrefsIssue.set('conflict');
+        try {
+          const latest = await firstValueFrom(this.growthApi.get());
+          if (stillOwner()) this.acceptDataPrefs(latest);
+        } catch {
+          if (stillOwner()) this.dataPrefsLoad.set('error');
+        }
+      } else {
+        this.dataPrefsIssue.set('failed');
+      }
+    } finally {
+      if (stillOwner()) this.dataPrefsSaving.set(false);
+    }
+  }
+
+  private acceptDataPrefs(prefs: GrowthPreferences): void {
+    this.dataPrefsSaved.set(prefs);
+    this.dataPrefsDraft.set({ ...prefs });
+    // Keep this browser's anonymous signals in step with the owner's choice (growth only).
+    setGrowthOptOut(!prefs.product_analytics);
   }
 
   t(key: string, params?: Record<string, string | number>): string {
@@ -280,6 +450,7 @@ export class ProfilePageComponent {
     this.dangerAction.set(null);
     this.dangerTrigger = null;
     this.sessionAuth.clearSession();
+    forgetGrowthVisitor();
     this.toast.success(this.t('profile.danger.delete.doneTitle'), this.t('profile.danger.delete.doneCopy'));
     // The login page is the only signed-out page that shows toasts.
     void this.router.navigateByUrl('/login');

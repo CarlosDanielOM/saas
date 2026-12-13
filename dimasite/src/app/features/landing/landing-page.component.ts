@@ -38,6 +38,7 @@ import { LinksService } from '../../services/links.service';
 import { SessionAuthService } from '../../services/session-auth.service';
 import { SiteAnalyticsService } from '../../services/site-analytics.service';
 import { ThemeService } from '../../services/theme.service';
+import { sendLandingVisit } from '../../services/growth-signals';
 
 type PlanKey = 'free' | 'premium' | 'pro';
 
@@ -305,6 +306,8 @@ export class LandingPageComponent implements OnInit {
 
     if (this.isBrowser) {
       this.onWindowScroll();
+      // Anonymous acquisition visit (checks path, sign-in and opt-outs itself).
+      sendLandingVisit();
     }
   }
 

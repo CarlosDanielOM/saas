@@ -20,6 +20,7 @@ import { ToastContainerComponent } from '../../shared/toast-container/toast-cont
 import { UpgradeModalComponent } from '../../shared/upgrade-modal/upgrade-modal.component';
 import { ThrottleClickDirective } from '../../shared/directives/throttle-click.directive';
 import { twitchAvatarUrl } from '../../shared/utils/twitch-avatar.util';
+import { forgetGrowthVisitor } from '../../services/growth-signals';
 
 @Component({
   selector: 'app-authenticated-layout',
@@ -436,6 +437,7 @@ export class AuthenticatedLayoutComponent {
       streamer: this.streamer(),
     });
     this.sessionAuth.clearSession();
+    forgetGrowthVisitor();
     void this.router.navigateByUrl('/');
   }
 }

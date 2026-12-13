@@ -3012,6 +3012,50 @@
       "light": "Light",
       "dark": "Dark"
     },
+    "data": {
+      "title": "Data preferences",
+      "hint": "Choose how DomDimaBot uses your account's activity in its own product statistics.",
+      "loading": "Loading your data preferences…",
+      "loadError": "We couldn't load your data preferences.",
+      "retry": "Try again",
+      "summaryOn": "Product statistics on · {{count}} of {{total}} optional uses on",
+      "summaryOnRecap": "Product statistics and yearly recap on · {{count}} of {{total}} optional uses on",
+      "summaryOff": "Product statistics off: no new activity from your account goes into them",
+      "needsAnalytics": "Turn on product statistics to use this.",
+      "optionalTitle": "Optional, off until you turn them on",
+      "optionalHint": "Each one only uses activity from after you turn it on. Turning it off stops it right away.",
+      "choices": {
+        "product_analytics": {
+          "name": "Product statistics",
+          "desc": "Count which features you use and how long you stream, so we can see what works and improve DomDimaBot. Never your chat messages."
+        },
+        "wrapped": {
+          "name": "Yearly recap",
+          "desc": "Build your personal recap of the year from these statistics."
+        },
+        "personalization": {
+          "name": "Personalized tips",
+          "desc": "Tailor tips and suggestions in your dashboard to how you use the bot."
+        },
+        "same_product_offers": {
+          "name": "DomDimaBot offers",
+          "desc": "Suggest DomDimaBot plans or credit packs that fit how you stream."
+        },
+        "cross_product_offers": {
+          "name": "Offers for our other products",
+          "desc": "Suggest other products made by the team behind DomDimaBot."
+        }
+      },
+      "turningOff": "Saving with product statistics off also turns off: {{names}}. Your history isn't deleted; turning statistics back on brings back what we still keep.",
+      "conflict": "Your choices changed in another tab or device. We loaded the latest ones: check them and save again.",
+      "saveError": "We couldn't save your choices. They're still here, so you can try again.",
+      "unsaved": "Unsaved changes",
+      "saving": "Saving…",
+      "saved": "Choices saved",
+      "save": "Save choices",
+      "discard": "Undo changes",
+      "scope": "These choices only cover DomDimaBot's own product statistics. They don't change other measurement on this site, billing, credits or usage forecasts, and they never delete your history."
+    },
     "shortcuts": {
       "title": "Looking for something?",
       "settings": {
