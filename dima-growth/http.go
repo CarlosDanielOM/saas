@@ -30,6 +30,7 @@ type backend interface {
 	ready(ctx context.Context) error
 	ingest(ctx context.Context, events []Event) (ingestResult, error)
 	summary(ctx context.Context, days int, now time.Time) (*summary, error)
+	ecosystem(ctx context.Context, now time.Time) (*ecosystemReport, error)
 }
 
 type server struct {
@@ -62,6 +63,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("POST /v1/events", s.handleEvents)
 	mux.HandleFunc("GET /v1/summary", s.handleSummary)
+	mux.HandleFunc("GET /v1/ecosystem", s.handleEcosystem)
 	mux.HandleFunc("GET /v1/wrap", s.handleWrap)
 	s.policyRoutes(mux)
 	return mux
@@ -166,6 +168,26 @@ func (s *server) handleSummary(w http.ResponseWriter, r *http.Request) {
 		}
 		slog.Error("summary failed", "days", days, "reason", safeErr(err))
 		writeError(w, http.StatusInternalServerError, "internal", "summary unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) handleEcosystem(w http.ResponseWriter, r *http.Request) {
+	if !authorized(r, s.readHash) {
+		unauthorized(w)
+		return
+	}
+	if r.URL.RawQuery != "" || r.ContentLength != 0 || len(r.Header.Values("X-Creator-Ref")) != 0 || len(r.Header.Values("X-Event-ID")) != 0 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "ecosystem takes no parameters")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), summaryTimeout)
+	defer cancel()
+	out, err := s.store.ecosystem(ctx, s.now())
+	if err != nil {
+		slog.Error("ecosystem query failed", "reason", safeErr(err))
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "ecosystem unavailable")
 		return
 	}
 	writeJSON(w, http.StatusOK, out)

@@ -39,6 +39,14 @@ func TestStoreTargetScale(t *testing.T) {
 		t.Fatalf("%+v %v", report, err)
 	}
 	query := time.Since(tick)
+	tick = time.Now()
+	eco, err := store.ecosystem(ctx, now)
+	if err != nil || eco.Active30 != 1000 || eco.New != 1000 || eco.Goal.Progress != 1 || eco.Bands["integrated"].Creators != 1000 ||
+		len(eco.Pairs) != 6 || eco.Pairs[0].Creators != 1000 || eco.Pairs[0].Rate != nil || eco.Uses != 40000 ||
+		eco.Streams.Identified != 10000 || eco.Streams.ModulesAverage != 1 || eco.Retention.D1.Rate != nil {
+		t.Fatalf("ecosystem: %+v %v", eco, err)
+	}
+	ecosystemQuery := time.Since(tick)
 	startDay, endDay, ok := wrapWindow(now, now.Add(-24*time.Hour).Year())
 	if !ok {
 		t.Fatal("no recap window")
@@ -48,5 +56,5 @@ func TestStoreTargetScale(t *testing.T) {
 	if err != nil || wrap.ActiveDays == 0 || wrap.Total != int64(wrap.ActiveDays*4) {
 		t.Fatalf("%+v %v", wrap, err)
 	}
-	t.Logf("1000 synthetic creators, 10000 events in 100 batches: ingest %v, summary %v, single-creator recap %v", elapsed, query, time.Since(tick))
+	t.Logf("1000 synthetic creators, 10000 events in 100 batches: ingest %v, summary %v, ecosystem %v, single-creator recap %v", elapsed, query, ecosystemQuery, time.Since(tick))
 }

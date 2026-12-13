@@ -255,9 +255,28 @@ post 200 "$enroll"
 check '.deduplicated==12'
 request 200 -H "Authorization: Bearer $readkey" "$base/v1/summary?days=60"
 check '.enrollment | .signups_after_start==1 and .authorized_creators==1 and .broadcasters.twitch=={accounts:2,creators:1} and .broadcasters.kick.accounts==1 and .first_configuration_creators==1 and .first_execution_creators==1 and .d7.rate==1 and .d30.rate==1'
+request 401 -H "Authorization: Bearer $writekey" "$base/v1/ecosystem"
+request 400 -H "Authorization: Bearer $readkey" "$base/v1/ecosystem?days=1"
+metrics=$(jq -nc --arg at "$(date -u +%FT%TZ)" '
+ def context: {creator_ref:("9"*64),platform:"twitch",scope:"authorized",channel_ref:("7"*64),stream_ref:("a"*64),occurred_at:$at};
+ {events:[context+{event_id:("f1"*16),type:"module_used",module:"ai"},
+ context+{event_id:("f2"*16),type:"module_metric",module:"ai",metric:"tokens",value:3021},
+ context+{event_id:("f3"*16),type:"stream_ended",stream_seconds:300}]}')
+post 400 "$(echo "$metrics"|jq '.events[1].module="commands"')"
+post 200 "$metrics"
+check '.accepted==3'
+post 200 "$metrics"
+check '.deduplicated==3'
+request 200 -H "Authorization: Bearer $readkey" "$base/v1/ecosystem"
+check '.metrics.ai.tokens==3021 and .modules.ai.uses==1 and .active_creators_30d>=1 and .goal.active_creators==1000 and .retention.d90.rate==null and .streams.closed>=1'
+request 200 -H "Authorization: Bearer $readkey" -H "X-Creator-Ref: $(printf "%064d" 0|tr 0 9)" "$base/v1/wrap?year=$(date -u +%Y)"
+check '.metrics.ai.tokens==3021 and .modules.ai==1 and .streams.closed==1 and .streams.seconds==300 and .distinct_modules>=1'
 request 200 -X DELETE -H "Authorization: Bearer $GROWTH_ERASE_KEY" -H "X-Creator-Ref: $(printf "%064d" 0|tr 0 9)" "$base/v1/creator"
 request 200 -H "Authorization: Bearer $readkey" "$base/v1/summary?days=60"
 check '.enrollment | .registration_starts==0 and .authorized_creators==0 and .d30.rate==null'
+request 200 -H "Authorization: Bearer $readkey" "$base/v1/ecosystem"
+check '.metrics.ai==null and .modules.ai.uses==0'
+echo 'Verified measurements, lifecycle, streams, erasure and recap'
 echo 'Verified multiple broadcasters per creator, bot exclusion, setup, activation, return cohorts and erasure'
 if [ -x /tmp/saas-fixtures/growth.test ]; then
     /tmp/saas-fixtures/growth.test -test.v -test.run '^Test(AnnualPostgres|Store)'

@@ -69,7 +69,7 @@ var (
 		"rewards", "sounds", "widgets", "analytics", "goals", "roulettes", "pets", "clips", "games")
 
 	knownFields = set("event_id", "occurred_at", "type", "anon_ref", "creator_ref", "channel_ref", "account_role",
-		"stream_ref", "platform", "scope", "module", "source", "campaign", "count", "stream_seconds", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome", "input_origin", "measured_by", "credits_spent", "product_action")
+		"stream_ref", "platform", "scope", "module", "source", "campaign", "count", "stream_seconds", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome", "input_origin", "measured_by", "credits_spent", "product_action", "metric", "value")
 
 	// Fields after the common three, per type.
 	typeSpecs = map[string]struct{ required, optional []string }{
@@ -81,6 +81,7 @@ var (
 		"visit":                {required: []string{"anon_ref", "source"}, optional: []string{"campaign"}},
 		"signup":               {required: []string{"creator_ref"}, optional: []string{"anon_ref"}},
 		"link":                 {required: []string{"anon_ref", "creator_ref"}},
+		"module_metric":        {required: []string{"platform", "channel_ref", "scope", "module", "metric", "value"}, optional: []string{"creator_ref", "stream_ref"}},
 		"module_used":          {required: []string{"platform", "channel_ref", "scope", "module"}, optional: []string{"creator_ref", "stream_ref", "count", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome", "input_origin", "measured_by", "credits_spent"}},
 		"stream_ended":         {required: []string{"platform", "channel_ref", "stream_ref", "scope", "stream_seconds"}, optional: []string{"creator_ref"}},
 	}
@@ -101,7 +102,7 @@ func set(values ...string) map[string]bool {
 }
 
 // parseEvents strictly decodes {"events":[...]}: exact lowercase keys, no
-// duplicates, no nulls, string values only (except module_used count), no
+// duplicates, no nulls, strings and declared integer fields only, no
 // trailing data, 1..maxEvents events. It never echoes submitted values.
 func parseEvents(body []byte, now time.Time) ([]Event, error) {
 	if len(body) == 0 {
@@ -228,7 +229,7 @@ func buildEvent(f map[string]string, idx int, now time.Time) (Event, error) {
 	}
 	spec, ok := typeSpecs[ev.Type]
 	if !ok {
-		return ev, invalid("events[%d].type: must be one of visit, signup, link, module_used, stream_ended, product_action, registration_started, account_authorized, dashboard_return, feature_configured", idx)
+		return ev, invalid("events[%d].type: must be one of visit, signup, link, module_used, module_metric, stream_ended, product_action, registration_started, account_authorized, dashboard_return, feature_configured", idx)
 	}
 	t, err := parseOccurredAt(f["occurred_at"], now)
 	if err != nil {

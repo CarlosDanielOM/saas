@@ -45,24 +45,29 @@ WHERE growth_wrap_streams.last_day < EXCLUDED.last_day`, ids)
 }
 
 type yearWrap struct {
-	Measurements measurements     `json:"measurements"`
-	WindowStart  string           `json:"window_start"`
-	WindowEnd    string           `json:"window_end_inclusive"`
-	Year         int              `json:"year"`
-	TimeZone     string           `json:"time_zone"`
-	Total        int64            `json:"uses"`
-	ActiveDays   int              `json:"active_days"`
-	Streak       int              `json:"longest_streak_days"`
-	Channels     int              `json:"active_channels"`
-	Streams      int              `json:"identified_streams"`
-	First        string           `json:"first_active_day,omitempty"`
-	Last         string           `json:"last_active_day,omitempty"`
-	Peak         string           `json:"busiest_day,omitempty"`
-	PeakUses     int64            `json:"busiest_day_uses"`
-	Favorite     string           `json:"top_module,omitempty"`
-	Monthly      [12]int64        `json:"monthly_uses"`
-	Modules      map[string]int64 `json:"modules"`
-	Platforms    map[string]int64 `json:"platforms"`
+	Metrics         metricTotals     `json:"metrics"`
+	StreamSummary   streamTotals     `json:"streams"`
+	DistinctModules int              `json:"distinct_modules"`
+	PeakMonth       string           `json:"busiest_month,omitempty"`
+	PeakMonthUses   int64            `json:"busiest_month_uses"`
+	Measurements    measurements     `json:"measurements"`
+	WindowStart     string           `json:"window_start"`
+	WindowEnd       string           `json:"window_end_inclusive"`
+	Year            int              `json:"year"`
+	TimeZone        string           `json:"time_zone"`
+	Total           int64            `json:"uses"`
+	ActiveDays      int              `json:"active_days"`
+	Streak          int              `json:"longest_streak_days"`
+	Channels        int              `json:"active_channels"`
+	Streams         int              `json:"identified_streams"`
+	First           string           `json:"first_active_day,omitempty"`
+	Last            string           `json:"last_active_day,omitempty"`
+	Peak            string           `json:"busiest_day,omitempty"`
+	PeakUses        int64            `json:"busiest_day_uses"`
+	Favorite        string           `json:"top_module,omitempty"`
+	Monthly         [12]int64        `json:"monthly_uses"`
+	Modules         map[string]int64 `json:"modules"`
+	Platforms       map[string]int64 `json:"platforms"`
 }
 
 // One snapshot and bounded result cardinality even for very busy channels.
@@ -145,7 +150,23 @@ func readWrap(ctx context.Context, pool *pgxpool.Pool, ref string, year int, sta
 	if err := rows.Err(); err != nil {
 		return result, err
 	}
-	result.Measurements, err = measure(ctx, tx, start, end.AddDate(0, 0, 1).Add(-time.Microsecond), ref)
+	result.DistinctModules = len(result.Modules)
+	for i, uses := range result.Monthly {
+		if uses > result.PeakMonthUses {
+			result.PeakMonth = time.Date(year, time.Month(i+1), 1, 0, 0, 0, 0, time.UTC).Format("2006-01")
+			result.PeakMonthUses = uses
+		}
+	}
+	through := end.AddDate(0, 0, 1).Add(-time.Microsecond)
+	result.Metrics, err = readMetrics(ctx, tx, start, through, ref)
+	if err != nil {
+		return result, err
+	}
+	result.StreamSummary, err = readStreams(ctx, tx, start, through, ref)
+	if err != nil {
+		return result, err
+	}
+	result.Measurements, err = measure(ctx, tx, start, through, ref)
 	if err != nil {
 		return result, err
 	}

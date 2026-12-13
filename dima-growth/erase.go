@@ -66,6 +66,7 @@ func (s *pgStore) erase(ctx context.Context, ref string) error {
                     (SELECT anon_ref FROM growth_identity_links WHERE creator_ref=$1)`,
 				`DELETE FROM growth_enrollment_events WHERE creator_ref=$1`,
 				`DELETE FROM growth_events WHERE creator_ref=$1`,
+				`DELETE FROM growth_module_metrics WHERE creator_ref=$1`,
 				`DELETE FROM growth_product_events WHERE creator_ref=$1`,
 				`DELETE FROM growth_preferences WHERE creator_ref=$1`,
 				`DELETE FROM growth_wrap_daily WHERE creator_ref=$1`,

@@ -69,7 +69,24 @@ if (process.env.GROWTH_OUTBOX_TEST_MONGO_URI) {
         assert.equal(result.sent, 1);
         assert.equal(await queue.countDocuments(), 0);
         assert.equal((await wrap()).uses, 4);
-        console.log('Verified MongoDB outbox replay and exact acknowledgement from Go');
+        const quantity = {...common, occurred_at, type:'module_metric', module:'ai', metric:'tokens', value:512,
+            event_id:ids.eventId({type:'module_metric',receipt:'tokens'})};
+        assert.equal(await growth.enqueueGrowthEvent(queue, quantity), 'queued');
+        assert.equal((await growth.deliverGrowthOutbox(queue,growth.createFetchDelivery(config))).sent,1);
+        assert.equal((await wrap()).metrics.ai.tokens,512);
+        assert.equal((await wrap()).uses,4);
+        const product = mongo.db().collection('product');
+        await growth.ensureGrowthOutboxIndexes(product);
+        const action = {creator_ref,occurred_at,type:'product_action',product_action:'overlay_saved',
+            event_id:ids.eventId({type:'product_action',receipt:'owner'})};
+        await assert.rejects(growth.enqueueGrowthEvent(queue,action));
+        await assert.rejects(growth.enqueueGrowthEvent(product,quantity,{role:'product'}));
+        await assert.rejects(growth.enqueueGrowthEvent(product,{...action,product_action:'credit_pack_purchased'},{role:'product'}));
+        assert.equal(await growth.enqueueGrowthEvent(product,action,{role:'product'}),'queued');
+        const sendProduct = growth.createFetchDelivery({url,ingestKey:process.env.GROWTH_PRODUCT_KEY,role:'product'});
+        assert.equal((await growth.deliverGrowthOutbox(product,sendProduct)).sent,1);
+        assert.equal(await product.countDocuments(),0);
+        console.log('Verified MongoDB runtime and product queues, role isolation, quantities and exact acknowledgement from Go');
     } finally {
         await mongo.close();
     }

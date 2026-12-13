@@ -11,6 +11,8 @@ import (
 // Quantities never contribute to module usage counts. A successful moderation
 // event represents one action, not one unique person or a verified bot.
 type eventDetails struct {
+	Metric                                 string
+	Value                                  int
 	InputOrigin, MeasuredBy, ProductAction string
 	CreditsSpent                           int
 	TTSCharacters                          int
@@ -24,12 +26,22 @@ type eventDetails struct {
 }
 
 var (
+	moduleMetrics = map[string]map[string]bool{
+		"commands": set("created", "enabled"),
+		"timers":   set("active"),
+		"overlays": set("connected", "component", "active_seconds"),
+		"triggers": set("activated", "actions"),
+		"tts":      set("credits", "characters"),
+		"ai":       set("requests", "credits", "tokens"),
+		"pets":     set("sessions", "interactions", "active_seconds"),
+		"alerts":   set("delivered"),
+	}
 	commandKinds  = set("custom", "built_in")
 	voiceTiers    = set("standard", "ai")
 	actions       = set("ban", "timeout", "message_deleted", "attack_mitigated")
 	reasons       = set("follow_bot", "spam", "ads", "self_promotion", "profanity", "insults", "scam", "raid", "rule", "other")
 	initiators    = set("automatic", "manual")
-	numericFields = set("count", "stream_seconds", "overlay_seconds", "tts_characters", "credits_spent")
+	numericFields = set("value", "count", "stream_seconds", "overlay_seconds", "tts_characters", "credits_spent")
 )
 
 func parseDetails(e *Event, f map[string]string, i int) error {
@@ -37,6 +49,15 @@ func parseDetails(e *Event, f map[string]string, i int) error {
 	for key, v := range f {
 		valid := true
 		switch key {
+		case "metric":
+			valid = moduleMetrics[e.Module][v]
+			d.Metric = v
+		case "value":
+			// The decoder has already required a JSON number. Atoi
+			// rejects fractions and exponent notation.
+			n, err := strconv.Atoi(v)
+			valid = err == nil && n >= 1 && n <= 1_000_000_000
+			d.Value = n
 		case "product_action":
 			valid = dashboardActions[v] || v == purchase
 			d.ProductAction = v
@@ -91,6 +112,7 @@ func (d eventDetails) fingerprintDetails(write func(string)) {
 		{"tts_characters", strconv.Itoa(d.TTSCharacters)}, {"overlay_seconds", strconv.Itoa(d.OverlaySeconds)},
 		{"stream_seconds", strconv.Itoa(d.StreamSeconds)}, {"voice_tier", d.VoiceTier}, {"command_kind", d.CommandKind},
 		{"input_origin", d.InputOrigin}, {"measured_by", d.MeasuredBy}, {"credits_spent", strconv.Itoa(d.CreditsSpent)}, {"product_action", d.ProductAction},
+		{"metric", d.Metric}, {"value", strconv.Itoa(d.Value)},
 		{"action", d.Action}, {"reason", d.Reason}, {"initiator", d.Initiator},
 	} {
 		if pair[1] != "" && pair[1] != "0" {

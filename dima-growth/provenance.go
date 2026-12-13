@@ -52,7 +52,10 @@ func provenance(ctx context.Context, pool *pgxpool.Pool, id string, product bool
  FROM growth_analytics_events e WHERE event_id=$1 AND occurred_at >= $2
  UNION ALL
  SELECT 'cdom_product','','','',ARRAY(SELECT jsonb_object_keys(jsonb_strip_nulls(to_jsonb(e))))
- FROM growth_analytics_enrollment e WHERE event_id=$1 AND occurred_at >= $2`, id, historyStart(now)).Scan(&report.Trigger, &module, &report.Input, &measuredBy, &fields)
+ FROM growth_analytics_enrollment e WHERE event_id=$1 AND occurred_at >= $2
+ UNION ALL
+ SELECT platform,module,'','',ARRAY['platform','scope','module','metric','value']
+ FROM growth_analytics_metrics WHERE event_id=$1 AND occurred_at >= $2`, id, historyStart(now)).Scan(&report.Trigger, &module, &report.Input, &measuredBy, &fields)
 	if err != nil {
 		return report, err
 	}
@@ -77,6 +80,12 @@ func provenance(ctx context.Context, pool *pgxpool.Pool, id string, product bool
 	for _, key := range fields {
 		field := lineage{Source: "cdom_product", Inputs: []string{"trigger"}, Uses: []string{"product_analytics", "wrapped"}}
 		switch key {
+		case "metric":
+			field.Inputs = []string{"module"}
+		case "value":
+			// The metric contract carries no pricing or measurement origin.
+			field.Source = "unknown"
+			field.Inputs = []string{"trigger", "module", "metric"}
 		case "activity_count":
 			key = "count"
 		case "moderation_action":
