@@ -1,3 +1,4 @@
+import { recordAuthorization, broadcasterQuery } from '../../utils/growth/enrollment.js';
 import express, { type Request, type Response } from "express";
 import UsersSchema from "../../schemas/users.schema.js";
 import TwitchStreamers from "../../classes/twitch_streamers.class.js";
@@ -191,13 +192,13 @@ router.get('/active/:channel', async (req: Request, res: Response) => {
         try {
             const { channel } = req.params;
 
-            const user = await UsersSchema.findOne({ 'accounts.name': channel }).select('accounts').lean();
+            const user = await UsersSchema.findOne({ accounts: { $elemMatch: { type: 'twitch', name: channel, account_role: { $ne: 'bot' } } } }).select('accounts').lean();
 
             if (!user) {
                 return res.status(404).json({ message: 'Channel not found', error: true });
             }
 
-            const twitchAccount = user.accounts.find(acc => acc.type === 'twitch');
+            const twitchAccount = user.accounts.find(acc => acc.type === 'twitch' && acc.name === channel && acc.account_role !== 'bot');
 
             if (!twitchAccount) {
                 return res.status(404).json({ message: 'Twitch account not found', error: true });
@@ -244,7 +245,7 @@ router.put('/active/:channelID', authMiddleware as any, async (req: Request, res
             }
 
             const updated = await UsersSchema.findOneAndUpdate(
-                { 'accounts.id': channelIdStr },
+                broadcasterQuery('twitch', channelIdStr),
                 { $set: { 'accounts.$.actived': active } }
             );
 
@@ -318,7 +319,7 @@ router.post('/chat/:channelID', authMiddleware as any, async (req: UserRequest, 
                 });
             }
 
-            const user = await UsersSchema.findOne({ 'accounts.id': channelIdStr });
+            const user = await UsersSchema.findOne(broadcasterQuery('twitch', channelIdStr));
 
             if (!user) {
                 return res.status(404).json({
@@ -434,7 +435,7 @@ router.post('/chat/:channelID', authMiddleware as any, async (req: UserRequest, 
             }
 
             await UsersSchema.findOneAndUpdate(
-                { 'accounts.id': channelIdStr },
+                broadcasterQuery('twitch', channelIdStr),
                 { $set: { 'accounts.$.chat_enabled': enabled } }
             );
 
@@ -443,7 +444,8 @@ router.post('/chat/:channelID', authMiddleware as any, async (req: UserRequest, 
 
             await TwitchStreamers.updateTwitchAccountsInCache();
 
-            const chatAccount = user.accounts.find((account) => account.type === 'twitch' && account.id === channelIdStr);
+            const chatAccount = user.accounts.find(account => account.type === 'twitch' && account.id === channelIdStr && account.account_role !== 'bot');
+            if (enabled && chatAccount && (eventsubCreated || !chatAccount.chat_enabled)) recordAuthorization(user, 'twitch', channelIdStr);
             recordAccountActivity({
                 name: 'chat', channelID: channelIdStr, actor: requesterActor(req),
                 data: { on: enabled, fullAccess: Boolean(chatAccount?.actived), forChannel: requesterID !== channelIdStr }
@@ -452,7 +454,7 @@ router.post('/chat/:channelID', authMiddleware as any, async (req: UserRequest, 
             if (enabled) {
                 // Without full access, add the defaults that need no Twitch approval
                 // (TTS `!s`, `!commands`, `!cc`, `!clip`...) so they answer right away.
-                const twitchAccount = user.accounts.find((account) => account.type === 'twitch' && account.id === channelIdStr);
+                const twitchAccount = chatAccount;
                 if (twitchAccount && !twitchAccount.actived) {
                     await ensureBasicReservedCommands(channelIdStr, twitchAccount.name || channelIdStr).catch((seedError) => {
                         console.error('Error adding basic default commands after chat join:', {

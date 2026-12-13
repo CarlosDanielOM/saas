@@ -1,3 +1,4 @@
+import { recordChannel } from '../../utils/growth/enrollment.js';
 import express, { type Request, type Response } from "express";
 import { authMiddleware } from "../../middleware/auth.middleware.js";
 import { getChannelAccessContext } from "../../middleware/admin.middleware.js";
@@ -175,6 +176,7 @@ router.post('/:channelID', authMiddleware as any, async (req: Request, res: Resp
             }
 
             const { view } = await createChannelCommand(channelIdStr, req.body);
+            recordChannel(channelIdStr, { type: 'feature_configured', module: 'commands', ownerAction: (req as any).user?.id === channelIdStr });
 
             res.send({
                 error: false,
@@ -219,6 +221,7 @@ router.put('/:channelID/:commandID', authMiddleware as any, async (req: Request,
             }
 
             const { view } = await updateChannelCommand(channelIdStr, commandIdStr, req.body, { language });
+            recordChannel(channelIdStr, { type: 'feature_configured', module: 'commands', ownerAction: (req as any).user?.id === channelIdStr });
 
             res.send({
                 error: false,

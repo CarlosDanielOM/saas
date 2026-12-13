@@ -1,3 +1,4 @@
+import { recordChannel } from '../../utils/growth/enrollment.js';
 import express, { type Request, type Response } from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -202,6 +203,7 @@ router.put('/settings/:channelID', authMiddleware as any, async (req: AuthReques
 
         const saved = await saveChannelTtsSettings(channelID, streamer.name, req.body as Partial<ChannelTtsSettingsData>);
         if (!saved.ok) return res.status(saved.status).json(saved.body);
+        recordChannel(channelID, { type: 'feature_configured', module: 'tts', ownerAction: requesterID === channelID });
         const savedSettings = saved.settings;
 
         return res.status(200).json({

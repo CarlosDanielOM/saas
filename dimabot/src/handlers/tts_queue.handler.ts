@@ -1,3 +1,4 @@
+import { recordChannel } from '../utils/growth/enrollment.js';
 import { readTtsQueueChannels, readTtsAvailable, parkReadTts, reserveReadTts, prepareReadTts, releaseReadTts, reportReadTts, isReadTtsConfigured, hasReadTtsTurn, readTtsTurnCurrent, protectReadTtsTurn, type ReadTtsRoute } from '../pets/tts_bridge.js';
 import { prepareSpeechActivity, startSpeechActivity, finishSpeechActivity, extendSpeechActivity, retireMatchingSpeechActivity, confirmRetiredSpeechActivity, type SpeechActivityHandle } from '../desktop_ai/activity.js';
 import { studioQueueChannels, publishStudioReadTts, endStudioReadTts } from '../overlays/bridge.js';
@@ -1257,6 +1258,7 @@ class TtsQueueHandler {
     if (!started) return;
     this.widgetTts.delete(key);
     const publicReason = reason === 'ended' || reason === 'pet:completed' ? 'ended' : reason === 'skip' ? 'skipped' : reason === 'clear' ? 'cleared' : 'interrupted';
+    if (publicReason === 'ended') recordChannel(channel, { type: 'module_used', module: 'tts', receipt: speechID });
     publishWidgetEvent(channel, 'tts', 'tts', { ...started.event, phase: 'end', reason: publicReason, at: Date.now() });
   }
 

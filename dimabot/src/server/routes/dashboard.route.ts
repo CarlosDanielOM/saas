@@ -1,3 +1,4 @@
+import { recordChannel } from '../../utils/growth/enrollment.js';
 import express, { type Request, type Response } from 'express';
 import TwitchStreamers from '../../classes/twitch_streamers.class.js';
 import { authMiddleware } from '../../middleware/auth.middleware.js';
@@ -326,6 +327,7 @@ router.get('/:channelID/bootstrap', authMiddleware as any, async (req: Dashboard
             })
         ]);
 
+        if (requesterID === channelIdStr) recordChannel(channelIdStr, { type: 'dashboard_return' });
         const followersGoal = 1000;
         const subsGoal = 1000;
 

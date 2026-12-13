@@ -8,7 +8,7 @@ export const SCOPES = ['authorized', 'ecosystem'] as const;
 export const SOURCES = ['direct', 'referral', 'search', 'social', 'email', 'paid', 'twitch', 'kick', 'docs', 'partner', 'other'] as const;
 export const MODULES = ['commands', 'timers', 'overlays', 'triggers', 'tts', 'moderation', 'alerts', 'ai',
     'rewards', 'sounds', 'widgets', 'analytics', 'goals', 'roulettes', 'pets', 'clips', 'games'] as const;
-export const EVENT_TYPES = ['visit', 'signup', 'link', 'module_used', 'stream_ended', 'product_action'] as const;
+export const EVENT_TYPES = ['visit', 'signup', 'link', 'module_used', 'stream_ended', 'product_action', 'registration_started', 'account_authorized', 'feature_configured', 'dashboard_return'] as const;
 export const PRODUCT_ACTIONS = ['command_saved', 'overlay_saved', 'voice_selected', 'editor_limit_reached', 'credit_pack_purchased'] as const;
 export const INPUT_ORIGINS = ['twitch', 'kick', 'creator_template', 'dashboard', 'unknown'] as const;
 export const MEASUREMENT_SOURCES = ['provider', 'cdom'] as const;
@@ -79,7 +79,13 @@ export interface ProductActionEvent extends Common {
     creator_ref: string;
     product_action: (typeof PRODUCT_ACTIONS)[number];
 }
-export type GrowthEvent = ProductActionEvent | VisitEvent | SignupEvent | LinkEvent | ModuleUsedEvent | StreamEndedEvent;
+export type EnrollmentEvent = Common & (
+    | { type: 'registration_started'; anon_ref: string }
+    | { type: 'dashboard_return'; creator_ref: string }
+    | { type: 'account_authorized'; creator_ref: string; platform: Platform; channel_ref: string; account_role: 'broadcaster' | 'bot' }
+    | { type: 'feature_configured'; creator_ref: string; platform: Platform; channel_ref: string; module: Module }
+);
+export type GrowthEvent = EnrollmentEvent | ProductActionEvent | VisitEvent | SignupEvent | LinkEvent | ModuleUsedEvent | StreamEndedEvent;
 
 /** Wire form: whitelisted fields only, frozen. */
 export type SerializedEvent = Readonly<Record<string, string | number>>;
@@ -144,6 +150,10 @@ const ALLOWED: Record<EventType, { required: string[]; optional: string[] }> = {
     visit: { required: ['anon_ref', 'source'], optional: ['campaign'] },
     signup: { required: ['creator_ref'], optional: ['anon_ref'] },
     link: { required: ['anon_ref', 'creator_ref'], optional: [] },
+    registration_started: { required: ['anon_ref'], optional: [] },
+    dashboard_return: { required: ['creator_ref'], optional: [] },
+    account_authorized: { required: ['creator_ref', 'platform', 'channel_ref', 'account_role'], optional: [] },
+    feature_configured: { required: ['creator_ref', 'platform', 'channel_ref', 'module'], optional: [] },
     product_action: { required: ['creator_ref', 'product_action'], optional: [] },
     module_used: {
         required: ['platform', 'channel_ref', 'scope', 'module'],
@@ -185,6 +195,7 @@ export function serializeEvent(input: GrowthEvent): SerializedEvent {
         switch (k) {
             case 'anon_ref': case 'creator_ref': case 'channel_ref': case 'stream_ref':
                 if (!isHex(v, 64)) fail(k, 'must be 64 lowercase hex characters'); break;
+            case 'account_role': if (v !== 'broadcaster' && v !== 'bot') fail(k, 'unknown account role'); break;
             case 'platform': if (!has(PLATFORMS, v)) fail(k, 'must be twitch or kick'); break;
             case 'scope': if (!has(SCOPES, v)) fail(k, 'must be authorized or ecosystem'); break;
             case 'module': if (!has(MODULES, v)) fail(k, 'unknown module'); break;

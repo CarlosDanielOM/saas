@@ -1,3 +1,4 @@
+import { eraseGrowth } from '../utils/growth/enrollment.js';
 import TwitchStreamers from '../classes/twitch_streamers.class.js';
 import EventsubSchema from '../schemas/eventsub.schema.js';
 import { AdminSchema } from '../schemas/admin.schema.js';
@@ -70,6 +71,9 @@ export async function deleteAccountPermanently(options: IDeleteAccountOptions): 
     // End billing first: if Polar can't confirm, nothing is deleted and the user can retry,
     // instead of being charged for an account that no longer exists.
     const polarSubscriptionsRevoked = await revokePolarSubscriptionsForAccount(userID);
+
+    // Block delayed telemetry replays before removing our only reliable creator mapping.
+    await eraseGrowth(userID);
 
     // Revoke before deletion; cached access tokens must fail immediately afterward.
     await revokeUserOAuth(userID, channelID);
@@ -203,8 +207,7 @@ export async function deleteAccountPermanently(options: IDeleteAccountOptions): 
         AdminSchema.deleteMany({ adminID: channelID }),
         UsersSchema.deleteOne({
             _id: userID,
-            'accounts.id': channelID,
-            'accounts.type': 'twitch'
+            accounts: { $elemMatch: { type: 'twitch', id: channelID, account_role: { $ne: 'bot' } } }
         })
     ]);
 

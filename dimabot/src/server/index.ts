@@ -1,3 +1,4 @@
+import { closeGrowth, startGrowth } from '../utils/growth/enrollment.js';
 import { startTelemetry, instrumentFetch } from '../utils/observability/telemetry.js';
 import path from 'path';
 import dotenv from 'dotenv';
@@ -123,6 +124,12 @@ if (process.env.STREAM_ANALYTICS_INLINE === 'true') {
 // TODO: Reactivate startup cleanup when testing is complete
 // await clipQueueHandler.startupCleanup();
 
+startGrowth('api');
+if (process.env.GROWTH_URL) process.once('SIGTERM', () => {
+    // Let independent shutdown listeners finish even when the growth queue is empty.
+    void Promise.allSettled([closeGrowth(), new Promise(resolve => setTimeout(resolve, 1500))])
+        .then(() => process.exit(0));
+});
 const app = await server();
 const websocketServer = await websocket(app);
 await startDesktopAiRuntime();

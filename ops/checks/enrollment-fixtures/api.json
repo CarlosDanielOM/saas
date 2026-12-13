@@ -1,0 +1,23 @@
+{
+  "NODE_OPTIONS": "--import=/tmp/saas-fixtures/enrollment.mjs",
+  "MONGO_URI": "mongodb://mongo:27017/saas_ops_account_deletion_test",
+  "DRAGONFLY_HOST": "redis",
+  "DRAGONFLY_PORT": "6379",
+  "QDRANT_HOST": "qdrant.test",
+  "QDRANT_PORT": "6333",
+  "QDRANT_API_KEY": "dummy",
+  "POLARSH_OAT": "dummy",
+  "SECRET_KEY": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "DIMAFX_SERVICE_TOKEN": "fixture-service-token",
+  "PUBLIC_API_URL": "http://127.0.0.1:3000",
+  "INTERNAL_API_URL": "http://127.0.0.1:3000",
+  "TWITCH_EVENTSUB_SECRET": "account-dimafx-test-secret",
+  "CLIENT_ID": "account-dimafx-test-client",
+  "OTEL_SDK_DISABLED": "true",
+  "GROWTH_URL": "http://dima-growth:3212",
+  "GROWTH_HMAC_KEY": "fixture-HMAC-0000000000000000000000000000000000000000",
+  "GROWTH_INGEST_KEY": "fixture-INGEST-0000000000000000000000000000000000000000",
+  "GROWTH_ERASE_KEY": "fixture-ERASE-0000000000000000000000000000000000000000",
+  "GROWTH_PREFERENCES_KEY": "fixture-PREFERENCES-0000000000000000000000000000000000000000",
+  "GROWTH_PRODUCT_KEY": "fixture-PRODUCT-0000000000000000000000000000000000000000"
+}

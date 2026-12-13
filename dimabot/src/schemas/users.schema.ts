@@ -6,6 +6,8 @@ interface IToken {
 }
 
 export interface IAccounts {
+    /** Unmarked legacy accounts are broadcasters. Never infer a role from array order. */
+    account_role?: 'broadcaster' | 'bot';
     _id: Types.ObjectId;
     type: 'twitch' | 'youtube' | 'kick' | 'tiktok' | 'spotify';
     id: string;
@@ -68,6 +70,7 @@ export interface IUsers {
 }
 
 const accountsSchema = new Schema<IAccounts>({
+    account_role: { type: String, enum: ['broadcaster', 'bot'] },
     type: { type: String, default: 'twitch', enum: ['twitch', 'youtube', 'kick', 'tiktok', 'spotify'] },
     id: { type: String, default: null },
     name: { type: String, default: null },

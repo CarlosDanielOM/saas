@@ -1,3 +1,4 @@
+import { recordChannel } from '../../utils/growth/enrollment.js';
 import { activateInteraction, interactionReadiness } from '../../overlays/interaction-subscriptions.js';
 import { publicWidgetStateFor } from '../../overlays/live/index.js';
 import { clientVersion, sawClient } from '../../overlays/client-versions.js';
@@ -110,6 +111,7 @@ overlayStudioRoute.put('/:channelID', wrap(async (req, res) => { const channel =
   await checkCustomLayers(channel, validated.scenes);
   Object.assign(state, validated);
 }));
+  recordChannel(channel, { type: 'feature_configured', module: 'overlays', ownerAction: true });
   // Which editor version saves (`writer`, plus the site build), for the admin client versions report (overlays/compat.ts).
   sawClient('studio', clientVersion({ protocol: req.body?.writer, build: req.body?.build }));
   return ok(res, await studio(channel, saved)); }));

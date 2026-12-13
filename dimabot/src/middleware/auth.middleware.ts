@@ -32,8 +32,7 @@ async function touchLastAppActivity(twitchUserId: string): Promise<void> {
 
         await UsersSchema.updateOne(
             {
-                'accounts.id': twitchUserId,
-                'accounts.type': 'twitch'
+                accounts: { $elemMatch: { type: 'twitch', id: twitchUserId, account_role: { $ne: 'bot' } } }
             },
             {
                 $set: {

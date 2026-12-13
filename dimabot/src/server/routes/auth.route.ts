@@ -1,3 +1,4 @@
+import { broadcasterQuery, recordAuthorization, recordLogin, recordReturn } from '../../utils/growth/enrollment.js';
 import express, { type Request, type Response } from "express";
 import { getDirname } from "../../utils/pollyfills.js";
 import UsersSchema, { type IUsers, type UserDocument } from "../../schemas/users.schema.js";
@@ -53,6 +54,7 @@ interface OAuthAuthorizeRequest {
 
 /** The site still sends id, name, login and email; they are ignored (the identity comes from Twitch). */
 interface LoginRequestBody {
+    growthVisitor?: unknown;
     referralCode?: string;
     language?: string;
 }
@@ -179,10 +181,7 @@ async function subscribeAllEventSubs(channelID: string): Promise<void> {
 }
 
 async function getUserByTwitchID(twitchID: string): Promise<UserDocument | null> {
-    return await UsersSchema.findOne({
-        'accounts.id': twitchID,
-        'accounts.type': 'twitch'
-    });
+    return UsersSchema.findOne(broadcasterQuery('twitch', twitchID));
 }
 
 async function getUserByUsername(username: string): Promise<UserDocument | null> {
@@ -206,8 +205,7 @@ async function syncAccountName(
     await UsersSchema.updateOne(
         {
             _id: userId,
-            'accounts.type': platformType,
-            'accounts.id': platformId
+            accounts: { $elemMatch: { type: platformType, id: platformId, account_role: { $ne: 'bot' } } }
         },
         { $set: { 'accounts.$.name': newName } }
     );
@@ -261,8 +259,8 @@ async function getAccessContext(requesterID: string, channelID: string, permissi
     return getChannelAccessContext(requesterID, channelID, permission);
 }
 
-function buildSessionPayload(user: IUsers, administrating: AdminChannelSummary[]): AuthenticatedUserSession {
-    const twitchAccount = user.accounts.find((account) => account.type === 'twitch');
+function buildSessionPayload(user: IUsers, administrating: AdminChannelSummary[], id?: string): AuthenticatedUserSession {
+    const twitchAccount = user.accounts.find(account => account.type === 'twitch' && account.id === id && account.account_role !== 'bot');
 
     return {
         twitch: {
@@ -297,7 +295,7 @@ function buildSessionPayloadWithAuthenticatedUser(
         profile_image_url?: string;
     }
 ): AuthenticatedUserSession {
-    const payload = buildSessionPayload(user, administrating);
+    const payload = buildSessionPayload(user, administrating, authenticatedUser?.id);
 
     if (authenticatedUser?.id) {
         payload.twitch.id = authenticatedUser.id;
@@ -451,6 +449,7 @@ async function cleanupLegacyBitsSubscriptions(channelID: string): Promise<void> 
 
 async function updateUserDataTokens(
     userId: string,
+    channelId: string,
     accessToken: string,
     refreshToken: string,
     activate: boolean = false,
@@ -489,7 +488,7 @@ async function updateUserDataTokens(
     }
 
     return await UsersSchema.findOneAndUpdate(
-        { _id: userId, 'accounts.type': 'twitch' },
+        { _id: userId, ...broadcasterQuery('twitch', channelId) },
         { $set: updateData },
         { new: true }
     );
@@ -510,7 +509,7 @@ async function activateFromOAuth(
     expires_in: number,
     via: 'register' | 'reconnect'
 ): Promise<Response | void> {
-    const twitchAccountIndex = user.accounts.findIndex(acc => acc.type === 'twitch');
+    const twitchAccountIndex = user.accounts.findIndex(acc => acc.type === 'twitch' && acc.id === twitchUser?.id && acc.account_role !== 'bot');
     if (twitchAccountIndex === -1) {
         return res.status(404).send('Twitch account not found');
     }
@@ -523,7 +522,7 @@ async function activateFromOAuth(
     const streamerActor = { id: channelID, login: twitchUser?.login || twitchAccount.name, name: twitchUser?.display_name || null };
 
     const updatedUser = await updateUserDataTokens(
-        user._id.toString(),
+        user._id.toString(), channelID,
         access_token,
         refresh_token,
         true,
@@ -617,6 +616,7 @@ async function activateFromOAuth(
 
     await incrementSiteAnalytics('active', 1);
 
+    recordAuthorization(user, 'twitch', channelID);
     recordAccountActivity({
         name: 'access', channelID, actor: streamerActor,
         data: { change, via, ...accountAge(user.created_at, user._id), plan: user.plan_tier || 'free' }
@@ -760,7 +760,7 @@ router.get('/reauthenticate', async (req: Request<{}, {}, {}, OAuthCallbackReque
                 return res.status(404).send('User not found');
             }
 
-            const accountBefore = user.accounts.find((acc) => acc.type === 'twitch');
+            const accountBefore = user.accounts.find((acc) => acc.type === 'twitch' && acc.id === twitchUser?.id && acc.account_role !== 'bot');
 
             // A "Reconnect Twitch" link used before full access: the verified account never
             // activated, so run the full activation instead of only storing tokens.
@@ -769,7 +769,7 @@ router.get('/reauthenticate', async (req: Request<{}, {}, {}, OAuthCallbackReque
             }
 
             const updatedUser = await updateUserDataTokens(
-                user._id.toString(),
+                user._id.toString(), accountBefore.id,
                 access_token,
                 refresh_token,
                 true,
@@ -785,7 +785,7 @@ router.get('/reauthenticate', async (req: Request<{}, {}, {}, OAuthCallbackReque
 
             await TwitchStreamers.updateTwitchAccountsInCache();
 
-            const twitchAccount = (updatedUser as IUsers).accounts.find(acc => acc.type === 'twitch');
+            const twitchAccount = (updatedUser as IUsers).accounts.find(acc => acc.type === 'twitch' && acc.id === accountBefore.id && acc.account_role !== 'bot');
 
             if (twitchAccount) {
                 await seedTwitchTokenCache(twitchAccount.id, access_token, refresh_token, expires_in);
@@ -796,6 +796,7 @@ router.get('/reauthenticate', async (req: Request<{}, {}, {}, OAuthCallbackReque
                     twitchAccount.name = twitchUser.login;
                 }
 
+                recordAuthorization(user, 'twitch', twitchAccount.id);
                 recordAccountActivity({
                     name: 'access', channelID: twitchAccount.id,
                     actor: { id: twitchAccount.id, login: twitchUser?.login || twitchAccount.name, name: twitchUser?.display_name || null },
@@ -905,6 +906,7 @@ router.get('/session', authMiddleware as any, async (req: any, res: Response) =>
             }
 
             const administrating = await getAdministratingChannels(requesterID);
+            recordReturn(String(user._id));
 
             return res.status(200).json({
                 error: false,
@@ -1016,6 +1018,7 @@ router.get('/access/:channelID', authMiddleware as any, async (req: any, res: Re
 router.post('/login', authMiddleware as any, async (req: any, res: Response) => {
         const body = (req.body ?? {}) as LoginRequestBody;
         const { referralCode, language } = body;
+        const visitor = req.get('sec-gpc') === '1' || req.get('dnt') === '1' ? undefined : body.growthVisitor;
         const id = String(req.user?.id || '');
         const normalizedLogin = normalizeTwitchLogin(req.user?.login);
 
@@ -1050,7 +1053,7 @@ router.post('/login', authMiddleware as any, async (req: any, res: Response) => 
                     );
                 }
 
-                const twitchAccount = existingUser.accounts.find(acc => acc.type === 'twitch');
+                const twitchAccount = existingUser.accounts.find(acc => acc.type === 'twitch' && acc.id === id && acc.account_role !== 'bot');
                 if (!twitchAccount) {
                     return res.status(404).json({
                         error: true,
@@ -1079,6 +1082,7 @@ router.post('/login', authMiddleware as any, async (req: any, res: Response) => 
                 });
 
                 const administrating = await getAdministratingChannels(id);
+                recordLogin(String(existingUser._id), visitor, false);
 
                 return res.status(200).json({
                     error: false,
@@ -1097,6 +1101,11 @@ router.post('/login', authMiddleware as any, async (req: any, res: Response) => 
                         administrating
                     }
                 });
+            }
+
+            // A future bot-only link must never create a second creator or billing customer.
+            if (await UsersSchema.exists({ accounts: { $elemMatch: { type: 'twitch', id, account_role: 'bot' } } })) {
+                return res.status(403).json({ error: true, status: 403, message: 'A broadcaster account is required' });
             }
 
             // A new account: its email is the one Twitch has for this token. No answer from Twitch is
@@ -1183,6 +1192,7 @@ router.post('/login', authMiddleware as any, async (req: any, res: Response) => 
                 newUser.polar_sh_customer_id = customer.id;
 
                 await newUser.save();
+                recordLogin(String(newUser._id), visitor, true);
 
                 const normalizedReferralCode = String(referralCode || '').trim().toLowerCase();
                 let referralApplied = false;
@@ -1574,7 +1584,7 @@ router.post('/repair', authMiddleware as any, async (req: any, res: Response) =>
                 });
             }
 
-            const twitchAccount = user.accounts.find(acc => acc.type === 'twitch');
+            const twitchAccount = user.accounts.find(acc => acc.type === 'twitch' && acc.id === req.user.id && acc.account_role !== 'bot');
             if (!twitchAccount) {
                 return res.status(404).json({
                     error: true,
@@ -1667,7 +1677,7 @@ router.post('/factory-reset', authMiddleware as any, async (req: any, res: Respo
                 });
             }
 
-            const twitchAccount = user.accounts.find(acc => acc.type === 'twitch');
+            const twitchAccount = user.accounts.find(acc => acc.type === 'twitch' && acc.id === channelID && acc.account_role !== 'bot');
             if (!twitchAccount) {
                 return res.status(404).json({
                     error: true,
@@ -1719,7 +1729,7 @@ router.delete('/account', authMiddleware as any, async (req: any, res: Response)
                 });
             }
 
-            const twitchAccount = user.accounts.find(acc => acc.type === 'twitch');
+            const twitchAccount = user.accounts.find(acc => acc.type === 'twitch' && acc.id === channelID && acc.account_role !== 'bot');
             const channelName = twitchAccount?.name || req.user?.login || channelID;
 
             const counts = await deleteAccountPermanently({
