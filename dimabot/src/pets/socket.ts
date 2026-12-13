@@ -16,6 +16,7 @@ import { petPeers, selectedVtsController, type PetPeer } from './peers.js';
 import { LEASE_TTL_MS, PetError, finishRequest, invalidatePet, notifyPet, runtimeFor } from './state.js';
 import { isSelectedPlayer, sendPetSnapshot, startPetRuntime } from './runtime.js';
 import { confirmRetiredSpeechActivity, hasSafeDesktopPetStop } from '../desktop_ai/activity.js';
+import { petUsage } from './usage.js';
 
 function known(error: unknown): error is PetError | OAuthError | PetSettingsError {
     return error instanceof PetError || error instanceof OAuthError || error instanceof PetSettingsError;
@@ -106,6 +107,7 @@ export async function registerPetSockets(io: SocketServer) {
             // Recheck after asynchronous handshake to bound simultaneous connects.
             if ([...petPeers.values()].filter(item => item.sessionId && item.sessionId === peer.sessionId).length >= 2) return void socket.disconnect(true);
             petPeers.set(peer.id, peer);
+            petUsage.connected(peer.ownerId, peer.channelId);
             if (kind === 'desktop') socket.emit('desktop:hello', { v: 1, sessionId: peer.sessionId, channelId: peer.channelId, scopes: peer.scopes, features: ['reauth', 'moods', 'mouth-smile'] });
             void sendPetSnapshot(peer).catch(() => socket.disconnect(true));
             let windowStart = Date.now(), messageCount = 0;
@@ -267,6 +269,7 @@ export async function registerPetSockets(io: SocketServer) {
             }, ['v', 'requestId', 'leaseId', 'generation', 'seq', 'positionMs', 'value', 'smile']);
             socket.once('disconnect', () => {
                 petPeers.delete(peer.id);
+                petUsage.disconnected(peer.ownerId);
                 void (async () => {
                     await refreshPetReadiness(peer.ownerId);
                     const runtime = await PetRuntime.findById(peer.ownerId).lean();
@@ -282,6 +285,7 @@ export async function registerPetSockets(io: SocketServer) {
     }
     let checking = false;
     const timer = setInterval(() => {
+        petUsage.sweep();
         if (checking) return;
         checking = true;
         void (async () => { for (const peer of petPeers.values()) {
@@ -290,5 +294,5 @@ export async function registerPetSockets(io: SocketServer) {
         for (const ownerId of new Set([...petPeers.values()].map(peer => peer.ownerId))) await refreshPetReadiness(ownerId);
         })().catch(() => {}).finally(() => { checking = false; });
     }, 15_000); timer.unref();
-    return async () => { clearInterval(timer); for (const peer of petPeers.values()) peer.socket.disconnect(true); await closeRuntime(); };
+    return async () => { clearInterval(timer); for (const peer of petPeers.values()) peer.socket.disconnect(true); petUsage.endAll(); await closeRuntime(); };
 }

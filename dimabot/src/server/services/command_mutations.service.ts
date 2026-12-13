@@ -19,6 +19,7 @@ import { writeCommandWithCooldown, validateKeywordCooldown } from '../../utils/c
 import { normalizeKeyword, validateKeyword } from '../../utils/keywords.js';
 import { refreshKeywordIndex } from '../../utils/keyword_cache.js';
 import { presentCommand, resolveCommandBody } from './command_blocks.service.js';
+import { recordCommandCreated, recordCommandEnabled } from '../../utils/growth_producers.js';
 
 export type CommandDocument = HydratedDocument<ICommands>;
 
@@ -199,6 +200,9 @@ export async function createChannelCommand(channelID: string, body: CommandWrite
     if (isKeyword || options.override) await newCommand.save();
     else await writeCommandWithCooldown(channelID, newCommand.cooldown, null, () => newCommand.save());
 
+    // The owner console edits on the owner's behalf: not the channel's own activity.
+    if (!options.override) recordCommandCreated(channelID, newCommand._id);
+
     const cacheClient = await getDragonflyClient();
     if (isKeyword) await refreshKeywordIndex(channelID, String(newCommand._id));
     else {
@@ -335,6 +339,7 @@ export async function updateChannelCommand(channelID: string, commandID: string,
         if (options.guard) throw new CommandMutationError(409, 'The command changed since it was read', 'changed');
         throw new CommandMutationError(404, 'Command not found for this channel');
     }
+    if (!options.override && command.enabled === false && updatedCommand.enabled === true) recordCommandEnabled(channelID, updatedCommand._id);
 
     // Invalidate both the previous and current command-name cache
     // keys — even when equal — so a rename can never leave the old

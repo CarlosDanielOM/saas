@@ -1,6 +1,6 @@
 import { recordChannel } from '../../utils/growth/enrollment.js';
 import { activateInteraction, interactionReadiness } from '../../overlays/interaction-subscriptions.js';
-import { publicWidgetStateFor } from '../../overlays/live/index.js';
+import { alertSetup, publicWidgetStateFor } from '../../overlays/live/index.js';
 import { clientVersion, sawClient } from '../../overlays/client-versions.js';
 import { prepareTest, previewMedia, testFile, withTestLock } from '../../overlays/test-playback.js';
 import { recoverCopies } from '../../overlays/recover.js';
@@ -105,13 +105,17 @@ overlayStudioRoute.get('/:channelID/connections', wrap(async (req, res) => {
   const channel = param(req, 'channelID'), state = await load(channel);
   return ok(res, studioConnections(channel, state.scenes));
 }));
-overlayStudioRoute.put('/:channelID', wrap(async (req, res) => { const channel = param(req, 'channelID'); const saved = await withAssetLibrary(channel, () => change(channel, req.body.revision, async state => {
+overlayStudioRoute.put('/:channelID', wrap(async (req, res) => { const channel = param(req, 'channelID'); let alertsChanged = false; const saved = await withAssetLibrary(channel, () => change(channel, req.body.revision, async state => {
+  const alertsBefore = alertSetup(state);
   const validated = validateState(req.body, state);
   await validateAssets(channel, validated);
   await checkCustomLayers(channel, validated.scenes);
   Object.assign(state, validated);
+  alertsChanged = alertSetup(state) !== alertsBefore;
 }));
   recordChannel(channel, { type: 'feature_configured', module: 'overlays', ownerAction: true });
+  // Growth: only a save that changed alert designs or alert layers sets up alerts (a layout-only save does not).
+  if (alertsChanged) recordChannel(channel, { type: 'feature_configured', module: 'alerts', ownerAction: true });
   // Which editor version saves (`writer`, plus the site build), for the admin client versions report (overlays/compat.ts).
   sawClient('studio', clientVersion({ protocol: req.body?.writer, build: req.body?.build }));
   return ok(res, await studio(channel, saved)); }));

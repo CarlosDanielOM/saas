@@ -3,8 +3,13 @@ import { createTimer, deleteTimer, editTimer, getTimer, listTimers, toggleTimer 
 import { authMiddleware } from '../../middleware/auth.middleware.js';
 import { getChannelAccessContext } from '../../middleware/admin.middleware.js';
 import { error as logError } from '../../utils/logger.js';
+import { recordChannel } from '../../utils/growth/enrollment.js';
 
 const router = express.Router();
+
+/** A persisted timer save from the dashboard; the owner's own save is an owner action. */
+const configured = (req: Request, channelID: string) =>
+    void recordChannel(channelID, { type: 'feature_configured', module: 'timers', ownerAction: (req as any).user?.id === channelID });
 
 router.get('/:channelID', authMiddleware as any, async (req: Request, res: Response) => {
     try {
@@ -124,6 +129,7 @@ router.post('/:channelID', authMiddleware as any, async (req: Request, res: Resp
         }
 
         const result = await createTimer(channelIdStr, name, frequency, message);
+        if (!result.error) configured(req, channelIdStr);
 
         return res.status(result.status || 201).json({
             error: result.error,
@@ -174,6 +180,7 @@ router.patch('/:channelID/:timerName', authMiddleware as any, async (req: Reques
         }
 
         const result = await editTimer(channelIdStr, timerNameStr, frequency, message);
+        if (!result.error) configured(req, channelIdStr);
 
         return res.status(result.status || 200).json({
             error: result.error,
@@ -216,6 +223,7 @@ router.patch('/:channelID/:timerName/toggle', authMiddleware as any, async (req:
         const timerNameStr = Array.isArray(timerName) ? timerName[0] : timerName;
         const { active } = req.body as { active?: boolean };
         const result = await toggleTimer(channelIdStr, timerNameStr, active);
+        if (!result.error) configured(req, channelIdStr);
 
         return res.status(result.status || 200).json({
             error: result.error,

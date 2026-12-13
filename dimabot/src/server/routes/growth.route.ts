@@ -23,7 +23,7 @@ growthRoute.post('/acquisition', async (req: Request, res: Response) => {
     try {
         if (!(await hitRateLimit('growth:landing', ip, 60, 60)).allowed ||
             !(await hitRateLimit('growth:total', 'site', 1000, 60)).allowed) return res.sendStatus(429);
-        return res.sendStatus(collectAcquisition(input) ? 202 : 503);
+        return res.sendStatus(await collectAcquisition(input) ? 202 : 503);
     } catch { return res.sendStatus(503); }
 });
 

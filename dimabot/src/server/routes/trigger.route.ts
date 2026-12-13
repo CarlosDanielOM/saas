@@ -1,5 +1,6 @@
 import { studioHasSource, publishStudioTrigger, publishWidgetEvent, widgetsUse } from '../../overlays/bridge.js';
 import { randomUUID } from 'node:crypto';
+import { recordChannel } from '../../utils/growth/enrollment.js';
 import express, { type Request, type Response } from 'express';
 import fs from 'fs';
 import { promises as fsPromises } from 'fs';
@@ -1620,6 +1621,9 @@ router.post('/:channelID', authMiddleware as any, async (req: TriggerRequest, re
             await MediaAssetSchema.updateOne({ _id: asset._id, deletedAt: null }, { $set: { triggerReferenceCount } });
         }
 
+        // Growth: a trigger was saved (a later failure only affects the response).
+        recordChannel(channelIdStr, { type: 'feature_configured', module: 'triggers', ownerAction: req.user?.id === channelIdStr });
+
         const createdTrigger = await TriggerSchema.findById(newTrigger._id);
         const enriched = createdTrigger ? await enrichTriggers([createdTrigger]) : [];
 
@@ -1937,6 +1941,8 @@ router.patch('/:channelID/:triggerID', authMiddleware as any, async (req: Trigge
                 return res.status(404).json({ error: true, message: 'Trigger not found', status: 404 });
             }
 
+            // Growth: the edit was saved.
+            recordChannel(channelIdStr, { type: 'feature_configured', module: 'triggers', ownerAction: req.user?.id === channelIdStr });
             const enriched = await enrichTriggers([updateResult]);
 
             return res.status(200).json({
@@ -2161,6 +2167,8 @@ router.put('/:channelID/:triggerID/look', authMiddleware as any, async (req: Tri
             throw saveError;
         }
 
+        // Growth: the look was saved.
+        recordChannel(channelIdStr, { type: 'feature_configured', module: 'triggers', ownerAction: req.user?.id === channelIdStr });
         return res.status(200).json({
             error: false,
             message: 'Look saved',

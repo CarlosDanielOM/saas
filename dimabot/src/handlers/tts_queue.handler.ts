@@ -1,4 +1,4 @@
-import { recordChannel } from '../utils/growth/enrollment.js';
+import { recordTtsCompleted, ttsGrowthDetails, type TtsGrowthDetails } from '../utils/growth_producers.js';
 import { readTtsQueueChannels, readTtsAvailable, parkReadTts, reserveReadTts, prepareReadTts, releaseReadTts, reportReadTts, isReadTtsConfigured, hasReadTtsTurn, readTtsTurnCurrent, protectReadTtsTurn, type ReadTtsRoute } from '../pets/tts_bridge.js';
 import { prepareSpeechActivity, startSpeechActivity, finishSpeechActivity, extendSpeechActivity, retireMatchingSpeechActivity, confirmRetiredSpeechActivity, type SpeechActivityHandle } from '../desktop_ai/activity.js';
 import { studioQueueChannels, publishStudioReadTts, endStudioReadTts } from '../overlays/bridge.js';
@@ -96,8 +96,8 @@ type SpeechSocket = RankableOutput & {
 
 /**
  * The source a request is reported under, and the receipt's own label. A channel-point reward that runs
- * AST arrives as 'redemption': Polar and analytics keep reporting it as 'ast', as they always have, and
- * only the usage receipt says 'redemption'.
+ * AST arrives as 'redemption': Polar keeps its 'ast' label. The receipt and growth
+ * attribution retain the redemption origin.
  */
 export function ttsRequestSources(wireSource: unknown): Pick<TtsRequestPayload, 'source' | 'receiptSource'> {
   if (wireSource === 'redemption') return { source: 'ast', receiptSource: 'redemption' };
@@ -666,8 +666,9 @@ class TtsQueueHandler {
         }
 
         // Track TTS usage for billing
+        let growthCredits: number | undefined;
         try {
-          await trackTtsUsage({
+          const ttsUsage = await trackTtsUsage({
             channelID,
             streamer: {
               polar_sh_customer_id: streamer?.polar_sh_customer_id,
@@ -686,6 +687,8 @@ class TtsQueueHandler {
               receipt: { actor: requester(queueItem), voice: queueItem.voice, model: queueItem.model, source: queueItem.receiptSource },
             },
           });
+          // trackTtsUsage takes credits only from a channel with a Polar customer.
+          if (streamer?.polar_sh_customer_id) growthCredits = ttsUsage?.creditsConsumed;
         } catch (trackingError) {
           console.error("Failed to track TTS usage:", {
             channelID,
@@ -697,6 +700,10 @@ class TtsQueueHandler {
             timestamp: new Date().toISOString(),
           });
         }
+
+        // Growth reads these when the message finishes playing: what really spoke, never the text itself.
+        this.noteTtsGrowth(channelID, speechID, ttsGrowthDetails({ provider: queueItem.provider, text: queueItem.text,
+          source: queueItem.receiptSource ?? queueItem.source, credits: growthCredits }));
 
         this.currentFiles.set(
           `${channelID}:${speechID}`,
@@ -1165,6 +1172,12 @@ class TtsQueueHandler {
    * after a start, so widgets always see pairs). Text is the filtered text that was spoken; never the original message.
    */
   private readonly widgetTts = new Map<string, { at: number; event: Record<string, unknown> }>();
+  /** Growth details of synthesized messages until they finish (or an hour passes). */
+  private readonly ttsGrowth = new Map<string, { at: number; details: TtsGrowthDetails }>();
+  private noteTtsGrowth(channel: string, speechID: string, details: TtsGrowthDetails): void {
+    for (const [old, entry] of this.ttsGrowth) if (Date.now() - entry.at > 3_600_000) this.ttsGrowth.delete(old);
+    this.ttsGrowth.set(`${channel}:${speechID}`, { at: Date.now(), details });
+  }
   private widgetTtsStart(channel: string, item: TtsQueueItem, text: string): void {
     const key = `${channel}:${item.speechID}`;
     if (this.widgetTts.has(key)) return;
@@ -1179,8 +1192,10 @@ class TtsQueueHandler {
     const key = `${channel}:${speechID}`, started = this.widgetTts.get(key);
     if (!started) return;
     this.widgetTts.delete(key);
+    const growth = this.ttsGrowth.get(key)?.details;
+    this.ttsGrowth.delete(key);
     const publicReason = reason === 'ended' || reason === 'pet:completed' ? 'ended' : reason === 'skip' ? 'skipped' : reason === 'clear' ? 'cleared' : 'interrupted';
-    if (publicReason === 'ended') recordChannel(channel, { type: 'module_used', module: 'tts', receipt: speechID });
+    if (publicReason === 'ended') recordTtsCompleted(channel, speechID, growth);
     publishWidgetEvent(channel, 'tts', 'tts', { ...started.event, phase: 'end', reason: publicReason, at: Date.now() });
   }
 

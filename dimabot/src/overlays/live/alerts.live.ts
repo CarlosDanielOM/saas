@@ -14,6 +14,7 @@ import { isAddedAlertEvent, type AlertEvent, type EventKind } from '../model.js'
 import { recipients, restore } from './connections.live.js';
 import { deliver, pending } from './delivery.live.js';
 import { feedAlert } from './widget_feeds.live.js';
+import { recordAlertDelivered } from './growth.live.js';
 
 export interface AlertCursor { after: Types.ObjectId; busy: boolean }
 /** Read position in the event log, per channel with an open source. */
@@ -41,7 +42,11 @@ export async function pollChannelAlerts(channel: string, cursor: AlertCursor): P
     const events = await DomainEventSchema.find({ channelID: channel, source: 'twitch-eventsub', schemaVersion: 1, _id: { $gt: cursor.after }, type: { $in: ALERT_JOURNAL_TYPES } }).sort({ _id: 1 }).limit(100).lean();
     for (const event of events) {
       const raw = event.payload.event as Record<string, unknown>, kind = alertFilter.kind(channel, event.type, raw, event.journaledAt.getTime());
-      if (kind) await publishStudioAlert(channel, kind, raw, String(event._id), event.journaledAt.getTime(), 'twitch', true);
+      if (kind) {
+        const sources = await publishStudioAlert(channel, kind, raw, String(event._id), event.journaledAt.getTime(), 'twitch', true);
+        // Growth: a real Twitch alert queued for at least one OBS page (duplicates and chat-only Bits return 0).
+        if (sources) recordAlertDelivered(channel, String(event._id), event.journaledAt, sources);
+      }
       // Custom widgets get the alerts of their SDK; it has no watch streaks or mod anniversaries yet.
       if (kind && !isAddedAlertEvent(kind)) await feedAlert(channel, String((event.payload as { subscription?: { type?: unknown } })?.subscription?.type ?? ''), raw, String(event._id), event.journaledAt.getTime()).catch(() => {});
       cursor.after = event._id;

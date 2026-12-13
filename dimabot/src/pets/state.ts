@@ -8,6 +8,7 @@ import { PetReadiness } from './readiness.schema.js';
 import { finishMatchingSpeechActivity, retireMatchingSpeechActivity } from '../desktop_ai/activity.js';
 import { MOOD_NAMES } from './moods.js';
 import { warnPetMood } from './mood_warnings.js';
+import { recordPetInteraction } from './usage.js';
 
 export { PET_WAKE } from './wakeups.js';
 export const LEASE_TTL_MS = 15_000;
@@ -47,6 +48,8 @@ export async function finishRequest(id: string, status: 'completed' | 'cancelled
     if (request) {
         // Custom widgets: `done` only for a reply that started speaking (pairs with `speaking`).
         if (request.playbackStarted) petWidgetEvent(request, 'done', status);
+        // Growth: a reply that was heard to its end (this terminal update happens once per request).
+        recordPetInteraction(request, status);
         petDiagnostic(request.channelId, 'terminal', { requestId: request._id, generation: request.generation, operation: request.operation, status, reason: errorCode ?? status, playbackStarted: request.playbackStarted === true, startRemainingMs: request.startBefore ? request.startBefore.getTime() - Date.now() : undefined });
         // A server-side terminal only requests player stop. Once audio has been
         // prepared it may already be audible, even if the player's started ACK

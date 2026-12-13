@@ -17,6 +17,7 @@ import { MEDIA_PLAYED_EVENT, createCopyReporter } from '../../media_optimize/cop
 import { discard, expirePending, pending, publishStudioMedia, publishStudioTrigger, saveDelivery, write } from './delivery.live.js';
 import { controlStudioTts, endStudioReadTts, onSpeechReports, publishStudioReadTts, studioTtsStatus } from './tts.live.js';
 import { PeerDirectory } from './peer-directory.js';
+import { overlayUsage } from './growth.live.js';
 import { channels, pollChannelAlerts } from './alerts.live.js';
 import { feedWidgets, interactionKinds, publicWidgetStateFor, refreshWidgets, sendCustomState, subscribeChatFeed, resetChatDemand, tickChatDemand, tickWidgetFeeds, widgetRpc, widgetUses, type WidgetLayers } from './widget_feeds.live.js';
 
@@ -82,6 +83,7 @@ export function studioConnections(channel: string, scenes: OverlayScene[]) {
 }
 function dropPeer(key: string) {
   const peer = peers.get(key); peers.delete(key); peer?.socket?.disconnect(true);
+  overlayUsage.ended(key);
   for (const [id, item] of pending) {
     if (item.event.tts && item.ttsOwnerKey === key && !item.ttsTerminal) { item.ttsTerminal = true; void import('../../handlers/tts_queue.handler.js').then(({ ttsQueueHandler }) => ttsQueueHandler.handleOverlayEnded(item.channel, item.speechID, 'studio_removed', `studio:${peer?.socket?.id ?? ''}`)).catch(() => { studioStatus.pollingFailed = true; }); }
     if (!item.recipients.delete(key)) continue; if (!item.recipients.size) void discard(id).catch(() => { studioStatus.pollingFailed = true; }); else void saveDelivery(item); }
@@ -132,6 +134,7 @@ export function registerStudio(io: Server): void {
     peers.set(key, peer);
     await savePeer(peer);
     if (!socket.connected) { peer.socket = undefined; peer.disconnectedAt = Date.now(); await savePeer(peer); return; }
+    overlayUsage.connected(peer);
     if (!channels.has(peer.channel)) channels.set(peer.channel, { after: Types.ObjectId.createFromTime(Math.floor(Date.now() / 1000)), busy: false });
     // An event newer than this page (a source that reloaded an older site bundle) is dropped for it as if it had played,
     // so the page never gets it and nothing waits on it.
@@ -185,7 +188,7 @@ export function registerStudio(io: Server): void {
         item.recipients.delete(key);
         if (item.recipients.size) void saveDelivery(item); else void discard(item.event.id);
       }
-      peer.socket = undefined; peer.disconnectedAt = Date.now(); void savePeer(peer); } });
+      peer.socket = undefined; peer.disconnectedAt = Date.now(); overlayUsage.disconnected(key); void savePeer(peer); } });
     void ensureSources(peer);
     void resyncInteractions(peer.channel, interactionKinds(state.snapshot)).catch(() => { peer.stateFailed = true; });
   }
@@ -202,6 +205,7 @@ export function registerStudio(io: Server): void {
         await (await deliveries()).deleteMany({ expiresAt: { $lte: new Date() } });
         await (await leases()).deleteMany({ expiresAt: { $lte: new Date() } });
         await sweepFiles(); lastSweep = Date.now();
+        overlayUsage.sweep();
       }
       const states = new Map<string, Public>();
       for (const [key, peer] of peers) {
@@ -233,7 +237,7 @@ export function registerStudio(io: Server): void {
     } catch { studioStatus.pollingFailed = true; /* Retry polling; active events and retained files remain intact. */ }
     finally { busy = false; }
   })(); }, 1000);
-  io.on('close', () => { clearInterval(timer); pending.clear(); peers.clear(); channels.clear(); restoring = undefined; studioStatus.pollingFailed = false; });
+  io.on('close', () => { clearInterval(timer); overlayUsage.endAll(); pending.clear(); peers.clear(); channels.clear(); restoring = undefined; studioStatus.pollingFailed = false; });
 }
 
 registerStudioBridge({ queueChannels: function* () {

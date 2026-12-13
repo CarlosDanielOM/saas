@@ -1,3 +1,5 @@
+import { petUsage } from '../pets/usage.js';
+import { overlayUsage } from '../overlays/live/growth.live.js';
 import { closeGrowth, startGrowth } from '../utils/growth/enrollment.js';
 import { startTelemetry, instrumentFetch } from '../utils/observability/telemetry.js';
 import path from 'path';
@@ -124,6 +126,9 @@ if (process.env.STREAM_ANALYTICS_INLINE === 'true') {
 
 startGrowth('api');
 if (process.env.GROWTH_URL) process.once('SIGTERM', () => {
+    // Close connected-time windows before taking the snapshot of pending writes.
+    overlayUsage.endAll();
+    petUsage.endAll();
     // Let independent shutdown listeners finish even when the growth queue is empty.
     void Promise.allSettled([closeGrowth(), new Promise(resolve => setTimeout(resolve, 1500))])
         .then(() => process.exit(0));

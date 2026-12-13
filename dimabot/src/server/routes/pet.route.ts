@@ -14,6 +14,7 @@ import { AssetError } from '../../assets/library.js';
 import { serveAsset } from '../../assets/http.js';
 import { activeMoodImages, MOOD_NAMES } from '../../pets/moods.js';
 import { warnPetMood } from '../../pets/mood_warnings.js';
+import { recordChannel } from '../../utils/growth/enrollment.js';
 
 export const petRoute = express.Router();
 petRoute.use((_req, res, next) => { res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' }); next(); });
@@ -67,7 +68,11 @@ petRoute.get('/:channelID/settings', route(async (req, res) => {
     const { ownerId, channelID } = await owner(req); res.json({ error: false, data: await getPetConfiguration(ownerId, channelID) });
 }));
 petRoute.put('/:channelID/settings', route(async (req, res) => {
-    const { ownerId, channelID } = await owner(req); res.json({ error: false, data: await savePetConfiguration(ownerId, channelID, req.body) });
+    const { ownerId, channelID } = await owner(req);
+    const data = await savePetConfiguration(ownerId, channelID, req.body);
+    // Growth: the owner's settings were saved (the route only serves the channel owner).
+    recordChannel(channelID, { type: 'feature_configured', module: 'pets', ownerAction: true });
+    res.json({ error: false, data });
 }));
 petRoute.get('/:channelID/runtime', route(async (req, res) => {
     const { ownerId, channelID } = await owner(req); res.json({ error: false, data: await getPetRuntime(ownerId, channelID) });
