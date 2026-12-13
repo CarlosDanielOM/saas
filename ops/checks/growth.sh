@@ -269,11 +269,45 @@ post 200 "$metrics"
 check '.deduplicated==3'
 request 200 -H "Authorization: Bearer $readkey" "$base/v1/ecosystem"
 check '.metrics.ai.tokens==3021 and .modules.ai.uses==1 and .active_creators_30d>=1 and .goal.active_creators==1000 and .retention.d90.rate==null and .streams.closed>=1'
+# The commercial worker, dashboard delivery and runtime writers cannot read owner data.
+for path in insights experiments; do
+    request 401 "$base/v1/$path"
+    for role in "$writekey" "$GROWTH_PRODUCT_KEY" "$GROWTH_BUSINESS_KEY"; do
+        request 401 -H "Authorization: Bearer $role" "$base/v1/$path"
+    done
+    request 400 -H "Authorization: Bearer $readkey" -H "X-Creator-Ref: $other" "$base/v1/$path"
+done
+for query in 'days=1' 'days=007' 'days=7&days=30' 'days=30&creator=x'; do
+    request 400 -H "Authorization: Bearer $readkey" "$base/v1/insights?$query"
+done
+for days in 7 30 90 365; do
+    request 200 -H "Authorization: Bearer $readkey" "$base/v1/insights?days=$days"
+    check ".window.days==$days and (.stages|length)==6 and (.modules|length)>0 and (.coverage|length)>=5"
+    check '([..|objects|keys[]|select(test("_ref$|^event_id$"))]|length)==0'
+done
+# This signup used commands after 3 days, then expanded to AI after 31 more days.
+check 'any(.journeys[]; .first=="commands" and .second=="ai" and .creators>=1) and any(.stages[]; .stage=="activation" and .d7.converted>=1)'
+check 'any(.weeks[]; .d30.eligible>=1) and any(.modules[]; .module=="commands" and .saves>=1 and .uses>=1)'
+request 400 -H "Authorization: Bearer $readkey" "$base/v1/experiments?days=30"
+for action in assign expose; do
+    url="$base/v1/experiments/$action"
+    for role in "$readkey" "$writekey"; do
+        request 401 -H "Authorization: Bearer $role" -H "X-Creator-Ref: $other" -H 'Content-Type: application/json' --data '{"name":"onboarding_checklist_v1"}' "$url"
+    done
+    request 400 -H "Authorization: Bearer $GROWTH_PRODUCT_KEY" -H "X-Creator-Ref: $other" -H 'Content-Type: application/json' --data '{"name":"onboarding_checklist_v1","variant":"treatment"}' "$url"
+    request 200 -H "Authorization: Bearer $GROWTH_PRODUCT_KEY" -H "X-Creator-Ref: $other" -H 'Content-Type: application/json' --data '{"name":"onboarding_checklist_v1"}' "$url"
+    check 'has("variant") and .variant==null and .exposed==false'
+done
+request 200 -H "Authorization: Bearer $readkey" "$base/v1/experiments"
+check '.enabled==false and (.experiments|length)>0 and all(.experiments[]; .enabled==false and .ready==false and all(.arms[];.exposed==0))'
+echo 'Verified activation, journeys, mature cohort reporting, role isolation and disabled experiments'
 request 200 -H "Authorization: Bearer $readkey" -H "X-Creator-Ref: $(printf "%064d" 0|tr 0 9)" "$base/v1/wrap?year=$(date -u +%Y)"
 check '.metrics.ai.tokens==3021 and .modules.ai==1 and .streams.closed==1 and .streams.seconds==300 and .distinct_modules>=1'
 request 200 -X DELETE -H "Authorization: Bearer $GROWTH_ERASE_KEY" -H "X-Creator-Ref: $(printf "%064d" 0|tr 0 9)" "$base/v1/creator"
 request 200 -H "Authorization: Bearer $readkey" "$base/v1/summary?days=60"
 check '.enrollment | .registration_starts==0 and .authorized_creators==0 and .d30.rate==null'
+request 200 -H "Authorization: Bearer $readkey" "$base/v1/insights?days=365"
+check 'all(.journeys[]; .first!="commands" or .second!="ai")'
 request 200 -H "Authorization: Bearer $readkey" "$base/v1/ecosystem"
 check '.metrics.ai==null and .modules.ai.uses==0'
 echo 'Verified measurements, lifecycle, streams, erasure and recap'

@@ -17,6 +17,7 @@ const (
 )
 
 type config struct {
+	Experiments                                                 experimentConfig
 	ProductKey, BusinessKey, PreferencesKey, SignalsKey, PGCert string
 	EraseKey                                                    string
 	DatabaseURL                                                 string
@@ -56,6 +57,11 @@ func loadConfig(getenv func(string) string) (config, error) {
 		}
 		keys = append(keys, value)
 	}
+	exp, err := loadExperimentConfig(getenv)
+	if err != nil {
+		return c, err
+	}
+	c.Experiments = exp
 	return c, nil
 }
 

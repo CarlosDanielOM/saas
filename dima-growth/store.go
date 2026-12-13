@@ -124,7 +124,7 @@ func applySchema(ctx context.Context, pool *pgxpool.Pool) error {
 		return err
 	}
 	// No arguments: pgx sends this as one simple-protocol multi-statement query.
-	if _, err := tx.Exec(ctx, schemaSQL+"\n"+wrapSchema+"\n"+measurementSchema+"\n"+policySchema+"\n"+enrollmentSchema+"\n"+metricSchema+"\n"+commercialSchema); err != nil {
+	if _, err := tx.Exec(ctx, schemaSQL+"\n"+wrapSchema+"\n"+measurementSchema+"\n"+policySchema+"\n"+enrollmentSchema+"\n"+metricSchema+"\n"+commercialSchema+"\n"+experimentSchema+"\n"+insightIndexes); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -427,7 +427,7 @@ func (s *pgStore) cleanup(ctx context.Context, now time.Time) (int64, error) {
 	}
 	cutoff := historyStart(now)
 	var total int64
-	for _, q := range []string{deleteOldEventsSQL, deleteOldEnrollmentSQL, deleteOldMetricsSQL, deleteOldCommercialSQL, deleteOldLinksSQL, deleteOldDailySQL, deleteOldStreamsSQL, deleteErasedSQL, deleteOldProductsSQL} {
+	for _, q := range []string{deleteOldEventsSQL, deleteOldEnrollmentSQL, deleteOldMetricsSQL, deleteOldCommercialSQL, deleteOldExposuresSQL, deleteOldLinksSQL, deleteOldDailySQL, deleteOldStreamsSQL, deleteErasedSQL, deleteOldProductsSQL} {
 		for i := 0; i < cleanupMaxBatches; i++ {
 			qctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			tag, err := pool.Exec(qctx, q, cutoff, cleanupBatchSize)

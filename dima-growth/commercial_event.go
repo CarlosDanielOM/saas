@@ -165,11 +165,8 @@ func (s *server) handleCommercial(w http.ResponseWriter, r *http.Request) {
 		unauthorized(w)
 		return
 	}
-	days, msg := parseDays(r)
-	if r.ContentLength != 0 || len(r.Header.Values("X-Creator-Ref")) != 0 || len(r.Header.Values("X-Event-ID")) != 0 ||
-		msg != "" || (days != 7 && days != 30 && days != 90 && days != 365) ||
-		(r.URL.RawQuery != "" && r.URL.RawQuery != "days="+strconv.Itoa(days)) {
-		writeError(w, 400, "invalid_request", "expected only days=7, 30, 90 or 365")
+	days, valid := reportDays(w, r)
+	if !valid {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), summaryTimeout)

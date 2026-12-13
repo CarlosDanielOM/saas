@@ -31,11 +31,13 @@ type backend interface {
 	ingest(ctx context.Context, events []Event) (ingestResult, error)
 	ingestCommercial(ctx context.Context, events []commercialEvent) (ingestResult, error)
 	commercial(ctx context.Context, days int, now time.Time) (*commercialReport, error)
+	insights(ctx context.Context, days int, now time.Time) (*insightsReport, error)
 	summary(ctx context.Context, days int, now time.Time) (*summary, error)
 	ecosystem(ctx context.Context, now time.Time) (*ecosystemReport, error)
 }
 
 type server struct {
+	experiments  experimentConfig
 	policyKeys   map[string][32]byte
 	eraseEnabled bool
 	eraseHash    [32]byte
@@ -48,6 +50,7 @@ type server struct {
 
 func newServer(cfg config, store backend) *server {
 	return &server{
+		experiments:  cfg.Experiments,
 		policyKeys:   roleKeys(cfg),
 		eraseEnabled: cfg.EraseKey != "", eraseHash: sha256.Sum256([]byte(cfg.EraseKey)),
 		store:      store,
@@ -67,9 +70,11 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/summary", s.handleSummary)
 	mux.HandleFunc("GET /v1/ecosystem", s.handleEcosystem)
 	mux.HandleFunc("GET /v1/commercial", s.handleCommercial)
+	mux.HandleFunc("GET /v1/insights", s.handleInsights)
 	mux.HandleFunc("POST /v1/commercial/events", s.handleCommercialEvents)
 	mux.HandleFunc("GET /v1/wrap", s.handleWrap)
 	s.policyRoutes(mux)
+	s.experimentRoutes(mux)
 	return mux
 }
 
@@ -266,4 +271,36 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// Owner reports accept only the four canonical window choices.
+func reportDays(w http.ResponseWriter, r *http.Request) (int, bool) {
+	days, msg := parseDays(r)
+	if r.ContentLength != 0 || len(r.Header.Values("X-Creator-Ref")) != 0 || len(r.Header.Values("X-Event-ID")) != 0 ||
+		msg != "" || (days != 7 && days != 30 && days != 90 && days != 365) ||
+		(r.URL.RawQuery != "" && r.URL.RawQuery != "days="+strconv.Itoa(days)) {
+		writeError(w, 400, "invalid_request", "expected only days=7, 30, 90 or 365")
+		return 0, false
+	}
+	return days, true
+}
+
+func (s *server) handleInsights(w http.ResponseWriter, r *http.Request) {
+	if !authorized(r, s.readHash) {
+		unauthorized(w)
+		return
+	}
+	days, valid := reportDays(w, r)
+	if !valid {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), summaryTimeout)
+	defer cancel()
+	out, err := s.store.insights(ctx, days, s.now())
+	if err != nil {
+		slog.Error("insights query failed", "reason", safeErr(err))
+		writeError(w, 503, "unavailable", "insights unavailable")
+		return
+	}
+	writeJSON(w, 200, out)
 }

@@ -265,3 +265,34 @@ func TestSafeErr(t *testing.T) {
 		t.Errorf("safeErr leaked: %q", got)
 	}
 }
+
+func (f *fakeStore) insights(_ context.Context, days int, _ time.Time) (*insightsReport, error) {
+	f.days = days
+	return &insightsReport{}, f.readyErr
+}
+
+func TestOwnerInsightsHTTP(t *testing.T) {
+	f := &fakeStore{}
+	_, h := newTestServer(f)
+	const path = "/v1/insights"
+	const key = "Bearer " + testReadKey
+	for _, test := range []struct {
+		query, auth string
+		want, days  int
+	}{
+		{"", "", 401, 0}, {"", "Bearer " + testIngestKey, 401, 0},
+		{"", key, 200, 30}, {"?days=365", key, 200, 365},
+		{"?days=7&days=30", key, 400, 0}, {"?days=90&x", key, 400, 0},
+		{"?days=1", key, 400, 0}, {"?days=030", key, 400, 0}, {"?days=%37", key, 400, 0},
+	} {
+		f.days = 0
+		w := do(h, "GET", path+test.query, test.auth, "", nil)
+		if w.Code != test.want || f.days != test.days || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: status=%d days=%d cache=%q", test.query, w.Code, f.days, w.Header().Get("Cache-Control"))
+		}
+	}
+	f.readyErr = errors.New("private detail")
+	if w := do(h, "GET", path, key, "", nil); w.Code != 503 || strings.Contains(w.Body.String(), "private detail") {
+		t.Fatal("expected sanitized outage")
+	}
+}
