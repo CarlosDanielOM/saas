@@ -29,6 +29,8 @@ type backend interface {
 	erase(context.Context, string) error
 	ready(ctx context.Context) error
 	ingest(ctx context.Context, events []Event) (ingestResult, error)
+	ingestCommercial(ctx context.Context, events []commercialEvent) (ingestResult, error)
+	commercial(ctx context.Context, days int, now time.Time) (*commercialReport, error)
 	summary(ctx context.Context, days int, now time.Time) (*summary, error)
 	ecosystem(ctx context.Context, now time.Time) (*ecosystemReport, error)
 }
@@ -64,6 +66,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /v1/events", s.handleEvents)
 	mux.HandleFunc("GET /v1/summary", s.handleSummary)
 	mux.HandleFunc("GET /v1/ecosystem", s.handleEcosystem)
+	mux.HandleFunc("GET /v1/commercial", s.handleCommercial)
+	mux.HandleFunc("POST /v1/commercial/events", s.handleCommercialEvents)
 	mux.HandleFunc("GET /v1/wrap", s.handleWrap)
 	s.policyRoutes(mux)
 	return mux
@@ -102,20 +106,29 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	s.acceptEvents(w, r, "runtime")
 }
-func (s *server) acceptEvents(w http.ResponseWriter, r *http.Request, role string) {
+
+func readEventBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	if mt, params, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" ||
 		(params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8")) {
 		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json")
-		return
+		return nil, false
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "body exceeds 65536 bytes")
-			return
+			return nil, false
 		}
 		writeError(w, http.StatusBadRequest, "invalid_request", "could not read body")
+		return nil, false
+	}
+	return body, true
+}
+
+func (s *server) acceptEvents(w http.ResponseWriter, r *http.Request, role string) {
+	body, ok := readEventBody(w, r)
+	if !ok {
 		return
 	}
 	events, err := parseEvents(body, s.now())
@@ -132,6 +145,10 @@ func (s *server) acceptEvents(w http.ResponseWriter, r *http.Request, role strin
 	ctx, cancel := context.WithTimeout(r.Context(), ingestTimeout)
 	defer cancel()
 	res, err := s.store.ingest(ctx, events)
+	writeIngestResult(w, len(events), res, err)
+}
+
+func writeIngestResult(w http.ResponseWriter, count int, res ingestResult, err error) {
 	if err != nil {
 		var conflict *conflictError
 		switch {
@@ -140,7 +157,7 @@ func (s *server) acceptEvents(w http.ResponseWriter, r *http.Request, role strin
 		case errors.Is(err, errNotReady):
 			writeError(w, http.StatusServiceUnavailable, "unavailable", "database not ready")
 		default:
-			slog.Error("ingest failed", "events", len(events), "reason", safeErr(err))
+			slog.Error("ingest failed", "events", count, "reason", safeErr(err))
 			writeError(w, http.StatusInternalServerError, "internal", "events were not stored")
 		}
 		return

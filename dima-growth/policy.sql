@@ -37,6 +37,10 @@ CREATE INDEX IF NOT EXISTS growth_detail_time_v3 ON growth_events (occurred_at)
     WHERE command_kind IS NOT NULL OR voice_tier IS NOT NULL OR moderation_action IS NOT NULL OR
           tts_characters IS NOT NULL OR overlay_seconds IS NOT NULL OR stream_seconds IS NOT NULL OR credits_spent IS NOT NULL;
 
+-- Optional for pre-commercial writers. Never infer a free plan from missing payment history.
+ALTER TABLE growth_events ADD COLUMN IF NOT EXISTS plan_at_use text
+    CHECK (plan_at_use IS NULL OR (type='module_used' AND creator_ref IS NOT NULL AND plan_at_use IN ('free','premium','pro')));
+
 CREATE OR REPLACE VIEW growth_analytics_events AS
 SELECT e.* FROM growth_events e
 WHERE NOT EXISTS (SELECT FROM growth_preferences p WHERE NOT p.product_analytics AND p.creator_ref=e.creator_ref)

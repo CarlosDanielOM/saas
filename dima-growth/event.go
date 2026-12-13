@@ -37,6 +37,7 @@ type Event struct {
 	StreamRef   string
 	Platform    string
 	AccountRole string
+	PlanAtUse   string
 	Scope       string
 	Module      string
 	Source      string
@@ -69,7 +70,7 @@ var (
 		"rewards", "sounds", "widgets", "analytics", "goals", "roulettes", "pets", "clips", "games")
 
 	knownFields = set("event_id", "occurred_at", "type", "anon_ref", "creator_ref", "channel_ref", "account_role",
-		"stream_ref", "platform", "scope", "module", "source", "campaign", "count", "stream_seconds", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome", "input_origin", "measured_by", "credits_spent", "product_action", "metric", "value")
+		"stream_ref", "platform", "scope", "module", "source", "campaign", "count", "stream_seconds", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome", "input_origin", "measured_by", "credits_spent", "plan_at_use", "product_action", "metric", "value")
 
 	// Fields after the common three, per type.
 	typeSpecs = map[string]struct{ required, optional []string }{
@@ -82,7 +83,7 @@ var (
 		"signup":               {required: []string{"creator_ref"}, optional: []string{"anon_ref"}},
 		"link":                 {required: []string{"anon_ref", "creator_ref"}},
 		"module_metric":        {required: []string{"platform", "channel_ref", "scope", "module", "metric", "value"}, optional: []string{"creator_ref", "stream_ref"}},
-		"module_used":          {required: []string{"platform", "channel_ref", "scope", "module"}, optional: []string{"creator_ref", "stream_ref", "count", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome", "input_origin", "measured_by", "credits_spent"}},
+		"module_used":          {required: []string{"platform", "channel_ref", "scope", "module"}, optional: []string{"creator_ref", "stream_ref", "plan_at_use", "count", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome", "input_origin", "measured_by", "credits_spent"}},
 		"stream_ended":         {required: []string{"platform", "channel_ref", "stream_ref", "scope", "stream_seconds"}, optional: []string{"creator_ref"}},
 	}
 
@@ -105,6 +106,11 @@ func set(values ...string) map[string]bool {
 // duplicates, no nulls, strings and declared integer fields only, no
 // trailing data, 1..maxEvents events. It never echoes submitted values.
 func parseEvents(body []byte, now time.Time) ([]Event, error) {
+	return parseBatch(body, now, knownFields, numericFields, buildEvent)
+}
+
+func parseBatch[T any](body []byte, now time.Time, known, numeric map[string]bool,
+	build func(map[string]string, int, time.Time) (T, error)) ([]T, error) {
 	if len(body) == 0 {
 		return nil, invalid("empty body")
 	}
@@ -127,17 +133,17 @@ func parseEvents(body []byte, now time.Time) ([]Event, error) {
 	if err := expectDelim(dec, '[', `"events" must be an array`); err != nil {
 		return nil, err
 	}
-	var events []Event
+	var events []T
 	for dec.More() {
 		if len(events) == maxEvents {
 			return nil, invalid("at most %d events per request", maxEvents)
 		}
 		idx := len(events)
-		fields, err := readEventObject(dec, idx)
+		fields, err := readEventObject(dec, idx, known, numeric)
 		if err != nil {
 			return nil, err
 		}
-		ev, err := buildEvent(fields, idx, now)
+		ev, err := build(fields, idx, now)
 		if err != nil {
 			return nil, err
 		}
@@ -177,7 +183,7 @@ func expectDelim(dec *json.Decoder, want json.Delim, msg string) error {
 	return nil
 }
 
-func readEventObject(dec *json.Decoder, idx int) (map[string]string, error) {
+func readEventObject(dec *json.Decoder, idx int, known, numeric map[string]bool) (map[string]string, error) {
 	if err := expectDelim(dec, '{', fmt.Sprintf("events[%d]: must be an object", idx)); err != nil {
 		return nil, err
 	}
@@ -188,7 +194,7 @@ func readEventObject(dec *json.Decoder, idx int) (map[string]string, error) {
 			return nil, malformed(err)
 		}
 		key, _ := tok.(string)
-		if !knownFields[key] {
+		if !known[key] {
 			return nil, invalid("events[%d]: unknown field", idx)
 		}
 		if _, dup := fields[key]; dup {
@@ -200,17 +206,17 @@ func readEventObject(dec *json.Decoder, idx int) (map[string]string, error) {
 		}
 		switch v := tok.(type) {
 		case string:
-			if numericFields[key] {
+			if numeric[key] {
 				return nil, invalid("events[%d].%s: must be a JSON integer", idx, key)
 			}
 			fields[key] = v
 		case json.Number:
-			if !numericFields[key] {
+			if !numeric[key] {
 				return nil, invalid("events[%d].%s: must be a string", idx, key)
 			}
 			fields[key] = v.String()
 		default:
-			if numericFields[key] {
+			if numeric[key] {
 				return nil, invalid("events[%d].%s: must be a JSON integer", idx, key)
 			}
 			return nil, invalid("events[%d].%s: must be a string", idx, key)
@@ -266,6 +272,11 @@ func buildEvent(f map[string]string, idx int, now time.Time) (Event, error) {
 			if !platforms[value] {
 				bad = "must be twitch or kick"
 			}
+		case "plan_at_use":
+			if f["creator_ref"] == "" || (value != "free" && value != "premium" && value != "pro") {
+				bad = "expected a known creator plan"
+			}
+			ev.PlanAtUse = value
 		case "account_role":
 			if value != "broadcaster" && value != "bot" {
 				bad = "must be broadcaster or bot"
@@ -419,6 +430,10 @@ func fingerprint(e *Event) [32]byte {
 		write(values[name])
 	}
 	e.fingerprintDetails(write)
+	if e.PlanAtUse != "" {
+		write("plan_at_use")
+		write(e.PlanAtUse)
+	}
 	if e.AccountRole != "" {
 		write("account_role")
 		write(e.AccountRole)

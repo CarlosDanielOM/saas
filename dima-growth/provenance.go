@@ -86,6 +86,10 @@ func provenance(ctx context.Context, pool *pgxpool.Pool, id string, product bool
 			// The metric contract carries no pricing or measurement origin.
 			field.Source = "unknown"
 			field.Inputs = []string{"trigger", "module", "metric"}
+		case "plan_at_use":
+			field.Source = "cdom_business"
+			field.Inputs = []string{"account_plan"}
+			field.Uses = []string{"product_analytics"}
 		case "activity_count":
 			key = "count"
 		case "moderation_action":

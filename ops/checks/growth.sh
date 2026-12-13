@@ -278,6 +278,52 @@ request 200 -H "Authorization: Bearer $readkey" "$base/v1/ecosystem"
 check '.metrics.ai==null and .modules.ai.uses==0'
 echo 'Verified measurements, lifecycle, streams, erasure and recap'
 echo 'Verified multiple broadcasters per creator, bot exclusion, setup, activation, return cohorts and erasure'
+commercial="$base/v1/commercial"
+commerce_write() {
+    request "$1" -H "Authorization: Bearer $GROWTH_BUSINESS_KEY" -H 'Content-Type: application/json' --data-binary "$2" "$commercial/events"
+}
+commerce_read() {
+    request 200 -H "Authorization: Bearer $readkey" "$commercial?days=$1"
+}
+request 401 "$commercial"
+request 401 -H "Authorization: Bearer $GROWTH_BUSINESS_KEY" "$commercial"
+request 401 -H "Authorization: Bearer $writekey" -H 'Content-Type: application/json' -d '{}' "$commercial/events"
+request 400 -H "Authorization: Bearer $readkey" "$commercial?days=8"
+request 400 -H "Authorization: Bearer $readkey" "$commercial?days=7&days=30"
+request 400 -H "Authorization: Bearer $readkey" -H "X-Creator-Ref: $creator" "$commercial"
+commerce_read 30
+check '.events==0 and .first_event_at==null and .subscriptions.mrr_usd==null and .costs.margin==null'
+owner44=$(printf '%064x' 4401)
+commerce=$(jq -nc --arg ref "$owner44" --argjson now "$(date -u +%s)" '
+ def at($days): (($now - ($days*86400))|todateiso8601);
+ def sub: {subscription_ref:("7"*64),cadence:"yearly",period_end:at(-90)};
+ {events:([
+ sub+{type:"subscription_state",status:"trialing",occurred_at:at(5)},
+ sub+{type:"subscription_paid",amount_cents:12000,occurred_at:at(4)},
+ {type:"usage",feature:"tts",credits:100000,cost_nanos:400000000,occurred_at:at(3)},
+ {type:"pack_paid",amount_cents:500,occurred_at:at(3)},
+ {type:"pack_paid",amount_cents:500,occurred_at:at(1)},
+ {type:"grant",kind:"pack",credits:900000,occurred_at:at(1)},
+ {type:"debit",credits:500,occurred_at:at(1)}
+ ]|to_entries|map(.value+{creator_ref:$ref,plan:"pro",event_id:(("ac"*15)+("0"+(.key|tostring))[-2:])}))}')
+commerce_write 400 "$(echo "$commerce"|jq '.events[5].customer="private"')"
+commerce_write 400 "$(echo "$commerce"|jq '.events[1].amount_cents=0')"
+commerce_write 400 "$(echo "$commerce"|jq '.events[2].credits=1.5')"
+commerce_write 200 "$commerce"
+check '.accepted==7'
+commerce_write 200 "$commerce"
+check '.deduplicated==7'
+commerce_write 409 "$(echo "$commerce"|jq '.events[2].credits=99')"
+for days in 7 30 90 365;do
+    commerce_read "$days"
+    check '.events==7 and .subscriptions.mrr_usd==10 and .subscriptions.trial_conversions==1 and .subscriptions.pro==1 and .revenue.total_usd==130 and .revenue.observed_ltv_usd==130 and .credits.purchased==900000 and .credits.consumed==100000 and .credits.debited==500 and .credits.repeat_buyers==1 and .credits.avg_days_between_purchases==2 and .credits.pack_conversion_rate==1 and .segments.frequent_buyers==1 and .costs.known_usd==0.4 and ([.daily[].pack_usd]|add)==10 and ([.features[]|select(.feature=="tts")][0].credit_value_usd)==1'
+    if grep -q "$owner44" /tmp/growth-body;then exit 1;fi
+done
+request 200 -X DELETE -H "Authorization: Bearer $GROWTH_ERASE_KEY" -H "X-Creator-Ref: $owner44" "$base/v1/creator"
+commerce_read 30
+check '.events==0 and .revenue.total_usd==0 and .subscriptions.active_paid==0'
+commerce_write 409 "$commerce"
+echo 'Verified commercial lifecycle, gross receipts, costs, repeat packs, role isolation, erasure and deduplication'
 if [ -x /tmp/saas-fixtures/growth.test ]; then
     /tmp/saas-fixtures/growth.test -test.v -test.run '^Test(AnnualPostgres|Store)'
 fi
