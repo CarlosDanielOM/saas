@@ -111,6 +111,7 @@ These rules apply to every orchestrator. Model names are fixed here; provider an
 - **UI and UX** belong to Claude Opus 5.5, or to Claude Fable 5.2 or Claude Mythos 5.2 when the owner talks to it directly. GPT-6.3 Astra alone among GPT models may edit UI, and only for small changes under the fast lane. For larger UI work, including a small change that grows beyond the fast lane, GPT orchestrators delegate to Opus 5.5. Other models may read, test, review and report on UI code. Design decisions stay with Claude unless the owner says otherwise.
 - Use exactly the model and settings the owner names for a task. If a model is missing, call `orchestrator_capabilities` again, then tell the owner. Never swap in another model quietly.
 - When the catalog offers a newer version of a model named here, use it and update every guide that names it (this file, `CLAUDE.md`, `orchestrator-notes/README.md`); keep dated evidence as recorded.
+- Any subagent, including a reviewer or documentation agent, may use `medium` effort when the catalog supports it and the task fits. The listed effort levels remain available. Keep the assigned model and service tier, and honor any effort the owner specifies.
 - Set effort explicitly and specify `serviceTier` on every GPT task. Never invent an option or value the catalog does not list: use the closest one and report the gap.
 
 ### Working with subagents
