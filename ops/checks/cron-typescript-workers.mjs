@@ -75,8 +75,8 @@ await group('supervisor runs exactly the seven workers as Node processes and not
         assert(!existsSync(`${app}/dist/${stale}`), `${stale} must not ship`);
     }
     const { WORKERS: registered } = await load('workers/cron.index.js');
-    // 29 since media-optimize (MEDIA_OPTIMIZE.md, 2026-12-04).
-    assert.equal(registered.length, 29);
+    // 30 since growth-delivery.
+    assert.equal(registered.length, 30);
     for (const [name, file] of Object.entries(WORKERS)) {
         assert.equal(registered.find(worker => worker.name === name)?.distEntry, `dist/workers/${file}.worker.js`);
         assert(existsSync(`${app}/dist/workers/${file}.worker.js`));

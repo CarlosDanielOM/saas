@@ -1,0 +1,10 @@
+{
+  "NODE_OPTIONS": "--import=/tmp/saas-fixtures/boot.mjs",
+  "MONGO_URI": "mongodb://mongo:27017/growth_delivery_test",
+  "DRAGONFLY_HOST": "redis",
+  "DRAGONFLY_PORT": "6379",
+  "CRON_WORKER_RESTART_DELAY_MS": "1000",
+  "GROWTH_URL": "http://dima-growth:3212",
+  "GROWTH_HMAC_KEY": "fixture-pseudonym-00000000000000000000000000000",
+  "GROWTH_INGEST_KEY": "fixture-delivery-00000000000000000000000000000"
+}

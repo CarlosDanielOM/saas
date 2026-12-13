@@ -68,8 +68,9 @@ export function getAvailabilityAdapter(kind: string): AvailabilityAdapter {
 
 /** Writes desired state and its restoration together, then synchronizes it.
  * The document identity, not its mutable name, owns the deadline.
+ * Resolves with the target's ID and whether this call switched it (`changed`: it was stored the other way).
  */
-export async function setAvailability(kind: string, channelID: string, name: string, enabled: boolean, seconds?: number): Promise<void> {
+export async function setAvailability(kind: string, channelID: string, name: string, enabled: boolean, seconds?: number): Promise<{ id: string; changed: boolean }> {
     if (!channelID || !name.trim()) throw new Error('A channel and target name are required');
     if (seconds !== undefined && (!Number.isInteger(seconds) || seconds < 1 || seconds > MAX_AVAILABILITY_SECONDS)) {
         throw new Error(`Duration must be a whole number of seconds from 1 to ${MAX_AVAILABILITY_SECONDS}`);
@@ -90,7 +91,7 @@ export async function setAvailability(kind: string, channelID: string, name: str
         if (!result.matchedCount) continue;
         const error = await synchronizeAvailability(adapter, String(document._id), channelID);
         if (error) throw new Error(`State saved; synchronization will retry automatically: ${error}`);
-        return;
+        return { id: String(document._id), changed: current !== enabled };
     }
     throw new Error('Target changed concurrently; please try again');
 }

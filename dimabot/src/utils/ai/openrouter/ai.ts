@@ -24,6 +24,7 @@ import { getDragonflyClient } from "../../databases/dragonfly.database.js";
 import { getAiCredits, isAiCreditsExhausted } from "../../billing.js";
 import { ingestPolarSHEvent, providerReportedCostUsd } from "../../polarsh.js";
 import { usageActorFromChatTags, type AiUsageActor } from "../../ai_usage_event.js";
+import { newAiGrowthTally, recordAiRequested, recordAiAnswered, tallyAiUsage, type AiGrowthTally } from "../../growth_producers.js";
 import { constructChatSystemMessages } from "../prompts.ai.js";
 import { mergeChatHistories, type ChatContextMessage } from "../chat_context.js";
 import { MODELS, TOKEN_LIMITS, selectChatModel } from "../constants.js";
@@ -675,9 +676,11 @@ async function trackUsage(
   reason: string,
   requestId: string,
   parentRequestId: string,
-  policy: { source?: string; awaitIngest?: boolean; actor?: AiUsageActor } = {},
+  policy: { source?: string; awaitIngest?: boolean; actor?: AiUsageActor; growth?: AiGrowthTally } = {},
 ): Promise<void> {
   if (!usageData || !channelID) return;
+  // Growth only counts what this call bills below (credits only when there is a Polar customer to charge).
+  tallyAiUsage(policy.growth, usageData, !!streamer?.polar_sh_customer_id);
 
   const cacheClient = await getDragonflyClient("Messages");
 
@@ -837,6 +840,9 @@ export async function chat(
   // Generate tracing IDs for this conversation
   const sessionId = generateUUIDv7();
   const traceId = generateUUIDv7();
+  // Billed provider calls of this request, reported to growth once it answers.
+  const growthTally = newAiGrowthTally();
+  let requested = false;
 
   // Build user context from EventSub message structure
   const { formattedBadges } = await formatBadges({
@@ -1085,6 +1091,10 @@ export async function chat(
     const roundId = usageId ? `${usageId}:${providerRound++}` : traceId;
     // Make API call with tools
     const data = await operation(`provider:${roundId}`, 'provider', async () => {
+      if (!requested) {
+        requested = true;
+        recordAiRequested(channelID, usageId ?? traceId);
+      }
       const response = await callOpenRouter(
       selectedModel,
       messages,
@@ -1106,7 +1116,7 @@ export async function chat(
         // Account the known provider result before completing its receipt. This
         // survives turn cancellation or owner-fence loss after the paid result.
         await operation(`billing:${roundId}`, 'billing', () => trackUsage(channelID, streamer, response.usage!, selectedModel,
-          reason, roundId, usageId ?? sessionId, { source: 'oauth_desktop', awaitIngest: true, actor: usageActor }));
+          reason, roundId, usageId ?? sessionId, { source: 'oauth_desktop', awaitIngest: true, actor: usageActor, growth: growthTally }));
       }
       return response;
     });
@@ -1183,7 +1193,7 @@ export async function chat(
     // Track usage with appropriate reason based on whether AI called tools
     if (data.usage && !desktop) {
       const reason = hasToolCalls ? "harness_tools" : "harness_end";
-      await operation(`billing:${roundId}`, 'billing', () => trackUsage(channelID, streamer, data.usage!, selectedModel, reason, roundId, usageId ?? sessionId, { ...(usageId ? { source: desktop ? "oauth_desktop" : "pet", awaitIngest: true } : {}), actor: usageActor }));
+      await operation(`billing:${roundId}`, 'billing', () => trackUsage(channelID, streamer, data.usage!, selectedModel, reason, roundId, usageId ?? sessionId, { ...(usageId ? { source: desktop ? "oauth_desktop" : "pet", awaitIngest: true } : {}), actor: usageActor, growth: growthTally }));
     }
 
     // No tool calls - return the response
@@ -1205,6 +1215,7 @@ export async function chat(
         );
       }
 
+      recordAiAnswered(channelID, usageId ?? traceId, growthTally);
       return {
         error: false,
         message: content,
@@ -1356,7 +1367,7 @@ export async function chat(
     );
     if (desktop && response.usage) await operation(`billing:${finalRoundId}`, 'billing', () => trackUsage(
       channelID, streamer, response.usage!, selectedModel, 'harness_end', finalRoundId, usageId ?? sessionId,
-      { source: 'oauth_desktop', awaitIngest: true, actor: usageActor }));
+      { source: 'oauth_desktop', awaitIngest: true, actor: usageActor, growth: growthTally }));
     return response;
   });
 
@@ -1397,10 +1408,11 @@ export async function chat(
       "harness_end",
       finalRoundId,
       usageId ?? sessionId,
-      { ...(usageId ? { source: desktop ? "oauth_desktop" : "pet", awaitIngest: true } : {}), actor: usageActor },
+      { ...(usageId ? { source: desktop ? "oauth_desktop" : "pet", awaitIngest: true } : {}), actor: usageActor, growth: growthTally },
     ));
   }
 
+  recordAiAnswered(channelID, usageId ?? traceId, growthTally);
   return {
     error: false,
     message: finalContent,

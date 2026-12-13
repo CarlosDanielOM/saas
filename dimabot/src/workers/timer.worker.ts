@@ -91,6 +91,7 @@ async function main(): Promise<void> {
     } = await import('../utils/timer_policy.js');
     const { renderTimerMessage } = await import('../utils/timer_runtime.js');
     const { recordCommandActivity } = await import('../utils/activity_command.js');
+    const { recordTimerDelivered } = await import('../utils/growth_producers.js');
 
     async function acquireWorkerLock(lockOwnerId: string): Promise<boolean> {
         const cache = await getDragonflyClient('TimerWorker');
@@ -157,6 +158,8 @@ async function main(): Promise<void> {
                 recordCommandActivity({ ...firing, outcome: delivered.error ? 'failed' : 'ok',
                     reason: delivered.error ? 'send_failed' : null, durationMs: Date.now() - firedAt,
                     error: delivered.error ? delivered.message : null });
+                // Growth: only a message that reached chat counts as a delivered timer.
+                if (!delivered.error && (delivered.sent ?? 0) > 0) recordTimerDelivered(channelID, timerID, firedAt);
 
                 await cache.set(heartbeatKey, '0');
                 await cache.set(heartbeatUnitKey, TIMER_FREQUENCY_UNIT);

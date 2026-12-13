@@ -34,6 +34,7 @@ function matches(doc: Doc, filter: Doc): boolean {
         const v = doc[k];
         if (cond && typeof cond === 'object' && !(cond instanceof Date)) {
             return Object.entries(cond).every(([op, arg]) => {
+                if (op === '$exists') return (v !== undefined) === arg;
                 if (op === '$lte') return v !== undefined && +(v as Date) <= +(arg as Date);
                 if (op === '$gt') return v !== undefined && +(v as Date) > +(arg as Date);
                 if (op === '$in') return (arg as unknown[]).some((a) => same(a, v));

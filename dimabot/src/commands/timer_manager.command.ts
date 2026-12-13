@@ -8,6 +8,7 @@ import {
     validateTimerEditInterval,
     validateTimerInterval
 } from '../utils/timer_policy.js';
+import { recordTimerActive } from '../utils/growth_producers.js';
 
 const MAX_NAME_LENGTH = 30;
 const MAX_MESSAGE_LENGTH = 350;
@@ -126,6 +127,8 @@ export async function createTimer(channelID: string, name: string, frequency: nu
             channelID,
             active
         });
+        // An undo that puts a deleted timer back is not a new activation.
+        if (active && !options.restore) recordTimerActive(channelID, timer._id);
 
         if (!active) {
             return { error: false, message: `Timer "${name}" created. It is off.`, timer: timer.toObject(), status: 201 };
@@ -296,8 +299,10 @@ export async function toggleTimer(channelID: string, name: string, active?: bool
             return { error: true, message: `Timer "${name}" not found`, status: 404 };
         }
 
+        const wasActive = timer.active;
         timer.active = active !== undefined ? active : !timer.active;
         await timer.save();
+        if (!wasActive && timer.active) recordTimerActive(channelID, timer._id);
 
         const cache = await getDragonflyClient('timerManager');
 
@@ -510,6 +515,7 @@ export async function updateTimerIfUnchanged(channelID: string, name: string, gu
 
         const updated = await CustomTimerSchema.findOneAndUpdate({ channelID, name: name.toLowerCase(), ...guard }, { $set }, { new: true, runValidators: true });
         if (!updated) return await guardMiss(channelID, name);
+        if (!timer.active && updated.active) recordTimerActive(channelID, updated._id);
 
         if (await isChannelLiveForTimers(channelID)) {
             if (updated.active) {

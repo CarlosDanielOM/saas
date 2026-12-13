@@ -15,6 +15,7 @@ import UsersSchema from '../schemas/users.schema.js';
 import { enqueueClipRecommendationJob } from './ai/clip_recommendations/clip_recommendations_queue.js';
 import { incrementSessionMetricAtEventTime } from './stream_session_event_projection.js';
 import { DomainEventPrerequisiteMissingError } from '../domain_events/domain_event.types.js';
+import { recordStreamEnded } from './growth_producers.js';
 
 const DEFAULT_DASHBOARD_DAYS = 30;
 const OFFLINE_CHECK_THRESHOLD = 2;
@@ -605,6 +606,8 @@ export async function recordStreamOnlineEvent(input: RecordStreamOnlineInput): P
             if (orphanResult.modifiedCount === 0) {
                 throw new Error(`Live session changed while applying stream.online for ${channelID}`);
             }
+            // This call closed the older live session: growth hears of each closure once.
+            recordStreamEnded(channelID, existingLive, startedAt);
 
             await enqueuePostStreamSummaryJob({
                 channelID,
@@ -806,6 +809,8 @@ export async function recordStreamOfflineEvent(input: RecordStreamOfflineInput):
             }))) {
                 throw new DomainEventPrerequisiteMissingError(`stream-session:${channelID}:${endedAt.toISOString()}`);
             }
+            // Only a live session this call closed; a snapshot-closed one was reported when it closed, replays never.
+            if (offlineResult.modifiedCount > 0 && activeSession.status === 'live') recordStreamEnded(channelID, activeSession, endedAt);
         }
 
         console.log('recordStreamOfflineEvent: Session marked offline, enqueuing summary job', {
@@ -1413,6 +1418,7 @@ export async function collectLiveViewerSnapshots(): Promise<void> {
                 );
 
                 if (!closed.modifiedCount) continue;
+                recordStreamEnded(session.channelID, updatedSession, now);
                 await enqueuePostStreamSummaryJob({
                     channelID: session.channelID,
                     sessionID: String(updatedSession._id),

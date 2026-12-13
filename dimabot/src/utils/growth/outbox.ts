@@ -1,5 +1,5 @@
-// Optional durable outbox for growth events in a caller-supplied MongoDB
-// collection. Nothing runs on import and nothing here is wired: callers pass the
+// Durable outbox for growth events in a caller-supplied MongoDB
+// collection. Nothing runs on import: callers pass the
 // collection, the delivery function and the clock. A row holds only the
 // serialized pseudonymous event (serializeEvent's whitelist) plus bookkeeping,
 // never secrets, raw IDs or caller metadata. Only the engine's positive ACK
@@ -19,7 +19,7 @@
 // token, so a worker that lost its lease changes nothing; the engine
 // deduplicates the resulting second delivery.
 import { randomBytes } from 'node:crypto';
-import type { Collection, Filter } from 'mongodb';
+import type { Filter, UpdateFilter, IndexDescription } from 'mongodb';
 import { GrowthValidationError, serializeEvent, type GrowthEvent } from './events.js';
 
 export const OUTBOX_MAX_BATCH_EVENTS = 100;
@@ -47,7 +47,18 @@ export interface GrowthOutboxDoc {
     lease: string | null;
     dead?: 'rejected' | 'attempts';
 }
-export type GrowthOutbox = Collection<GrowthOutboxDoc>;
+// Mongoose and the standalone test driver may carry different MongoClient
+// types. Share only the operations this queue needs, never a client/session.
+type Query = Filter<GrowthOutboxDoc>;
+type Projection = { projection?: Record<string, number>; sort?: Record<string, 1 | -1>; limit?: number };
+export interface GrowthOutbox {
+    createIndexes(indexes: IndexDescription[]): Promise<string[]>;
+    updateOne(filter: Query, update: UpdateFilter<GrowthOutboxDoc>, options: {upsert: true; timeoutMS: number}): Promise<{upsertedCount: number}>;
+    updateMany(filter: Query, update: UpdateFilter<GrowthOutboxDoc>): Promise<unknown>;
+    deleteMany(filter: Query): Promise<{deletedCount: number}>;
+    findOne(filter: Query, options: Projection): Promise<GrowthOutboxDoc | null>;
+    find(filter: Query, options?: Projection): { toArray(): Promise<GrowthOutboxDoc[]> };
+}
 
 /** Indexes for claims, scrubs and expiry. Idempotent. */
 export async function ensureGrowthOutboxIndexes(outbox: GrowthOutbox): Promise<void> {
@@ -61,6 +72,7 @@ export async function ensureGrowthOutboxIndexes(outbox: GrowthOutbox): Promise<v
 }
 
 export interface EnqueueOptions {
+    role?: 'runtime' | 'product';
     /** How long an undelivered event is kept, default 7 days. */
     ttlMs?: number;
     now?: () => number;
@@ -75,7 +87,9 @@ export type EnqueueResult = 'queued' | 'duplicate' | 'conflict';
  */
 export async function enqueueGrowthEvent(outbox: GrowthOutbox, event: GrowthEvent, opts: EnqueueOptions = {}): Promise<EnqueueResult> {
     const serialized = serializeEvent(event);
-    if (serialized.type === 'product_action') throw new GrowthValidationError('type', 'runtime outbox only');
+    if ((serialized.type === 'product_action') !== (opts.role === 'product') || serialized.product_action === 'credit_pack_purchased') {
+        throw new GrowthValidationError('type', 'wrong outbox role');
+    }
     const body = JSON.stringify(serialized);
     if (Buffer.byteLength(body, 'utf8') > MAX_EVENT_BYTES) throw new GrowthValidationError('event', 'too large');
     const at = (opts.now ?? Date.now)();
@@ -88,7 +102,7 @@ export async function enqueueGrowthEvent(outbox: GrowthOutbox, event: GrowthEven
     // the engine deduplicates it (or refuses changed content with 409).
     for (let tries = 0; tries < 3; tries++) {
         try {
-            const res = await outbox.updateOne({ _id: id }, { $setOnInsert: row }, { upsert: true });
+            const res = await outbox.updateOne({ _id: id }, { $setOnInsert: row }, { upsert: true, timeoutMS: 3000 });
             if (res.upsertedCount === 1) return 'queued';
         } catch (err) {
             if ((err as { code?: unknown })?.code !== 11000) throw err;
@@ -302,7 +316,7 @@ function byBytes(docs: GrowthOutboxDoc[]): GrowthOutboxDoc[][] {
  */
 export async function scrubGrowthOutboxCreator(outbox: GrowthOutbox, creatorRef: string): Promise<number> {
     if (typeof creatorRef !== 'string' || !REF.test(creatorRef)) throw new TypeError('creatorRef must be 64 lowercase hex characters');
-    const linked = await outbox.find({ creator_ref: creatorRef }, { projection: { anon_ref: 1 } }).toArray();
+    const linked = await outbox.find({ creator_ref: creatorRef, anon_ref: { $exists: true } }, { projection: { anon_ref: 1 } }).toArray();
     const visitors = [...new Set(linked.flatMap((d) => (typeof d.anon_ref === 'string' ? [d.anon_ref] : [])))];
     const filter: Filter<GrowthOutboxDoc> = visitors.length
         ? { $or: [{ creator_ref: creatorRef }, { anon_ref: { $in: visitors } }] }
@@ -314,6 +328,7 @@ export async function scrubGrowthOutboxCreator(outbox: GrowthOutbox, creatorRef:
 // Delivery over HTTP to the private engine (POST /v1/events).
 
 export interface FetchDeliveryConfig {
+    role?: 'runtime' | 'product';
     /** Private base URL of the engine, e.g. http://dima-growth:3212. Public hosts are refused. */
     url: string;
     /** Bearer for POST /v1/events (GROWTH_INGEST_KEY). */
@@ -324,7 +339,8 @@ export interface FetchDeliveryConfig {
 }
 
 export function createFetchDelivery(config: FetchDeliveryConfig): GrowthDelivery {
-    const url = privateEventsUrl(config?.url);
+    const endpoint = privateEventsUrl(config?.url);
+    const url = config.role === 'product' ? endpoint.replace(/events$/, 'product-events') : endpoint;
     if (typeof config.ingestKey !== 'string' || !TOKEN.test(config.ingestKey)) throw new TypeError('growth ingest key is invalid');
     const authorization = `Bearer ${config.ingestKey}`;
     const timeoutMs = num(config.timeoutMs, 1, 60_000, 5_000);

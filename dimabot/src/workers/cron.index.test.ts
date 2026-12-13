@@ -83,13 +83,13 @@ test('helper imports never read dotenv files or launch processes', () => {
     assert.deepEqual(importCalls, [0, 0]);
 });
 
-test('registry holds all 29 workers, with the seven former Rust workers back in their original places', async () => {
+test('registry holds all 30 workers, with the seven former Rust workers back in their original places', async () => {
     assert.deepEqual(WORKERS.map(worker => worker.name), [
         'dashboard-activity', 'raid-analytics', 'stream-activity', 'goals', 'duel', 'widgets', 'credit-gifts',
         'semantic-moderation', 'roulette-actions', 'roulette-completion', 'follow-defense-baseline', 'raid-sessions',
         'follow-defense-actions', 'follow-defense', 'follow-ledger', 'stream-analytics', 'domain-events',
         'eventsub-reconciliation', 'free-credit-reset', 'ai-usage-receipts', 'ai-usage-backfill', 'tts-usage', 'stream-memory',
-        'temporary-roles', 'timer', 'activation-reminder', 'vod-clip-recommender', 'chat-log-retention', 'media-optimize',
+        'temporary-roles', 'timer', 'activation-reminder', 'vod-clip-recommender', 'chat-log-retention', 'media-optimize', 'growth-delivery',
     ]);
     // Every registered entry exists on disk and compiles to the registered dist path.
     for (const worker of WORKERS) {
@@ -101,7 +101,7 @@ test('registry holds all 29 workers, with the seven former Rust workers back in 
     const f = fixture({}, WORKERS, { EVENTSUB_RECONCILIATION_ENABLED: 'false' });
     const supervisor = new WorkerSupervisor(f.config, f.definitions, f.dependencies);
     supervisor.start(); supervisor.start();
-    assert.equal(f.launches.length, 28);
+    assert.equal(f.launches.length, 29);
     assert(!f.launches.some(launch => launch.options.env?.CRON_WORKER_NAME === 'eventsub-reconciliation'));
     // Nothing but Node entry files is ever launched: no binaries, no second supervisor.
     assert(f.launches.every(launch => launch.command === process.execPath && /\/workers\/[a-z_-]+\.worker\.js$/.test(launch.args[0])));
@@ -113,7 +113,7 @@ test('TS enabled rules disable only the exact false value', async () => {
     const gated = WORKERS.filter(worker => worker.enabledEnv);
     assert.deepEqual(gated.map(worker => worker.enabledEnv), [
         'EVENTSUB_RECONCILIATION_ENABLED', 'FREE_CREDIT_RESET_ENABLED', 'AI_USAGE_RECEIPTS_ENABLED', 'AI_USAGE_BACKFILL_ENABLED',
-        'CHAT_LOG_RETENTION_ENABLED', 'MEDIA_OPTIMIZE_ENABLED',
+        'CHAT_LOG_RETENTION_ENABLED', 'MEDIA_OPTIMIZE_ENABLED', 'GROWTH_DELIVERY_ENABLED',
     ]);
     for (const value of [undefined, 'true', 'False', '0', '', 'false ', 'false']) {
         const f = fixture({ once: true }, gated, Object.fromEntries(gated.map(worker => [worker.enabledEnv!, value])));
@@ -216,4 +216,15 @@ test('TS shutdown cancels pending restarts and shares one 25s grace across child
     assert.equal(supervisor.workers[1].process, null);
     supervisor.start(); f.clock.advance(50000); assert.equal(f.children.length, 2);
     assert.equal(SHUTDOWN_MS, 25000);
+});
+
+test('growth key material is split between producers and delivery', () => {
+    const env = {GROWTH_HMAC_KEY:'producer', GROWTH_INGEST_KEY:'delivery', GROWTH_URL:'private'};
+    for (const worker of WORKERS) {
+        const {options} = resolveWorkerLaunch(worker, config, env);
+        const delivery = worker.name === 'growth-delivery';
+        assert.equal(options.env?.GROWTH_HMAC_KEY, delivery ? undefined : 'producer');
+        assert.equal(options.env?.GROWTH_INGEST_KEY, delivery ? 'delivery' : undefined);
+        assert.equal(options.env?.GROWTH_URL, delivery ? 'private' : undefined);
+    }
 });

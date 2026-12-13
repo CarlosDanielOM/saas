@@ -6,6 +6,7 @@ import type { FollowDefenseFollowPayload } from './follow_defense_queue.js';
 import type { BanResponse } from '../functions/moderation/ban.moderation.js';
 import { RaidFollowerSchema, RaidModerationRequestSchema } from '../schemas/raid_session.schema.js';
 import { findRaidSession } from './raid_sessions.js';
+import { growthReceipt, recordModerationApplied } from './growth_producers.js';
 
 export const DEFENSE_ACTION_HORIZON_MS = 60 * 60_000;
 export const DEFENSE_ACTION_LEASE_MS = 60_000;
@@ -260,6 +261,10 @@ export async function processFollowDefenseAction(execute = executeAction): Promi
                 completedAt: outcome.status === 'pending' ? null : new Date(), auditPending: action.kind === 'ban'
             } });
             if (!saved.matchedCount) throw new Error('Follow defense action lease lost after request');
+            // Growth: only a ban Twitch applied now (an already banned follower counts as done above, never here).
+            if (action.kind === 'ban' && !result.error) recordModerationApplied(action.channelID, { action: 'ban',
+                reason: action.raidSessionID ? 'raid' : 'follow_bot', initiator: action.authorization === 'manual' ? 'manual' : 'automatic',
+                receipt: growthReceipt(action._id), occurredAt: new Date(requestCompletedAt) });
             return true;
         }
         return false;

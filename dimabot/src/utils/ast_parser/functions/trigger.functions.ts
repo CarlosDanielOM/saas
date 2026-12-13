@@ -3,6 +3,7 @@ import type { ExecutionContext } from '../types.js';
 import { TriggerSchema } from '../../../schemas/trigger.schema.js';
 import { sendTrigger, type FiredBy } from '../../../functions/triggers/send_trigger.trigger.js';
 import { resolveTriggerPlaybackAsset } from '../../../functions/triggers/resolve_trigger_file.trigger.js';
+import { recordTriggerSent, triggerRunSource } from '../../../functions/triggers/trigger_usage.js';
 
 function parseQueueFlag(raw: unknown): boolean | null {
     const normalized = String(raw).trim().toLowerCase();
@@ -70,6 +71,8 @@ const triggerSendHandler: FunctionHandler = async (args, ctx) => {
         volume: trigger.volume,
         ...(firedBy ? { firedBy } : {})
     }, queue);
+    // Growth: a real send the API accepted (simulations never count).
+    if (!result.error && !ctx.simulation) recordTriggerSent(ctx.broadcasterId, triggerRunSource(ctx.eventData));
 
     return result.error ? result.message : '';
 };

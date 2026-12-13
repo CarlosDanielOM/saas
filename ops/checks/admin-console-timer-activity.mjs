@@ -51,7 +51,7 @@ await redis.hSet(`timer:channel:${CHANNEL}:timers`, Object.fromEntries(Object.en
 
 async function tick() {
     const child = spawn(process.execPath, [`${dist}/workers/timer.worker.js`, '--once'], {
-        cwd: '/app', stdio: 'inherit', env: { ...process.env, TIMER_WORKER_LOCK_KEY: 'worker:timer:lock:activity-check' }
+        cwd: '/app', stdio: 'inherit', env: { ...process.env, CRON_SUPERVISOR: 'true', GROWTH_HMAC_KEY: 'test-timer-pseudonym-00000000000000000000', TIMER_WORKER_LOCK_KEY: 'worker:timer:lock:activity-check' }
     });
     return child;
 }
@@ -82,6 +82,14 @@ try {
     for (const row of rows) assert.ok(row.expiresAt instanceof Date && row.expiresAt > new Date(), 'rows expire on their own');
     assert.equal(await redis.get(`timer:channel:${CHANNEL}:heartbeat:due`), '0', 'the fired timer starts counting again');
     assert.equal(await redis.get(`timer:channel:${CHANNEL}:heartbeat:later`), '1', 'the other timer moved one minute closer');
+    const { queues } = await load('utils/growth/delivery.js');
+    const { runtime } = await queues();
+    await until(async () => await runtime.countDocuments() === 1, 'one successful timer delivery queued');
+    const { body } = await runtime.findOne();
+    const event=JSON.parse(body);
+    assert.deepEqual([event.type, event.module, event.scope], ['module_used','timers','authorized']);
+    assert.ok(!body.includes('hydrate') && !body.includes('Remember to drink'));
+    console.log('PASS one successful delivery with no timer text');
     console.log('PASS the timer leaves a command row (ok) and a bot message row (ok, from a timer); heartbeats advance as before');
 } finally {
     worker.kill('SIGTERM');

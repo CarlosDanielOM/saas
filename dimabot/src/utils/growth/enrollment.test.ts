@@ -42,3 +42,13 @@ test('enrollment wire contract excludes extra identifiers and unrecognized roles
         assert.throws(() => serializeEvent(event as GrowthEvent));
     }
 });
+
+test('secondary quantities are closed, module-specific, positive integers and never activity counts', () => {
+    const event = { type: 'module_metric', event_id: visitor, occurred_at: new Date(), channel_ref: ids.channelRef('twitch','55'),
+        platform: 'twitch', scope: 'ecosystem', module: 'ai', metric: 'tokens', value: 160 } as const;
+    assert.equal(serializeEvent(event).value, 160);
+    for (const bad of [{value:0}, {value:1.2}, {value:1_000_000_001}, {module:'commands'}, {metric:'freeform'},
+        {count:1}, {creator:'raw'}, {input_origin:'dashboard'}]) {
+        assert.throws(() => serializeEvent({...event, ...bad} as GrowthEvent));
+    }
+});

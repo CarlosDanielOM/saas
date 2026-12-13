@@ -8,7 +8,7 @@ export const SCOPES = ['authorized', 'ecosystem'] as const;
 export const SOURCES = ['direct', 'referral', 'search', 'social', 'email', 'paid', 'twitch', 'kick', 'docs', 'partner', 'other'] as const;
 export const MODULES = ['commands', 'timers', 'overlays', 'triggers', 'tts', 'moderation', 'alerts', 'ai',
     'rewards', 'sounds', 'widgets', 'analytics', 'goals', 'roulettes', 'pets', 'clips', 'games'] as const;
-export const EVENT_TYPES = ['visit', 'signup', 'link', 'module_used', 'stream_ended', 'product_action', 'registration_started', 'account_authorized', 'feature_configured', 'dashboard_return'] as const;
+export const EVENT_TYPES = ['visit', 'signup', 'link', 'module_used', 'module_metric', 'stream_ended', 'product_action', 'registration_started', 'account_authorized', 'feature_configured', 'dashboard_return'] as const;
 export const PRODUCT_ACTIONS = ['command_saved', 'overlay_saved', 'voice_selected', 'editor_limit_reached', 'credit_pack_purchased'] as const;
 export const INPUT_ORIGINS = ['twitch', 'kick', 'creator_template', 'dashboard', 'unknown'] as const;
 export const MEASUREMENT_SOURCES = ['provider', 'cdom'] as const;
@@ -65,6 +65,23 @@ export interface ModuleUsedEvent extends Common {
     initiator?: (typeof MODERATION_INITIATORS)[number];
     outcome?: (typeof MODERATION_OUTCOMES)[number];
 }
+export const MODULE_METRICS = {
+    commands: ['created', 'enabled'], timers: ['active'], overlays: ['connected', 'component', 'active_seconds'],
+    triggers: ['activated', 'actions'], tts: ['credits', 'characters'], ai: ['requests', 'credits', 'tokens'],
+    pets: ['sessions', 'interactions', 'active_seconds'], alerts: ['delivered'],
+} as const satisfies Partial<Record<Module, readonly string[]>>;
+export type Metric = (typeof MODULE_METRICS)[keyof typeof MODULE_METRICS][number];
+export interface ModuleMetricEvent extends Common {
+    type: 'module_metric';
+    platform: Platform;
+    channel_ref: string;
+    scope: Scope;
+    module: Module;
+    metric: Metric;
+    value: number;
+    creator_ref?: string;
+    stream_ref?: string;
+}
 export interface StreamEndedEvent extends Common {
     type: 'stream_ended';
     platform: Platform;
@@ -85,7 +102,7 @@ export type EnrollmentEvent = Common & (
     | { type: 'account_authorized'; creator_ref: string; platform: Platform; channel_ref: string; account_role: 'broadcaster' | 'bot' }
     | { type: 'feature_configured'; creator_ref: string; platform: Platform; channel_ref: string; module: Module }
 );
-export type GrowthEvent = EnrollmentEvent | ProductActionEvent | VisitEvent | SignupEvent | LinkEvent | ModuleUsedEvent | StreamEndedEvent;
+export type GrowthEvent = EnrollmentEvent | ProductActionEvent | VisitEvent | SignupEvent | LinkEvent | ModuleUsedEvent | ModuleMetricEvent | StreamEndedEvent;
 
 /** Wire form: whitelisted fields only, frozen. */
 export type SerializedEvent = Readonly<Record<string, string | number>>;
@@ -159,6 +176,7 @@ const ALLOWED: Record<EventType, { required: string[]; optional: string[] }> = {
         required: ['platform', 'channel_ref', 'scope', 'module'],
         optional: ['creator_ref', 'stream_ref', 'count', 'command_kind', 'tts_characters', 'voice_tier', 'input_origin', 'measured_by', 'credits_spent', 'overlay_seconds', 'action', 'reason', 'initiator', 'outcome'],
     },
+    module_metric: { required: ['platform', 'channel_ref', 'scope', 'module', 'metric', 'value'], optional: ['creator_ref', 'stream_ref'] },
     stream_ended: { required: ['platform', 'channel_ref', 'stream_ref', 'scope', 'stream_seconds'], optional: ['creator_ref'] },
 };
 const KNOWN_FIELDS = new Set(Object.values(ALLOWED).flatMap(({ required, optional }) => [...required, ...optional]));
@@ -201,6 +219,10 @@ export function serializeEvent(input: GrowthEvent): SerializedEvent {
             case 'module': if (!has(MODULES, v)) fail(k, 'unknown module'); break;
             case 'source': if (!has(SOURCES, v)) fail(k, 'unknown source'); break;
             case 'campaign': if (!isValidCampaign(v)) fail(k, 'must be a lowercase slug of at most 64 characters'); break;
+            case 'metric':
+                if (!has(MODULE_METRICS[e.module as keyof typeof MODULE_METRICS] ?? [], v)) fail(k, 'metric does not belong to module');
+                break;
+            case 'value': intIn(k, v, 1, 1_000_000_000); break;
             case 'count': intIn(k, v, 1, MAX_COUNT); break;
             case 'command_kind': if (!has(COMMAND_KINDS, v)) fail(k, 'must be custom or built_in'); break;
             case 'tts_characters': intIn(k, v, 1, MAX_TTS_CHARACTERS); break;
