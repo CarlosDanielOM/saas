@@ -53,6 +53,12 @@ export interface CommercialStateStore {
     advance(source: SourceName, lane: Lane, from: string, to: string, totals: Totals): Promise<boolean>;
     /** Counters and delivery status without moving a cursor. */
     note(source: SourceName, totals: Totals, status?: DeliveryStatus): Promise<void>;
+    /**
+     * Optional health mark after a scan that completed both lanes: `at` is the
+     * scan time, `through` the time up to which every main-lane row was resolved.
+     * Written at most once per `scanMarkMs` per source.
+     */
+    scanned?(source: SourceName, at: Date, through: Date): Promise<void>;
 }
 
 export type DeliveryOutcome =
@@ -72,6 +78,7 @@ export interface SyncOptions {
     maxRequests?: number; // delivery calls per pass, splits included, default 30
     budgetMs?: number;    // no read or call starts after this, default 20 s
     maxSeen?: number;     // remembered resolved rows, default 200k
+    scanMarkMs?: number;  // minimum interval between scan marks per source, default 30 s
     now?: () => number;
     warn?: (message: string, fields?: Record<string, string | number>) => void;
 }
@@ -186,6 +193,8 @@ export function createCommercialSync(deps: CommercialSyncDeps, opts: SyncOptions
     const maxRequests = num(opts.maxRequests, 1, 1_000, 30);
     const budgetMs = num(opts.budgetMs, 1, 600_000, 20_000);
     const maxSeen = num(opts.maxSeen, 1, 10_000_000, 200_000);
+    const scanMarkMs = num(opts.scanMarkMs, 0, 3_600_000, 30_000);
+    const markedAt = new Map<SourceName, number>();
     const warn = opts.warn ?? (() => {});
     const cutoff = cutoffFor(opts.startedAt);
     const states = new Map<SourceName, LaneState>();
@@ -339,15 +348,19 @@ export function createCommercialSync(deps: CommercialSyncDeps, opts: SyncOptions
         async function main(source: CommercialSource<any>, s: LaneState): Promise<boolean> {
             const before = idAt(now() - lagMs);
             const from = s.cursor;
-            if (from >= before || !canSend()) return false;
+            if (from >= before) { through.set(source.name, idTime(before)); return false; }
+            if (!canSend()) return false;
             const rows = (await source.read(from, before, readLimit)).filter(r => isHexId(r.id) && r.id > from && r.id < before);
-            if (!rows.length) return false;
+            if (!rows.length) { through.set(source.name, idTime(before)); return false; }
             const totals: Totals = {};
             const items = await project(source, rows, s);
             const resolved = await deliverItems(items, totals);
             const done = items.slice(0, resolved).map(i => i.id);
             remember(source.name, done);
-            if (!await persist(source.name, 'cursor', from, done.at(-1) ?? from, totals)) return false;
+            const to = done.at(-1) ?? from;
+            if (!await persist(source.name, 'cursor', from, to, totals)) return false;
+            const caughtUp = resolved === items.length && rows.length < readLimit;
+            through.set(source.name, caughtUp ? idTime(before) : idTime(to));
             return resolved === items.length && rows.length >= readLimit;
         }
 
@@ -376,6 +389,11 @@ export function createCommercialSync(deps: CommercialSyncDeps, opts: SyncOptions
             return !unresolved.size && ids.length >= readLimit;
         }
 
+        // Health: per source, how far the main lane has resolved everything in a scan that finished both lanes.
+        const through = new Map<SourceName, number>();
+        const scanned = new Map<SourceName, number>();
+        // trail() may change the stop reason after the main-lane check.
+        const scanSucceeded = () => !run.stop || run.stop.kind === 'budget';
         for (const source of deps.sources) {
             if (run.stop || opts.stopping?.aborted) break;
             const s = await state(source);
@@ -383,8 +401,20 @@ export function createCommercialSync(deps: CommercialSyncDeps, opts: SyncOptions
             if (run.stop) break;
             const moreTrail = await trail(source, states.get(source.name) ?? s);
             report.more ||= moreMain || moreTrail;
+            const mark = through.get(source.name);
+            if (mark !== undefined && scanSucceeded()) scanned.set(source.name, mark);
         }
         if (run.stop?.kind === 'budget') { report.more = true; run.stop = null; }
+        if (deps.store.scanned) {
+            const at = now();
+            for (const [name, mark] of scanned) {
+                if (at - (markedAt.get(name) ?? -Infinity) < scanMarkMs) continue;
+                markedAt.set(name, at); // Diagnostic failures must not slow every backlog pass.
+                try {
+                    await deps.store.scanned(name, new Date(at), new Date(mark));
+                } catch { warn('growth commercial scan mark failed', { source: name }); }
+            }
+        }
         if (!run.stop && (report.requests >= maxRequests || now() >= deadline)) report.more = true;
 
         if (run.stop) {

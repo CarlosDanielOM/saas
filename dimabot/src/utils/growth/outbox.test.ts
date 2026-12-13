@@ -381,3 +381,20 @@ test('fetch delivery: outcomes by response', async () => {
         assert.equal(await deliver(['{}']), expected, label);
     }
 });
+
+test('fetch delivery: onAck reports the engine counts of positive ACKs only and cannot affect delivery', async () => {
+    const acks: Array<[number, number]> = [];
+    const answers = [json({ accepted: 1, deduplicated: 1 }), json({ accepted: 1, deduplicated: 0 }), json({}, 409), new TypeError('down')];
+    const f = fakeFetch((n) => answers[n - 1]);
+    const deliver = createFetchDelivery({ url: 'http://dima-growth:3212', ingestKey: KEY, fetch: f.fetch, onAck: (a, d) => acks.push([a, d]) });
+    const two = [JSON.stringify(serializeEvent(used())), JSON.stringify(serializeEvent(used()))];
+    assert.equal(await deliver(two), 'ok');
+    assert.equal(await deliver(two), 'retry', 'a short ACK is unproven');
+    assert.equal(await deliver(two), 'rejected');
+    assert.equal(await deliver(two), 'retry');
+    assert.deepEqual(acks, [[1, 1]]);
+
+    const throwing = createFetchDelivery({ url: 'http://dima-growth:3212', ingestKey: KEY,
+        fetch: fakeFetch(() => json({ accepted: 0, deduplicated: 2 })).fetch, onAck: () => { throw new Error('counter bug'); } });
+    assert.equal(await throwing(two), 'ok');
+});

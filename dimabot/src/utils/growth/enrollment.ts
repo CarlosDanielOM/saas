@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createGrowthClient, growthConfigFromEnv, type GrowthClient } from './client.js';
 import { saveEvent, deliveryWarning, wakeProduct, syncGate, scrubQueues, waitForWrites } from './delivery.js';
+import { healthCounters } from './health_counters.js';
 import { createGrowthIds, type GrowthIds, type ModuleUsedEvent, type Metric, SOURCES, type Module, type Platform, type Source } from './events.js';
 
 export const visitorId = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{32}$/.test(v);
@@ -65,12 +66,16 @@ export function startGrowth(service: 'api' | 'bot') {
     }
     runtime = createGrowthClient(config);
     configured = true;
+    // Producer heartbeat and counters: one write per minute, never per event.
+    const counters = healthCounters();
+    counters.identify(service);
+    void counters.start();
 }
 
 // Give already queued batches a bounded chance to finish on service shutdown.
 export async function closeGrowth() {
     await Promise.race([
-        Promise.all([runtime?.close(2500), Promise.all([...pending]).then(waitForWrites)]),
+        Promise.all([runtime?.close(2500), Promise.all([...pending]).then(waitForWrites).then(() => healthCounters().stop())]),
         new Promise(resolve => setTimeout(resolve, 3000).unref()),
     ]);
 }
@@ -155,8 +160,9 @@ export function recordChannel(channel: string, milestone: Milestone): Promise<vo
     }
     const ids = runtime?.ids ?? workerIds;
     if (!ids || !channel) return Promise.resolve();
-    if (pending.size >= 512) { deliveryWarning(); return Promise.resolve(); }
-    const task = attribute(ids, channel, milestone).catch(deliveryWarning);
+    if (pending.size >= 512) { healthCounters().dropped(); deliveryWarning(); return Promise.resolve(); }
+    // saveEvent never rejects and counts its own losses; this catches failures before it.
+    const task = attribute(ids, channel, milestone).catch(() => { healthCounters().dropped(); deliveryWarning(); });
     pending.add(task);
     void task.then(() => pending.delete(task));
     return task;

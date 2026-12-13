@@ -45,8 +45,14 @@ await runWorker({
             // Codes, types and counts only: never refs, IDs or values.
             warn: (message, fields) => console.warn(`[growth] ${message}`, fields ?? {}),
         });
+        // The cron producer's heartbeat (growthHealth): at most one write per minute.
+        const { healthCounters } = await import('../utils/growth/health_counters.js');
+        const counters = healthCounters();
+        counters.identify('cron');
         return {
             async pass() {
+                await counters.beat();
+                // Scan time and resolved-through mark for health are written by sync.pass (store.scanned, throttled).
                 const r = await sync.pass();
                 return { events: r.sent + r.deduplicated, failed: r.failed, more: r.more, halted: r.halted };
             },

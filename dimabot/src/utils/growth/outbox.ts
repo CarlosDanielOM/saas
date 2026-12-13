@@ -26,7 +26,8 @@ export const OUTBOX_MAX_BATCH_EVENTS = 100;
 export const OUTBOX_MAX_BATCH_BYTES = 64 * 1024;
 const MAX_EVENT_BYTES = 2048;
 const ENVELOPE_BYTES = '{"events":[]}'.length;
-const NEVER = new Date(8.64e15);
+export const DEAD_AT_MS = 8.64e15;
+const NEVER = new Date(DEAD_AT_MS);
 const REF = /^[0-9a-f]{64}$/;
 const TOKEN = /^[\x21-\x7e]{32,512}$/;
 
@@ -64,6 +65,7 @@ export interface GrowthOutbox {
 export async function ensureGrowthOutboxIndexes(outbox: GrowthOutbox): Promise<void> {
     await outbox.createIndexes([
         { key: { next_at: 1 }, name: 'next_at' },
+        { key: { next_at: 1, expires_at: 1 }, name: 'next_at_expiry' },
         { key: { lease: 1 }, name: 'lease' },
         { key: { creator_ref: 1 }, name: 'creator_ref', sparse: true },
         { key: { anon_ref: 1 }, name: 'anon_ref', sparse: true },
@@ -336,6 +338,8 @@ export interface FetchDeliveryConfig {
     /** Per request, default 5 s; keep it below the pass's leaseMs - budgetMs. */
     timeoutMs?: number;
     fetch?: typeof fetch;
+    /** Called with the engine's counts after each positive ACK (health counters). Must not throw; errors are ignored. */
+    onAck?: (accepted: number, deduplicated: number) => void;
 }
 
 export function createFetchDelivery(config: FetchDeliveryConfig): GrowthDelivery {
@@ -362,8 +366,11 @@ export function createFetchDelivery(config: FetchDeliveryConfig): GrowthDelivery
         if (res.status === 200) {
             const ack = await res.json().catch(() => null) as { accepted?: unknown; deduplicated?: unknown } | null;
             const count = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : NaN);
+            const accepted = count(ack?.accepted), deduplicated = count(ack?.deduplicated);
             // Positive ACK only: every event stored or deduplicated. Anything else is unproven.
-            return count(ack?.accepted) + count(ack?.deduplicated) === bodies.length ? 'ok' : 'retry';
+            if (accepted + deduplicated !== bodies.length) return 'retry';
+            try { config.onAck?.(accepted, deduplicated); } catch { /* counters never affect delivery */ }
+            return 'ok';
         }
         await res.body?.cancel().catch(() => {});
         if (res.status === 400 || res.status === 409 || res.status === 413) return 'rejected';

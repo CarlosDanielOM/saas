@@ -94,6 +94,10 @@ export async function openCommercialStore(options: CommercialStoreOptions = {}) 
             if (!Object.keys(inc).length && !status) return;
             await state.updateOne({ _id: source as never }, { $set: set, ...(Object.keys(inc).length ? { $inc: inc } : {}) });
         },
+        async scanned(source, at, through) {
+            // Health only (growthHealth): the newest successful scan and how far it had resolved.
+            await state.updateOne({ _id: source as never }, { $set: { last_scan_at: at, scanned_through: through } }, { timeoutMS: 3_000 });
+        },
     };
 
     function increments(totals: Totals) {

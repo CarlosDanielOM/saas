@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { GrowthEvent } from './events.js';
 import { createFetchDelivery, deliverGrowthOutbox, enqueueGrowthEvent, ensureGrowthOutboxIndexes,
     scrubGrowthOutboxCreator, type GrowthOutboxDoc, type GrowthOutbox } from './outbox.js';
+import { healthCounters, QUEUE_COLLECTIONS } from './health_counters.js';
 
 type Gate = { _id: string; version: number; blocked: boolean; expires_at?: Date };
 const key = (ref: string) => createHash('sha256').update('growth-queue/v1/' + ref).digest('hex');
@@ -10,8 +11,8 @@ async function openQueues() {
     const { default: mongoose } = await import('mongoose');
     const db = mongoose.connection.db;
     if (!db) throw new Error('growth database unavailable');
-    const runtime = db.collection<GrowthOutboxDoc>('growth_outbox');
-    const product = db.collection<GrowthOutboxDoc>('growth_product_outbox');
+    const runtime = db.collection<GrowthOutboxDoc>(QUEUE_COLLECTIONS.runtime);
+    const product = db.collection<GrowthOutboxDoc>(QUEUE_COLLECTIONS.product);
     const gates = db.collection<Gate>('growth_delivery_preferences');
     return { runtime, product, gates };
 }
@@ -56,7 +57,7 @@ export function deliveryWarning() {
 }
 
 export function saveEvent(event: GrowthEvent): Promise<boolean> {
-    if (writes.size >= 2048) { deliveryWarning(); return Promise.resolve(false); }
+    if (writes.size >= 2048) { healthCounters().dropped(); deliveryWarning(); return Promise.resolve(false); }
     const write = persist(event).catch(() => { deliveryWarning(); return false; });
     writes.add(write);
     void write.then(() => writes.delete(write));
@@ -64,13 +65,29 @@ export function saveEvent(event: GrowthEvent): Promise<boolean> {
 }
 
 async function persist(event: GrowthEvent) {
+    // Health counts what reached the outbox (a later opt-out scrub removes queued
+    // rows too) and what was lost before it: database errors, invalid events and
+    // conflicting content. Vetoed and duplicate events are neither.
+    const state = { stored: false };
+    try {
+        return await enqueueOnce(event, state);
+    } catch (err) {
+        if (!state.stored) healthCounters().dropped();
+        throw err;
+    }
+}
+
+async function enqueueOnce(event: GrowthEvent, state: { stored: boolean }) {
     const db = await queues();
     const role = event.type === 'product_action' ? 'product' : 'runtime';
     const ref = 'creator_ref' in event ? event.creator_ref : undefined;
     const vetoed = () => ref && db.gates.findOne({ _id: key(ref), blocked: true }, {timeoutMS: 2000});
     if (await vetoed()) return false;
     const result = await enqueueGrowthEvent(db[role], event, {role});
-    if (result === 'conflict') return false;
+    // The queued row with the same event_id stands; this content is lost.
+    if (result === 'conflict') { healthCounters().dropped(); return false; }
+    state.stored = true;
+    if (result === 'queued') healthCounters().queued();
     // A concurrent erasure/opt-out may have completed during the insert.
     if (await vetoed()) {
         await db[role].deleteOne({ _id: event.event_id });
@@ -88,8 +105,17 @@ export async function drain(outbox: GrowthOutbox, role: 'runtime' | 'product') {
     const url = process.env.GROWTH_URL;
     const ingestKey = role === 'product' ? process.env.GROWTH_PRODUCT_KEY : process.env.GROWTH_INGEST_KEY;
     if (!ingestKey || url !== 'http://dima-growth:3212') throw new Error('missing growth delivery role');
-    const send = createFetchDelivery({url, ingestKey, role, timeoutMs: 4000});
-    return deliverGrowthOutbox(outbox, send, {budgetMs: 12_000, leaseMs: 90_000, maxAttempts: 100, backoffMaxMs: 7200_000});
+    const counters = healthCounters();
+    const send = createFetchDelivery({url, ingestKey, role, timeoutMs: 4000,
+        onAck: (accepted, deduplicated) => counters.ack(role, accepted, deduplicated)});
+    let report;
+    try {
+        report = await deliverGrowthOutbox(outbox, send, {budgetMs: 12_000, leaseMs: 90_000, maxAttempts: 100, backoffMaxMs: 7200_000});
+        return report;
+    } finally {
+        // Preserve positive ACKs even when finalization or a later claim fails.
+        await counters.settled(role, report);
+    }
 }
 
 // Only the API has the product key. Wake up on startup, new writes and the

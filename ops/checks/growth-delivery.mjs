@@ -61,4 +61,11 @@ assert.equal(decisions().length,1);
 assert.deepEqual([decisions()[0].action,decisions()[0].reason,decisions()[0].outcome],['ban','follow_bot','applied']);
 console.log('Verified only applied follow defense actions count');
 console.log('Verified isolated growth worker, role keys, TTL, Mongo durability across 503 and SIGTERM, stable retry and rejected event isolation');
+const {growthHealth}=await import('/app/dist/utils/growth/health.js');
+await until(async()=>{
+    const h=await growthHealth();
+    const q=h.queues.find(q=>q.name==='runtime');
+    return q?.accepted>=4 && q.rejected===1 && q.dead===1 && h.producers.some(p=>p.name==='cron' && Date.parse(p.last_seen_at)>0);
+},'delivery counters and cron heartbeat');
+console.log('Verified runtime acknowledgements, rejection and queue diagnostics');
 process.exit(0);

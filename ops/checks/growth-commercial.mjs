@@ -89,5 +89,12 @@ for(const row of sources) {
 assert.equal(await Journal.countDocuments(),4);
 assert.equal(await Receipts.countDocuments(),7);
 console.log('Verified commercial cursor durability, signed-event normalization, credit and cost units, owner attribution, veto, zero orders, no backfill and isolated rejection.');
+const {growthHealth}=await import('/app/dist/utils/growth/health.js');
+await until(async()=>{
+    const {commercial}=await growthHealth();
+    return commercial.length===2 && commercial.every(r=>Date.parse(r.last_scan_at)>0 && typeof r.lag_seconds==='number' && r.lag_seconds>=0 && !r.halted)
+        && commercial.reduce((sum,r)=>sum+r.accepted,0)>=6 && commercial.some(r=>r.rejected>0);
+},'commercial ACKs, rejected row and scan timestamps',20000);
+console.log('Verified both commercial source health rows');
 await mongo.disconnect();
 process.exit(0);

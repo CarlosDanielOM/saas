@@ -17,9 +17,16 @@ await runWorker({
         const { getMongoDBConnection } = await import('../utils/databases/mongodb.database.js');
         await getMongoDBConnection('growth-delivery');
         const { initializeQueues, drain } = await import('../utils/growth/delivery.js');
+        const { healthCounters } = await import('../utils/growth/health_counters.js');
+        const { DEAD_AT_MS } = await import('../utils/growth/outbox.js');
         const queue = await initializeQueues('runtime');
+        // The cron producer's heartbeat (growthHealth): at most one write per minute.
+        const counters = healthCounters();
+        counters.identify('cron');
         return {
             async pass() {
+                await counters.beat();
+                // ACK, refusal and exhaustion counts are persisted by drain, once per pass with results.
                 const r = await drain(queue, 'runtime');
                 const failed = !!(r.halted || r.retried || r.rejected || r.exhausted);
                 if (failed) console.warn('[growth] delivery pass', r);
@@ -30,8 +37,9 @@ await runWorker({
                 const now = new Date();
                 const due = {next_at: {$lte: now}, expires_at: {$gt: now}};
                 const [backlog, dead, oldest] = await Promise.all([
-                    queue.countDocuments(due), queue.countDocuments({dead: {$exists: true}}),
-                    queue.findOne(due, {sort: {next_at: 1}, projection: {next_at: 1}}),
+                    queue.countDocuments(due, {maxTimeMS: 1500}),
+                    queue.countDocuments({next_at: new Date(DEAD_AT_MS)}, {maxTimeMS: 1500}),
+                    queue.findOne(due, {maxTimeMS: 1500, sort: {next_at: 1}, projection: {next_at: 1}}),
                 ]);
                 return { backlog, dead, oldest_due_ms: oldest ? +now - +oldest.next_at : null };
             },

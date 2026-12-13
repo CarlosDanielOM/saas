@@ -329,3 +329,36 @@ test('HTTP delivery: endpoint, auth, positive ACK and status classes', async () 
     assert.throws(() => createCommercialDelivery({ url: 'http://user:pw@dima-growth:3212', businessKey: 'b'.repeat(40) }), TypeError);
     assert.equal(idAt(T0), oid(S0, 0));
 });
+
+test('health scan marks: newest complete scan and resolved-through time, throttled, never for a failed source', async () => {
+    const t = setup();
+    const marks: Array<{ source: SourceName; at: number; through: number }> = [];
+    t.state.store.scanned = async (source, at, through) => { marks.push({ source, at: +at, through: +through }); };
+    await t.sync.pass();
+    // Nothing older than the settlement lag exists yet: resolved through now - lag.
+    assert.deepEqual(marks.map(m => [m.source, m.at - m.through]), [['polar', 60_000], ['usage', 60_000]]);
+
+    t.usage.rows.push(receipt(oid(S0 + 1, 1)), receipt(oid(S0 + 2, 1)));
+    t.clock.now = T0 + 70_000;
+    marks.length = 0;
+    assert.equal((await t.sync.pass()).failed, false);
+    assert.deepEqual(marks.map(m => [m.source, m.at, m.through]), [['polar', T0 + 70_000, T0 + 10_000], ['usage', T0 + 70_000, T0 + 10_000]]);
+
+    t.clock.now = T0 + 80_000;
+    marks.length = 0;
+    await t.sync.pass();
+    assert.equal(marks.length, 0, 'at most one mark per source every 30 s');
+
+    t.usage.rows.push(receipt(oid(S0 + 30, 1)));
+    t.clock.now = T0 + 120_000;
+    t.engine.script.push({ kind: 'retry', code: 'http_503' });
+    const r = await t.sync.pass();
+    assert.equal(r.failed, true);
+    assert.deepEqual(marks.map(m => m.source), ['polar'], 'the source that completed is marked, the failed one is not');
+
+    // A mark that cannot be written never fails the pass.
+    t.clock.now = T0 + 200_000;
+    t.state.store.scanned = async () => { throw new Error('down'); };
+    assert.equal((await t.sync.pass()).failed, false);
+    assert.ok(t.warnings.includes('growth commercial scan mark failed'));
+});
