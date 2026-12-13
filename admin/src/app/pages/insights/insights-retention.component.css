@@ -1,0 +1,185 @@
+/* Cohort return grid: a name line over 3×2 day cells on phones, six in a row from 30rem, one aligned row per cohort when wide. */
+.ins-ret {
+  container-type: inline-size;
+}
+.ins-ret__seg {
+  justify-self: start;
+  /* Four choices wrap on phones; a pill radius on a two-row box looks broken. */
+  border-radius: 1.5rem;
+}
+.ins-ret__seg span {
+  padding-inline: 0.8rem;
+}
+.ins-coh {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ins-coh__row {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--line);
+}
+.ins-coh__head {
+  display: none;
+}
+.ins-coh__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.15rem 0.6rem;
+  min-width: 0;
+}
+.ins-coh__name strong {
+  font-size: 0.9rem;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+.ins-coh__name small {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+.ins-cells {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.3rem;
+  margin: 0;
+}
+/* Text in a cell is always --fg: muted text fails contrast on the tinted cells in light mode. */
+.ins-cell {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 0.05rem;
+  min-width: 0;
+  padding: 0.35rem 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: var(--tile-2);
+  color: var(--fg);
+  text-align: center;
+}
+.ins-cell dt {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.ins-cell dd {
+  display: grid;
+  margin: 0;
+  min-width: 0;
+}
+.ins-cell b {
+  font-size: 0.9rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ins-cell small {
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ins-cell.is-few small {
+  font-style: italic;
+}
+[data-tint='1'] {
+  background: color-mix(in srgb, var(--accent-solid) 10%, var(--tile-2));
+}
+[data-tint='2'] {
+  background: color-mix(in srgb, var(--accent-solid) 18%, var(--tile-2));
+}
+[data-tint='3'] {
+  background: color-mix(in srgb, var(--accent-solid) 28%, var(--tile-2));
+}
+[data-tint='4'] {
+  background: color-mix(in srgb, var(--accent-solid) 40%, var(--tile-2));
+}
+[data-state='partial'] {
+  border: 1px dashed var(--line-strong);
+}
+[data-state='waiting'] {
+  border: 1px dashed var(--line-strong);
+  background: transparent;
+}
+
+/* Legend */
+.ins-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+.ins-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.ins-key {
+  width: 0.95rem;
+  height: 0.95rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.25rem;
+  background: var(--tile-2);
+}
+
+@container (min-width: 30rem) {
+  .ins-cells {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.25rem;
+  }
+}
+
+@container (min-width: 46rem) {
+  .ins-coh__row {
+    grid-template-columns: minmax(9rem, 1.3fr) minmax(0, 6fr);
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.4rem 0;
+  }
+  .ins-coh__head {
+    display: grid;
+    padding: 0 0 0.35rem;
+    border-top: 0;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .ins-coh__head .ins-cells {
+    text-align: center;
+  }
+  .ins-coh__name {
+    display: grid;
+    gap: 0;
+  }
+  .ins-cell {
+    padding-block: 0.45rem;
+  }
+  .ins-cell dt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .ins-cell b {
+    font-size: 0.88rem;
+  }
+  .ins-cell small {
+    font-size: 0.68rem;
+  }
+}

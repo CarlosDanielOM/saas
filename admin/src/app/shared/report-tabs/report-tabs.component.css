@@ -3,10 +3,13 @@
   min-width: 0;
 }
 
-/* A segmented switch: three equal thumb-sized parts on phones, a compact pill on wider screens. */
+/*
+ * A segmented switch: four thumb-sized parts on phones, a compact pill on wider screens. Columns size to
+ * their label and share the spare width, so "Commercial" fits whole on a 320px phone.
+ */
 .rt {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, auto);
   gap: 0.2rem;
   padding: 0.2rem;
   border: 1px solid var(--btn-border);
@@ -23,7 +26,7 @@
   padding: 0 0.3rem;
   border-radius: 999px;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.76rem;
   font-weight: 750;
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -60,7 +63,7 @@
     font-size: 0.84rem;
   }
 }
-@media (min-width: 420px) {
+@media (min-width: 460px) {
   .rt__icon {
     display: inline-flex;
   }
@@ -68,7 +71,7 @@
 @media (min-width: 640px) {
   .rt {
     display: inline-grid;
-    grid-template-columns: repeat(3, auto);
+    grid-template-columns: repeat(4, auto);
   }
   .rt__tab {
     padding: 0 1.1rem;

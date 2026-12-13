@@ -67,6 +67,52 @@ export interface CommercialReport {
 export interface PlanRow {plan:string;creators:number;consumed:number;avg_credits:number}
 export interface FeatureRow {feature:string;creators:number;uses:number;credits:number;credit_value_usd:number;cost_usd:number|null;missing_costs:number;contribution_usd:number|null;margin:number|null;previous_creators:number;retained_creators:number;retention_rate:number|null;paid_creators:number}
 
+/* ---------- Step 4.5: insights, experiments and delivery health (owner only, aggregates, no IDs) ---------- */
+
+/** A rate over a mature base. `rate` is null when nobody is eligible yet (never a fake 0%). */
+export interface Rate { eligible: number; converted: number; rate: number | null }
+export type StageKey = 'registration' | 'authorization' | 'configuration' | 'activation' | 'repeat' | 'expansion';
+export interface InsightStage {
+  stage: StageKey; base: number; completed: number;
+  median_seconds: number | null; p90_seconds: number | null;
+  h1: Rate; h24: Rate; d7: Rate;
+}
+/** One cohort row: Dn counts creators in the closed day window [n, n+1) after signup. */
+export interface Retention { key: string; creators: number; d1: Rate; d7: Rate; d14: Rate; d30: Rate; d60: Rate; d90: Rate }
+export interface FeatureInsight {
+  module: string; first: number; second: number; configured: number; never_used: number; used: number;
+  abandoned: Rate; paid: Rate;
+}
+export type FeedName = 'acquisition' | 'enrollment' | 'runtime' | 'product' | 'commercial';
+export interface FeedCoverage { source: FeedName | string; last_at: string | null; events: number; previous_events: number }
+export interface ModuleTotals { module: string; last_use_at: string | null; last_save_at: string | null; uses: number; saves: number }
+export interface InsightsReport {
+  window: { from: string; to: string; days: number };
+  signups: number;
+  stages: InsightStage[];
+  weeks: Retention[]; first_modules: Retention[]; plans: Retention[]; breadth: Retention[];
+  activity: { weekly: Rate; monthly: Rate; inactive: number; reactivated: number; streaks: Array<{ weeks: number; creators: number }> };
+  journeys: Array<{ first: string; second: string; creators: number }>;
+  features: FeatureInsight[];
+  coverage: FeedCoverage[];
+  modules: ModuleTotals[];
+}
+
+export interface ExperimentArm { variant: 'control' | 'treatment'; exposed: number; activation_24h: Rate; retention_d7: Rate; conversion_d30: Rate }
+export interface Experiment { name: string; enabled: boolean; rollout_percent: number; minimum_per_arm: number; ready: boolean; arms: ExperimentArm[] }
+export interface ExperimentsReport { window: { from: string; to: string }; enabled: boolean; experiments: Experiment[] }
+
+export interface ProducerHealth { name: string; last_seen_at: string | null; last_event_at: string | null; queued: number; dropped: number }
+export interface QueueHealth {
+  name: string; pending: number; dead: number; oldest_due_seconds: number | null;
+  accepted: number; deduplicated: number; rejected: number; exhausted: number;
+}
+export interface CommercialHealth {
+  source: string; cutoff_at: string; last_scan_at: string | null;
+  accepted: number; deduplicated: number; rejected: number; failures: number; halted: boolean; lag_seconds: number | null;
+}
+export interface HealthReport { as_of: string; producers: ProducerHealth[]; queues: QueueHealth[]; commercial: CommercialHealth[] }
+
 @Injectable({ providedIn: 'root' })
 export class GrowthApiService {
   private readonly http = inject(HttpClient);
@@ -81,4 +127,8 @@ export class GrowthApiService {
   ecosystem() { return this.read<EcosystemReport>('ecosystem'); }
   commercial(days = 30) { return this.read<CommercialReport>('commercial', days); }
   summary(days = 30) { return this.read<GrowthSummary>('summary', days); }
+  /** Rolling period; 30 days is the API default, so it is sent only for other periods. */
+  insights(days = 30) { return this.read<InsightsReport>('insights', days === 30 ? undefined : days); }
+  experiments() { return this.read<ExperimentsReport>('experiments'); }
+  health() { return this.read<HealthReport>('health'); }
 }

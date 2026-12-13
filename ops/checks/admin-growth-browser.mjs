@@ -36,7 +36,7 @@ await withBrowser(async browser => {
       await shot(page,name+'-'+theme+'-'+width,{fullPage:true});
       await axe(page,{label:label+' '+name});
       const tabs=page.locator('app-report-tabs a');
-      assert.equal(await tabs.count(),3);
+      assert.equal(await tabs.count(),4);
       for(const tab of await tabs.all()){
         const rect=await tab.boundingBox();
         assert.ok(rect && rect.height>=43.9 && rect.width>=43.9,label+' report tab targets');

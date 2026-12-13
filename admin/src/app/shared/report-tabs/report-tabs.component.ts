@@ -13,19 +13,23 @@ interface Report {
   aliases: string[];
 }
 
-/** The owner's three reports, in reading order: today first, then how Dima grows, then what it earns. */
+/**
+ * The owner's four reports, in reading order: today first, then how Dima grows, what it earns, and what
+ * keeps creators (with the data health behind every report).
+ */
 const REPORTS: Report[] = [
   { label: 'Overview', route: '/dashboard', icon: 'overview', aliases: ['/analytics'] },
   { label: 'Growth', route: '/growth', icon: 'chart', aliases: [] },
   { label: 'Commercial', route: '/commercial', icon: 'dollar', aliases: [] },
+  { label: 'Insights', route: '/insights', icon: 'bulb', aliases: [] },
 ];
 
 const pathOf = (url: string): string => url.split(/[?#]/)[0];
 
 /**
- * Switches between the Overview, Growth and Commercial reports. Put `<app-report-tabs />` first inside the
- * page's `.lf-main`, above the page header, so it sits in the same place on all three pages. The Overview
- * tab in the main navigation stays lit on every report.
+ * Switches between the Overview, Growth, Commercial and Insights reports. Put `<app-report-tabs />` first
+ * inside the page's `.lf-main`, above the page header, so it sits in the same place on every report. The
+ * Overview tab in the main navigation stays lit on every report.
  */
 @Component({
   selector: 'app-report-tabs',

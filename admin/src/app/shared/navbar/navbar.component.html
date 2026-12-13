@@ -1,4 +1,4 @@
-<a class="skip-link" href="#main-content">Skip to content</a>
+<a class="skip-link" href="#main-content" (click)="skipToContent($event)">Skip to content</a>
 <header class="nav">
   <div class="nav__inner">
     <a class="brand" [routerLink]="home()" [attr.aria-label]="admin() ? 'Dima Admin overview' : 'Dima analytics'">

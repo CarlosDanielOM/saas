@@ -24,6 +24,14 @@ import { isAdmin } from '../../config/admin-whitelist';
   imports: [RouterLink, IconComponent],
 })
 export class NavbarComponent {
+  skipToContent(event: MouseEvent): void {
+    // The document base points to /, so following a bare fragment would leave this report.
+    event.preventDefault();
+    const main = document.getElementById('main-content');
+    main?.focus({ preventScroll: true });
+    main?.scrollIntoView({ block: 'start' });
+  }
+
   private readonly router = inject(Router);
   private readonly sessionAuth = inject(SessionAuthService);
   readonly theme = inject(ThemeService);
@@ -43,8 +51,8 @@ export class NavbarComponent {
     const path = this.currentPath();
     switch (route) {
       case '/dashboard':
-        // The Overview tab covers all three owner reports (Overview, Growth, Commercial).
-        return ['/dashboard', '/analytics', '/growth', '/commercial'].some((report) => path === report || path.startsWith(`${report}/`));
+        // The Overview tab covers all four owner reports (Overview, Growth, Commercial, Insights).
+        return ['/dashboard', '/analytics', '/growth', '/commercial', '/insights'].some((report) => path === report || path.startsWith(`${report}/`));
       case '/activity':
         return path === '/activity';
       case '/ai':

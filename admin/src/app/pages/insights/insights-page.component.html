@@ -1,0 +1,388 @@
+<div class="lf ins" data-ins-page>
+  <div class="lf-main">
+    <app-report-tabs />
+
+    <header class="lf-head ins-head">
+      <div class="ins-title-row">
+        <h1 class="lf-title">Insights</h1>
+        <button type="button" class="lf-btn lf-btn--sm ins-refresh" (click)="refresh()" [attr.aria-busy]="busy()" data-ins-refresh>
+          <app-icon name="refresh" [class.lf-spinning]="busy()" />Refresh
+        </button>
+      </div>
+      <p class="lf-sub">What keeps new creators, where they get stuck, and whether the data behind every report is flowing.</p>
+      <p class="ins-facts">
+        <span><app-icon name="calendar" />Data since {{ startLabel }}</span>
+        <span><app-icon name="clock" />UTC days</span>
+        @if (insights.at() || health.at()) {
+          <span data-ins-updated>Updated {{ updated() }}</span>
+        }
+      </p>
+    </header>
+
+    <div class="lf-sticky ins-bar">
+      <div class="lf-seg" role="radiogroup" aria-label="Period for insights">
+        @for (p of periods; track p.days) {
+          <label>
+            <input
+              type="radio"
+              name="ins-days"
+              [checked]="days() === p.days"
+              (change)="setDays(p.days)"
+              [attr.aria-label]="p.short + ', last ' + p.long"
+              [attr.data-ins-days]="p.days"
+            />
+            <span>{{ p.short }}</span>
+          </label>
+        }
+      </div>
+      <p class="ins-bar__range">
+        @if (range()) {
+          <span data-ins-range>{{ range() }}</span>
+        }
+        <span class="ins-bar__note">Data health and experiments are live, not by period.</span>
+      </p>
+    </div>
+
+    @if (report() && insights.failed()) {
+      <div class="lf-notice" role="status" data-ins-stale="insights">
+        <span>
+          @if (stalePeriod()) {
+            Couldn't load the {{ pickedText() }}. Still showing the {{ periodChip().toLowerCase() }}.
+          } @else {
+            Couldn't refresh the insights. Showing the numbers from {{ updated() }}.
+          }
+        </span>
+        <button
+          type="button"
+          class="lf-btn lf-btn--sm"
+          (click)="retryInsights()"
+          [attr.aria-disabled]="insights.loading()"
+          [attr.aria-busy]="insights.loading()"
+          data-ins-retry="insights"
+        >
+          @if (insights.loading()) {
+            <app-icon name="refresh" class="lf-spinning" />Loading…
+          } @else {
+            Try again
+          }
+        </button>
+      </div>
+    }
+
+    <!-- The answer first. -->
+    <section class="ins-answer" id="ins-answer" tabindex="-1" aria-labelledby="ins-answer-title">
+      @if (answer(); as a) {
+        <div
+          class="lf-status"
+          [class.lf-status--ok]="a.tone === 'ok'"
+          [class.lf-status--warn]="a.tone === 'warn'"
+          [class.lf-status--muted]="a.tone === 'muted'"
+          role="status"
+          [attr.aria-busy]="insights.loading()"
+          [attr.data-tone]="a.tone"
+          data-ins-answer
+        >
+          <app-icon [name]="a.icon" />
+          <div class="lf-status__body">
+            <h2 class="lf-status__title ins-answer__title" id="ins-answer-title">{{ a.title }}</h2>
+            @for (line of a.lines; track $index) {
+              <p class="lf-status__text">{{ line }}</p>
+            }
+            <div class="lf-status__actions">
+              <button type="button" class="lf-btn lf-btn--sm" (click)="evidence(a.action)" data-ins-answer-action>
+                {{ a.action.label }}<app-icon name="chevron" />
+              </button>
+            </div>
+          </div>
+        </div>
+      } @else if (insights.failed()) {
+        <div class="lf-status lf-status--warn" role="alert" data-ins-error="insights">
+          <app-icon name="alert" />
+          <div class="lf-status__body">
+            <h2 class="lf-status__title" id="ins-answer-title">Couldn't load the insights</h2>
+            <p class="lf-status__text">The growth service didn't answer. Collection keeps running; data health and experiments below load on their own.</p>
+            <div class="lf-status__actions">
+              <button
+                type="button"
+                class="lf-btn lf-btn--sm"
+                (click)="retryInsights()"
+                [attr.aria-disabled]="insights.loading()"
+                [attr.aria-busy]="insights.loading()"
+                data-ins-retry="insights"
+              >
+                @if (insights.loading()) {
+                  <app-icon name="refresh" class="lf-spinning" />Loading…
+                } @else {
+                  Try again
+                }
+              </button>
+            </div>
+          </div>
+        </div>
+      } @else {
+        <div class="lf-status" aria-busy="true" data-ins-loading="insights">
+          <app-skeleton variant="circle" width="1.35rem" height="1.35rem" />
+          <div class="lf-status__body">
+            <h2 class="sr-only" id="ins-answer-title">Loading the insights</h2>
+            <app-skeleton width="60%" height="1.2rem" /><app-skeleton width="85%" height="0.9rem" />
+          </div>
+        </div>
+      }
+    </section>
+
+    @if (problems().length) {
+      <div class="lf-status lf-status--warn" role="status" data-ins-problems>
+        <app-icon name="alert" />
+        <div class="lf-status__body">
+          <h2 class="lf-status__title">Data may be incomplete: {{ plural(problems().length, 'problem') }}</h2>
+          <ul class="ins-problems">
+            @for (p of problems().slice(0, 3); track p.key) {
+              <li [attr.data-ins-problem]="p.key">{{ p.text }}</li>
+            }
+          </ul>
+          @if (problems().length > 3) {
+            <p class="lf-status__text">and {{ plural(problems().length - 3, 'more problem') }} under Data health.</p>
+          }
+          <p class="lf-status__text">Numbers on every report may be low until this is fixed. Nothing here is estimated.</p>
+          <div class="lf-status__actions">
+            <button type="button" class="lf-btn lf-btn--sm" (click)="firstProblem()" data-ins-problems-action>See data health<app-icon name="chevron" /></button>
+          </div>
+        </div>
+      </div>
+    }
+
+    <nav class="lf-strip ins-jumps" aria-label="On this page">
+      @for (j of jumps; track j.id) {
+        <button type="button" class="lf-chip" (click)="jump(j.id, j.zone)" [attr.data-ins-jump]="j.id">{{ j.label }}</button>
+      }
+    </nav>
+
+    <!-- Highlights (from the insights report). -->
+    <div class="ins-anchor" id="ins-highlights" tabindex="-1">
+      @if (report(); as r) {
+        <app-ins-highlights
+          [class.is-stale]="insights.loading()"
+          [items]="highlights()"
+          [signups]="r.signups"
+          [dayOld]="dayOld()"
+          [weekOld]="weekOld()"
+          [weeklyBase]="r.activity.weekly.eligible"
+          (evidence)="evidence($event)"
+        />
+      } @else if (!insights.failed()) {
+        <ng-container *ngTemplateOutlet="missing; context: { zone: 'highlights' }"></ng-container>
+      }
+    </div>
+
+    <!-- New creators: signup cohort of the picked period. -->
+    <section class="ins-zone" id="ins-z-new" tabindex="-1" aria-labelledby="ins-new-title" data-ins-zone="new">
+      <div class="ins-zone__head">
+        <p class="ins-zone__tags">
+          <span class="ins-zone__badge"><app-icon name="calendar" />Rolling · {{ periodChip() }}</span>
+          @if (collected().partial) {
+            <span class="lf-chip lf-chip--warn" data-ins-coverage>{{ collected().covered }} of {{ collected().total }} days collected</span>
+          }
+        </p>
+        <h2 class="ins-zone__title" id="ins-new-title">New creators</h2>
+        <p class="ins-zone__note">Creators whose first signup falls in the period, followed until the report end.</p>
+      </div>
+      @if (report(); as r) {
+        <div class="ins-grid" [class.is-stale]="insights.loading()" [attr.aria-busy]="insights.loading()">
+          <app-ins-funnel class="ins-w12" id="ins-funnel" tabindex="-1" [stages]="r.stages" [signups]="r.signups" [periodChip]="periodChip()" />
+          <app-ins-features
+            class="ins-w7"
+            id="ins-features"
+            tabindex="-1"
+            [features]="r.features"
+            [periodChip]="periodChip()"
+            [reveal]="revealFeature()"
+            (retention)="firstModuleReturn()"
+          />
+          <app-ins-journeys class="ins-w5 ins-top" id="ins-journeys" tabindex="-1" [journeys]="r.journeys" [periodChip]="periodChip()" />
+          <app-ins-retention class="ins-w12" id="ins-retention" tabindex="-1" [report]="r" [group]="cohort()" [periodChip]="periodChip()" (groupChange)="setCohort($event)" />
+        </div>
+      } @else {
+        <ng-container *ngTemplateOutlet="missing; context: { zone: 'new' }"></ng-container>
+      }
+    </section>
+
+    <!-- All active creators: fixed rolling windows. -->
+    <section class="ins-zone" id="ins-z-active" tabindex="-1" aria-labelledby="ins-active-title" data-ins-zone="active">
+      <div class="ins-zone__head">
+        <p class="ins-zone__tags"><span class="ins-zone__badge ins-zone__badge--plain"><app-icon name="clock" />Fixed · rolling 7 and 30 days</span></p>
+        <h2 class="ins-zone__title" id="ins-active-title">All active creators</h2>
+        <p class="ins-zone__note">Every creator with the bot on, whatever their signup date. The period doesn't change it.</p>
+      </div>
+      @if (report(); as r) {
+        <app-ins-activity id="ins-activity" tabindex="-1" [class.is-stale]="insights.loading()" [activity]="r.activity" />
+      } @else {
+        <ng-container *ngTemplateOutlet="missing; context: { zone: 'active' }"></ng-container>
+      }
+    </section>
+
+    <!-- Data health: live delivery (own request) and feed coverage (insights). -->
+    <section class="ins-zone" id="ins-health" tabindex="-1" aria-labelledby="ins-health-title" data-ins-zone="health">
+      <div class="ins-zone__head">
+        <p class="ins-zone__tags">
+          <span class="ins-zone__badge ins-zone__badge--plain"><app-icon name="monitor" />Live</span>
+          @if (health.data() || health.failed()) {
+            <span
+              class="lf-chip"
+              [class.lf-chip--ok]="trust() === 'ok'"
+              [class.lf-chip--warn]="trust() === 'problem'"
+              [class.lf-chip--muted]="trust() === 'unknown'"
+              [attr.data-state]="trust()"
+              data-ins-health-summary
+            >
+              {{ healthSummary() }}
+            </span>
+          }
+        </p>
+        <h2 class="ins-zone__title" id="ins-health-title">Data health</h2>
+        <p class="ins-zone__note">Whether events reach the growth engine. Services and queues are live; feeds and modules follow the period.</p>
+      </div>
+      <div class="ins-grid">
+        <div class="ins-w7" data-ins-health [attr.data-state]="healthState()">
+          @if (health.data(); as h) {
+            @if (health.failed()) {
+              <div class="lf-notice ins-notice" role="status" data-ins-stale="health">
+                <span>Couldn't refresh. Showing health from {{ clock(health.at()) }}.</span>
+                <button
+                  type="button"
+                  class="lf-btn lf-btn--sm"
+                  (click)="retryHealth()"
+                  [attr.aria-disabled]="health.loading()"
+                  [attr.aria-busy]="health.loading()"
+                  data-ins-retry="health"
+                >
+                  @if (health.loading()) {
+                    <app-icon name="refresh" class="lf-spinning" />Loading…
+                  } @else {
+                    Try again
+                  }
+                </button>
+              </div>
+            }
+            <app-ins-health [class.is-stale]="health.loading()" [health]="h" [stale]="health.failed()" />
+          } @else if (health.failed()) {
+            <div class="lf-tile lf-empty ins-error" role="alert" data-ins-error="health">
+              <app-icon name="alert" />
+              <strong>Couldn't load data health</strong>
+              <span>Whether data flows is unknown until this loads.</span>
+              <button
+                type="button"
+                class="lf-btn lf-btn--sm"
+                (click)="retryHealth()"
+                [attr.aria-disabled]="health.loading()"
+                [attr.aria-busy]="health.loading()"
+                data-ins-retry="health"
+              >
+                @if (health.loading()) {
+                  <app-icon name="refresh" class="lf-spinning" />Loading…
+                } @else {
+                  Try again
+                }
+              </button>
+            </div>
+          } @else {
+            <div class="lf-tile ins-skel" aria-busy="true" data-ins-loading="health"><app-skeleton width="45%" /><app-skeleton height="7rem" /><app-skeleton height="3rem" /></div>
+          }
+        </div>
+        <div class="ins-w5">
+          @if (report(); as r) {
+            <app-ins-feeds [class.is-stale]="insights.loading()" [report]="r" [periodChip]="periodChip()" [stale]="insights.failed()" />
+          } @else {
+            <ng-container *ngTemplateOutlet="missing; context: { zone: 'feeds' }"></ng-container>
+          }
+        </div>
+      </div>
+    </section>
+
+    <!-- Experiments: read-only, own request. -->
+    <section class="ins-zone" id="ins-experiments" tabindex="-1" aria-labelledby="ins-exp-title" data-ins-zone="experiments">
+      <div class="ins-zone__head">
+        <p class="ins-zone__tags"><span class="ins-zone__badge ins-zone__badge--plain"><app-icon name="flask" />Read-only</span></p>
+        <h2 class="ins-zone__title" id="ins-exp-title">Experiments</h2>
+        <p class="ins-zone__note">Who saw which version and what happened next. Nothing can be changed from here.</p>
+      </div>
+      @if (experiments.data(); as x) {
+        @if (experiments.failed()) {
+          <div class="lf-notice ins-notice" role="status" data-ins-stale="experiments">
+            <span>Couldn't refresh. Showing experiments from {{ clock(experiments.at()) }}.</span>
+            <button
+              type="button"
+              class="lf-btn lf-btn--sm"
+              (click)="retryExperiments()"
+              [attr.aria-disabled]="experiments.loading()"
+              [attr.aria-busy]="experiments.loading()"
+              data-ins-retry="experiments"
+            >
+              @if (experiments.loading()) {
+                <app-icon name="refresh" class="lf-spinning" />Loading…
+              } @else {
+                Try again
+              }
+            </button>
+          </div>
+        }
+        <app-ins-experiments [class.is-stale]="experiments.loading()" [report]="x" />
+      } @else if (experiments.failed()) {
+        <div class="lf-tile lf-empty ins-error" role="alert" data-ins-error="experiments">
+          <app-icon name="alert" />
+          <strong>Couldn't load experiments</strong>
+          <span>The rest of the page is unaffected.</span>
+          <button
+            type="button"
+            class="lf-btn lf-btn--sm"
+            (click)="retryExperiments()"
+            [attr.aria-disabled]="experiments.loading()"
+            [attr.aria-busy]="experiments.loading()"
+            data-ins-retry="experiments"
+          >
+            @if (experiments.loading()) {
+              <app-icon name="refresh" class="lf-spinning" />Loading…
+            } @else {
+              Try again
+            }
+          </button>
+        </div>
+      } @else {
+        <div class="lf-tile ins-skel" aria-busy="true" data-ins-loading="experiments"><app-skeleton width="35%" /><app-skeleton height="6rem" /></div>
+      }
+    </section>
+
+    <p class="ins-foot">
+      Only what Dima itself recorded since {{ startLabel }} is counted: no imported history, no creator IDs, and nothing from creators who turned
+      analytics off. Missing data isn't proof that something didn't happen, and these numbers don't replace billing records.
+    </p>
+  </div>
+</div>
+
+<!-- What an insights-based part shows before the report has loaded once. -->
+<ng-template #missing let-zone="zone">
+  @if (insights.failed()) {
+    <div class="lf-tile lf-empty ins-error" [attr.data-ins-error]="'insights-' + zone">
+      <app-icon name="alert" />
+      <strong>Couldn't load the insights</strong>
+      <span>Data health and experiments load on their own. Try again in a moment.</span>
+      <button
+        type="button"
+        class="lf-btn lf-btn--sm"
+        (click)="retryInsights()"
+        [attr.aria-disabled]="insights.loading()"
+        [attr.aria-busy]="insights.loading()"
+        [attr.data-ins-retry]="'insights-' + zone"
+      >
+        @if (insights.loading()) {
+          <app-icon name="refresh" class="lf-spinning" />Loading…
+        } @else {
+          Try again
+        }
+      </button>
+    </div>
+  } @else {
+    <div class="lf-tile ins-skel" aria-busy="true" [attr.data-ins-loading]="'insights-' + zone">
+      <app-skeleton width="40%" /><app-skeleton height="6rem" /><app-skeleton width="70%" />
+    </div>
+  }
+</ng-template>

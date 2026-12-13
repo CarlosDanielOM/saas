@@ -64,6 +64,12 @@ export const routes: Routes = [
         title: 'Commercial | DimaBot Admin',
       },
       {
+        path: 'insights',
+        loadComponent: () =>
+          import('./pages/insights/insights-page.component').then((m) => m.InsightsPageComponent),
+        title: 'Insights | DimaBot Admin',
+      },
+      {
         path: 'users',
         loadComponent: () =>
           import('./pages/users/users-page.component').then((m) => m.UsersPageComponent),

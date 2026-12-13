@@ -69,8 +69,8 @@
 .brand__tag {
   padding: 0.1rem 0.45rem;
   border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--tile));
+  color: var(--kicker);
   font-size: 0.7rem;
   font-weight: 800;
   letter-spacing: 0.02em;

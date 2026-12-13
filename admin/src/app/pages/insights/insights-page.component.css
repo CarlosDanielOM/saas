@@ -1,0 +1,219 @@
+/* Insights page layout. Tiles live in the insights-* components; shared pieces in insights-shared.css. */
+.ins-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+.ins-head {
+  gap: 0.4rem;
+}
+.ins-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.ins-facts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+}
+.ins-facts app-icon {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+/*
+ * Period picker. On phones it scrolls with the page: stuck, it would take a fifth of the screen and hide
+ * whatever Shift+Tab moves to. From 640px it stays under the top bar, and focusable parts keep a scroll
+ * margin taller than it (insights-shared.css).
+ */
+.ins-bar {
+  position: static;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+}
+.ins-bar__range {
+  display: grid;
+  gap: 0.05rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.ins-bar__note {
+  display: none;
+  font-weight: 500;
+}
+
+.ins-answer__title {
+  font-size: 1.08rem;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.ins-problems {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0.15rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+.ins-problems li::marker {
+  color: var(--warn);
+}
+
+/* Section shortcuts wrap instead of scrolling, so keyboard focus never lands off-screen. */
+.ins-jumps {
+  flex-wrap: wrap;
+  overflow: visible;
+  gap: 0.3rem;
+}
+.ins-jumps .lf-chip {
+  min-height: 2.75rem;
+  padding-inline: 0.65rem;
+}
+
+/* Zones: each audience or source gets a labelled band. */
+.ins-zone {
+  display: grid;
+  gap: 0.85rem;
+}
+/* Focus moved here by a jump shows a full-contrast ring, whatever moved it. */
+.ins-zone:focus,
+.ins-anchor:focus,
+.ins-answer:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--radius);
+}
+.ins-zone__head {
+  display: grid;
+  gap: 0.35rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.ins-zone__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.ins-zone__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 1.75rem;
+  padding: 0.2rem 0.7rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--kicker);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.ins-zone__badge app-icon {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.ins-zone__badge--plain {
+  border-color: var(--line-strong);
+  background: var(--tile);
+  color: var(--fg);
+}
+.ins-zone__title {
+  font-size: clamp(1.2rem, 4.6vw, 1.45rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+.ins-zone__note {
+  max-width: 70ch;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.ins-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+}
+.ins-grid > div {
+  display: grid;
+  gap: 0.6rem;
+  align-content: start;
+  min-width: 0;
+}
+.is-stale {
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+.ins-notice {
+  font-size: 0.86rem;
+}
+.ins-error {
+  gap: 0.55rem;
+  border: 1px solid var(--line);
+}
+.ins-skel {
+  display: grid;
+  gap: 0.75rem;
+}
+.ins-foot {
+  max-width: 75ch;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+@media (min-width: 640px) {
+  .ins-answer__title {
+    font-size: 1.2rem;
+  }
+  .ins-bar__note {
+    display: inline;
+  }
+  .ins-bar {
+    position: sticky;
+  }
+}
+
+@media (min-width: 960px) {
+  .ins-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 1rem;
+  }
+  .ins-w12 {
+    grid-column: 1 / -1;
+  }
+  .ins-w7 {
+    grid-column: span 7;
+  }
+  .ins-w5 {
+    grid-column: span 5;
+  }
+  /* A short tile beside a long one keeps its own height instead of stretching into an empty card. */
+  .ins-top {
+    align-self: start;
+  }
+  .ins-bar__range {
+    justify-items: end;
+    text-align: right;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-stale {
+    transition: none;
+  }
+}
