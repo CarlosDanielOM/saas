@@ -65,6 +65,8 @@ Overview’s “needs you” row `compat_removable` links to System → Versions
 
 Growth reports use `src/server/routes/admin_site/growth.route.ts`: owner-only GETs `/growth/summary` and `/growth/commercial` accept only `days=7|30|90|365` (default 30); `/growth/ecosystem` accepts no parameters. They return aggregate data in the standard envelope, never creator IDs. The server alone holds `GROWTH_ADMIN_READ_KEY` and calls the fixed private growth origin; the browser never receives the key. Failures return 503. The dashboard, `/growth` and `/commercial` share report tabs within the five main navigation destinations. See [growth reporting](../dima-growth/README.md#commercial-reporting-44) for coverage and definitions, and `ops/checks/admin-growth-browser.mjs` for the browser check.
 
+Step 4.5 adds the owner-only `/insights` tab and GET `/admin-site/growth/insights`, `/admin-site/growth/experiments` and `/admin-site/growth/health`, each under `Envelope.data`. Insights accepts `days=7|30|90|365` with a 30-day default. Experiments and health accept no query. The period applies only to Insights. Reports use aggregate first-party observations, expose coverage and unknowns, and contain no creator IDs. See [Insights definitions](../dima-growth/README.md#insights-and-experiments-45) and `ops/checks/admin-insights-browser.mjs`. The experiments report is read-only and no UI experiment is enabled.
+
 ### New endpoints
 
 All paths below have the `/admin-site` prefix and use GET unless stated otherwise.
