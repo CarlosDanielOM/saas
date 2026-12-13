@@ -1,0 +1,77 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+/* A segmented switch: three equal thumb-sized parts on phones, a compact pill on wider screens. */
+.rt {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border: 1px solid var(--btn-border);
+  border-radius: 999px;
+  background: var(--btn);
+}
+.rt__tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    box-shadow 0.15s;
+}
+.rt__tab span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rt__icon {
+  display: none;
+  width: 1rem;
+  height: 1rem;
+}
+.rt__tab:hover {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--tile) 70%, transparent);
+}
+/* Solid accent with white text: the lighter "card on a track" look disappears in dark mode. */
+.rt__tab.is-active {
+  background: var(--accent-solid);
+  color: #fff;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--accent-solid) 30%, transparent);
+}
+.rt__tab:focus-visible {
+  outline-offset: 1px;
+}
+
+@media (min-width: 380px) {
+  .rt__tab {
+    font-size: 0.84rem;
+  }
+}
+@media (min-width: 420px) {
+  .rt__icon {
+    display: inline-flex;
+  }
+}
+@media (min-width: 640px) {
+  .rt {
+    display: inline-grid;
+    grid-template-columns: repeat(3, auto);
+  }
+  .rt__tab {
+    padding: 0 1.1rem;
+    font-size: 0.88rem;
+  }
+}

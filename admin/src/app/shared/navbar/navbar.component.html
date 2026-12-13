@@ -28,6 +28,7 @@
         <app-icon [name]="theme.isDark() ? 'sun' : 'moon'" />
       </button>
       <button
+        #accountTrigger
         type="button"
         class="account-trigger"
         (click)="accountOpen.set(!accountOpen())"

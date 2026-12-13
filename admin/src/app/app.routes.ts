@@ -48,7 +48,20 @@ export const routes: Routes = [
           import('./pages/dashboard/dashboard-page.component').then(
             (m) => m.DashboardPageComponent,
           ),
-        title: 'Dashboard | DimaBot Admin',
+        title: 'Overview | DimaBot Admin',
+      },
+      {
+        // Owner reports beside the Overview; they share its report tabs and keep the Overview tab lit.
+        path: 'growth',
+        loadComponent: () =>
+          import('./pages/growth/growth-page.component').then((m) => m.GrowthPageComponent),
+        title: 'Growth | DimaBot Admin',
+      },
+      {
+        path: 'commercial',
+        loadComponent: () =>
+          import('./pages/commercial/commercial-page.component').then((m) => m.CommercialPageComponent),
+        title: 'Commercial | DimaBot Admin',
       },
       {
         path: 'users',

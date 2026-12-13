@@ -1,0 +1,40 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+h2[id] {
+  scroll-margin-top: calc(var(--nav-h) + 6.5rem);
+}
+.cmg-pad {
+  padding: 0 1rem 0.75rem;
+}
+.cmg-h3 {
+  padding: 0.85rem 1rem 0.35rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.cmg-row {
+  min-height: 3.5rem;
+}
+.cmg-icon {
+  width: 1.15rem;
+  height: 1.15rem;
+  color: var(--accent);
+}
+.cmg-icon--gold {
+  color: var(--gold);
+}
+.cmg-icon--warn {
+  color: var(--warn);
+}
+
+@media (min-width: 640px) {
+  .cmg-pad,
+  .cmg-h3 {
+    padding-inline: 1.25rem;
+  }
+}

@@ -1,0 +1,228 @@
+/* Growth page layout. Tiles live in the growth-* components; shared pieces in growth-shared.css. */
+
+/* Header facts: one quiet line instead of a row of pills, so the answer and the goal reach the first screen. */
+.gr-head {
+  gap: 0.4rem;
+}
+.gr-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.gr-facts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+}
+.gr-facts app-icon {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.gr-answer__title {
+  font-size: 1.15rem;
+  letter-spacing: -0.02em;
+}
+.gr-answer__partial {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  color: var(--warn);
+  font-weight: 650;
+}
+.gr-answer__partial app-icon {
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.15rem;
+}
+
+.gr-jumps {
+  gap: 0.3rem;
+}
+.gr-jumps .lf-chip {
+  min-height: 2.75rem;
+  padding-inline: 0.6rem;
+}
+
+/* Zones: the fixed 30-day report and the rolling period each get a labelled band. */
+.gr-zone {
+  display: grid;
+  gap: 0.85rem;
+  scroll-margin-top: calc(var(--nav-h) + 0.75rem);
+}
+.gr-zone:focus,
+.gr-anchor:focus {
+  outline: none;
+}
+.gr-zone:focus-visible,
+.gr-anchor:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 4px;
+  border-radius: var(--radius);
+}
+.gr-zone__head {
+  display: grid;
+  gap: 0.35rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+/* Window badge and its coverage chip share one row. */
+.gr-zone__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.gr-zone__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 1.75rem;
+  padding: 0.2rem 0.7rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--kicker);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.gr-zone__badge app-icon {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.gr-zone__badge--rolling {
+  border-color: var(--line-strong);
+  background: var(--tile);
+  color: var(--fg);
+}
+.gr-zone__title {
+  font-size: clamp(1.2rem, 4.6vw, 1.45rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+.gr-zone__note {
+  max-width: 70ch;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+/* "How it's counted" disclosures sit flush with the bottom of their padded tile. */
+.gr-how {
+  align-self: end;
+  margin: 0 -1rem -1rem;
+}
+
+/* Period picker: short labels on the narrowest phones, the full words are always read out. */
+.gr-seg {
+  justify-self: start;
+}
+.gr-seg > label > span {
+  padding-inline: 0.8rem;
+}
+.gr-seg span span {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.gr-seg .gr-seg__long {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.gr-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+  transition: opacity 0.2s;
+}
+.gr-grid.is-stale {
+  opacity: 0.55;
+}
+.gr-anchor {
+  scroll-margin-top: calc(var(--nav-h) + 0.75rem);
+}
+.gr-skel {
+  display: grid;
+  gap: 0.75rem;
+}
+.gr-error {
+  border: 1px solid var(--line);
+}
+.gr-foot {
+  max-width: 75ch;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+@media (min-width: 640px) {
+  .gr-how {
+    margin: 0 -1.25rem -1.15rem;
+  }
+}
+
+@media (min-width: 420px) {
+  .gr-seg .gr-seg__long {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+  .gr-seg .gr-seg__short {
+    display: none;
+  }
+}
+
+@media (min-width: 960px) {
+  .gr-jumps .lf-chip {
+    min-height: 2.25rem;
+  }
+  .gr-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 1rem;
+  }
+  .gr-w7 {
+    grid-column: span 7;
+  }
+  .gr-w5 {
+    grid-column: span 5;
+  }
+  .gr-w12 {
+    grid-column: 1 / -1;
+  }
+  .gr-zone__head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 1.5rem;
+    align-items: end;
+  }
+  .gr-zone__head > * {
+    grid-column: 1;
+  }
+  .gr-zone__head > .gr-seg {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gr-grid {
+    transition: none;
+  }
+}

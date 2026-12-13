@@ -1,0 +1,143 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+h2[id] {
+  scroll-margin-top: calc(var(--nav-h) + 6.5rem);
+}
+.cm-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+
+/* Header facts: one quiet line instead of a row of pills, so the answer and key numbers reach the first screen. */
+.cm-head {
+  gap: 0.4rem;
+}
+.cm-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.cm-facts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+}
+.cm-facts app-icon {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+/* Window picker: stays under the top bar while the report scrolls. */
+.cm-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+}
+.cm-bar__range {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-partial {
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.cm-partial app-icon {
+  margin-top: 0.1rem;
+  color: var(--warn);
+}
+
+.cm-jump {
+  gap: 0.3rem;
+}
+.cm-jump .lf-chip {
+  min-height: 2.75rem;
+  padding-inline: 0.6rem;
+}
+
+.cm-answer__title {
+  font-size: 1.08rem;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+/* Key numbers: two per row on phones (the fifth takes the full row), one row on desktop. */
+.cm-stats {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cm-stats > li:last-child:nth-child(odd),
+.cm-skel-stats > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.cm-gold {
+  color: var(--gold);
+}
+.cm-danger {
+  color: var(--danger);
+}
+/* A figure the API could not complete ("Unknown", "Not shown"): text, not a number. */
+.cm-muted {
+  color: var(--muted);
+  font-size: 0.82em;
+}
+
+.cm-error {
+  gap: 0.55rem;
+}
+
+.cm-about {
+  display: grid;
+  gap: 0.65rem;
+}
+.cm-about__list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+.cm-about__list li::marker {
+  color: var(--accent);
+}
+.cm-about__list b {
+  color: var(--fg);
+  font-weight: 700;
+}
+
+@media (min-width: 640px) {
+  .cm-stats > li:last-child:nth-child(odd),
+  .cm-skel-stats > :last-child:nth-child(odd) {
+    grid-column: auto;
+  }
+  .cm-answer__title {
+    font-size: 1.2rem;
+  }
+}
+@media (min-width: 960px) {
+  /* Both columns are in view on desktop: the phone section strip is not needed. */
+  .cm-jump {
+    display: none;
+  }
+  .cm-stats {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}

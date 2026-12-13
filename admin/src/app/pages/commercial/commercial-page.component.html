@@ -1,0 +1,189 @@
+<div class="lf cm" data-cm-page>
+  <div class="lf-main">
+    <app-report-tabs />
+
+    <header class="lf-head cm-head">
+      <div class="cm-title-row">
+        <h1 class="lf-title">Commercial</h1>
+        <button type="button" class="lf-btn lf-btn--sm" (click)="load()" [attr.aria-busy]="loading()" data-cm-refresh>
+          <app-icon name="refresh" [class.lf-spinning]="loading()" />Refresh
+        </button>
+      </div>
+      <p class="lf-sub">Gross billed, plans, credits and feature costs.</p>
+      @if (current(); as r) {
+        <p class="cm-facts">
+          @if (cov()?.started) {
+            <span data-cm-since><app-icon name="calendar" />First event {{ utcDay(r.first_event_at, true) }}</span>
+          } @else {
+            <span data-cm-since><app-icon name="info" />No commercial events yet</span>
+          }
+          <span data-cm-events><app-icon name="history" />{{ plural(r.events, 'event') }} in this window</span>
+        </p>
+      }
+    </header>
+
+    <div class="lf-sticky cm-bar" data-cm-window>
+      <div class="lf-seg" role="radiogroup" aria-label="Report window">
+        @for (item of windows; track item.days) {
+          <label>
+            <input
+              type="radio"
+              name="cm-days"
+              [checked]="days() === item.days"
+              (change)="setDays(item.days)"
+              [attr.aria-label]="item.short + ', last ' + item.label"
+              [attr.data-cm-days]="item.days"
+            />
+            <span>{{ item.short }}</span>
+          </label>
+        }
+      </div>
+      <p class="cm-bar__range" data-cm-range>{{ rangeText() }}</p>
+    </div>
+
+    @if (current(); as r) {
+      @if (failed()) {
+        <div class="lf-notice" role="status" data-cm-stale>
+          <span>Couldn't refresh. {{ updatedAt() ? 'Showing the numbers from ' + updatedAt() + '.' : 'Showing the last numbers loaded.' }}</span>
+          <button type="button" class="lf-btn lf-btn--sm" (click)="load()" data-cm-retry>Try again</button>
+        </div>
+      }
+      @if (partialNotice(); as notice) {
+        <p class="lf-notice cm-partial" data-cm-partial><app-icon name="info" /><span>{{ notice }}</span></p>
+      }
+
+      @if (answer(); as a) {
+        <div
+          class="lf-status"
+          [class.lf-status--ok]="a.tone === 'ok'"
+          [class.lf-status--warn]="a.tone === 'warn'"
+          [class.lf-status--muted]="a.tone === 'muted'"
+          role="status"
+          [attr.aria-busy]="loading()"
+          [attr.data-tone]="a.tone"
+          data-cm-answer
+        >
+          <app-icon [name]="a.icon" />
+          <div class="lf-status__body">
+            <h2 class="lf-status__title cm-answer__title">{{ a.title }}</h2>
+            @for (line of a.lines; track $index) {
+              <p class="lf-status__text">{{ line }}</p>
+            }
+            @if (a.action; as action) {
+              <div class="lf-status__actions">
+                <button type="button" class="lf-btn lf-btn--sm" (click)="jump(action.target)" data-cm-answer-action>
+                  {{ action.label }}<app-icon name="chevron" />
+                </button>
+              </div>
+            }
+          </div>
+        </div>
+      }
+
+      @if (cov()?.started) {
+        <ul class="lf-stats cm-stats" aria-label="Key numbers" data-cm-stats>
+          @for (stat of stats(); track stat.key) {
+            <li class="lf-stat" [attr.data-cm-stat]="stat.key">
+              <span class="lf-stat__label"><app-icon [name]="stat.icon" />{{ stat.label }}</span>
+              <span
+                class="lf-stat__value"
+                [class.cm-gold]="stat.tone === 'gold'"
+                [class.cm-danger]="stat.tone === 'danger'"
+                [class.cm-muted]="stat.tone === 'muted'"
+                >{{ stat.value }}</span
+              >
+              @for (note of stat.notes; track $index) {
+                <span class="lf-stat__note" [class.lf-stat__note--warn]="note.tone === 'warn'" [class.lf-stat__note--danger]="note.tone === 'danger'">{{
+                  note.text
+                }}</span>
+              }
+            </li>
+          }
+        </ul>
+
+        <nav class="lf-strip cm-jump" aria-label="On this page" data-cm-jump>
+          @for (item of jumps; track item.target) {
+            <button type="button" class="lf-chip" (click)="jump(item.target)" [attr.data-cm-jump-to]="item.target">{{ item.label }}</button>
+          }
+        </nav>
+
+        <div class="lf-panels cm-panels">
+          <div class="lf-col">
+            <app-commercial-trend [report]="r" />
+            <app-commercial-subscriptions [subs]="r.subscriptions" />
+            <app-commercial-features [features]="r.features" [costs]="r.costs" [days]="r.window.days" />
+          </div>
+          <div class="lf-col">
+            <app-commercial-credits [credits]="r.credits" [packUsd]="r.revenue.pack_usd" [unknownAmounts]="r.revenue.unknown_amounts" />
+            <app-commercial-segments [segments]="r.segments" [days]="r.window.days" />
+            <ng-container [ngTemplateOutlet]="about" />
+          </div>
+        </div>
+      } @else {
+        <ng-container [ngTemplateOutlet]="about" />
+      }
+    } @else if (failed()) {
+      <div class="lf-tile lf-empty cm-error" role="alert" data-cm-error>
+        <app-icon name="alert" />
+        <strong>Couldn't load the commercial report</strong>
+        <span>{{ errorText() }}</span>
+        <button type="button" class="lf-btn lf-btn--sm" (click)="load()" data-cm-retry>Try again</button>
+      </div>
+    } @else {
+      <div class="lf-status" aria-busy="true" data-cm-loading>
+        <app-skeleton variant="circle" width="1.35rem" height="1.35rem" />
+        <div class="lf-status__body">
+          <span class="sr-only" role="status">Loading the commercial report for the last {{ days() }} days</span>
+          <app-skeleton width="60%" height="1.15rem" />
+          <app-skeleton width="85%" height="0.9rem" />
+        </div>
+      </div>
+      <div class="lf-stats cm-skel-stats" aria-hidden="true">
+        @for (item of [1, 2, 3, 4, 5]; track item) {
+          <app-skeleton height="4.6rem" />
+        }
+      </div>
+      <div class="lf-panels" aria-hidden="true">
+        <div class="lf-col"><app-skeleton height="17rem" /><app-skeleton height="13rem" /></div>
+        <div class="lf-col"><app-skeleton height="15rem" /></div>
+      </div>
+    }
+  </div>
+</div>
+
+<ng-template #about>
+  <section class="lf-tile cm-about" aria-labelledby="cm-about-h" data-cm-about>
+    <h2 class="lf-h2" id="cm-about-h" tabindex="-1"><app-icon name="info" />About these numbers</h2>
+    <ul class="cm-about__list">
+      <li>
+        Counted from the commercial events on record{{ firstEventAt() ? ', the first from ' + utcDay(firstEventAt(), true) : '' }}.
+        Days before the first recorded event have no records, not zero. A report with no events does not by itself mean collection is off.
+      </li>
+      <li>
+        Dollars are gross billed USD from paid orders with a known amount: taxes included, before refunds. They are not net cash received.
+        A payment with no known amount is never counted as $0.
+        @if (unknownAmounts() > 0) {
+          <b data-cm-about-unknown>{{ plural(unknownAmounts(), 'payment') }} in this window had no known amount.</b>
+        }
+      </li>
+      <li>
+        MRR, lifetime value and trial conversions are what the records on hand show, not the billing system's account list. Yearly plans count as
+        1/12 a month.
+      </li>
+      <li>A rate shows "—" when nobody was eligible, for example no signups in the window.</li>
+      <li>
+        Overall "gross after provider cost" is gross billed USD (subscriptions and credit packs) minus recorded provider costs. Feature contribution is the
+        nominal value of the credits a feature used (100,000 credits = $1) minus that feature's recorded cost. Neither is cash profit.
+      </li>
+      <li>
+        Provider costs appear only where a charge was recorded. When a use has no recorded cost or a payment has no known amount, the affected
+        contribution and margin are not shown: no ceiling or partial figure is given. A negative figure means recorded costs were higher.
+      </li>
+      <li>
+        Creator groups overlap. Free groups count only creators whose latest known plan is Free; creators with no known plan are left out. Every
+        number is an aggregate; no creator is named.
+      </li>
+      <li>Days are UTC calendar days.</li>
+    </ul>
+  </section>
+</ng-template>

@@ -12,6 +12,96 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+.ov-jump {
+  min-height: 2.75rem;
+}
+.ov-jump .ov-jump__arrow {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+/* Band labels split the page into its two jobs: growth and money, then operations. */
+.ov-band {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.35rem;
+  color: var(--kicker);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.ov-band::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.ov-band__note {
+  order: 2;
+  color: var(--muted);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+/*
+ * Growth and money. Phones: one tile with hairlines between its three parts, so it reads as one answer and
+ * stays short. Desktop: the goal on the left in the same columns as the operations panels, money and new
+ * streamers stacked on the right.
+ */
+.ov-pulse {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  overflow: clip;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--tile);
+  box-shadow: var(--shadow);
+}
+.ov-pulse > * + * {
+  border-top: 1px solid var(--line);
+}
+.ov-pulse__goal {
+  background-image: radial-gradient(120% 90% at 0% 0%, var(--glow-a), transparent 62%);
+}
+@media (min-width: 640px) {
+  .ov-pulse {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ov-pulse__goal {
+    grid-column: 1 / -1;
+  }
+  .ov-pulse__signups {
+    border-left: 1px solid var(--line);
+  }
+}
+@media (min-width: 960px) {
+  .ov-pulse {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    gap: 1rem;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .ov-pulse > *,
+  .ov-pulse > * + * {
+    overflow: hidden;
+    overflow: clip;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background-color: var(--tile);
+    box-shadow: var(--shadow);
+  }
+  .ov-pulse__goal {
+    grid-column: auto;
+    grid-row: span 2;
+  }
+}
 
 /* The answer and, right under it, what needs the owner. */
 .ov-answer {
@@ -21,6 +111,14 @@
 .ov-answer__title {
   font-size: 1.05rem;
   line-height: 1.3;
+}
+.ov-answer__title:focus {
+  outline: none;
+}
+.ov-answer__title:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 0.3rem;
 }
 .ov-att {
   align-items: flex-start;
@@ -42,6 +140,29 @@
 }
 .ov-att__where--none {
   color: var(--muted);
+}
+.ov-att-more {
+  justify-content: center;
+  width: 100%;
+  min-height: 2.75rem;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--accent);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ov-att-more:hover {
+  background: var(--tile-2);
+}
+.ov-att-more app-icon {
+  width: 1rem;
+  height: 1rem;
+  transition: transform 0.15s ease;
+}
+.ov-att-more app-icon.is-open {
+  transform: rotate(180deg);
 }
 
 /* Live right now */
@@ -95,54 +216,77 @@
   font-size: 0.88rem;
   font-weight: 700;
 }
+.ov-more:hover {
+  background: var(--tile-2);
+}
 .ov-more app-icon {
   width: 1rem;
   height: 1rem;
-}
-.ov-totals {
-  display: grid;
-  gap: 0.6rem;
-}
-.ov-totals .lf-metric {
-  padding: 0.6rem 0.8rem;
-}
-.ov-totals .lf-metric__value {
-  font-size: 1.15rem;
-}
-.ov-tool__icon {
-  color: var(--accent);
-}
-@media (min-width: 640px) {
-  .ov-figures,
-  .ov-skel-rows {
-    padding-inline: 1.25rem;
-  }
 }
 /* Small buttons that are still a full thumb target. */
 .ov-btn {
   min-height: 2.75rem;
 }
 
-.ov-att-more {
-  justify-content: center;
-  width: 100%;
-  min-height: 2.75rem;
-  border: 0;
-  border-top: 1px solid var(--line);
-  background: none;
+/* Foot: lifetime counters as one quiet line of numbers, then the rare tools. */
+.ov-foot {
+  display: grid;
+  gap: 1rem;
+  margin-top: 0.35rem;
+}
+.ov-totals {
+  display: grid;
+  gap: 0.6rem;
+}
+.ov-totals .lf-h2 app-icon {
+  color: var(--muted);
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 1rem;
+  margin: 0;
+}
+.metric {
+  display: grid;
+  gap: 0.05rem;
+  min-width: 0;
+}
+.metric dt {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+.metric dd {
+  display: grid;
+  margin: 0;
+}
+.metric strong {
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.metric__note {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+.ov-tool__icon {
   color: var(--accent);
-  font-size: 0.88rem;
-  font-weight: 700;
-  cursor: pointer;
 }
-.ov-att-more:hover {
-  background: var(--tile-2);
+
+@media (min-width: 640px) {
+  .ov-figures,
+  .ov-skel-rows {
+    padding-inline: 1.25rem;
+  }
+  .metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
-.ov-att-more app-icon {
-  width: 1rem;
-  height: 1rem;
-  transition: transform 0.15s ease;
-}
-.ov-att-more app-icon.is-open {
-  transform: rotate(180deg);
+@media (min-width: 960px) {
+  .ov-foot {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    align-items: start;
+  }
 }

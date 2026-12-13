@@ -1,0 +1,247 @@
+<div class="lf gr">
+  <div class="lf-main">
+    <app-report-tabs />
+
+    <header class="lf-head gr-head">
+      <div class="lf-head__row">
+        <h1 class="lf-title">Growth</h1>
+        <button
+          type="button"
+          class="lf-btn lf-btn--sm"
+          (click)="refresh()"
+          [attr.aria-busy]="ecoLoading() || summaryLoading()"
+          data-growth-refresh
+        >
+          <app-icon name="refresh" [class.lf-spinning]="ecoLoading() || summaryLoading()" />Refresh
+        </button>
+      </div>
+      <p class="lf-sub">What creators use and where new ones come from.</p>
+      <p class="gr-facts">
+        <span data-growth-collection-start><app-icon name="calendar" />Data since {{ startLabel }}</span>
+        <span><app-icon name="clock" />UTC days</span>
+        @if (ecoAt()) {
+          <span data-growth-updated>Updated {{ ecoUpdated() }}</span>
+        }
+      </p>
+    </header>
+
+    <!-- The answer first: where the goal stands. -->
+    <section class="gr-answer" aria-labelledby="gr-answer-title">
+      @if (answer(); as a) {
+        <div class="lf-status" [class.lf-status--ok]="a.tone === 'ok'" role="status" data-growth-answer>
+          <app-icon [name]="a.tone === 'ok' ? 'ok' : 'chart'" />
+          <div class="lf-status__body">
+            <h2 class="lf-status__title gr-answer__title" id="gr-answer-title">{{ a.title }}</h2>
+            @if (a.text) {
+              <p class="lf-status__text">{{ a.text }}</p>
+            }
+            @if (a.partial) {
+              <p class="lf-status__text gr-answer__partial" data-growth-partial><app-icon name="info" />{{ a.partial }}</p>
+            }
+          </div>
+        </div>
+      } @else if (ecoFailed()) {
+        <div class="lf-status lf-status--warn" role="alert" data-growth-answer-error>
+          <app-icon name="alert" />
+          <div class="lf-status__body">
+            <h2 class="lf-status__title" id="gr-answer-title">Couldn't load the goal numbers</h2>
+            <p class="lf-status__text">The growth service didn't answer. Data collection keeps running; only this page couldn't read it.</p>
+            <div class="lf-status__actions">
+              <button type="button" class="lf-btn lf-btn--sm" (click)="loadEcosystem()" data-growth-retry="ecosystem">Try again</button>
+            </div>
+          </div>
+        </div>
+      } @else {
+        <div class="lf-status" aria-busy="true">
+          <app-skeleton variant="circle" width="1.35rem" height="1.35rem" />
+          <div class="lf-status__body">
+            <h2 class="gr-sr" id="gr-answer-title">Loading the goal numbers</h2>
+            <app-skeleton width="55%" height="1.2rem" /><app-skeleton width="80%" height="0.9rem" />
+          </div>
+        </div>
+      }
+    </section>
+
+    <nav class="lf-strip gr-jumps" aria-label="On this page">
+      @for (j of jumps; track j.id) {
+        <button type="button" class="lf-chip" (click)="jump(j.id, j.zone)" [attr.data-growth-jump]="j.id">{{ j.label }}</button>
+      }
+    </nav>
+
+    <!-- Zone 1: fixed 30-day ecosystem report. -->
+    <section class="gr-zone gr-zone--fixed" id="gr-eco" tabindex="-1" aria-labelledby="gr-eco-title" data-growth-zone="ecosystem">
+      <div class="gr-zone__head">
+        <p class="gr-zone__tags">
+          <span class="gr-zone__badge"><app-icon name="clock" />Fixed · last 30 days</span>
+          @if (ecoCoverage().partial) {
+            <span class="lf-chip lf-chip--warn" data-growth-eco-coverage>{{ ecoCoverage().covered }} of {{ ecoCoverage().total }} days collected</span>
+          }
+        </p>
+        <h2 class="gr-zone__title" id="gr-eco-title">Active creators and adoption</h2>
+        <p class="gr-zone__note">
+          @if (eco()) {
+            <span data-growth-eco-window>{{ ecoWindow() }}</span> ·
+          }
+          Same window as the goal; the period picker below doesn't change it.
+        </p>
+      </div>
+
+      @if (eco() && ecoFailed()) {
+        <div class="lf-notice" role="status" data-growth-eco-stale>
+          <span>Couldn't refresh. Showing the 30-day numbers from {{ ecoUpdated() }}.</span>
+          <button type="button" class="lf-btn lf-btn--sm" (click)="loadEcosystem()">Try again</button>
+        </div>
+      }
+
+      @if (eco(); as e) {
+        <div class="gr-grid" [class.is-stale]="ecoLoading()" [attr.aria-busy]="ecoLoading()">
+          <app-growth-goal class="gr-w7 gr-anchor" id="gr-goal" tabindex="-1" [eco]="e" />
+          <app-growth-activity class="gr-w5" [eco]="e" />
+          <app-growth-modules class="gr-w7 gr-anchor" id="gr-modules" tabindex="-1" [eco]="e" />
+          <app-growth-breadth class="gr-w5" [eco]="e" />
+
+          <section class="lf-tile gr-tile gr-w7 gr-anchor" id="gr-retention" tabindex="-1" aria-labelledby="gr-retention-title" data-growth-retention>
+            <div class="lf-tile__head">
+              <h3 class="lf-h2" id="gr-retention-title"><app-icon name="history" />Do new creators keep using it?</h3>
+              <span class="lf-chip lf-chip--muted">Signups · last year</span>
+            </div>
+            <p class="gr-lead" data-growth-retention-answer>{{ retentionAnswer() }}</p>
+            <app-growth-checkpoints [checkpoints]="usageCheckpoints()" label="Module use after signup" />
+            <details class="lf-more gr-how">
+              <summary>How checkpoints count<app-icon name="down" /></summary>
+              <p class="lf-more__body gr-meta">
+                A creator counts at a checkpoint after using any module in the 24 hours starting on day 1, 7, 30 or 90 after their first signup.
+                "Still waiting" means that day hasn't fully passed yet. A dashboard visit alone doesn't count.
+              </p>
+            </details>
+          </section>
+
+          @if (streams(); as s) {
+            <section class="lf-tile gr-tile gr-w5" aria-labelledby="gr-streams-title" data-growth-streams>
+              <div class="lf-tile__head">
+                <h3 class="lf-h2" id="gr-streams-title"><app-icon name="monitor" />Streams seen</h3>
+                <span class="lf-chip lf-chip--muted">30 days</span>
+              </div>
+              @if (s.identified) {
+                <dl class="lf-dl">
+                  <div>
+                    <dt>Streams identified</dt>
+                    <dd>{{ num(s.identified) }}</dd>
+                  </div>
+                  <div>
+                    <dt>Ended with a known length</dt>
+                    <dd>{{ num(s.closed) }}</dd>
+                  </div>
+                  <div>
+                    <dt>Stream time</dt>
+                    <dd>{{ seconds(s.seconds) }}</dd>
+                  </div>
+                  <div>
+                    <dt>Modules per stream</dt>
+                    <dd>{{ s.average }} avg · {{ num(s.modules_max) }} max</dd>
+                  </div>
+                </dl>
+              } @else {
+                <p class="gr-empty" data-growth-streams-empty>
+                  <app-icon name="info" /><span>No streams identified in the last 30 days. A stream shows up once an event carries it.</span>
+                </p>
+              }
+              <details class="lf-more gr-how">
+                <summary>How streams count<app-icon name="down" /></summary>
+                <p class="lf-more__body gr-meta">
+                  Any event can identify a stream, even without an end or a module use; only ended streams have a length. Ends reported more than 48
+                  hours late are left out.
+                </p>
+              </details>
+            </section>
+          }
+        </div>
+      } @else if (ecoFailed()) {
+        <div class="lf-tile lf-empty gr-error" role="alert" data-growth-eco-error>
+          <app-icon name="alert" />
+          <strong>Couldn't load the 30-day report</strong>
+          <span>The acquisition numbers below load on their own. Try again in a moment.</span>
+          <button type="button" class="lf-btn lf-btn--sm" (click)="loadEcosystem()" data-growth-retry="ecosystem-zone">Try again</button>
+        </div>
+      } @else {
+        <div class="gr-grid" aria-busy="true" data-growth-eco-loading>
+          <div class="lf-tile gr-w7 gr-skel"><app-skeleton width="40%" /><app-skeleton height="9rem" /><app-skeleton width="70%" /></div>
+          <div class="lf-tile gr-w5 gr-skel"><app-skeleton width="50%" /><app-skeleton height="4rem" /><app-skeleton height="3rem" /></div>
+        </div>
+      }
+    </section>
+
+    <!-- Zone 2: rolling period (summary report). -->
+    <section class="gr-zone gr-zone--rolling" id="gr-acq" tabindex="-1" aria-labelledby="gr-acq-title" data-growth-zone="summary">
+      <div class="gr-zone__head">
+        <p class="gr-zone__tags">
+          <span class="gr-zone__badge gr-zone__badge--rolling"><app-icon name="calendar" />Rolling · you pick the period</span>
+          @if (summaryCoverage().partial && summary()) {
+            <span class="lf-chip lf-chip--warn" data-growth-summary-coverage>{{ summaryCoverage().covered }} of {{ summaryCoverage().total }} days collected</span>
+          }
+        </p>
+        <h2 class="gr-zone__title" id="gr-acq-title">Acquisition, enrollment and usage</h2>
+        <div class="lf-seg gr-seg" role="radiogroup" aria-label="Period for acquisition, enrollment and usage">
+          @for (p of periods; track p.days) {
+            <label>
+              <input
+                type="radio"
+                name="growth-days"
+                [attr.aria-label]="p.short + ', last ' + p.long"
+                [checked]="days() === p.days"
+                (change)="setDays(p.days)"
+                [attr.data-growth-days]="p.days"
+              />
+              <span><span class="gr-seg__long">{{ p.long }}</span><span class="gr-seg__short" aria-hidden="true">{{ p.short }}</span></span>
+            </label>
+          }
+        </div>
+        <p class="gr-zone__note">
+          @if (summary()) {
+            <span data-growth-summary-window>{{ summaryWindow() }}</span> ·
+          }
+          Everything below follows this period.
+        </p>
+      </div>
+
+      @if (summary() && summaryFailed()) {
+        <div class="lf-notice" role="status" data-growth-summary-stale>
+          <span>
+            @if (summaryStale()) {
+              Couldn't load the {{ pickedText() }}. Still showing the {{ periodChip().toLowerCase() }}.
+            } @else {
+              Couldn't refresh. Showing the numbers from {{ summaryUpdated() }}.
+            }
+          </span>
+          <button type="button" class="lf-btn lf-btn--sm" (click)="loadSummary()" data-growth-retry="summary">Try again</button>
+        </div>
+      }
+
+      @if (summary(); as s) {
+        <div class="gr-grid" [class.is-stale]="summaryLoading()" [attr.aria-busy]="summaryLoading()">
+          <app-growth-acquisition class="gr-w7" [summary]="s" [periodChip]="periodChip()" />
+          <app-growth-enrollment class="gr-w5" [summary]="s" [periodChip]="periodChip()" />
+          <app-growth-period class="gr-w12" [summary]="s" [periodChip]="periodChip()" />
+          <app-growth-measures id="gr-usage" tabindex="-1" class="gr-w12 gr-anchor" [measurements]="s.measurements" [periodChip]="periodChip()" />
+        </div>
+      } @else if (summaryFailed()) {
+        <div class="lf-tile lf-empty gr-error" role="alert" data-growth-summary-error>
+          <app-icon name="alert" />
+          <strong>Couldn't load the {{ pickedText() }}</strong>
+          <span>The 30-day report above loads on its own. Try again, or pick another period.</span>
+          <button type="button" class="lf-btn lf-btn--sm" (click)="loadSummary()" data-growth-retry="summary-zone">Try again</button>
+        </div>
+      } @else {
+        <div class="gr-grid" aria-busy="true" data-growth-summary-loading>
+          <div class="lf-tile gr-w7 gr-skel"><app-skeleton width="45%" /><app-skeleton height="8rem" /><app-skeleton height="3rem" /></div>
+          <div class="lf-tile gr-w5 gr-skel"><app-skeleton width="50%" /><app-skeleton height="10rem" /></div>
+        </div>
+      }
+    </section>
+
+    <p class="gr-foot">
+      Only what Dima itself recorded since {{ startLabel }} is counted: no imported history, no creator IDs, and nothing from creators who turned
+      analytics off. Missing data isn't proof that something didn't happen.
+    </p>
+  </div>
+</div>

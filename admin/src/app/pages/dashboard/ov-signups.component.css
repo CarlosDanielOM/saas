@@ -1,0 +1,69 @@
+/* Four steps in one row, each narrower than the one before; the notch on each divider reads as "then". */
+.ovf-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block: 1px solid var(--line);
+}
+.ovf-step {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 0.1rem;
+  min-width: 0;
+  padding: 0.65rem 0.45rem 0.7rem 0.7rem;
+}
+.ovf-step:first-child {
+  padding-left: 0;
+}
+.ovf-step + .ovf-step {
+  border-left: 1px solid var(--line);
+}
+.ovf-step + .ovf-step::before {
+  content: '';
+  position: absolute;
+  top: 1.15rem;
+  left: 0;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-top: 1px solid var(--line-strong);
+  border-right: 1px solid var(--line-strong);
+  background: var(--tile);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.ovf-step__value {
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ovf-step__label {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.ovf-step__rate {
+  justify-self: start;
+  margin-top: 0.2rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ovf-insight {
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+@media (min-width: 380px) {
+  .ovf-step__label {
+    font-size: 0.75rem;
+  }
+}

@@ -1,13 +1,15 @@
 <div class="lf overview">
   <div class="lf-main">
-    <header class="lf-head">
+    <app-report-tabs />
+
+    <header class="lf-head ov-head">
       <div class="ov-title-row">
         <h1 class="lf-title">Overview</h1>
         <button type="button" class="lf-btn lf-btn--sm ov-btn" (click)="refreshAll()" [attr.aria-busy]="anyLoading()" data-ov-refresh>
           <app-icon name="refresh" [class.lf-spinning]="anyLoading()" />Refresh
         </button>
       </div>
-      <p class="lf-sub">Hi {{ firstName() }}. Here's what Dima is doing across every channel.</p>
+      <p class="lf-sub">Hi {{ firstName() }}. How Dima is growing, what it earns, and what needs you across every channel.</p>
       <div class="lf-head__chips">
         <span
           class="lf-chip connection"
@@ -27,8 +29,33 @@
         @if (hasSnapshot() && analytics().liveUsers > 0) {
           <span class="lf-chip lf-chip--live" data-ov-live-chip><span class="lf-dot lf-dot--live"></span>{{ formatNumber(analytics().liveUsers) }} live</span>
         }
+        @if (needsYouChip(); as chip) {
+          @if (chip.tone === 'warn') {
+            <button type="button" class="lf-chip lf-chip--warn ov-jump" (click)="jumpToAnswer()" data-ov-jump>
+              <app-icon name="alert" />{{ chip.text }}<app-icon class="ov-jump__arrow" name="down" />
+            </button>
+          } @else {
+            <span class="lf-chip lf-chip--ok" data-ov-jump><app-icon name="ok" />{{ chip.text }}</span>
+          }
+        }
       </div>
     </header>
+
+    <!-- Growth and money lead: the 2027 goal, revenue and new streamers. Each part loads and fails on its own. -->
+    <p class="ov-band"><span class="ov-band__label">Growth and money</span><span class="ov-band__note">Last 30 days</span></p>
+    <div class="ov-pulse">
+      <app-ov-goal class="ov-pulse__goal" [source]="goal" />
+      <app-ov-money class="ov-pulse__money" [source]="money" />
+      <app-ov-signups class="ov-pulse__signups" [source]="signups" />
+    </div>
+
+    <!-- Operations: what needs the owner, what Dima did, and what is live. -->
+    <p class="ov-band">
+      <span class="ov-band__label">Operations</span>
+      @if (updatedAt(); as at) {
+        <span class="ov-band__note">Updated {{ at }}</span>
+      }
+    </p>
 
     @if (snapshotError()) {
       <div class="lf-notice dashboard-notice" role="alert">
@@ -53,12 +80,12 @@
     <div class="lf-panels">
       <div class="lf-col">
         <!-- The answer first: does anything need me? -->
-        <section class="ov-answer" aria-labelledby="answer-heading">
+        <section class="ov-answer" id="needs-you" aria-labelledby="answer-heading">
           @if (answerLoading()) {
             <div class="lf-status" aria-busy="true">
               <app-skeleton variant="circle" width="1.35rem" height="1.35rem" />
               <div class="lf-status__body">
-                <h2 class="ov-sr" id="answer-heading">Loading what needs you</h2>
+                <h2 class="ov-sr" id="answer-heading" tabindex="-1">Loading what needs you</h2>
                 <app-skeleton width="45%" height="1.1rem" /><app-skeleton width="75%" height="0.9rem" />
               </div>
             </div>
@@ -79,7 +106,7 @@
             >
               <app-icon [name]="a.icon" />
               <div class="lf-status__body">
-                <h2 class="lf-status__title ov-answer__title" id="answer-heading">{{ a.title }}</h2>
+                <h2 class="lf-status__title ov-answer__title" id="answer-heading" tabindex="-1">{{ a.title }}</h2>
                 <p class="lf-status__text">{{ a.text }}</p>
                 @if (a.tone !== 'muted' && unchecked().length) {
                   <p class="lf-status__text">Couldn't check {{ unchecked().join(' or ') }} right now.</p>
@@ -159,12 +186,6 @@
       </div>
 
       <div class="lf-col">
-        @if (overview() || !overviewFailed()) {
-          <app-ov-spend [features]="overview()?.features ?? null" />
-          <app-ov-trend [daily]="overview()?.daily ?? null" />
-          <app-ov-channels [channels]="overview()?.topChannels ?? null" />
-        }
-
         <section class="lf-tile lf-tile--flush ov-live" aria-labelledby="live-heading">
           <div class="lf-tile__head">
             <h2 class="lf-h2" id="live-heading"><span class="lf-dot lf-dot--live"></span>Live right now</h2>
@@ -225,42 +246,55 @@
           }
           <a class="ov-more" routerLink="/users" [queryParams]="{ sort: 'isLive' }">See everyone who's live<app-icon name="chevron" /></a>
         </section>
+
+        @if (overview() || !overviewFailed()) {
+          <app-ov-spend [features]="overview()?.features ?? null" />
+          <app-ov-trend [daily]="overview()?.daily ?? null" />
+          <app-ov-channels [channels]="overview()?.topChannels ?? null" />
+        }
       </div>
     </div>
 
-    <section aria-labelledby="totals-heading" class="ov-totals">
-      <h2 class="lf-h2" id="totals-heading">Platform totals</h2>
-      <div class="lf-metrics metrics">
-        @for (metric of metrics(); track metric.label) {
-          <article class="lf-metric metric">
-            <span class="lf-metric__label">{{ metric.label }}</span>
-            @if (isInitialLoading()) {
-              <app-skeleton width="70%" height="1.75rem" />
-            } @else {
-              <strong class="lf-metric__value">{{ hasSnapshot() ? formatNumber(metric.value) : '—' }}</strong>
-            }
-            <span class="lf-metric__note">{{ metric.note }}</span>
-          </article>
-        }
-      </div>
-    </section>
+    <!-- Lifetime context and rare tools: useful, never the headline. -->
+    <div class="ov-foot">
+      <section class="lf-tile ov-totals" aria-labelledby="totals-heading">
+        <h2 class="lf-h2" id="totals-heading"><app-icon name="history" />All time</h2>
+        <dl class="metrics">
+          @for (metric of metrics(); track metric.label) {
+            <div class="metric">
+              <dt>{{ metric.label }}</dt>
+              <dd>
+                @if (isInitialLoading()) {
+                  <app-skeleton width="4.5rem" height="1.4rem" />
+                } @else {
+                  <strong>{{ hasSnapshot() ? formatNumber(metric.value) : '—' }}</strong>
+                }
+                @if (metric.note) {
+                  <span class="metric__note">{{ metric.note }}</span>
+                }
+              </dd>
+            </div>
+          }
+        </dl>
+      </section>
 
-    <section class="lf-tile lf-tile--flush" aria-labelledby="tools-heading">
-      <div class="lf-tile__head"><h2 class="lf-h2" id="tools-heading"><app-icon name="settings" />Tools</h2></div>
-      <ul class="lf-rows">
-        @for (tool of tools; track tool.route) {
-          <li>
-            <a class="lf-row ov-tool" [routerLink]="tool.route">
-              <app-icon class="ov-tool__icon" [name]="tool.icon" />
-              <span class="lf-row__main">
-                <span class="lf-row__title">{{ tool.label }}</span>
-                <span class="lf-row__meta">{{ tool.description }}</span>
-              </span>
-              <app-icon class="lf-row__chev" name="chevron" />
-            </a>
-          </li>
-        }
-      </ul>
-    </section>
+      <section class="lf-tile lf-tile--flush ov-tools" aria-labelledby="tools-heading">
+        <div class="lf-tile__head"><h2 class="lf-h2" id="tools-heading"><app-icon name="settings" />Tools</h2></div>
+        <ul class="lf-rows">
+          @for (tool of tools; track tool.route) {
+            <li>
+              <a class="lf-row ov-tool" [routerLink]="tool.route">
+                <app-icon class="ov-tool__icon" [name]="tool.icon" />
+                <span class="lf-row__main">
+                  <span class="lf-row__title">{{ tool.label }}</span>
+                  <span class="lf-row__meta">{{ tool.description }}</span>
+                </span>
+                <app-icon class="lf-row__chev" name="chevron" />
+              </a>
+            </li>
+          }
+        </ul>
+      </section>
+    </div>
   </div>
 </div>

@@ -1,0 +1,210 @@
+.ovg-lead {
+  display: grid;
+  gap: 0.15rem;
+}
+.ovg-figure {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.ovg-figure strong {
+  font-size: clamp(2.75rem, 13vw, 3.9rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.055em;
+}
+.ovg-figure__of {
+  color: var(--muted);
+  font-size: 1.15rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+.ovg-label {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.ovg-cadence,
+.ovg-flow,
+.ovg-depth__key {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ovg-cadence {
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+
+/* Milestone path: evenly spaced stops, the fill runs to where the count is between two of them. */
+.ovg-path {
+  position: relative;
+  padding: 0.35rem 0.9rem 1.4rem 0;
+}
+.ovg-path__track {
+  display: block;
+  height: 0.45rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line-strong);
+}
+.ovg-path__fill {
+  display: block;
+  height: 100%;
+  min-width: 0.45rem;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent-solid) 55%, transparent), var(--accent-solid));
+  transition: width 0.6s ease;
+}
+.ovg-path__stops {
+  position: absolute;
+  inset: 0 0.9rem 0 0;
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ovg-stop {
+  position: relative;
+}
+.ovg-stop__dot {
+  position: absolute;
+  top: 0.575rem;
+  right: 0;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--tile);
+  transform: translate(50%, -50%);
+}
+.ovg-stop__label {
+  position: absolute;
+  top: 1.05rem;
+  right: 0;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transform: translateX(50%);
+  white-space: nowrap;
+}
+.ovg-stop.is-reached .ovg-stop__dot {
+  border-color: var(--accent-solid);
+  background: var(--accent-solid);
+}
+.ovg-stop.is-reached .ovg-stop__label {
+  color: var(--fg);
+}
+.ovg-stop.is-next .ovg-stop__dot {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  animation: ovg-ping 2.4s ease-out infinite;
+}
+.ovg-stop.is-next .ovg-stop__label {
+  color: var(--accent);
+  font-weight: 800;
+}
+@keyframes ovg-ping {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 7px transparent;
+  }
+}
+
+.ovg-next {
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+/* What changed since the 30 days before, as one scannable line. */
+.ovg-flow {
+  gap: 0.3rem 1rem;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+.ovg-flow__item strong {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ovg-flow__item[data-tone='ok'] strong {
+  color: var(--ok);
+}
+.ovg-flow__item[data-tone='accent'] strong {
+  color: var(--accent);
+}
+.ovg-flow__item[data-tone='warn'] strong {
+  color: var(--warn);
+}
+.ovg-flow__item[data-tone='danger'] strong {
+  color: var(--danger);
+}
+.ovg-flow__item[data-tone='muted'] strong {
+  color: var(--fg);
+}
+
+/* How many features the active streamers use. */
+.ovg-depth {
+  display: grid;
+  gap: 0.45rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--line);
+}
+.ovg-depth__line {
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+.ovg-depth__bar {
+  display: flex;
+  gap: 2px;
+  height: 0.55rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+.ovg-depth__bar .ovg-seg {
+  flex-basis: 0;
+  min-width: 0;
+}
+.ovg-depth__key {
+  gap: 0.2rem 0.9rem;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+.ovg-depth__key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.ovg-depth__key .ovg-seg {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 0.15rem;
+}
+.ovg-seg[data-band='exploring'] {
+  background: color-mix(in srgb, var(--accent-solid) 32%, var(--tile));
+}
+.ovg-seg[data-band='adopting'] {
+  background: color-mix(in srgb, var(--accent-solid) 58%, var(--tile));
+}
+.ovg-seg[data-band='integrated'] {
+  background: color-mix(in srgb, var(--accent-solid) 80%, var(--tile));
+}
+.ovg-seg[data-band='power'] {
+  background: var(--accent-solid);
+}
+
+@media (min-width: 960px) {
+  .ovg {
+    gap: 0.95rem;
+  }
+  .ovg-path {
+    padding-bottom: 1.55rem;
+  }
+}

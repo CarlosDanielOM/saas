@@ -155,6 +155,14 @@
   border-radius: 1.1rem;
   background: var(--tile);
   box-shadow: var(--shadow-pop);
+  transform-origin: top right;
+  animation: nav-menu-in 0.14s ease-out;
+}
+@keyframes nav-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.35rem) scale(0.97);
+  }
 }
 .account-menu__who {
   display: grid;
@@ -226,17 +234,24 @@
   }
 }
 .bottom-nav a app-icon {
-  width: 1.35rem;
-  height: 1.35rem;
-  padding: 0.1rem;
+  width: 3rem;
+  height: 1.85rem;
+  padding: 0.28rem 0.85rem;
+  border-radius: 999px;
+  transition: background 0.2s ease;
+}
+.bottom-nav a:hover app-icon {
+  background: var(--btn);
 }
 .bottom-nav a.is-active {
   color: var(--accent);
+  font-weight: 800;
 }
 .bottom-nav a.is-active app-icon {
-  border-radius: 999px;
   background: var(--accent-soft);
-  box-shadow: 0 0 0 0.3rem var(--accent-soft);
+}
+.bottom-nav a:focus-visible {
+  outline-offset: -2px;
 }
 
 @media (min-width: 640px) {
@@ -248,16 +263,32 @@
   }
   .account-trigger__name {
     display: inline;
+    max-width: 9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 @media (min-width: 960px) {
   .nav__inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     padding-inline: 1.5rem;
     gap: 1.25rem;
   }
+  .brand {
+    justify-self: start;
+  }
+  .nav__tools {
+    justify-self: end;
+  }
   .nav__links {
     display: flex;
-    gap: 0.25rem;
+    gap: 0.2rem;
+    padding: 0.2rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--tile) 70%, transparent);
   }
   .nav__link {
     display: inline-flex;

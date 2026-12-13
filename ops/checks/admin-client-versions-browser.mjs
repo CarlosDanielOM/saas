@@ -1,3 +1,4 @@
+import {reportData} from './lib/admin-growth-data.mjs';
 // Admin System → Versions (/observability?tab=versions) and the Overview "old-version code" row. Every API call is
 // mocked: nothing reaches production. Covers the answer line (removable / nothing yet / still collecting / nothing kept),
 // one row per compatibility entry with its state chip (Can be removed / Still needed / Collecting data), who needs it,
@@ -124,6 +125,8 @@ try {
             if (state.fail) return json(null, state.fail, 'boom');
             return json(state.report);
         }
+        const report = method === 'GET' && reportData(path,url.searchParams);
+        if (report) return json(report);
         if (method === 'GET' && path === '/admin-site/overview') return json(overview);
         if (method === 'GET' && path === '/admin-site/users') return json({ rows: [], pagination: { page: 1, limit: 6, total: 0, totalPages: 1 }, summary: usersSummary });
         if (method === 'GET' && path === '/config/site/analytics') return json({ registeredUsers: 4, liveUsers: 0, authorizedAccounts: 4, totalMessages: 10, totalCommands: 5, totalLiveViewers: 0 });

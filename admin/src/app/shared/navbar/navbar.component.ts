@@ -1,10 +1,12 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   HostListener,
   computed,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -29,6 +31,7 @@ export class NavbarComponent {
   readonly admin = computed(() => isAdmin(this.user()?.id || ''));
   readonly home = computed(() => this.admin() ? '/dashboard' : '/observability');
   readonly accountOpen = signal(false);
+  private readonly accountTrigger = viewChild<ElementRef<HTMLButtonElement>>('accountTrigger');
   private readonly currentPath = toSignal(
     this.router.events.pipe(
       filter((event): event is NavigationEnd => event instanceof NavigationEnd),
@@ -40,7 +43,8 @@ export class NavbarComponent {
     const path = this.currentPath();
     switch (route) {
       case '/dashboard':
-        return path === '/dashboard' || path === '/analytics';
+        // The Overview tab covers all three owner reports (Overview, Growth, Commercial).
+        return ['/dashboard', '/analytics', '/growth', '/commercial'].some((report) => path === report || path.startsWith(`${report}/`));
       case '/activity':
         return path === '/activity';
       case '/ai':
@@ -60,8 +64,14 @@ export class NavbarComponent {
     { label: 'Users', route: '/users', icon: 'users' },
     { label: 'System', route: '/observability', icon: 'chart' },
   ] : [{ label: 'Analytics', route: '/observability', icon: 'chart' }]);
-  @HostListener('document:keydown.escape') closeAccount(): void {
+  closeAccount(): void {
     this.accountOpen.set(false);
+  }
+  /** Escape closes the menu and puts focus back on its button, so keyboard users don't lose their place. */
+  @HostListener('document:keydown.escape') onEscape(): void {
+    if (!this.accountOpen()) return;
+    this.accountOpen.set(false);
+    this.accountTrigger()?.nativeElement.focus();
   }
   logout(): void {
     this.sessionAuth.clearSession();

@@ -6,13 +6,15 @@
 // render (and the reverse), refresh keeping the last numbers, no stacked requests, the 30 s auto-refresh
 // that pauses while the tab is hidden, and layout + accessibility at 320/390/1280 px in dark then light.
 import assert from 'node:assert/strict';
+import {reportData} from './lib/admin-growth-data.mjs';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 const require = createRequire((process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools') + '/package.json');
 const { chromium } = require('playwright');
 const { default: AxeBuilder } = require('@axe-core/playwright');
 const base = process.env.SAAS_PREVIEW_URL || 'http://127.0.0.1:4310';
-const artifacts = process.env.SAAS_SCREENSHOTS || '/tmp/saas-admin-console-overview';
+const artifacts = process.env.SAAS_SCREENSHOTS || fs.mkdtempSync('/tmp/saas-admin-console-overview-');
+console.log('Overview screenshots', artifacts);
 fs.mkdirSync(artifacts, { recursive: true });
 const TOKEN = 'disposable-overview-fixture';
 
@@ -104,6 +106,8 @@ try {
         const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' };
         if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
         const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', headers, body: JSON.stringify(body) });
+        const report=reportData(url.pathname,url.searchParams);
+        if (report && request.method()==='GET') return json({error:false,status:200,data:report});
         const key = `${request.method()} ${url.pathname}`;
         calls.push(`${key}${url.search}`);
         if (key === 'GET /admin-site/overview') {
@@ -149,6 +153,10 @@ try {
 
     // ---------- Things need the owner: answer, rows worst first, where each goes ----------
     await open();
+    await until(async () => /128/.test(await page.locator('[data-ov-goal-figure]').innerText()), 'new active creator goal');
+    await until(async () => /278/.test(await page.locator('[data-ov-revenue]').innerText()), 'gross billed');
+    await until(async () => /512/.test(await page.locator('[data-ov-signups]').innerText()), 'signup funnel');
+    assert.equal(await page.locator('app-ov-trend button.days__bar[role="listitem"]').count(),0);
     // A phone shows the worst four and keeps the rest one tap away.
     const more = page.locator('[data-attention-more]');
     await until(async () => (await rows.count()) === 4, 'the worst four attention rows');

@@ -10,6 +10,7 @@
  * AXE_PATH, SAAS_CHROMIUM_PATH, SAAS_UI_ARTIFACTS (screenshots).
  */
 import assert from "node:assert/strict";
+import {reportData} from "./lib/admin-growth-data.mjs";
 import { mkdir } from "node:fs/promises";
 const { chromium } = await import(
   process.env.SAAS_PLAYWRIGHT_MODULE ||
@@ -355,6 +356,10 @@ await context.route("**/*", async (route) => {
   });
   const p = url.pathname;
   const m = req.method();
+  if (m === 'GET' && p.startsWith('/admin-site/growth/')) {
+    const data=reportData(p,url.searchParams);
+    if(data) return json(route,{error:false,status:200,data});
+  }
   // ---- Console endpoints (overview, feed, AI pages, channel debugging) ----
   if (m === "GET" && p === "/admin-site/overview") return json(route, { error: false, data: overviewData });
   if (m === "GET" && p === "/admin-site/feed/summary")

@@ -25,11 +25,10 @@ export interface DayBar {
         }
         <span>{{ day(shown().date) }}</span>
       </figcaption>
-      <div class="days__bars" role="list">
+      <div class="days__bars">
         @for (bar of bars(); track bar.date) {
           <button
             type="button"
-            role="listitem"
             class="days__bar"
             [class.is-picked]="bar.date === shown().date"
             [attr.aria-label]="day(bar.date) + ': ' + format()(bar.value)"

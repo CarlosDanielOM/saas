@@ -27,6 +27,12 @@ import { OvDayComponent } from './ov-day.component';
 import { OvSpendComponent } from './ov-spend.component';
 import { OvTrendComponent } from './ov-trend.component';
 import { OvChannelsComponent } from './ov-channels.component';
+import { OvGoalComponent } from './ov-goal.component';
+import { OvMoneyComponent } from './ov-money.component';
+import { OvSignupsComponent } from './ov-signups.component';
+import { ReportSource, readCommercial, readEcosystem, readSummary } from './ov-growth';
+import { GrowthApiService } from '../../services/growth-api.service';
+import { ReportTabsComponent } from '../../shared/report-tabs/report-tabs.component';
 
 interface SiteAnalyticsSnapshot {
   registeredUsers: number;
@@ -151,6 +157,10 @@ const PART_NAME: Record<string, string> = {
 };
 
 const REFRESH_MS = 30_000;
+/** Growth and money reports move slowly; they refresh at most every 5 minutes on their own, or on Refresh. */
+const GROWTH_REFRESH_MS = 5 * 60_000;
+/** Growth reports cover the same rolling window as the active-streamer goal. */
+const GROWTH_DAYS = 30;
 
 /** How many attention rows a phone shows before "Show more". */
 const ATTENTION_FIRST = 4;
@@ -170,12 +180,23 @@ const ATTENTION_FIRST = 4;
     OvSpendComponent,
     OvTrendComponent,
     OvChannelsComponent,
+    OvGoalComponent,
+    OvMoneyComponent,
+    OvSignupsComponent,
+    ReportTabsComponent,
   ],
 })
 export class DashboardPageComponent implements OnInit, OnDestroy {
   private readonly sessionAuth = inject(SessionAuthService);
   private readonly adminApi = inject(AdminApiService);
   private readonly overviewApi = inject(OverviewApiService);
+  private readonly growthApi = inject(GrowthApiService);
+
+  // Growth and money: three reports that load, fail and retry independently of each other and of the operations below.
+  readonly goal = new ReportSource(() => this.growthApi.ecosystem(), readEcosystem);
+  readonly money = new ReportSource(() => this.growthApi.commercial(GROWTH_DAYS), readCommercial);
+  readonly signups = new ReportSource(() => this.growthApi.summary(GROWTH_DAYS), readSummary);
+  private readonly growthSources = [this.goal, this.money, this.signups];
 
   readonly user = computed(() => this.sessionAuth.getSessionSnapshot()?.twitchUser);
   readonly appUser = computed(() => this.sessionAuth.getSessionSnapshot()?.appUser);
@@ -213,7 +234,9 @@ export class DashboardPageComponent implements OnInit, OnDestroy {
   private lastOverviewAttempt = 0;
   private refreshTimer: ReturnType<typeof setInterval> | null = null;
   private readonly onVisibility = () => {
-    if (document.visibilityState === 'visible' && Date.now() - this.lastOverviewAttempt >= REFRESH_MS) this.loadOverview();
+    if (document.visibilityState !== 'visible') return;
+    if (Date.now() - this.lastOverviewAttempt >= REFRESH_MS) this.loadOverview();
+    for (const source of this.growthSources) source.loadIfOlder(GROWTH_REFRESH_MS);
   };
 
   readonly tools = [
@@ -230,15 +253,17 @@ export class DashboardPageComponent implements OnInit, OnDestroy {
       description: 'Open a file on the server without SSH.',
     },
   ];
+  /** Lifetime counters from the public site stream: context, not goals, so they sit at the foot of the page. */
   readonly metrics = computed(() => [
-    { label: 'Registered users', value: this.analytics().registeredUsers, note: 'Signed up' },
+    { label: 'Registered users', value: this.analytics().registeredUsers, note: null },
     {
       label: 'Authorized accounts',
       value: this.analytics().authorizedAccounts,
-      note: 'Connected to Twitch',
+      // Not the goal's "active streamers": these connected Twitch at some point, active or not.
+      note: 'Connected at some point',
     },
-    { label: 'Messages processed', value: this.analytics().totalMessages, note: 'All time' },
-    { label: 'Commands executed', value: this.analytics().totalCommands, note: 'All time' },
+    { label: 'Messages processed', value: this.analytics().totalMessages, note: null },
+    { label: 'Commands executed', value: this.analytics().totalCommands, note: null },
   ]);
 
   /**
@@ -331,7 +356,17 @@ export class DashboardPageComponent implements OnInit, OnDestroy {
     return at ? clockTime(at) : null;
   });
 
-  readonly anyLoading = computed(() => this.healthLoading() || this.overviewLoading());
+  readonly anyLoading = computed(
+    () => this.healthLoading() || this.overviewLoading() || this.growthSources.some((source) => source.loading()),
+  );
+
+  /** The header shortcut down to "what needs you", so the growth sections above never hide a problem. */
+  readonly needsYouChip = computed(() => {
+    if (this.answerLoading()) return null;
+    const count = this.attention().length;
+    if (count) return { tone: 'warn' as const, text: `${plural(count, 'thing')} ${count === 1 ? 'needs' : 'need'} you` };
+    return this.unchecked().length ? null : { tone: 'ok' as const, text: 'Nothing needs you' };
+  });
   readonly firstName = computed(() => this.user()?.display_name || 'there');
 
   refreshAnalytics(): void {
@@ -342,6 +377,20 @@ export class DashboardPageComponent implements OnInit, OnDestroy {
     this.refreshAnalytics();
     this.loadHealth();
     this.loadOverview();
+    this.loadGrowth();
+  }
+
+  loadGrowth(): void {
+    for (const source of this.growthSources) source.load();
+  }
+
+  /** Scrolls to the answer and moves focus there, so keyboard and screen-reader users land on it too. */
+  jumpToAnswer(): void {
+    const heading = document.getElementById('answer-heading');
+    if (!heading) return;
+    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    heading.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+    heading.focus({ preventScroll: true });
   }
 
   loadOverview(): void {
@@ -391,8 +440,11 @@ export class DashboardPageComponent implements OnInit, OnDestroy {
     this.connectAnalyticsStream();
     this.loadHealth();
     this.loadOverview();
+    this.loadGrowth();
     this.refreshTimer = setInterval(() => {
-      if (document.visibilityState === 'visible') this.loadOverview();
+      if (document.visibilityState !== 'visible') return;
+      this.loadOverview();
+      for (const source of this.growthSources) source.loadIfOlder(GROWTH_REFRESH_MS);
     }, REFRESH_MS);
     document.addEventListener('visibilitychange', this.onVisibility);
   }
@@ -400,6 +452,7 @@ export class DashboardPageComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.healthRequest?.unsubscribe();
     this.overviewRequest?.unsubscribe();
+    for (const source of this.growthSources) source.destroy();
     if (this.refreshTimer) clearInterval(this.refreshTimer);
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.eventSource?.close();

@@ -1,2 +1,5 @@
 <app-navbar />
+@if (navigating()) {
+  <div class="route-progress" aria-hidden="true"><span></span></div>
+}
 <main id="main-content" class="layout-content" tabindex="-1"><router-outlet /></main>

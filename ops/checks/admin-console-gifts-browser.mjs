@@ -1,3 +1,4 @@
+import {reportData} from './lib/admin-growth-data.mjs';
 // Admin "Gifted credits" page (/gifts). Every API call is mocked: nothing reaches production.
 // Covers the answer line for each mix of states (paid and stuck, on the way, all delivered, nobody paid, none),
 // chip counts and filtering (the request's status), the channel filter (URL login, picker, clear chip),
@@ -139,6 +140,8 @@ try {
                 return json(found, 200, 'The bot will try this gift again within a few seconds');
             }
         }
+        const report = method === 'GET' && reportData(path,url.searchParams);
+        if (report) return json(report);
         if (method === 'GET' && path === '/admin-site/overview') return json(overview);
         if (method === 'GET' && path === '/admin-site/users') {
             const search = url.searchParams.get('search');

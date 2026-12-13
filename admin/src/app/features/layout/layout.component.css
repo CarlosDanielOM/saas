@@ -5,6 +5,43 @@
   padding-bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom));
   outline: none;
 }
+
+/* A thin line under the top bar while a page loads. */
+.route-progress {
+  position: fixed;
+  top: calc(var(--nav-h) + env(safe-area-inset-top) - 1px);
+  right: 0;
+  left: 0;
+  z-index: 95;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.route-progress span {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-solid);
+  animation: route-progress 1.1s ease-in-out infinite;
+}
+@keyframes route-progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-progress span {
+    width: 100%;
+    opacity: 0.6;
+    animation: none;
+  }
+}
+
 @media (min-width: 960px) {
   .layout-content {
     padding-bottom: 0;

@@ -1,0 +1,64 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+h2[id] {
+  scroll-margin-top: calc(var(--nav-h) + 6.5rem);
+}
+.cmc-pad {
+  padding: 0 1rem 0.75rem;
+}
+.cmc-h3 {
+  padding: 0.85rem 1rem 0.35rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.cmc-h3 + .lf-bars > .lf-bars__row:first-child {
+  border-top: 0;
+}
+.cmc-sub .lf-bars__name {
+  padding-left: 0.85rem;
+  border-left: 2px solid var(--gold-deco);
+}
+.cmc-sub {
+  padding-top: 0.45rem;
+}
+.cmc-packs {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0 1rem 0.25rem;
+}
+.cmc-lead {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+.cmc-lead b {
+  margin-right: 0.15rem;
+  color: var(--gold);
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.cmc-packs + .lf-bars {
+  border-top: 1px solid var(--line);
+}
+.lf-bars__name .lf-chip {
+  margin-bottom: 0.2rem;
+}
+.cmc-empty {
+  padding-bottom: 1rem;
+}
+
+@media (min-width: 640px) {
+  .cmc-pad,
+  .cmc-packs,
+  .cmc-h3 {
+    padding-inline: 1.25rem;
+  }
+}

@@ -1,0 +1,122 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+h2[id] {
+  scroll-margin-top: calc(var(--nav-h) + 6.5rem);
+}
+.cmf-intro {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0 1rem 1rem;
+}
+.cmf-cover {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--tile-2);
+  font-size: 0.85rem;
+}
+.cmf-cover .lf-bar {
+  height: 0.4rem;
+}
+.cmf-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  color: var(--fg);
+  font-size: 0.82rem;
+}
+.cmf-warn app-icon {
+  width: 1.05rem;
+  height: 1.05rem;
+  margin-top: 0.1rem;
+  color: var(--warn);
+}
+.cmf-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cmf-row > summary {
+  min-height: 3.75rem;
+  list-style: none;
+}
+.cmf-row > summary::-webkit-details-marker {
+  display: none;
+}
+.cmf-row > summary:hover {
+  background: var(--tile-2);
+}
+.cmf-icon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0.45rem;
+  border-radius: 0.75rem;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.cmf-end {
+  display: grid;
+  justify-items: end;
+  gap: 0.05rem;
+  flex-shrink: 0;
+  text-align: right;
+}
+.cmf-end small {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.cmf-chev {
+  width: 1.05rem;
+  height: 1.05rem;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.cmf-row[open] .cmf-chev {
+  transform: rotate(180deg);
+}
+.cmf-neg {
+  color: var(--danger);
+}
+.cmf-off {
+  color: var(--muted);
+  font-size: 0.85em;
+}
+.cmf-warn-text {
+  color: var(--warn);
+}
+.cmf-dl {
+  padding: 0 1rem;
+  background: var(--tile-2);
+  border-top: 1px dashed var(--line);
+}
+.cmf-foot {
+  padding: 0 1rem 0.85rem;
+  background: var(--tile-2);
+  font-size: 0.78rem;
+}
+.cmf-empty {
+  border-top: 1px solid var(--line);
+}
+
+@media (min-width: 640px) {
+  .cmf-intro {
+    padding-inline: 1.25rem;
+  }
+  .cmf-dl,
+  .cmf-foot {
+    padding-inline: 1.25rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmf-chev {
+    transition: none;
+  }
+}
