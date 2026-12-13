@@ -58,4 +58,12 @@ assert.deepEqual(moderation.map(e=>e.action).sort(),['ban','message_deleted','ti
 assert.ok(moderation.every(e=>e.reason==='spam'&&e.outcome==='applied'&&e.initiator==='automatic'));
 assert.doesNotMatch(JSON.stringify(moderation),/private|fixture-viewer|rule-1/);
 console.log('Verified applied ban, timeout and delete categories without message contents, names or rule text');
+const {healthCounters}=await import('/app/dist/utils/growth/health_counters.js');
+await healthCounters().stop();
+const deliveryStats=await (await import('/app/dist/utils/growth/health.js')).growthHealth();
+const producer=deliveryStats.producers.find(p=>p.name==='bot');
+assert.ok(producer?.queued>=1 && Date.parse(producer.last_event_at)>0 && Date.parse(producer.last_seen_at)>0);
+assert.ok(deliveryStats.queues.some(q=>q.name==='runtime' && q.accepted>=1));
+assert.doesNotMatch(JSON.stringify(deliveryStats),/creator_ref|anon_ref|event_id|fixture-|Bearer|mongodb:|private|customerId/);
+console.log('Verified bot producer counters and runtime acknowledgements');
 process.exit(0);
