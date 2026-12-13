@@ -160,7 +160,6 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (url.hostname === 'api.twitch.tv') return json({ data: [] });
   if (url.hostname === 'id.twitch.tv') return json({ access_token: 'dummy-token', expires_in: 36000, token_type: 'bearer' });
-  if (url.hostname === 'us.i.posthog.com') return json({ status: 1 });
   record({ provider: 'blocked', url: url.origin + url.pathname });
   throw new Error(`External request blocked in docs assistant test: ${url.origin}${url.pathname}`);
 };

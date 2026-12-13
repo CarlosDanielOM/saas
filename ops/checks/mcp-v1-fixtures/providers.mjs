@@ -47,7 +47,6 @@ globalThis.fetch = async (input, options = {}) => {
   }
   if (url.hostname === 'qdrant.test') return Response.json(url.pathname === '/' ? { version: '1.18.0' }
     : { status: 'ok', time: 0, result: url.pathname.endsWith('/exists') ? { exists: true } : { collections: [] } });
-  if (url.hostname === 'us.i.posthog.com') return Response.json({ status: 1 });
   if (url.hostname === 'api.twitch.tv' && (options.method ?? 'GET') === 'GET') return Response.json({ data: [] });
   throw new Error(`External request blocked in MCP check: ${url.origin}${url.pathname}`);
 };

@@ -20,7 +20,6 @@ globalThis.fetch = async (input, init = {}) => {
     fs.appendFileSync(callsPath, `${JSON.stringify(body)}\n`);
     return json({ inserted: Array.isArray(body.events) ? body.events.length : 0, duplicates: 0 });
   }
-  if (url.hostname === 'us.i.posthog.com') return json({ status: 1 });
   if (url.hostname === 'qdrant.test') return json({ result: { collections: [] }, status: 'ok', time: 0 });
   if (url.hostname === '127.0.0.1') return realFetch(input, init);
 

@@ -35,7 +35,6 @@ globalThis.fetch = async (input, options = {}) => {
 const modules = new Map([
   ['utils/databases/qdrant.database', 'export const getQdrantConnection=async()=>({});'],
   ['utils/qdrant/start_up.qdrant', 'export const QdrantStartUp=async()=>{};'],
-  ['utils/opentelemetry_posthog', 'export default()=>({start:()=>{}});']
 ]);
 globalThis.__pipelineSpawn = (...args) => /\/(domain_events|stream_analytics)\.worker\.js$/.test(String(args[1][0])) ? spawn(...args) : null;
 registerHooks({

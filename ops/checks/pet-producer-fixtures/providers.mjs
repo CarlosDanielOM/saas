@@ -12,7 +12,6 @@ globalThis.closePetProducerFixture = async () => { if (client?.isOpen) await cli
 const inherited = globalThis.fetch;
 globalThis.fetch = async (input, options) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
-  if (url.hostname === 'us.i.posthog.com') return Response.json({ status: 1 });
   if (url.hostname === 'api.twitch.tv' && url.pathname === '/helix/chat/messages') {
     const redis = await cache(), body = JSON.parse(options.body);
     await redis.rPush('pet:producer:chat-attempts', JSON.stringify(body));

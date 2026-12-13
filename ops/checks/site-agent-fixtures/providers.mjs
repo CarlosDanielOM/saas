@@ -3,7 +3,7 @@
 // - openrouter.test  fake OpenRouter: streamed chat completions picked by markers in the user's
 //                    message ([[script:name]], [[call:tool {json}]] …) and GET /generation.
 // - api.polar.sh     fake event ingest (dedupes external ids like Polar).
-// - docs.test        a small docs export (en + es); embeddings/qdrant/Twitch/PostHog stubs.
+// - docs.test        a small docs export (en + es); embeddings/qdrant/Twitch stubs.
 // Everything else is blocked. Each request is appended to /tmp/saas-fixtures/calls.jsonl without
 // auth headers (`authOk` says whether the expected test key was sent). See README.md.
 //
@@ -509,7 +509,6 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (url.hostname === 'api.twitch.tv') return json({ data: [] });
   if (url.hostname === 'id.twitch.tv') return json({ access_token: 'dummy-token', expires_in: 36000, token_type: 'bearer' });
-  if (url.hostname === 'us.i.posthog.com') return json({ status: 1 });
   record({ provider: 'blocked', url: url.origin + url.pathname });
   throw new Error(`External request blocked in site agent test: ${url.origin}${url.pathname}`);
 };

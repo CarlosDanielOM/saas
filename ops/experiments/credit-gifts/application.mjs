@@ -59,7 +59,6 @@ const stubs = {
   './referral.js': { PRODUCT_IDS: { PREMIUM: 'fixture-premium', PRO: 'fixture-pro' } },
   './logger.js': { error: async () => {}, info: noop },
   './billing.js': { recordAiCreditUsage: async () => {} },
-  './posthog_events.js': { trackAiUsageRecorded: noop },
   './ai_usage_ledger.js': { buildQueuedAiUsageReceipt: noop, enqueueAiUsageReceipt: async () => {} },
 };
 const sourceHashes = {};

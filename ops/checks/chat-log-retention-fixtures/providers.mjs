@@ -58,6 +58,5 @@ globalThis.fetch = async (input, init = {}) => {
         fs.appendFileSync('/tmp/chat-log-retention/polar-requests.jsonl', `${JSON.stringify({ customer, page })}\n`);
         return json({ items: list.slice(page - 1, page), pagination: { total_count: list.length, max_page: Math.max(1, list.length) } });
     }
-    if (url.hostname === 'us.i.posthog.com') return json({ status: 1 });
     throw new Error(`External request blocked in chat log retention check: ${url.origin}${url.pathname}`);
 };

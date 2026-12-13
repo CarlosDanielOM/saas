@@ -11,7 +11,6 @@ async function cache() {
 const inherited = globalThis.fetch;
 globalThis.fetch = async (input, options = {}) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
-  if (url.hostname === 'us.i.posthog.com') return Response.json({ status: 1 });
   const raw = options.body ?? (input instanceof Request ? await input.clone().text() : '{}');
   if (url.hostname === 'openrouter.ai' && url.pathname.endsWith('/chat/completions')) {
     const redis = await cache(), body = JSON.parse(String(raw || '{}'));

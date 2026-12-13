@@ -62,7 +62,6 @@ globalThis.fetch = async (input, options = {}) => {
     }
     if (url.hostname === 'qdrant.test') return json(url.pathname === '/' ? { version: '1.18.0' }
         : { status: 'ok', time: 0, result: url.pathname.endsWith('/exists') ? { exists: true } : { collections: [] } });
-    if (url.hostname.endsWith('posthog.com')) return json({ status: 1 });
     throw new Error(`External request blocked in poll/roulette check: ${method} ${url.origin}${url.pathname}`);
 };
 

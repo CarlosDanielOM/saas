@@ -7,7 +7,6 @@ const record = value => fs.appendFileSync('/tmp/saas-fixtures/calls.jsonl', `${J
 globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
     if (url.hostname === '127.0.0.1') return realFetch(input, init);
-    if (url.hostname === 'us.i.posthog.com') return json({ status: 1 });
     const raw = init.body ?? (input instanceof Request ? await input.clone().text() : '{}');
     const body = JSON.parse(String(raw || '{}'));
     if (url.hostname === 'openrouter.ai') {
@@ -40,6 +39,5 @@ globalThis.fetch = async (input, init = {}) => {
         return json({ data: [] });
     }
     if (url.hostname === 'id.twitch.tv') return json({ access_token: 'dummy-token', expires_in: 36000, token_type: 'bearer' });
-    if (url.hostname === 'us.i.posthog.com') return json({ status: 1 });
     throw new Error(`External request blocked in AI chat test: ${url.origin}${url.pathname}`);
 };

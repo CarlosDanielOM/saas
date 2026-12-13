@@ -90,7 +90,6 @@ globalThis.fetch = async (input, init = {}) => {
         const inputs = Array.isArray(body.input) ? body.input : [body.input];
         return json({ data: inputs.map((_, index) => ({ embedding: Array(1024).fill(0.01), index, object: 'embedding' })), model: 'fixture' });
     }
-    if (url.hostname === 'us.i.posthog.com' || url.hostname.endsWith('posthog.com')) return json({ status: 1 });
     if (url.hostname === 'api.polar.sh' || url.hostname === 'sandbox-api.polar.sh') {
         record({ provider: 'polar', path: url.pathname, method });
         return json({ id: 'polar-fixture', items: [], pagination: { total_count: 0, max_page: 1 } });

@@ -7,7 +7,6 @@ const mocks = {
     '/utils/tts/emote_names.util.js': 'export const getTtsEmoteNames = async()=>[];',
     '/utils/logger.js': 'export const trace = async()=>{}, debug = trace, info = trace, warn = trace, error = trace, fatal = trace;',
     '/utils/tokens.js': 'export const getAppToken = async()=>"fixture", getBotToken = getAppToken, refreshAllTokens = async()=>{}, refreshTwitchToken = async()=>{}, getNewTwitchAppToken = getAppToken;',
-    '/utils/posthog_events.js': 'export const trackTts = ()=>{}, identifyStreamer = trackTts, trackCommand = trackTts, trackAiUsageRecorded = trackTts, trackAiOperation = trackTts, shutdownPosthog = async()=>{};'
 };
 registerHooks({
     resolve(specifier, context, nextResolve) {

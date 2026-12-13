@@ -23,7 +23,6 @@ globalThis.fetch = async (input, options = {}) => {
         }
         return json({ data: [], total: 0, pagination: {} });
     }
-    if (url.hostname === 'us.i.posthog.com') return json({ status: 1 });
     throw new Error(`External request blocked in alert activity test: ${url.origin}${url.pathname}`);
 };
 

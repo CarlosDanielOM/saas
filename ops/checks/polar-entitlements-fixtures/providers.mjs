@@ -44,9 +44,6 @@ globalThis.fetch = async (input, init = {}) => {
   if (url.hostname === 'qdrant.test') {
     return json({ status: 'ok', time: 0, result: { collections: [] } });
   }
-  if (['us.i.posthog.com', 'eu.i.posthog.com', 'app.posthog.com'].includes(url.hostname)) {
-    return json({ status: 1 });
-  }
   // Bot startup may hydrate Twitch/LLM clients. These are inert boundaries, not
   // live calls; anything not named here still fails closed.
   if (url.hostname === 'api.twitch.tv' || url.hostname === 'id.twitch.tv' || url.hostname.endsWith('.twitch.tv')) {

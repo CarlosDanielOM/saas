@@ -37,7 +37,6 @@ globalThis.fetch = async (input, options = {}) => {
         return json({ model: payload.model, provider: 'Respan', id: 'fixture-generation',
             answers: { violation: { type: 'noul', noul: score } }, usage: { cost: payload.model === 'respan/span-01-lite' ? 0 : 0.0000063, input_tokens: 150 } });
     }
-    if (url.hostname === 'us.i.posthog.com') return json({ status: 1 });
     if (url.hostname === 'api.polar.sh') return json({ inserted: 1, duplicates: 0 });
     if (url.hostname === 'id.twitch.tv') return json({ access_token: 'app-token', expires_in: 3600, token_type: 'bearer' });
     if (url.hostname === 'qdrant.test') return json(url.pathname === '/' ? { version: '1.18.0' }

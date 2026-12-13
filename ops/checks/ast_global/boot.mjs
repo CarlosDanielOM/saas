@@ -10,7 +10,6 @@ if (process.env.SAAS_AST_BOOT_KIND === 'bot') {
     add('bot/eventsub.twitch', 'export const twitchEventsub = () => {};');
     add('utils/polarsh', 'export const getPolarShClient = async () => ({});');
     add('utils/observability/bot_runtime_metrics', 'export const startBotRuntimeMetricsLoop = () => {};');
-    add('utils/opentelemetry_posthog', 'export default () => ({ start: () => {} });');
     add('utils/ast_timer_runtime', 'export const startAstTimerScheduler = async () => {};');
     add('utils/ai/ast_catalog/index', 'export const ensureAstCatalogVectors = async () => {};');
 }

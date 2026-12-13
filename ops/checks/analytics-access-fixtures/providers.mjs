@@ -8,6 +8,5 @@ globalThis.fetch = async (input, options) => {
     status: 'ok', time: 0, result: url.pathname.endsWith('/exists') ? { exists: true } : { collections: [] },
   });
   if (url.hostname === 'api.resend.com') return json({ id: 'fixture-email' });
-  if (url.hostname === 'us.i.posthog.com') return json({ status: 1 });
   throw new Error(`External request blocked in analytics access test: ${url.origin}${url.pathname}`);
 };

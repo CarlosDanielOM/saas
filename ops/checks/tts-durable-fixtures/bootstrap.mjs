@@ -23,9 +23,6 @@ globalThis.fetch = async (input, init) => {
     });
   }
 
-  if (url.hostname === 'us.i.posthog.com') {
-    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
-  }
 
   return realFetch(input, init);
 };

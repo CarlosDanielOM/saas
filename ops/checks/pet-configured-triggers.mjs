@@ -392,8 +392,6 @@ try {
     const timeout = setTimeout(() => api.kill('SIGKILL'), 5000); timeout.unref();
     await apiExit; clearTimeout(timeout);
   }
-  const { shutdownPosthog } = await import('/app/dist/utils/posthog_events.js');
-  await shutdownPosthog();
   await globalThis.closePetProducerFixture?.();
   if (redis.isOpen) redis.destroy();
   await mongo.disconnect();

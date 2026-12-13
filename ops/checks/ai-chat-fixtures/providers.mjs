@@ -84,6 +84,5 @@ globalThis.fetch = async (input, init = {}) => {
         return json({ data: [] });
     }
     if (url.hostname === 'id.twitch.tv') return json({ access_token: 'dummy-token', expires_in: 36000, token_type: 'bearer' });
-    if (url.hostname === 'us.i.posthog.com') return json({ status: 1 });
     throw new Error(`External request blocked in AI chat test: ${url.origin}${url.pathname}`);
 };

@@ -50,7 +50,6 @@ globalThis.fetch = async (input, init = {}) => {
       billing_address: null, tax_id: null, organization_id: 'candidate-organization', deleted_at: null,
       active_subscriptions: [], granted_benefits: [], active_meters: [], avatar_url: '' });
   }
-  if (url.hostname === 'us.i.posthog.com') return json({ status: 1 });
   if (url.hostname === 'qdrant.test') return json({ result: { collections: [] }, status: 'ok', time: 0 });
   if (url.hostname === '127.0.0.1') return realFetch(input, init);
   throw new Error(`External request blocked in AI usage ledger test: ${url.origin}${url.pathname}`);

@@ -8,7 +8,6 @@ if (process.env.SAAS_AST_BOOT_KIND === 'bot') {
     add('classes/pubsub_manager.class', 'export const pubSubManager = { init: async () => {}, subscribe: async () => {} };');
     add('classes/twitch_streamers.class', 'export default { getTwitchAccountsFromDB: async () => [], getTwitchAccountById: async () => null };');
     add('bot/eventsub.twitch', 'export const twitchEventsub = () => {};');
-    add('utils/opentelemetry_posthog', 'export default () => ({ start: () => {} });');
     add('utils/ast_timer_runtime', 'export const startAstTimerScheduler = async () => {};');
     add('utils/ai/ast_catalog/index', `
         export const ensureAstCatalogVectors = async () => false;

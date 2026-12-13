@@ -37,7 +37,6 @@ const modules=new Map(),add=(path,source)=>modules.set(`file:///app/dist/${path}
 // Boot fixtures replace unrelated provider integrations, preserving intended runtime entrypoints.
 add('utils/databases/qdrant.database','export const getQdrantConnection=async()=>({});');
 
-add('utils/opentelemetry_posthog','export default()=>({start:()=>{}});');
 if(process.env.SAAS_INTERACTION_TARGET==='api')add('utils/qdrant/start_up.qdrant','export const QdrantStartUp=async()=>{};');
 globalThis.__interactionSpawn=(...args)=>String(args[1][0]).endsWith('/domain_events.worker.js')?spawn(...args):null;
 registerHooks({
