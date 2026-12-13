@@ -26,7 +26,6 @@ import {
 } from 'lucide-angular';
 import { map } from 'rxjs';
 
-import { AnalyticsService } from '../../services/analytics.service';
 import { BrandLogoComponent } from '../../shared/brand-logo/brand-logo.component';
 import { LanguageService } from '../../services/language.service';
 import { SessionAuthService } from '../../services/session-auth.service';
@@ -81,7 +80,6 @@ function normalizeMessageLimit(value: number | undefined): number {
 })
 export class TipPageComponent {
   private readonly route = inject(ActivatedRoute);
-  private readonly analytics = inject(AnalyticsService);
   private readonly languageService = inject(LanguageService);
   private readonly themeService = inject(ThemeService);
   private readonly sessionAuth = inject(SessionAuthService);
@@ -215,14 +213,6 @@ export class TipPageComponent {
   }
 
   loginWithTwitch(): void {
-    this.analytics.capture('tip_login_clicked', {
-      source: 'tip_page',
-      target_streamer: this.routeStreamer()
-    });
-    this.analytics.capture('auth_started', {
-      source: 'tip_page',
-      target_streamer: this.routeStreamer()
-    });
     this.sessionAuth.startTwitchLogin();
   }
 

@@ -2,7 +2,6 @@ import { ChangeDetectionStrategy, Component, afterNextRender, computed, inject }
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ExternalLink, LucideAngularModule, Moon, Sun } from 'lucide-angular';
 
-import { AnalyticsService } from '../../services/analytics.service';
 import { CheckoutIntentService } from '../../services/checkout-intent.service';
 import { LanguageService } from '../../services/language.service';
 import { SessionAuthService } from '../../services/session-auth.service';
@@ -27,7 +26,6 @@ export class ComparePageComponent {
   private readonly languageService = inject(LanguageService);
   private readonly themeService = inject(ThemeService);
   private readonly router = inject(Router);
-  private readonly analytics = inject(AnalyticsService);
   private readonly sessionAuth = inject(SessionAuthService);
   private readonly checkoutIntent = inject(CheckoutIntentService);
 
@@ -120,8 +118,6 @@ export class ComparePageComponent {
 
   loginWithTwitch(): void {
     this.checkoutIntent.clearPendingPlan();
-    this.analytics.capture('landing_cta_clicked', { action: 'login', source: 'compare', competitor: this.competitor?.slug ?? 'hub' });
-    this.analytics.capture('auth_started', { source: 'compare' });
     if (this.sessionAuth.hasValidSession()) {
       void this.router.navigate(['/login']);
       return;

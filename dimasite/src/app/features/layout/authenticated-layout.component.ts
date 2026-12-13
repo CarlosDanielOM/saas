@@ -4,7 +4,6 @@ import { ActivatedRoute, Router, RouterLink, RouterLinkActive, RouterOutlet } fr
 import { catchError, distinctUntilChanged, forkJoin, map, of, switchMap } from 'rxjs';
 import { Coins, Gift, Languages, LogOut, LucideAngularModule, Moon, RefreshCw, ShieldAlert, Sparkles, Sun, User, Zap } from 'lucide-angular';
 
-import { AnalyticsService } from '../../services/analytics.service';
 import { BotAccessService } from '../../services/bot-access.service';
 import { LanguageService } from '../../services/language.service';
 import { LinksService } from '../../services/links.service';
@@ -34,7 +33,6 @@ import { forgetGrowthVisitor } from '../../services/growth-signals';
   }
 })
 export class AuthenticatedLayoutComponent {
-  private readonly analytics = inject(AnalyticsService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly languageService = inject(LanguageService);
@@ -255,7 +253,6 @@ export class AuthenticatedLayoutComponent {
         ? this.t('navbar.planPro')
         : this.t('navbar.planPremium');
 
-      this.analytics.capture('upgrade_completed_returned', { tier });
       this.toastService.success(
         this.t('upgradeModal.successToast.title'),
         this.t('upgradeModal.successToast.body', { tier: tierLabel })
@@ -409,11 +406,6 @@ export class AuthenticatedLayoutComponent {
       return;
     }
 
-    this.analytics.capture('permission_cta_clicked', {
-      action,
-      streamer: this.streamer(),
-    });
-
     const params = new URLSearchParams({
       state: username,
       action
@@ -433,9 +425,6 @@ export class AuthenticatedLayoutComponent {
   logout(): void {
     this.closeProfileMenu();
     this.closeMobileMenu();
-    this.analytics.capture('logout_clicked', {
-      streamer: this.streamer(),
-    });
     this.sessionAuth.clearSession();
     forgetGrowthVisitor();
     void this.router.navigateByUrl('/');

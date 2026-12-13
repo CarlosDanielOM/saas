@@ -4,7 +4,7 @@
     <span class="chip chip--ok">{{ t('free') }}</span>
   </div>
   @if (needsFullAccess() && !twitch().goals.length) {
-    <app-full-access-note [title]="language.translate('featureAccess.twitchGoals.title')" [hint]="language.translate('featureAccess.twitchGoals.hint')" [channelID]="channelID()" source="twitch_goals" [compact]="true" data-twitch-full-access />
+    <app-full-access-note [title]="language.translate('featureAccess.twitchGoals.title')" [hint]="language.translate('featureAccess.twitchGoals.hint')" [channelID]="channelID()" [compact]="true" data-twitch-full-access />
   } @else if (twitch().access === 'permission') {
     <div class="tw-callout" role="status" data-twitch-permission>
       <p>{{ t('permission') }}</p>

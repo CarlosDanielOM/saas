@@ -98,8 +98,6 @@
 
   capture.handlers.push(({ url, method, body }) => {
     const p = url.pathname;
-    // The blocked analytics SDK posts here; return inert fixture acknowledgments.
-    if (p.startsWith('/array/') || p.startsWith('/flags/') || p === '/e/') return { data: {} };
     if (p === `/commands/${channelID}`) return { data: { commands: [{
       _id: 'speech-demo-01', channelID, channel, name: 'Text to speech', cmd: 's', func: 'speech',
       enabled: true, reserved: true, cooldown: 10, userLevel: 1, userLevelName: 'everyone',

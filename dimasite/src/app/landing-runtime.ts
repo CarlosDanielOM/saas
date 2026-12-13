@@ -43,7 +43,7 @@ const setText = (node: Node, text: string) => {
  * Runs the prerendered landing page (/ and /es, production) without Angular: the
  * markup and every string come from the prerendered LandingPageComponent (data-lf
  * hooks, data-lf-labels), so this file holds only behaviour. Sign-in, plans, Discord and
- * analytics belong to createLandingActions(); the live board uses the same stream and
+ * growth signals belong to createLandingActions(); the live board uses the same stream and
  * view rules as the Angular page. The build decides when this runs instead of Angular
  * (language mismatch, other routes, previews use Angular).
  */

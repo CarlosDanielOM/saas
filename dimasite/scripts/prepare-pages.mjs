@@ -59,9 +59,9 @@ const preloads = [...shell].filter(name => name !== main && !html.includes(`href
 await writeFile(csr, replaceOnce(html, '</head>',
   `${preloads}<script>window.__DIMA_ROUTE_CHUNKS__=${JSON.stringify(manifest)}</script></head>`));
 
-// Reuse Angular's lazy analytics chunk. Fail the build if a new static dependency
-// inadvertently pulls the framework or the dictionary into the landing script.
-const posthog = entry('/posthog-js/dist/module.js');
+// Fail the build if a new static dependency inadvertently pulls the framework or
+// the dictionary into the landing script. Optional pieces (the growth signals) stay
+// dynamic imports, so the landing works even when they never load.
 const result = await build({
   entryPoints: ['src/landing.ts'], bundle: true, minify: true, write: false,
   target: 'es2022', format: 'esm', splitting: true, metafile: true,
@@ -71,13 +71,7 @@ const result = await build({
     ANGULAR_ENTRY: JSON.stringify('/' + main),
     // Arrays in esbuild's define table create a shared module, adding a blocking request.
     ANGULAR_PRELOADS: JSON.stringify([...shell].filter(name => name !== main).map(name => '/' + name).join(' '))
-  },
-  plugins: [{
-    name: 'shared-analytics',
-    setup(builder) {
-      builder.onResolve({ filter: /^posthog-js$/ }, () => ({ path: '/' + posthog, external: true }));
-    }
-  }]
+  }
 });
 const entryPath = join(browser, 'landing.js');
 const imports = result.metafile.outputs[entryPath].imports;

@@ -6,9 +6,6 @@ import { createLandingActions } from './landing-actions';
 import { OAUTH_STATE_KEY, PENDING_PLAN_KEY } from './login-intent';
 import { readStoredSession, SESSION_KEY, SESSION_TTL_MS } from './stored-session';
 
-const sdk = vi.hoisted(() => ({ init: vi.fn(), capture: vi.fn(), identify: vi.fn(), reset: vi.fn() }));
-vi.mock('posthog-js', () => ({ default: sdk }));
-
 const wasProduction = environment.production;
 function setup() {
   environment.production = true;
@@ -42,7 +39,7 @@ describe('prerendered landing actions', () => {
     vi.clearAllMocks();
   });
 
-  it('keeps the first selection and callback state when two plans are pressed before analytics loads', async () => {
+  it('keeps the first selection and callback state when two plans are pressed before the growth chunk loads', async () => {
     const { values, assign } = setup();
     const actions = createLandingActions();
     actions.choosePlan('pro');
@@ -54,13 +51,6 @@ describe('prerendered landing actions', () => {
     expect(values.get(OAUTH_STATE_KEY)).toBe(state);
     expect(assign).toHaveBeenCalledOnce();
     expect(new URL(assign.mock.calls[0][0]).searchParams.get('state')).toBe(state);
-    expect(sdk.capture.mock.calls.map(([name]) => name)).toEqual([
-      '$pageview', 'checkout_intent_selected', 'auth_started'
-    ]);
-    const beforeSend = sdk.init.mock.calls[0][1].before_send;
-    const event = beforeSend({ properties: sdk.capture.mock.calls[0][1],
-      $set_once: { referrer: encodeURIComponent('https://example.test/overlays/private-source-key') } });
-    expect(JSON.stringify(event)).not.toMatch(/sensitive|#private|private-source-key/);
   });
 
   it('drops a pending redirect on pagehide, allowing a new choice after Back', async () => {
@@ -101,8 +91,8 @@ describe('prerendered landing actions', () => {
     expect(values.has(SESSION_KEY)).toBe(false);
   });
 
-  it('sends one anonymous visit and a registration start, without credentials or URLs', async () => {
-    const { values, fetch } = setup();
+  it('sends one anonymous visit and a registration start before leaving, without credentials or URLs', async () => {
+    const { values, fetch, assign } = setup();
     const actions = createLandingActions();
     createLandingActions();
     actions.login();
@@ -115,6 +105,8 @@ describe('prerendered landing actions', () => {
       { event: 'visit', visitor, source: 'search' },
       { event: 'registration_started', visitor }
     ]);
+    expect(assign).toHaveBeenCalledOnce();
+    expect(fetch.mock.invocationCallOrder[1]).toBeLessThan(assign.mock.invocationCallOrder[0]);
     for (const call of fetch.mock.calls) {
       const [url, init] = call as unknown as [string, RequestInit];
       expect(url).toMatch(/\/growth\/acquisition$/);
@@ -141,5 +133,14 @@ describe('prerendered landing actions', () => {
     await vi.advanceTimersByTimeAsync(800);
     expect(second.fetch).not.toHaveBeenCalled();
     expect(second.values.has(GROWTH_VISITOR_KEY)).toBe(false);
+  });
+
+  it('signs in without the optional growth chunk and sends nothing outside production', async () => {
+    const { assign, fetch } = setup();
+    environment.production = false;
+    createLandingActions().login();
+    await vi.dynamicImportSettled();
+    expect(assign).toHaveBeenCalledOnce();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

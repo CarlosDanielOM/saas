@@ -3,7 +3,6 @@ import { ChangeDetectionStrategy, Component, OnInit, inject } from '@angular/cor
 import { ActivatedRoute, Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 
-import { AnalyticsService } from '../../services/analytics.service';
 import { CheckoutIntentService } from '../../services/checkout-intent.service';
 import { LinksService } from '../../services/links.service';
 import { SessionAuthService } from '../../services/session-auth.service';
@@ -21,7 +20,6 @@ interface ApiEnvelope<T> {
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class ReferralCapturePageComponent implements OnInit {
-  private readonly analytics = inject(AnalyticsService);
   private readonly http = inject(HttpClient);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -47,23 +45,11 @@ export class ReferralCapturePageComponent implements OnInit {
 
       if (!response.error && response.data?.valid) {
         this.checkoutIntent.setPendingReferralCode(refCode);
-        this.analytics.capture('referral_code_captured', {
-          referral_code: refCode,
-          result: 'valid',
-        });
       } else {
         this.checkoutIntent.clearPendingReferralCode();
-        this.analytics.capture('referral_code_rejected', {
-          referral_code: refCode,
-          result: 'invalid',
-        });
       }
     } catch {
       this.checkoutIntent.clearPendingReferralCode();
-      this.analytics.capture('referral_code_rejected', {
-        referral_code: refCode,
-        result: 'request_failed',
-      });
     }
 
     await this.router.navigate(['/']);

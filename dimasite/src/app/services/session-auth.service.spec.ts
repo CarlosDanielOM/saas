@@ -4,7 +4,6 @@ import { Injector, PLATFORM_ID, runInInjectionContext } from '@angular/core';
 import { firstValueFrom, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { AnalyticsFlushService } from './analytics-flush.service';
 import { CheckoutIntentService } from './checkout-intent.service';
 import { LanguageService } from './language.service';
 import { LinksService } from './links.service';
@@ -20,7 +19,6 @@ describe('permission checks during navigation', () => {
     const injector = Injector.create({ providers: [
       { provide: PLATFORM_ID, useValue: 'server' },
       { provide: HttpClient, useValue: { get } },
-      { provide: AnalyticsFlushService, useValue: {} },
       { provide: CheckoutIntentService, useValue: {} },
       { provide: LanguageService, useValue: {} },
       { provide: LinksService, useValue: { getApiUrl: () => 'https://api.test' } }

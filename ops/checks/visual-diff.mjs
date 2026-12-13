@@ -10,7 +10,7 @@
  * doesn't, when the page-only sheets aren't placed right after the global stylesheet, or when B throws
  * page errors A doesn't.
  *
- * Nothing leaves the machine: api.domdimabot.com and tadd.domdimabot.com (PostHog) are answered by
+ * Nothing leaves the machine: api.domdimabot.com is answered by
  * fixtures (the dashboard reuses dashboard-activity-site.mjs), every other outside request is
  * aborted and every WebSocket is closed before it connects.
  *
@@ -166,7 +166,6 @@ async function genericPage(browser, base, viewport, theme, route) {
     const url = new URL(r.request().url());
     if (url.origin === origin) return r.continue();
     if (url.hostname === 'api.domdimabot.com') return apiRoute(r);
-    if (url.hostname === 'tadd.domdimabot.com') return r.fulfill({ json: {} });
     return r.abort();
   });
   const page = await context.newPage();

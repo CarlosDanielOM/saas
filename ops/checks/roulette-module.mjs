@@ -512,7 +512,7 @@ try {
   await page.goto(`${base}${namespace}#${"a".repeat(43)}`);
   await page.waitForTimeout(500);
   assert(serverSocket);
-  assert(!overlayRequests.some((url) => url.includes("tadd.domdimabot.com")), "private OBS sources never initialize analytics");
+  assert(!overlayRequests.some((url) => /tadd\.domdimabot\.com|posthog\.com|\/growth\//.test(url)), "private OBS sources never initialize analytics");
   const send = (draw, visible = true) =>
     serverSocket.send(
       "42" + namespace + "," +

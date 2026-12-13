@@ -4,7 +4,6 @@ import { Injectable, PLATFORM_ID, computed, inject, signal } from '@angular/core
 import { catchError, forkJoin, map, Observable, of, switchMap, tap, throwError } from 'rxjs';
 
 import { environment } from '../../environments/environment';
-import { AnalyticsFlushService } from './analytics-flush.service';
 import { CheckoutIntentService } from './checkout-intent.service';
 import { forgetGrowthVisitor, pendingGrowthVisitor, sendRegistrationStarted } from './growth-signals';
 import { LinksService } from './links.service';
@@ -96,10 +95,9 @@ export class SessionAuthService {
   private readonly checkoutIntent = inject(CheckoutIntentService);
   private readonly linksService = inject(LinksService);
   private readonly languageService = inject(LanguageService);
-  private readonly analyticsFlush = inject(AnalyticsFlushService);
-  private leaving = false;
   private readonly platformId = inject(PLATFORM_ID);
   private readonly isBrowser = isPlatformBrowser(this.platformId);
+  private loginLockedUntil = 0;
   private readonly lastViewedStreamerKey = 'dimasite.last-viewed-streamer.v1';
   private readonly storageSyncHandler = (event: StorageEvent): void => {
     if (
@@ -171,6 +169,7 @@ export class SessionAuthService {
   constructor() {
     if (this.isBrowser) {
       window.addEventListener('storage', this.storageSyncHandler);
+      window.addEventListener('pageshow', () => { this.loginLockedUntil = 0; });
     }
   }
 
@@ -184,13 +183,12 @@ export class SessionAuthService {
       return;
     }
 
-    if (this.leaving) {
-      return;
-    }
+    if (Date.now() < this.loginLockedUntil) return;
     const state = storeOAuthState();
     // Signed-out visitors only (checked inside); fire and forget, never delays the redirect.
     if (!this.hasValidSession()) sendRegistrationStarted();
-    this.leaveFor(this.linksService.getTwitchAuthUrl(state));
+    this.loginLockedUntil = Date.now() + 2000;
+    window.location.href = this.linksService.getTwitchAuthUrl(state);
   }
 
   /**
@@ -201,25 +199,11 @@ export class SessionAuthService {
       this.runMockLoginFlow(state);
       return;
     }
-    if (this.leaving) {
-      return;
-    }
 
+    if (Date.now() < this.loginLockedUntil) return;
     storeOAuthState(state);
-    this.leaveFor(this.linksService.getTwitchAuthUrl(state));
-  }
-
-  /**
-   * Lets analytics send sign-in events still queued from a cold page load (up to
-   * 0.8 s), then leaves. Clicks during that wait are ignored: a second click would
-   * store a new OAuth state while the first redirect still carries the old one.
-   */
-  private leaveFor(url: string): void {
-    this.leaving = true;
-    void this.analyticsFlush.beforeLeaving().then(() => {
-      this.leaving = false;
-      window.location.href = url;
-    });
+    this.loginLockedUntil = Date.now() + 2000;
+    window.location.href = this.linksService.getTwitchAuthUrl(state);
   }
 
   mockLogin(token = environment.MOCK_LOGIN_TOKEN): Observable<MockLoginData> {

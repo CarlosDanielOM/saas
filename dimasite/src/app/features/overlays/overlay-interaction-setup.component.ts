@@ -15,7 +15,7 @@ import type { InteractionKind, InteractionReadinessSnapshot } from './overlay-in
       @if (needsFullAccess()) {
         <!-- Owner without full access: Twitch won't send polls or predictions yet. Calm next step, not an error. -->
         <div class="heading"><div><h2>{{ t('interactionSetup') }}</h2></div></div>
-        <div style="margin-top: 0.75rem"><app-full-access-note [title]="tr('featureAccess.overlayPolls.title')" [hint]="tr('featureAccess.overlayPolls.hint')" [channelID]="channel()" source="overlay_polls" [compact]="true" /></div>
+        <div style="margin-top: 0.75rem"><app-full-access-note [title]="tr('featureAccess.overlayPolls.title')" [hint]="tr('featureAccess.overlayPolls.hint')" [channelID]="channel()" [compact]="true" /></div>
       } @else {
       <div class="heading"><div><h2>{{ t('interactionSetup') }}</h2><p>{{ t('interactionSetupHint') }}</p></div><button type="button" [disabled]="checking() || !!activating()" (click)="refresh()">{{ t('connectionsRefresh') }}</button></div>
       @if (error() || actionError()) { <p class="warning" role="alert">{{ t('interactionSetupError') }}</p> }

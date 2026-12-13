@@ -110,8 +110,6 @@ export class FullAccessNoteComponent {
   readonly hint = input<string>('');
   /** Channel the page shows; the button only appears for its owner. */
   readonly channelID = input<string | null>(null);
-  /** Analytics label for where the click came from. */
-  readonly source = input<string>('unknown');
   readonly compact = input(false);
 
   readonly isOwner = computed(() => {
@@ -120,7 +118,7 @@ export class FullAccessNoteComponent {
   });
 
   give(): void {
-    this.botAccess.startFullAccess(this.source());
+    this.botAccess.startFullAccess();
   }
 
   t(key: string, params?: Record<string, string | number>): string {

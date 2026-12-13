@@ -15,7 +15,6 @@ async function fixture(width=1280, theme='dark', language='en', reducedMotion='n
  const context=await browser.newContext({viewport:{width,height:1000},reducedMotion});
  await context.addInitScript(({theme,language})=>{localStorage.setItem('theme',theme);localStorage.setItem('userLanguage',language);},{theme,language});
  await context.route('**/api.domdimabot.com/**',r=>r.fulfill({status:200,contentType:'application/json',body:'{"data":[]}'}));
- await context.route('**/tadd.domdimabot.com/**',r=>r.fulfill({status:200,body:'{}'}));
  const page=await context.newPage();page.on('pageerror',e=>errors.push(String(e)));
  await page.goto(base+'/mocks/dev/duel'+query);await page.getByTestId(query ? 'duel-svg-astra':'svg-original').waitFor();
  return {page,context};

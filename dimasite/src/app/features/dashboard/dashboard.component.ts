@@ -779,7 +779,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   giveFullAccess(): void {
-    this.botAccess.startFullAccess('dashboard_setup');
+    this.botAccess.startFullAccess();
   }
 
   /** Bot-side numbers: automod, chat events and the credits forecast. Each fails on its own. */

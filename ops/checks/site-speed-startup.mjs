@@ -6,9 +6,7 @@
  *    stays under 1.1 MB unpacked.
  *  - Spanish loads on demand: a stored Spanish reader gets Spanish on /login and on the
  *    prerendered landing; the language link goes directly to the other prerender.
- *  - PostHog is not in the startup bundle and loads after the first render; calls made before
- *    then are replayed with sendBeacon: the first $pageview reaches the (mocked) PostHog host.
- *    OBS sources never contact PostHog. Nothing reaches the real one.
+ *  - The removed SDK never loads or receives events.
  *  - Loading screen: in the client-rendered shell, gone once the page renders, never in the
  *    prerendered landing, and never on OBS sources (/overlays, /pet) or the demo recorder.
  *  - Logo: only the copy the theme shows is downloaded. Avatars: Twitch 300×300 pictures
@@ -21,7 +19,6 @@
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { gunzipSync } from 'node:zlib';
 
 const tools = process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools';
 const require = createRequire(`${tools}/package.json`);
@@ -30,7 +27,6 @@ const { chromium } = require('playwright');
 const base = process.env.SAAS_PREVIEW_URL;
 assert.ok(base, 'SAAS_PREVIEW_URL is required');
 const previewUrl = new URL(base);
-// A non-localhost name, so AnalyticsService does not opt out of capturing.
 const siteHost = 'speedcheck.test';
 const site = `http://${siteHost}:${previewUrl.port}`;
 const shots = process.env.SAAS_SCREENSHOT_DIR || '/tmp/site-speed-shots';
@@ -99,7 +95,7 @@ for (const path of ['/', '/es']) {
   const inline = page.match(/<script type="module" id="landing-entry">([\s\S]*?)<\/script>/)?.[1];
   assert.ok(inline && Buffer.byteLength(inline) < 14_000, path + ' small inline landing entry');
   assert.doesNotMatch(page, /<script\b[^>]*\ssrc=|<link\b[^>]*\srel="modulepreload"/, path + ' no eagerly loaded scripts');
-  assert.doesNotMatch(inline, /__posthog|THREE\.WebGLRenderer:|app-blocks-editor/);
+  assert.doesNotMatch(inline, /__posthog|tadd\.domdimabot|phc_[a-zA-Z0-9]{10}|THREE\.WebGLRenderer:|app-blocks-editor/);
 }
 {
   const label = 'client-rendered shell';
@@ -135,7 +131,6 @@ const browser = await chromium.launch({
   headless: true,
   args: [
     '--no-sandbox',
-    // PostHog drops events from automated browsers (navigator.webdriver, HeadlessChrome UA).
     '--disable-blink-features=AutomationControlled',
     `--host-resolver-rules=MAP ${siteHost} 127.0.0.1, MAP api.domdimabot.com ~NOTFOUND, MAP tadd.domdimabot.com ~NOTFOUND, MAP *.posthog.com ~NOTFOUND`
   ]
@@ -166,16 +161,13 @@ async function open({ width = 390, theme = 'dark', language = null, path = '/', 
       if (language) localStorage.setItem('userLanguage', language);
     } catch { /* storage unavailable */ }
   }, { theme, language });
-  const state = { requests: [], events: [], errors: [], dclAt: null, posthogHost: [], beacons: 0 };
+  const state = { requests: [], errors: [], dclAt: null, retiredRequests: [] };
   await context.route(/^https:\/\/(?:tadd\.domdimabot\.com|[^/]*\.posthog\.com)\//, async (route) => {
-    const request = route.request();
-    state.posthogHost.push(request.url());
-    const body = request.postDataBuffer();
-    if (body) state.events.push(decodeEvents(body));
-    if (request.resourceType() === 'ping' || request.resourceType() === 'beacon') state.beacons += 1;
-    const isScript = /\.js(?:\?|$)/.test(new URL(request.url()).pathname);
-    await route.fulfill({ status: 200, contentType: isScript ? 'application/javascript' : 'application/json', body: isScript ? '' : '{}' });
+    state.retiredRequests.push(route.request().url());
+    await route.abort();
   });
+  await context.route('https://api.domdimabot.com/growth/acquisition', route => route.fulfill({ status: 204,
+    headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'POST' } }));
   await context.route(/^https:\/\/api\.domdimabot\.com\/config\/site\/analytics(?:\?|$)/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: false, status: 200, data: LIVE }) }));
   await context.route(/^https:\/\/static-cdn\.jtvnw\.net\//, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1PX }));
@@ -192,16 +184,6 @@ async function open({ width = 390, theme = 'dark', language = null, path = '/', 
   return { context, page, state };
 }
 
-function decodeEvents(buffer) {
-  let text = buffer.toString('utf8');
-  try { if (buffer[0] === 0x1f && buffer[1] === 0x8b) text = gunzipSync(buffer).toString('utf8'); } catch { /* not gzip */ }
-  if (text.startsWith('data=')) {
-    const raw = decodeURIComponent(text.slice(5).split('&')[0]);
-    try { text = Buffer.from(raw, 'base64').toString('utf8'); } catch { text = raw; }
-  }
-  return text;
-}
-
 const until = async (fn, label, timeout = 15000) => {
   const start = Date.now();
   for (;;) {
@@ -215,7 +197,7 @@ const scriptBody = async (url) => (url.startsWith(site) ? chunk(new URL(url).pat
 
 try {
   // -------------------------------------------------------------------------------------
-  // 3. Landing (English, dark, desktop): logo copies, avatars, PostHog after load, $pageview queued.
+  // 3. Landing (English, dark, desktop): logo copies, avatars, no external tracking.
   {
     const { context, page, state } = await open({ width: 1280 });
     await page.getByRole('link', { name: T.toggleEn }).waitFor();
@@ -227,15 +209,10 @@ try {
     assert.ok(avatars.some((src) => src === TWITCH_300('bbb').replace('300x300', '70x70')), `32 px avatar must use 70x70: ${avatars}`);
     assert.ok(!state.requests.some((r) => r.url.includes('300x300')), 'no 300x300 avatar may be requested');
 
-    await until(() => state.posthogHost.length > 0, 'PostHog loads');
-    const scripts = state.requests.filter((r) => r.url.startsWith(site) && r.url.endsWith('.js'));
-    const posthogChunks = [];
-    for (const r of scripts) if ((await scriptBody(r.url)).includes('__posthog')) posthogChunks.push(r);
-    assert.ok(posthogChunks.length >= 1, 'PostHog chunk must be requested');
-    assert.ok(posthogChunks.every((r) => r.afterDcl), 'PostHog must be requested only after the page has started (after DOMContentLoaded)');
-    const pageview = await until(() => state.events.find((text) => text.includes('"$pageview"')), 'queued $pageview delivered', 20000);
-    assert.ok(state.beacons > 0, 'events captured before PostHog loaded must be replayed with sendBeacon');
-    assert.match(pageview, /"page_category":\s*"landing"/, 'pageview must carry the properties captured before PostHog loaded');
+    assert.deepEqual(state.retiredRequests, []);
+    for (const {url} of state.requests.filter(r => r.url.startsWith(site) && r.url.endsWith('.js'))) {
+      assert.ok(!/posthog|tadd\.domdimabot|phc_[a-z0-9]{10}/i.test(await scriptBody(url)), 'obsolete tracking script');
+    }
     // Switching theme fetches the copy that becomes visible.
     await page.getByRole('button', { name: T.darkActiveEn }).click();
     await until(() => state.requests.some((r) => r.url.endsWith('/assets/brand/mark-on-light.png')), 'light logo loads after switching theme');
@@ -251,14 +228,14 @@ try {
     assert.deepEqual(brand, ['mark-on-light.png', 'wordmark-on-light.png'], `light desktop must fetch only the light logo, got ${brand}`);
     await context.close();
   }
-  // Sign-in clicked twice before PostHog is ready: the redirect carries the stored OAuth state.
+  // Sign-in clicked twice during first render: the redirect carries the stored OAuth state.
   {
     const { context, page } = await open({ width: 1280 });
     const twitch = [];
     await context.route(/^https:\/\/id\.twitch\.tv\//, (route) => { twitch.push(route.request().url()); return route.fulfill({ status: 200, contentType: 'text/html', body: 'twitch' }); });
     const login = page.getByRole('button', { name: T.heroLoginEn }).first();
     await login.waitFor();
-    await login.evaluate((button) => { button.click(); setTimeout(() => button.click(), 150); });
+    await login.evaluate((button) => { button.click(); button.click(); });
     await until(() => twitch.length > 0, 'redirect to Twitch');
     const stored = (await context.storageState()).origins.find((o) => o.origin.includes(siteHost))?.localStorage.find((item) => item.name === 'dimasite.oauth.state')?.value;
     const sent = new URL(twitch[0]).searchParams.get('state');
@@ -330,11 +307,11 @@ try {
     await page.waitForSelector('#boot-splash', { state: 'detached', timeout: 5000 });
     await context.close();
   }
-  // OBS sources and the demo recorder: removed before first paint.
   // OBS sources and the demo recorder: removed before first paint, and no analytics at all.
   for (const path of ['/overlays/speedcheck-0000', '/overlays/duel/1', '/overlays;mode=obs/duel/1', '/pet/speedcheck', '/pet;x=1/speedcheck', '/mocks/dev/demo', '/%6Fverlays/speedcheck']) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, userAgent: DESKTOP_UA });
     const analytics = [];
+    await context.route('https://api.domdimabot.com/growth/**', route => { analytics.push(route.request().url()); return route.abort(); });
     await context.route(/^https:\/\/(?:tadd\.domdimabot\.com|[^/]*\.posthog\.com)\//, (route) => { analytics.push(route.request().url()); return route.abort(); });
     const page = await context.newPage();
     const atParse = [];
@@ -366,7 +343,7 @@ try {
     await context.close();
   }
 
-  console.log('PASS SITE SPEED A: English-only startup bundle, Spanish on demand (toggle, stored, prerendered), PostHog after first render with queued $pageview (beacon), OAuth state on double click, theme-switch logo, loading screen (slow/fast/OBS/demo), single logo copy, sized avatars, lazy commands + error pages');
+  console.log('PASS SITE SPEED A: English-only startup bundle, Spanish on demand (toggle, stored, prerendered), no legacy analytics calls, OAuth state on double click, theme-switch logo, loading screen (slow/fast/OBS/demo), single logo copy, sized avatars, lazy commands + error pages');
 } finally {
   await browser.close();
 }

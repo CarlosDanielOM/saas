@@ -19,7 +19,6 @@ import { consumeOAuthReturn } from './oauth-return';
 import { clearLoginReturn, consumeLoginReturn } from '../../shared/utils/login-return.util';
 
 import { DashboardApiService } from '../../services/dashboard-api.service';
-import { AnalyticsService } from '../../services/analytics.service';
 import { BillingContextData, BillingService } from '../../services/billing.service';
 import { CheckoutIntentService } from '../../services/checkout-intent.service';
 import { LanguageService } from '../../services/language.service';
@@ -82,7 +81,6 @@ const LOGIN_RESET_TOAST_DURATION_MS = LOGIN_RESET_REDIRECT_DELAY_MS + 200;
 })
 export class LoginPageComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
-  private readonly analytics = inject(AnalyticsService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly sessionAuth = inject(SessionAuthService);
@@ -240,9 +238,6 @@ export class LoginPageComponent implements OnInit {
    */
   private async triggerAdminLogin(returnTo: string): Promise<void> {
     this.stage.set('validating');
-    this.analytics.capture('auth_started', {
-      source: 'admin_redirect',
-    });
     this.sessionAuth.startTwitchLoginWithState(`admin-${returnTo}`);
   }
 
@@ -268,10 +263,6 @@ export class LoginPageComponent implements OnInit {
   }
 
   loginWithTwitch(): void {
-    this.analytics.capture('auth_started', {
-      source: 'login_page',
-    });
-
     // Check if this is an admin login flow
     const returnTo = this.getAdminReturnTo();
     if (returnTo) {
@@ -315,11 +306,6 @@ export class LoginPageComponent implements OnInit {
 
     if (error) {
       this.stage.set('error');
-      this.analytics.capture('auth_failed', {
-        source: 'twitch_oauth',
-        reason: error,
-        stage: 'oauth_callback',
-      });
       this.errorMessage.set(this.t('login.errors.denied'));
       return;
     }
@@ -404,12 +390,6 @@ export class LoginPageComponent implements OnInit {
         await this.router.navigateByUrl(oauthReturn);
         return;
       }
-      this.analytics.capture('auth_completed', {
-        source: 'oauth_callback',
-        primary_channel_id: loginResult.data.twitch_user_id,
-        plan_tier: loginResult.data.plan_tier,
-        admin_channel_count: loginResult.data.administrating.length,
-      });
       this.checkoutIntent.clearPendingReferralCode();
 
       const primaryChannel = this.resolvePrimaryChannel(
@@ -478,12 +458,6 @@ export class LoginPageComponent implements OnInit {
       this.stage.set('error');
 
       const authError = error instanceof AuthLoginError ? error : null;
-      this.analytics.capture('auth_failed', {
-        source: 'oauth_callback',
-        reason: error instanceof Error ? error.message : 'unexpected',
-        error_code: authError?.code,
-        error_type: authError?.errorType,
-      });
 
       if (authError?.code === 'AUTH_MISSING_EMAIL') {
         this.errorMessage.set(this.t('login.errors.emailDenied'));
@@ -581,11 +555,6 @@ export class LoginPageComponent implements OnInit {
       this.pushDebug(`Stored session valid=${String(isSessionValid)}`);
 
       if (!isSessionValid) {
-        this.analytics.capture('auth_resumed', {
-          source: 'stored_session_invalid',
-          result: 'expired',
-          primary_channel_id: channelID,
-        });
         this.sessionAuth.clearSession();
         this.stage.set('error');
         this.errorMessage.set(this.t('login.errors.sessionExpired'));
@@ -601,12 +570,6 @@ export class LoginPageComponent implements OnInit {
       }
 
       this.checkoutIntent.clearPendingReferralCode();
-      this.analytics.capture('auth_resumed', {
-        source: 'stored_session',
-        result: 'success',
-        primary_channel_id: channelID,
-        streamer,
-      });
 
       const redirectedToCheckout = await this.tryRedirectToCheckout(streamer);
       if (redirectedToCheckout) {
@@ -616,11 +579,6 @@ export class LoginPageComponent implements OnInit {
       this.pushDebug(`Existing session detected. Navigating to /${streamer}/dashboard`);
       await this.navigateAfterLogin(streamer, channelID);
     } catch (error) {
-      this.analytics.capture('auth_failed', {
-        source: 'stored_session',
-        reason: this.resolveResumeError(error),
-        primary_channel_id: channelID,
-      });
       this.sessionAuth.clearSession();
       this.stage.set('error');
       this.errorMessage.set(this.resolveResumeError(error));
@@ -663,12 +621,6 @@ export class LoginPageComponent implements OnInit {
     clearLoginReturn();
     this.stage.set('redirecting');
     this.pushDebug(`Redirecting to Polar checkout for ${pendingPlan}`);
-    this.analytics.capture('checkout_redirected', {
-      source: 'login_flow',
-      target_plan: pendingPlan,
-      billing_scenario: context.data.scenario,
-    });
-    await this.analytics.beforeLeaving();
     window.location.assign(checkout.data.checkoutUrl);
     return true;
   }
@@ -703,12 +655,6 @@ export class LoginPageComponent implements OnInit {
   }
 
   private applyGuardFailure(debug: string): void {
-    if (debug !== 'not_authenticated') {
-      this.analytics.capture('auth_guard_failed', {
-        reason: debug,
-      });
-    }
-
     if (debug === 'session_invalid' || debug === 'session_validation_error') {
       this.sessionAuth.clearSession();
       this.pushDebug('Stored session cleared after auth validation failed.');

@@ -11,7 +11,6 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, NavigationError, Router, RouterOutlet } from '@angular/router';
 import { filter, map, take } from 'rxjs';
 
-import { AnalyticsService } from './services/analytics.service';
 import { LanguageService } from './services/language.service';
 import { ThemeService } from './services/theme.service';
 
@@ -23,7 +22,6 @@ import { ThemeService } from './services/theme.service';
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class App {
-  private readonly analyticsService = inject(AnalyticsService);
   private readonly themeService = inject(ThemeService);
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
@@ -49,7 +47,6 @@ export class App {
   );
 
   constructor() {
-    this.analyticsService.initialize();
     void this.themeService;
     this.dismissBootSplash();
   }

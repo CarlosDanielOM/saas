@@ -21,9 +21,7 @@ try {
   // Fonts may load normally; all external API/analytics requests are blocked.
   await context.route(/https:\/\/.*domdimabot\.com\//, route => {
     if (new URL(route.request().url()).origin === new URL(base).origin) return route.continue();
-    // App-wide PostHog bootstrap also runs on existing mocks. Block its
-    // telemetry without treating it as a duel backend dependency.
-    if (new URL(route.request().url()).hostname !== 'tadd.domdimabot.com') apiRequests.push(route.request().url());
+    apiRequests.push(route.request().url());
     return route.abort();
   });
   await context.addInitScript(() => { localStorage.setItem('theme', 'dark'); localStorage.setItem('userLanguage', 'en'); });

@@ -98,9 +98,9 @@
             </nav>
           }
 
-          <!-- OBS setup strip. Private links are excluded from autocapture. -->
+          <!-- OBS setup strip. -->
           <section
-            class="lf-setup ph-no-capture"
+            class="lf-setup"
             [class.lf-setup--warn]="!overlayUrl()"
             aria-labelledby="rl-setup-title"
           >
@@ -764,7 +764,7 @@
             <p class="lf-field-error">{{ t('wholeNumbers') }}</p>
           }
         </fieldset>
-        <details class="lf-more ph-no-capture" [open]="!!dialog.item?.action">
+        <details class="lf-more" [open]="!!dialog.item?.action">
           <summary>{{ t('itemAction') }}</summary>
           <div class="lf-more__body">
             <label class="lf-field">

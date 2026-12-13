@@ -92,12 +92,13 @@ for (const [name, roots] of Object.entries(pages)) {
 // Browser.
 const TWITCH_300 = 'https://static-cdn.jtvnw.net/jtv_user_pictures/speedcheck-profile_image-300x300.png';
 const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+const unexpectedAnalytics = [];
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 async function open(path, { delayMs = 0, width = 390 } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 844 } });
   const requests = [];
   const errors = [];
-  await context.route(/^https:\/\/(?:tadd\.domdimabot\.com|[^/]*\.posthog\.com)\//, (route) => route.abort());
+  await context.route(/^https:\/\/(?:tadd\.domdimabot\.com|[^/]*\.posthog\.com)\//, route => { unexpectedAnalytics.push(route.request().url()); return route.abort(); });
   await context.route(/^https:\/\/api\.domdimabot\.com\//, async (route) => {
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET' };
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
@@ -180,6 +181,7 @@ try {
   }
 
   console.log('PASS SITE SPEED B: no three.js in login/layout/dashboard bundles or on /login, dashboard uses ECharts core, 3D toast still loads three.js on demand, commands page without layout shift on late data, 150x150 avatars on commands and tip pages');
+  assert.deepEqual(unexpectedAnalytics, []);
 } finally {
   await browser.close();
 }

@@ -13,7 +13,6 @@ async function fixture(width=1280,theme='dark',language='en',reducedMotion='no-p
   const context=await browser.newContext({viewport:{width,height:1100},reducedMotion});
   await context.addInitScript(({theme,language})=>{localStorage.setItem('theme',theme);localStorage.setItem('userLanguage',language);},{theme,language});
   await context.route('**/api.domdimabot.com/**',r=>r.fulfill({status:200,contentType:'application/json',body:'{"data":[]}'}));
-  await context.route('**/tadd.domdimabot.com/**',r=>r.fulfill({status:200,body:'{}'}));
   const page=await context.newPage();page.on('pageerror',e=>errors.push(String(e)));
   await page.goto(base+'/mocks/dev/duel');await page.getByTestId('renderer-svg').waitFor();
   await page.waitForFunction(theme=>document.documentElement.getAttribute('data-theme')===theme,theme);
@@ -103,7 +102,6 @@ try {
   const stopped=await rc.getAttribute('data-frames');await reduced.page.waitForTimeout(1000);assert.equal(await rc.getAttribute('data-frames'),stopped,'reduced motion remains static after its final redraw');
   await reduced.context.close();
   const deep=await browser.newContext();await deep.route('**/api.domdimabot.com/**',r=>r.fulfill({status:200,body:'{"data":[]}'}));
-  await deep.route('**/tadd.domdimabot.com/**',r=>r.fulfill({status:200,body:'{}'}));
   const dp=await deep.newPage();dp.on('pageerror',e=>errors.push(String(e)));
   await dp.goto(base+'/mocks/dev/duel?renderer=3d&entry=astra&overlay=1');await ready(dp);
   assert.equal(await dp.locator('.astra-arena.transparent').count(),1,'direct overlay link selects Astra and transparency');

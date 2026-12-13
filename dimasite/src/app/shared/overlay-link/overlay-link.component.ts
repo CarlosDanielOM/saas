@@ -13,7 +13,7 @@ interface LinkState { token: string | null; exists: boolean; version: string | n
 @Component({
   selector: 'app-overlay-link', imports: [ReactiveFormsModule, LfIconComponent],
   templateUrl: './overlay-link.component.html', styleUrl: './overlay-link.component.css',
-  changeDetection: ChangeDetectionStrategy.OnPush, host: { class: 'ph-no-capture' },
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class OverlayLinkComponent {
   readonly channel = input.required<string>();

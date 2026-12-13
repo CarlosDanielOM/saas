@@ -31,7 +31,6 @@ import {
 } from './landing-view';
 import { BrandLogoComponent } from '../../shared/brand-logo/brand-logo.component';
 import { CountUpDirective } from '../../shared/directives/count-up.directive';
-import { AnalyticsService } from '../../services/analytics.service';
 import { CheckoutIntentService } from '../../services/checkout-intent.service';
 import { LanguageService } from '../../services/language.service';
 import { LinksService } from '../../services/links.service';
@@ -112,7 +111,6 @@ const FEATURE_GUIDES: readonly FeatureGuide[] = [
 })
 export class LandingPageComponent implements OnInit {
   private readonly router = inject(Router);
-  private readonly analytics = inject(AnalyticsService);
   private readonly siteAnalytics = inject(SiteAnalyticsService);
   private readonly linksService = inject(LinksService);
   private readonly languageService = inject(LanguageService);
@@ -317,26 +315,10 @@ export class LandingPageComponent implements OnInit {
 
   loginWithTwitch(): void {
     this.checkoutIntent.clearPendingPlan();
-    this.analytics.capture('landing_cta_clicked', {
-      action: 'login',
-      source: 'landing'
-    });
-    this.analytics.capture('auth_started', {
-      source: 'landing'
-    });
     this.beginAuthFlow();
   }
 
   choosePlan(plan: PlanKey): void {
-    this.analytics.capture('checkout_intent_selected', {
-      source: 'landing_pricing',
-      target_plan: plan
-    });
-    this.analytics.capture('auth_started', {
-      source: 'landing_pricing',
-      target_plan: plan
-    });
-
     if (plan === 'premium' || plan === 'pro') {
       this.checkoutIntent.setPendingPlan(plan);
     } else {
@@ -347,9 +329,6 @@ export class LandingPageComponent implements OnInit {
   }
 
   openDiscord(): void {
-    this.analytics.capture('discord_opened', {
-      source: 'landing'
-    });
     window.open(this.linksService.getDiscordUrl(), '_blank', 'noopener,noreferrer');
   }
 

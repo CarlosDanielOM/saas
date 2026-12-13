@@ -6,7 +6,6 @@ import { LucideAngularModule, Moon, Sun } from 'lucide-angular';
 import { catchError, combineLatest, distinctUntilChanged, map, of, shareReplay, switchMap } from 'rxjs';
 
 import { Command, whoCanUsePhrase } from '../../models/command.model';
-import { AnalyticsService } from '../../services/analytics.service';
 import { CommandsApiService } from '../../services/commands-api.service';
 import { LanguageService } from '../../services/language.service';
 import { LinksService } from '../../services/links.service';
@@ -47,7 +46,6 @@ export class PublicCommandsPageComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly http = inject(HttpClient);
   private readonly links = inject(LinksService);
-  private readonly analytics = inject(AnalyticsService);
   private readonly languageService = inject(LanguageService);
   private readonly sessionAuth = inject(SessionAuthService);
   private readonly themeService = inject(ThemeService);
@@ -235,16 +233,6 @@ export class PublicCommandsPageComponent {
   }
 
   loginWithTwitch(): void {
-    this.analytics.capture('public_commands_login_clicked', {
-      source: 'public_commands',
-      target_streamer: this.streamer(),
-      channel_id: this.channelID() ?? undefined,
-    });
-    this.analytics.capture('auth_started', {
-      source: 'public_commands',
-      target_streamer: this.streamer(),
-      channel_id: this.channelID() ?? undefined,
-    });
     this.sessionAuth.startTwitchLogin();
   }
 

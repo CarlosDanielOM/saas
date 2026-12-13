@@ -15,6 +15,7 @@ if (shots) await mkdir(shots, { recursive: true });
 const PATH = '/mocks/dev/landing-redesign';
 const SNAPSHOT = { registeredUsers: 155, liveUsers: 0, authorizedAccounts: 73, totalMessages: 3076700, totalCommands: 4979, totalLiveViewers: 0, liveChannels: [] };
 const errors = [];
+const unexpectedAnalytics = [];
 const browser = await chromium.launch({ args: ['--no-sandbox'] });
 
 async function open({ theme = 'dark', width = 1280, lang = 'en', motion = 'reduce' } = {}) {
@@ -31,7 +32,7 @@ async function open({ theme = 'dark', width = 1280, lang = 'en', motion = 'reduc
     return route.fulfill({ json: { error: false, status: 200, data: {} } });
   });
   await context.route('https://id.twitch.tv/**', (route) => route.fulfill({ contentType: 'text/html', body: '<title>twitch</title>' }));
-  await context.route('https://tadd.domdimabot.com/**', (route) => route.abort());
+  await context.route(/^https:\/\/(?:tadd\.domdimabot\.com|[^/]*\.posthog\.com)\//, route => { unexpectedAnalytics.push(route.request().url()); return route.abort(); });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   page.on('pageerror', (e) => errors.push(e.message));
@@ -185,5 +186,6 @@ for (const width of [320, 390, 1280]) {
 }
 
 await browser.close();
+assert.deepEqual(unexpectedAnalytics, []);
 assert.deepEqual(errors, [], 'page errors');
 console.log('landing redesign OK');

@@ -20,8 +20,6 @@
   const reply = (href, method = 'GET', body = null) => {
     const url = new URL(href, location.href);
     const request = { url, method: method.toUpperCase(), body: parse(body) };
-    // Analytics never leaves the browser and is not a feature-fixture gap.
-    if (url.hostname === 'tadd.domdimabot.com') return { raw: {} };
     state.requests.push({ url: url.href, path: url.pathname, method: request.method });
     for (const handler of state.handlers) {
       try { const result = handler(request); if (result !== undefined) return result; }

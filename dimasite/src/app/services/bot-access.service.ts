@@ -3,7 +3,6 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 
-import { AnalyticsService } from './analytics.service';
 import { LanguageService } from './language.service';
 import { LinksService } from './links.service';
 import { SessionAuthService } from './session-auth.service';
@@ -36,7 +35,6 @@ export class BotAccessService {
   private readonly links = inject(LinksService);
   private readonly toast = inject(ToastService);
   private readonly language = inject(LanguageService);
-  private readonly analytics = inject(AnalyticsService);
 
   readonly ownChannelID = computed(() => this.sessionAuth.session()?.appUser.twitch_user_id || null);
   /** Full access granted (the account's `actived` flag). */
@@ -137,7 +135,6 @@ export class BotAccessService {
       this.chatChangedAt = Date.now();
       this.needsOkChannel.set(null);
       this.sessionAuth.patchAppUser({ chat_enabled: enabled });
-      this.analytics.capture(enabled ? 'bot_chat_joined' : 'bot_chat_left', { full_access: this.hasFullAccess() });
       this.toast.success(
         this.t(enabled ? 'botAccess.toast.joinedTitle' : 'botAccess.toast.leftTitle'),
         this.t(enabled ? 'botAccess.toast.joinedMessage' : 'botAccess.toast.leftMessage')
@@ -150,7 +147,6 @@ export class BotAccessService {
       const code = error instanceof HttpErrorResponse ? error.error?.code : undefined;
       if (enabled && code === 'chat_permission_missing') {
         this.needsOkChannel.set(channelID);
-        this.analytics.capture('bot_chat_needs_twitch_ok', { after_twitch_ok: Boolean(options.afterTwitchOk) });
         if (options.afterTwitchOk) {
           // They just came back from Twitch and it still refuses: don't loop them through sign-in again silently.
           this.toast.warning(this.t('botAccess.toast.stillNeedsOkTitle'), this.t('botAccess.toast.stillNeedsOkMessage'), 9000);
@@ -162,7 +158,6 @@ export class BotAccessService {
       if (enabled && code === 'chat_join_failed') {
         // Twitch refused even though the streamer approved chat access: nothing for them to approve.
         this.needsOkChannel.set(null);
-        this.analytics.capture('bot_chat_join_refused');
         this.toast.error(this.t('botAccess.toast.refusedTitle'), this.t('botAccess.toast.refusedMessage'), 9000);
         return 'error';
       }
@@ -191,7 +186,6 @@ export class BotAccessService {
       // Storage blocked: after sign-in the streamer taps Join chat again.
     }
     rememberLoginReturn(this.router.url);
-    this.analytics.capture('bot_chat_allow_on_twitch');
     this.sessionAuth.startTwitchLogin();
   }
 
@@ -211,12 +205,11 @@ export class BotAccessService {
   }
 
   /** The long Twitch approval ("activation"). Leaves the site. */
-  startFullAccess(source: string): void {
+  startFullAccess(): void {
     const login = this.sessionAuth.session()?.twitchUser.login?.trim().toLowerCase();
     if (!login) {
       return;
     }
-    this.analytics.capture('permission_cta_clicked', { action: 'activate', source });
     const params = new URLSearchParams({ state: login, action: 'activate' });
     window.location.href = `${this.links.getApiUrl()}/auth/authorize?${params.toString()}`;
   }

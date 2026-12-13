@@ -1,7 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
-import { AnalyticsService } from './analytics.service';
 import { BillingService } from './billing.service';
 import {
   type UpgradeChoice,
@@ -35,7 +34,6 @@ const PRO_BENEFIT_COUNT = 6;
   providedIn: 'root'
 })
 export class UpgradeService {
-  private readonly analytics = inject(AnalyticsService);
   private readonly billingService = inject(BillingService);
   private readonly modalService = inject(UpgradeModalService);
   private readonly sessionAuth = inject(SessionAuthService);
@@ -49,26 +47,12 @@ export class UpgradeService {
     const currentTier = this.getCurrentTier();
 
     if (isModuleAccessible(req, currentTier)) {
-      this.analytics.capture('upgrade_prompt_skipped', {
-        module_id: input.moduleId,
-        current_tier: currentTier,
-        reason: 'already_accessible'
-      });
       return { kind: 'skipped' };
     }
 
     const availableTiers = getAvailableUpgradeTiers(req, currentTier);
     const offers = this.buildOffersForTiers(availableTiers, currentTier);
     const requiredTier = getRequiredTierForModule(req, currentTier);
-
-    this.analytics.capture('upgrade_prompt_opened', {
-      module_id: input.moduleId,
-      module_name: req.displayName,
-      source: input.source,
-      current_tier: currentTier,
-      required_tier: requiredTier,
-      offered_tiers: availableTiers.join(',')
-    });
 
     return this.runPrompt(
       {
@@ -79,8 +63,7 @@ export class UpgradeService {
         offers,
         state: 'offer',
         source: input.source
-      },
-      input.source
+      }
     );
   }
 
@@ -89,24 +72,12 @@ export class UpgradeService {
     const moduleId: ModuleId = 'analytics';
 
     if (currentTier === 'pro') {
-      this.analytics.capture('upgrade_prompt_skipped', {
-        source,
-        current_tier: currentTier,
-        reason: 'already_max_tier'
-      });
       return { kind: 'skipped' };
     }
 
     const availableTiers: ('premium' | 'pro')[] = currentTier === 'free' ? ['premium', 'pro'] : ['pro'];
     const offers = this.buildOffersForTiers(availableTiers, currentTier);
     const requiredTier: PlanTier = currentTier === 'free' ? 'premium' : 'pro';
-
-    this.analytics.capture('upgrade_prompt_opened', {
-      source,
-      current_tier: currentTier,
-      required_tier: requiredTier,
-      offered_tiers: availableTiers.join(',')
-    });
 
     return this.runPrompt(
       {
@@ -117,15 +88,14 @@ export class UpgradeService {
         offers,
         state: 'offer',
         source
-      },
-      source
+      }
     );
   }
 
-  private async runPrompt(data: UpgradePromptData, source: string): Promise<UpgradePromptResult> {
+  private async runPrompt(data: UpgradePromptData): Promise<UpgradePromptResult> {
     return new Promise<UpgradePromptResult>((resolve) => {
       this.modalService.open(data, (choice) => {
-        this.handleChoice(choice, data, source, resolve).catch(() => {
+        this.handleChoice(choice, data, resolve).catch(() => {
           resolve({ kind: 'error', message: 'unexpected_error' });
         });
       });
@@ -135,24 +105,15 @@ export class UpgradeService {
   private async handleChoice(
     choice: UpgradeChoice,
     data: UpgradePromptData,
-    source: string,
     resolve: (result: UpgradePromptResult) => void
   ): Promise<void> {
     if (choice.kind === 'cancel') {
-      this.analytics.capture('upgrade_prompt_cancelled', {
-        module_id: data.moduleId,
-        source
-      });
       this.modalService.close();
       resolve({ kind: 'cancelled' });
       return;
     }
 
     if (choice.kind === 'already_subscribed') {
-      this.analytics.capture('upgrade_prompt_already_subscribed_dismissed', {
-        module_id: data.moduleId,
-        source
-      });
       this.modalService.close();
       resolve({ kind: 'already_subscribed' });
       return;
@@ -165,31 +126,19 @@ export class UpgradeService {
         resolve({ kind: 'cancelled' });
         return;
       }
-      this.analytics.capture('upgrade_retry_clicked', {
-        module_id: data.moduleId,
-        source,
-        tier: retryTier
-      });
-      await this.processSubscribe(retryTier, data, source, resolve);
+      await this.processSubscribe(retryTier, resolve);
       return;
     }
 
-    await this.processSubscribe(choice.tier, data, source, resolve);
+    await this.processSubscribe(choice.tier, resolve);
   }
 
   private async processSubscribe(
     tier: 'premium' | 'pro',
-    data: UpgradePromptData,
-    source: string,
     resolve: (result: UpgradePromptResult) => void
   ): Promise<void> {
     this.modalService.setLastAttemptedTier(tier);
     this.modalService.updateState('loading');
-    this.analytics.capture('upgrade_tier_selected', {
-      tier,
-      module_id: data.moduleId,
-      source
-    });
 
     try {
       const context = await firstValueFrom(this.billingService.getContext(tier));
@@ -198,11 +147,6 @@ export class UpgradeService {
       }
 
       if (context.data.scenario === 'active_no_change') {
-        this.analytics.capture('upgrade_prompt_already_subscribed', {
-          tier,
-          module_id: data.moduleId,
-          source
-        });
         this.modalService.updateState('already_subscribed');
         return;
       }
@@ -229,26 +173,12 @@ export class UpgradeService {
         throw new Error(checkout.message ?? this.t('common.sliceAccessibility.checkoutCreateError'));
       }
 
-      this.analytics.capture('checkout_redirected', {
-        source: 'upgrade_modal',
-        target_plan: tier,
-        billing_scenario: context.data.scenario,
-        module_id: data.moduleId
-      });
-
       this.modalService.close();
-      await this.analytics.beforeLeaving();
       window.location.assign(checkout.data.checkoutUrl);
       resolve({ kind: 'redirected', tier });
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : this.t('common.sliceAccessibility.checkoutStartError');
       this.modalService.updateState('error', errorMessage);
-      this.analytics.capture('upgrade_checkout_error', {
-        module_id: data.moduleId,
-        tier,
-        source,
-        error: errorMessage
-      });
     }
   }
 

@@ -20,7 +20,7 @@
 
     @if (needsFullAccess()) {
       <app-full-access-note class="lf-full-access" [title]="t('featureAccess.followDefense.title')" [hint]="t('featureAccess.preview.followDefenseHint')"
-        [channelID]="channelID()" source="follow_defense" />
+        [channelID]="channelID()" />
     }
 
     @if (errorMessage()) {

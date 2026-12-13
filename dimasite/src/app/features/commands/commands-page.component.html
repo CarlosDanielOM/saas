@@ -183,7 +183,7 @@
                 </div>
                 @if (locked) {
                   <app-full-access-note [title]="t('commands.partialAccess.title')" [hint]="t('commands.partialAccess.hint')"
-                    [channelID]="channelID()" source="commands_builtins" />
+                    [channelID]="channelID()" />
                 }
                 @for (group of builtinGroups(); track group.group) {
                   <details class="lf-fold" [open]="filter() === 'builtin'">

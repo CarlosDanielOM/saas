@@ -22,7 +22,7 @@
 
     @if (needsFullAccess()) {
       <app-full-access-note class="lf-full-access" [title]="t('featureAccess.moderation.title')" [hint]="t('featureAccess.preview.moderationHint')"
-        [channelID]="channelID()" source="moderation" />
+        [channelID]="channelID()" />
     }
 
     @if (errorMessage()) {
