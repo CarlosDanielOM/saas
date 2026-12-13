@@ -11,13 +11,13 @@ scripts/saas-ops list
 scripts/saas-ops plan api
 ```
 
-No arguments prints help. `list` and `plan` do not change containers or files. Only the targets printed by `list` are accepted: `analytics`, `api`, `bot`, `cron`, `embeddings`, `dimafx-server`, `dimadb`, `hoststats`, `site`, `admin`, `docs`. There is no `all`, wildcard, free-form container name, automatic Git pull, stack shutdown, or prune command.
+No arguments prints help. `list` and `plan` do not change containers or files. Only the targets printed by `list` are accepted: `analytics`, `growth`, `api`, `bot`, `cron`, `embeddings`, `dimafx-server`, `dimadb`, `hoststats`, `site`, `admin`, `docs`. There is no `all`, wildcard, free-form container name, automatic Git pull, stack shutdown, or prune command.
 
 The script checks the container's Compose project, service, checkout, and configuration against the selected target. It talks only to the local Unix Docker socket, ignoring Docker/Compose environment overrides. It refuses configuration/environment drift rather than guessing which live configuration to replace. Code and asset releases use the workflow below. Container Compose and environment changes use the configuration-change workflow; nginx, networking, and database migrations need separately reviewed procedures.
 
 ## Configuration changes
 
-For container targets (`analytics`, `api`, `bot`, `cron`, `embeddings`, `dimafx-server`, `dimadb`, `hoststats`), begin before editing Compose or `.env` files:
+For container targets (`analytics`, `growth`, `api`, `bot`, `cron`, `embeddings`, `dimafx-server`, `dimadb`, `hoststats`), begin before editing Compose or `.env` files:
 
 ```bash
 scripts/saas-ops config-begin TARGET
@@ -122,6 +122,23 @@ scripts/saas-ops cleanup analytics-<run-id>
 ```
 
 The helper deploys the exact verified image and manages only the `analytics` service. Database/schema changes remain separately reviewed operations; use the configuration-change workflow for Compose and environment changes.
+
+## Growth first install and releases
+
+`growth` is a private service on the `databases` network. For its first install only, run `scripts/saas-ops growth-init` before planning. It creates private credentials and refuses an existing service, database or role. The verified first deploy provisions the dedicated PostgreSQL role and database. If installation stops partway through, inspect the existing resources before retrying. Leave the database and credentials intact during recovery. Keep credentials and resolved configuration private. Subsequent releases skip `growth-init`. After a rolled-back first install, inspect the private run folder’s `install.log` if present. Build and verify a fresh run with the same database URL. Runtime limits and health checks may be corrected before that build. Deploy can reuse the retained database only if its cluster, database and owner identifiers and privileges match the latest rolled-back installation. A partial database setup without that receipt needs separate reviewed recovery.
+
+```bash
+scripts/saas-ops list
+scripts/saas-ops growth-init  # first install only
+scripts/saas-ops plan growth
+scripts/saas-ops build growth
+scripts/saas-ops verify growth-<run-id> --dependency postgres \
+  --test-env ops/checks/growth-env.json --check ops/checks/growth.sh
+scripts/saas-ops deploy growth-<run-id>
+scripts/saas-ops cleanup growth-<run-id>
+```
+
+The check uses disposable PostgreSQL and test settings. For the optional annual PostgreSQL check, compile the fixture from `dima-growth/` with `CGO_ENABLED=0 go test -c -o ../tmp/growth-fixtures/growth.test` (create the fixture directory first), then add `--fixtures tmp/growth-fixtures` to the verify command from the repository root. See the [growth contract](../dima-growth/README.md) and host resource rules in [AGENTS.md](../AGENTS.md).
 
 ## Host stats sidecar
 

@@ -1,0 +1,213 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+const (
+	ingestTimeout  = 10 * time.Second
+	summaryTimeout = 20 * time.Second
+	healthTimeout  = 2 * time.Second
+	defaultDays    = 30
+	maxDays        = 1827 // maximum days in five years, clipped to retained UTC dates
+)
+
+// backend is what the handlers need from storage; tests use a fake.
+type backend interface {
+	ready(ctx context.Context) error
+	ingest(ctx context.Context, events []Event) (ingestResult, error)
+	summary(ctx context.Context, days int, now time.Time) (*summary, error)
+}
+
+type server struct {
+	store      backend
+	ingestHash [32]byte
+	readHash   [32]byte
+	now        func() time.Time
+	wrap       atomic.Pointer[http.HandlerFunc] // set once the database is ready
+}
+
+func newServer(cfg config, store backend) *server {
+	return &server{
+		store:      store,
+		ingestHash: sha256.Sum256([]byte(cfg.IngestKey)),
+		readHash:   sha256.Sum256([]byte(cfg.ReadKey)),
+		now:        time.Now,
+	}
+}
+
+func (s *server) setWrap(h http.HandlerFunc) { s.wrap.Store(&h) }
+
+func (s *server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", s.handleHealth)
+	mux.HandleFunc("POST /v1/events", s.handleEvents)
+	mux.HandleFunc("GET /v1/summary", s.handleSummary)
+	mux.HandleFunc("GET /v1/wrap", s.handleWrap)
+	return mux
+}
+
+// authorized compares SHA-256 digests in constant time, so neither the key
+// nor its length leaks through timing.
+func authorized(r *http.Request, want [32]byte) bool {
+	values := r.Header.Values("Authorization")
+	if len(values) != 1 {
+		return false
+	}
+	const prefix = "bearer "
+	v := values[0]
+	if len(v) <= len(prefix) || !strings.EqualFold(v[:len(prefix)], prefix) {
+		return false
+	}
+	got := sha256.Sum256([]byte(v[len(prefix):]))
+	return subtle.ConstantTimeCompare(got[:], want[:]) == 1
+}
+
+func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), healthTimeout)
+	defer cancel()
+	if err := s.store.ready(ctx); err != nil || s.wrap.Load() == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	if !authorized(r, s.ingestHash) {
+		unauthorized(w)
+		return
+	}
+	if mt, params, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" ||
+		(params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8")) {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "body exceeds 65536 bytes")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "invalid_request", "could not read body")
+		return
+	}
+	events, err := parseEvents(body, s.now())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), ingestTimeout)
+	defer cancel()
+	res, err := s.store.ingest(ctx, events)
+	if err != nil {
+		var conflict *conflictError
+		switch {
+		case errors.As(err, &conflict):
+			writeError(w, http.StatusConflict, "conflict", conflict.Error())
+		case errors.Is(err, errNotReady):
+			writeError(w, http.StatusServiceUnavailable, "unavailable", "database not ready")
+		default:
+			slog.Error("ingest failed", "events", len(events), "reason", safeErr(err))
+			writeError(w, http.StatusInternalServerError, "internal", "events were not stored")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *server) handleSummary(w http.ResponseWriter, r *http.Request) {
+	if !authorized(r, s.readHash) {
+		unauthorized(w)
+		return
+	}
+	days, msg := parseDays(r)
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", msg)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), summaryTimeout)
+	defer cancel()
+	out, err := s.store.summary(ctx, days, s.now())
+	if err != nil {
+		if errors.Is(err, errNotReady) {
+			writeError(w, http.StatusServiceUnavailable, "unavailable", "database not ready")
+			return
+		}
+		slog.Error("summary failed", "days", days, "reason", safeErr(err))
+		writeError(w, http.StatusInternalServerError, "internal", "summary unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) handleWrap(w http.ResponseWriter, r *http.Request) {
+	if !authorized(r, s.readHash) {
+		unauthorized(w)
+		return
+	}
+	h := s.wrap.Load()
+	if h == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "database not ready")
+		return
+	}
+	(*h)(w, r)
+}
+
+// parseDays accepts only ?days=N with N in 1..1827 (default 30).
+func parseDays(r *http.Request) (int, string) {
+	q := r.URL.Query()
+	for k := range q {
+		if k != "days" {
+			return 0, "unknown query parameter"
+		}
+	}
+	vals, ok := q["days"]
+	if !ok {
+		return defaultDays, ""
+	}
+	if len(vals) != 1 || len(vals[0]) == 0 || len(vals[0]) > 4 || vals[0][0] == '0' {
+		return 0, "days must be an integer from 1 to 1827"
+	}
+	for _, c := range []byte(vals[0]) {
+		if c < '0' || c > '9' {
+			return 0, "days must be an integer from 1 to 1827"
+		}
+	}
+	n, err := strconv.Atoi(vals[0])
+	if err != nil || n < 1 || n > maxDays {
+		return 0, "days must be an integer from 1 to 1827"
+	}
+	return n, ""
+}
+
+func unauthorized(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="dima-growth"`)
+	writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid bearer token")
+}
+
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]string{"error": code, "message": msg})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	h := w.Header()
+	h.Set("Content-Type", "application/json; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}

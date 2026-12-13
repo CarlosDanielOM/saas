@@ -68,6 +68,7 @@ TARGETS = {
     "embeddings": Target("dimabot", "lfm2.5-embeddings", "lfm2.5-embeddings", dockerfile="dockerfile.lfm2-embeddings", port=8080, health="/health", runtime="python3"),
     "dimafx-server": Target("dimafx", "dimafx-server", "dimafx-server", compose="docker-compose.yml", context="server", dockerfile="Dockerfile", port=8080, health="/health"),
     "dimadb": Target("dimadb", "dimadb", "dimadb", port=80, health="/api/health"),
+    "growth": Target("dima-growth", "growth", "dima-growth", port=3212, health="/health", runtime="curl"),
     "hoststats": Target("dima-hoststats", "hoststats", "dima-hoststats", command=("node", "src/index.mjs"), port=3211, health="/health"),
     "site": Target("dimasite", "dimabot-site", "dimabot-site", output="dist/dimasite/browser"),
     "admin": Target("admin", "dima-admin", "dima-admin", output="dist/admin/browser"),
@@ -291,6 +292,9 @@ class Ops:
         return labels.get(OWNER + ".config-hash", labels.get("com.docker.compose.config-hash"))
 
     def baseline(self, target):
+        if target == TARGETS["growth"] and self.target_container(target) is None:
+            # The first verified growth release has no previous container or rollback image.
+            return {"Id": None, "Image": None}, *self.config(target)
         live = self.live(target)
         config, config_hash, full_hash = self.config(target)
         require(self.live_config_hash(live) == config_hash,
@@ -536,7 +540,9 @@ class Ops:
             require(health != "unhealthy", "Container is unhealthy")
             if target.port:
                 url = f"http://127.0.0.1:{target.port}{target.health}"
-                if target.runtime == "python3":
+                if target.runtime == "curl":
+                    command = ["curl", "-fsS", "--max-time", "3", url]
+                elif target.runtime == "python3":
                     command = ["python3", "-c", "import urllib.request; urllib.request.urlopen(" + repr(url) + ", timeout=3).read()"]
                 else:
                     command = ["node", "-e", "fetch(" + json.dumps(url) + ", {signal:AbortSignal.timeout(3000)}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
@@ -814,11 +820,63 @@ class Ops:
         self.save(path, receipt)
         print(f"Removed {removed} build files no {name} release among the newest {RETAINED_RELEASES} uses; current release {receipt['run']} can still be rolled back")
 
+    def install_growth(self, path, receipt, target):
+        import growth_install
+        self.production_root()
+        config, _, config_digest = self.config(target)
+        require(config_digest == receipt["config_digest"], "Growth configuration changed since build")
+        require(receipt["check"]["dependencies"] == ["postgres"] and
+                receipt["check_digest"] == digest((self.root / "ops/checks/growth.sh").read_bytes()),
+                "Initial growth install requires the current PostgreSQL behavior check")
+        release = self.release_config(path, receipt, target, receipt["image"], receipt["run"])
+        # Only the most recent rolled-back first install can authorize reuse.
+        db_url = config["services"]["growth"]["environment"]["DATABASE_URL"]
+        receipt["growth_url_digest"] = digest(db_url.encode())
+        prior = self.releases("growth")
+        recovery = None
+        if prior:
+            last = prior[0][2]
+            if last["status"] == "rolled-back" and last.get("growth_url_digest") == receipt["growth_url_digest"]:
+                recovery = last.get("growth_database")
+        receipt["growth_database"] = growth_install.provision(self, target, config, recovery)
+        receipt["status"] = "deploying"
+        self.save(path, receipt)
+        try:
+            self.compose(target, "up", "--detach", "--no-build", "--no-deps", "--pull", "never",
+                         "--no-recreate", "--remove-orphans=false", target.service, config=release)
+            live = self.live(target)
+            require(live["Config"]["Labels"].get(OWNER + ".release") == receipt["run"], "Unexpected growth release")
+            self.readiness(live["Id"], target, image=receipt["image"])
+            receipt.update(status="deployed", deployed_container=live["Id"], deployed_at=int(time.time()))
+        except BaseException:
+            receipt["status"] = "rollback-failed"
+            self.remove_growth_install(receipt, target, path)
+            receipt["status"] = "rolled-back"
+            raise
+        finally:
+            self.save(path, receipt)
+        print(f"Installed {receipt['run']}. Rollback: scripts/saas-ops rollback {receipt['run']}")
+
+    def remove_growth_install(self, receipt, target, failed_path=None):
+        live = self.target_container(target)
+        if live:
+            require(target == TARGETS["growth"] and live["Image"] == receipt["image"] and
+                    live["Config"]["Labels"].get(OWNER + ".release") == receipt["run"],
+                    "Refusing to remove a different growth release")
+            if failed_path:
+                with contextlib.suppress(OpsError, OSError):
+                    logs = self.docker("logs", "--tail", "100", live["Id"], capture=True, combine_stderr=True)
+                    (failed_path / "install.log").write_text(logs)
+            self.docker("container", "rm", "--force", live["Id"], capture=True)
+        print("Growth database and credentials retained for recovery.")
+
     def deploy(self, run_id):
         path, receipt, target = self.load(run_id)
         self.intact(receipt)
         require(receipt["status"] == "verified" and not receipt["resources"], "Deployment requires a verified run with test resources cleaned up")
         self.artifact(path, receipt, target)
+        if target == TARGETS["growth"] and receipt["baseline_container"] is None:
+            return self.install_growth(path, receipt, target)
         live = self.unchanged(receipt, target)
         require(live["Id"] == receipt["baseline_container"] and live["Image"] == receipt["baseline_image"], "Production changed since build; create a new run")
         if target.output:
@@ -867,7 +925,9 @@ class Ops:
             print(f"Retention skipped: {exc}", file=sys.stderr)
 
     def restore(self, path, receipt, target):
-        if target.output:
+        if target == TARGETS["growth"] and receipt["baseline_container"] is None:
+            self.remove_growth_install(receipt, target)
+        elif target.output:
             previous = path / "previous-bundle"
             require(tree_hash(previous) == receipt["previous_bundle_digest"], "Rollback bundle was modified")
             live = self.live(target)
@@ -1116,7 +1176,9 @@ class Ops:
             if image:
                 self.owned(image, run_id, "image")
                 self.docker("image", "rm", receipt["tag"], capture=True)  # no force; Docker protects in-use images
-            receipt["status"] = "cleaned"
+            # First-install recovery needs the rollback receipt after image cleanup.
+            if not (receipt["status"] == "rolled-back" and receipt.get("growth_database")):
+                receipt["status"] = "cleaned"
         if receipt["status"] not in {"building", "verifying", "deploying", "rolling-back", "rollback-failed"}:
             # The rust-* directories only exist in runs built while cron compiled Rust workers.
             for name in ("source", "fixtures", "rust-source", "rust-work", "rust-artifacts"):
@@ -1158,6 +1220,7 @@ class Ops:
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Explicit, isolated SaaS delivery. No default deploy, bulk target, pull, prune, or arbitrary container names.")
     commands = parser.add_subparsers(dest="command")
+    commands.add_parser("growth-init", help="first install only: prepare private growth credentials")
     commands.add_parser("list", help="show fixed target mappings")
     for command in ("plan", "build"):
         sub = commands.add_parser(command)
@@ -1208,7 +1271,10 @@ def main(argv=None):
         ops.preview(args.target, args.port, args.source_dir)
         return 0
     with ops.lock():
-        if args.command == "status":
+        if args.command == "growth-init":
+            import growth_install
+            growth_install.prepare(ops, TARGETS["growth"])
+        elif args.command == "status":
             _, receipt, _ = ops.load(args.run)
             print(json.dumps(receipt, indent=2))
         elif args.command == "build":

@@ -1,0 +1,26 @@
+services:
+  growth:
+    image: dima-growth:latest
+    container_name: dima-growth
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      GOMEMLIMIT: 160MiB
+      GOMAXPROCS: "2"
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [databases]
+    healthcheck:
+      test: [CMD, curl, -fsS, --max-time, "3", "http://127.0.0.1:3212/health"]
+      interval: 20s
+      start_period: 30s
+      start_interval: 2s
+      timeout: 5s
+      retries: 3
+networks:
+  databases:
+    external: true

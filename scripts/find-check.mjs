@@ -27,11 +27,11 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const checksDir = path.join(root, 'ops/checks');
 const WEB = ['site', 'admin', 'docs'];
-const TARGETS = ['api', 'bot', 'cron', 'embeddings', ...WEB, 'dimafx-server', 'dimadb', 'analytics', 'hoststats'];
+const TARGETS = ['api', 'bot', 'cron', 'embeddings', ...WEB, 'dimafx-server', 'dimadb', 'analytics', 'hoststats', 'growth'];
 /** Which targets a changed file can affect, by its top folder. */
 const PROJECT_TARGETS = {
   dimabot: ['api', 'bot', 'cron', 'embeddings'], dimasite: ['site'], admin: ['admin'], dimadocs: ['docs'],
-  dimafx: ['dimafx-server'], dimadb: ['dimadb'], 'dima-analytics': ['analytics'], 'dima-hoststats': ['hoststats'],
+  dimafx: ['dimafx-server'], dimadb: ['dimadb'], 'dima-analytics': ['analytics'], 'dima-hoststats': ['hoststats'], 'dima-growth': ['growth'],
 };
 /** The supplied smoke check of a target: the fallback when no check covers a change. */
 const BASELINE = { site: 'web.py', admin: 'web.py', docs: 'web.py', dimadb: 'dimadb.mjs', 'dimafx-server': 'dimafx-server.mjs', hoststats: 'hoststats.mjs' };
@@ -168,7 +168,7 @@ function readCheck(name) {
   const webName = /-(?:browser|site|web|ui)(?:-suite)?\.(?:mjs|py|sh)$/.test(name) || /-admin(?:-browser|-suite)?\./.test(name) || adminName && /-(?:browser|suite)\./.test(name)
     || docsName || /-suite\./.test(name) && /browser/.test(text) && !/\bdist\//.test(text);
   const webCode = web || (/playwright|browser-kit|-(?:browser|site|web)\.(?:mjs|sh)/.test(text) && !/\bdist\//.test(text));
-  const project = /^analytics-/.test(name) ? 'analytics' : /^dimafx-server/.test(name) ? 'dimafx-server' : /^hoststats/.test(name) ? 'hoststats'
+  const project = /^growth\./.test(name) ? 'growth' : /^analytics-/.test(name) ? 'analytics' : /^dimafx-server/.test(name) ? 'dimafx-server' : /^hoststats/.test(name) ? 'hoststats'
     : /^dimadb/.test(name) ? 'dimadb' : /^embeddings/.test(name) ? 'embeddings' : null;
   const suffix = /-(api|bot|cron)(?:-[a-z0-9]+)?\.(?:mjs|py|sh)$/.exec(name)?.[1] || (/-worker\./.test(name) ? 'cron' : null);
   const fromCode = name === 'web.py' ? [...WEB] : suffix ? [suffix] : webName || (webCode && !project) ? [flavour] : project ? [project]

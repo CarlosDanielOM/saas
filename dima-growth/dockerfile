@@ -1,0 +1,14 @@
+FROM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
+WORKDIR /src
+ENV CGO_ENABLED=0 GOMAXPROCS=4
+COPY go.mod go.sum ./
+RUN go mod download && go mod verify
+COPY *.go *.sql ./
+RUN go test -mod=readonly ./... && go build -mod=readonly -trimpath -ldflags="-s -w" -o /growth .
+
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+RUN apk add --no-cache curl jq
+COPY --from=build /growth /usr/local/bin/growth
+USER 65534:65534
+EXPOSE 3212
+CMD ["/usr/local/bin/growth"]

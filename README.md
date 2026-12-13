@@ -13,6 +13,7 @@ This repository contains the DomDimaBot SaaS applications and supporting service
 | [`dimafx/`](dimafx/) | Twitch Extension client and API service | HTML / JavaScript, Node.js |
 | [`dimadb/`](dimadb/) | Internal Redis and MongoDB console | Angular, Node.js |
 | [`dima-analytics/`](dima-analytics/) | Private application and infrastructure observability | Node.js, PostgreSQL |
+| [`dima-growth/`](dima-growth/) | Private, pseudonymous product growth analytics | Go, PostgreSQL |
 | [`dima-hoststats/`](dima-hoststats/) | Read-only host and container statistics sidecar | Node.js |
 | [`dima-rust/`](dima-rust/) | Historical Rust library and worker sources | Rust |
 
