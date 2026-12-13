@@ -40,7 +40,7 @@ const calls=fs.readFileSync(file,'utf8').trim().split('\n').map(line=>JSON.parse
 const events=calls.flatMap(c=>c.data.events);
 const ids=createGrowthIds(process.env.GROWTH_HMAC_KEY);
 assert.equal(events.length,1);
-assert.deepEqual(events[0],{type:'module_used',module:'commands',command_kind:'custom',scope:'authorized',platform:'twitch',occurred_at:events[0].occurred_at,
+assert.deepEqual(events[0],{type:'module_used',module:'commands',command_kind:'custom',plan_at_use:'free',scope:'authorized',platform:'twitch',occurred_at:events[0].occurred_at,
     creator_ref:ids.creatorRef(String(user._id)),channel_ref:ids.channelRef('twitch',channelID),
     event_id:ids.eventId({type:'module_used',platform:'twitch',channelId:channelID,receipt:'commands/fixture-check'})});
 console.log('Verified successful offline command only, with no text, viewer or bot identity');
