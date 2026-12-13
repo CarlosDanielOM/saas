@@ -345,6 +345,10 @@ export function validateDomainEventContract(input: JournalDomainEventInput, mode
     for (const field of ['orderId', 'subscriptionId', 'productId', 'status']) if (payload[field] !== undefined) text(payload[field], `payload.${field}`);
     if (payload.cadence !== undefined) requireContract(payload.cadence === 'monthly' || payload.cadence === 'yearly', 'payload.cadence is invalid');
     if (payload.periodEnd !== undefined && payload.periodEnd !== null) date(payload.periodEnd, 'payload.periodEnd');
+    if (payload.currency !== undefined) requireContract(typeof payload.currency === 'string' && /^[a-z]{3}$/.test(payload.currency), 'invalid currency');
+    if (payload.amount !== undefined) requireContract(typeof payload.amount === 'number' && Number.isSafeInteger(payload.amount) && payload.amount >= 0, 'invalid subscription cents');
+    if (payload.cancelAtPeriodEnd !== undefined) requireContract(typeof payload.cancelAtPeriodEnd === 'boolean', 'invalid cancelAtPeriodEnd');
+    for (const field of ['endedAt', 'trialStart', 'trialEnd']) if (payload[field] !== undefined) date(payload[field], field);
     if (payload.paid !== undefined) requireContract(typeof payload.paid === 'boolean', 'payload.paid must be boolean');
     if (payload.totalAmount !== undefined) requireContract(typeof payload.totalAmount === 'number'
         && Number.isSafeInteger(payload.totalAmount) && payload.totalAmount >= 0,

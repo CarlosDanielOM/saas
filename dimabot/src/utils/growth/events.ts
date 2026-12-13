@@ -49,6 +49,7 @@ export interface ModuleUsedEvent extends Common {
     creator_ref?: string;
     stream_ref?: string;
     count?: number;
+    plan_at_use?: 'free' | 'premium' | 'pro';
     /** module 'commands' only. */
     command_kind?: (typeof COMMAND_KINDS)[number];
     /** module 'tts' only; Unicode code points (see `countCodePoints`). */
@@ -174,7 +175,7 @@ const ALLOWED: Record<EventType, { required: string[]; optional: string[] }> = {
     product_action: { required: ['creator_ref', 'product_action'], optional: [] },
     module_used: {
         required: ['platform', 'channel_ref', 'scope', 'module'],
-        optional: ['creator_ref', 'stream_ref', 'count', 'command_kind', 'tts_characters', 'voice_tier', 'input_origin', 'measured_by', 'credits_spent', 'overlay_seconds', 'action', 'reason', 'initiator', 'outcome'],
+        optional: ['creator_ref', 'stream_ref', 'count', 'plan_at_use', 'command_kind', 'tts_characters', 'voice_tier', 'input_origin', 'measured_by', 'credits_spent', 'overlay_seconds', 'action', 'reason', 'initiator', 'outcome'],
     },
     module_metric: { required: ['platform', 'channel_ref', 'scope', 'module', 'metric', 'value'], optional: ['creator_ref', 'stream_ref'] },
     stream_ended: { required: ['platform', 'channel_ref', 'stream_ref', 'scope', 'stream_seconds'], optional: ['creator_ref'] },
@@ -223,6 +224,9 @@ export function serializeEvent(input: GrowthEvent): SerializedEvent {
                 if (!has(MODULE_METRICS[e.module as keyof typeof MODULE_METRICS] ?? [], v)) fail(k, 'metric does not belong to module');
                 break;
             case 'value': intIn(k, v, 1, 1_000_000_000); break;
+            case 'plan_at_use':
+                if (!present('creator_ref') || !has(['free','premium','pro'],v)) fail(k, 'expected a known creator plan');
+                break;
             case 'count': intIn(k, v, 1, MAX_COUNT); break;
             case 'command_kind': if (!has(COMMAND_KINDS, v)) fail(k, 'must be custom or built_in'); break;
             case 'tts_characters': intIn(k, v, 1, MAX_TTS_CHARACTERS); break;

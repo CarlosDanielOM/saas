@@ -16,6 +16,12 @@ export interface PolarBillingPayload extends Record<string, unknown> {
     productId?: string;
     paid?: boolean;
     totalAmount?: number;
+    currency?: string;
+    amount?: number;
+    cancelAtPeriodEnd?: boolean;
+    endedAt?: string;
+    trialStart?: string;
+    trialEnd?: string;
     status?: string;
     cadence?: 'monthly' | 'yearly';
     periodEnd?: string | null;
@@ -95,6 +101,11 @@ export function normalizePolarDomainEvent(input: NormalizePolarWebhookInput): Jo
             customerId,
             status: requiredString(data.status, 'status')
         };
+        // Keep only validated measurement fields. Missing pricing never blocks
+        // entitlement handling or silently becomes a USD amount.
+        if (typeof data.currency === 'string' && /^[a-z]{3}$/i.test(data.currency)) {
+            billing.currency = data.currency.toLowerCase();
+        }
         if (originalEventType === 'order.paid') {
             if (data.paid !== true) throw new DomainEventContractError('Polar order.paid requires paid=true');
             type = 'billing.order.paid';
@@ -123,11 +134,18 @@ export function normalizePolarDomainEvent(input: NormalizePolarWebhookInput): Jo
             }
         } else {
             type = 'billing.subscription.updated';
+            if (typeof data.amount === 'number' && Number.isSafeInteger(data.amount) && data.amount >= 0) billing.amount = data.amount;
+            if (typeof data.cancelAtPeriodEnd === 'boolean') billing.cancelAtPeriodEnd = data.cancelAtPeriodEnd;
+            for (const field of ['endedAt', 'trialStart', 'trialEnd'] as const) {
+                const value = data[field];
+                if (value instanceof Date && Number.isFinite(value.getTime())) billing[field] = value.toISOString();
+            }
             billing.subscriptionId = resourceId;
             billing.productId = requiredString(data.productId, 'productId');
             billing.cadence = cadence(data.recurringInterval);
             const periodEnd = serializeDate(
-                data.status === 'canceled' ? data.endsAt ?? data.endedAt ?? data.currentPeriodEnd : data.currentPeriodEnd,
+                data.status === 'canceled' ? data.endsAt ?? data.endedAt ?? data.currentPeriodEnd
+                    : data.currentPeriodEnd ?? (data.cancelAtPeriodEnd === true ? data.endsAt : data.currentPeriodEnd),
                 'subscription periodEnd'
             );
             if (periodEnd !== undefined) billing.periodEnd = periodEnd;

@@ -30,7 +30,7 @@ export async function resolveBroadcaster(platform: Platform, id: string) {
     if (!id) return null;
     const { default: Users } = await import('../../schemas/users.schema.js');
     const users = await Users.find(broadcasterQuery(platform, id))
-        .select('_id accounts.type accounts.id accounts.account_role accounts.actived accounts.chat_enabled accounts.has_permissions')
+        .select('_id plan_tier accounts.type accounts.id accounts.account_role accounts.actived accounts.chat_enabled accounts.has_permissions')
         .limit(2).maxTimeMS(1500).lean();
     if (users.length !== 1 || !broadcaster(users[0], platform, id)) return null;
     return users[0];
@@ -48,13 +48,18 @@ export function startGrowth(service: 'api' | 'bot') {
     const config = growthConfigFromEnv(process.env);
     if (!config || config.url !== 'http://dima-growth:3212') throw new Error('incomplete private growth configuration');
     if (['READ', 'BUSINESS', 'SIGNALS'].some(role => process.env['GROWTH_' + role + '_KEY'])) throw new Error('unexpected growth privilege');
-    if (service === 'bot' && (config.eraseKey || process.env.GROWTH_PREFERENCES_KEY || process.env.GROWTH_PRODUCT_KEY)) {
+    if (service === 'bot' && (process.env.GROWTH_ADMIN_READ_KEY || config.eraseKey || process.env.GROWTH_PREFERENCES_KEY || process.env.GROWTH_PRODUCT_KEY)) {
         throw new Error('unexpected privileged growth key on bot');
     }
     if (service === 'api') {
         const { GROWTH_PREFERENCES_KEY: preference, GROWTH_PRODUCT_KEY: ingestKey } = process.env;
         if (!preference || !/^[\x21-\x7e]{32,512}$/.test(preference) || !ingestKey || !/^[\x21-\x7e]{32,512}$/.test(ingestKey) || !config.eraseKey ||
             new Set([config.ingestKey, preference, ingestKey, config.eraseKey, config.hmacKey]).size !== 5) throw new Error('incomplete growth API roles');
+        const read = process.env.GROWTH_ADMIN_READ_KEY;
+        if (read && (!/^[\x21-\x7e]{32,512}$/.test(read) ||
+            [config.ingestKey, preference, ingestKey, config.eraseKey, config.hmacKey].includes(read))) {
+            throw new Error('invalid growth reporting credentials');
+        }
         product = true;
         wakeProduct();
     }
@@ -116,7 +121,7 @@ export function recordAuthorization(user: Creator, platform: Platform, id: strin
 // Coalesce simultaneous lookups without caching a previous grant after revocation.
 const lookingUp = new Map<string, ReturnType<typeof resolveBroadcaster>>();
 const pending = new Set<Promise<void>>();
-type Details = Omit<ModuleUsedEvent, 'event_id' | 'occurred_at' | 'creator_ref' | 'scope' | 'platform' | 'channel_ref' | 'stream_ref'>;
+type Details = Omit<ModuleUsedEvent, 'event_id' | 'occurred_at' | 'creator_ref' | 'scope' | 'platform' | 'channel_ref' | 'stream_ref' | 'plan_at_use'>;
 type Milestone = { type: 'feature_configured'; module: Module; ownerAction: boolean } | { type: 'dashboard_return' } |
     ({ occurredAt?: Date; streamId?: string; receipt: string } & (Details |
     { type: 'module_metric'; module: Module; metric: Metric; value: number })) |
@@ -190,7 +195,12 @@ async function attribute(ids: GrowthIds, channel: string, milestone: Milestone) 
     const stream = streamId ?? await streamAt(channel, occurred_at);
     const prefix = details.type === 'module_metric' ? details.module + '/' + details.metric : details.module;
     const event_id = ids.eventId({type: details.type, platform, channelId: channel, receipt: prefix + '/' + receipt});
-    await saveEvent({...base, ...details, scope, event_id, stream_ref: stream ? ids.streamRef(platform, channel, stream) : undefined});
+    // Free creators can use commands for months without any billing receipt.
+    // Keep an absent plan unknown. Only the server-resolved account supplies it.
+    const plan = user.plan_tier;
+    const planField = details.type === 'module_used' && (plan === 'free' || plan === 'premium' || plan === 'pro')
+        ? {plan_at_use: plan} : {};
+    await saveEvent({...base, ...details, ...planField, scope, event_id, stream_ref: stream ? ids.streamRef(platform, channel, stream) : undefined});
 }
 
 export async function eraseGrowth(ownerId: string) {

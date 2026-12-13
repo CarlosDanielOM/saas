@@ -23,6 +23,14 @@ globalThis.fetch = async (input, options={}) => {
   if (url.hostname !== 'dima-growth') return original(input,options);
   const headers = new Headers(options.headers);
   const ref = headers.get('X-Creator-Ref');
+  if (['/v1/commercial','/v1/ecosystem','/v1/summary'].includes(url.pathname)) {
+    assert.equal(method,'GET');
+    assert.equal(headers.get('Authorization'), 'Bearer '+process.env.GROWTH_ADMIN_READ_KEY);
+    assert.equal(ref,null);
+    assert.equal(options.redirect,'error');
+    if (fs.existsSync(dir+'/report-down')) return json({error:'internal fixture detail'},500);
+    return json({window:{days:Number(url.searchParams.get('days')??30)},endpoint:url.pathname});
+  }
   const role = ({'/v1/preferences':'PREFERENCES','/v1/events':'INGEST','/v1/product-events':'PRODUCT','/v1/creator':'ERASE'})[url.pathname];
   assert.ok(role && process.env['GROWTH_'+role+'_KEY']);
   assert.equal(headers.get('Authorization'), 'Bearer '+process.env['GROWTH_'+role+'_KEY']);

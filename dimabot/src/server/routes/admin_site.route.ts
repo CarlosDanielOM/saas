@@ -34,6 +34,7 @@ import { cacheCreditPackBillingContext } from '../../utils/billing.js';
 import { getAdminPetDiagnostics } from '../services/admin_pet_diagnostics.service.js';
 import { listRefusals } from '../../site_agent/refusals.js';
 import { adminFeedRouter } from './admin_site/feed.route.js';
+import { adminGrowthRouter } from './admin_site/growth.route.js';
 import { adminOverviewRouter } from './admin_site/overview.route.js';
 import { adminDecisionsRouter } from './admin_site/decisions.route.js';
 import { adminUsageRouter } from './admin_site/usage.route.js';
@@ -1176,6 +1177,7 @@ router.get('/assistant-refusals', authMiddleware as any, async (req: AuthRequest
 });
 
 // The admin console: one router per area, each owner only (see `admin_site/shared.ts`).
+router.use(adminGrowthRouter);
 router.use(adminOverviewRouter);
 router.use(adminFeedRouter);
 router.use(adminDecisionsRouter);

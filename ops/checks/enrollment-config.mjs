@@ -4,11 +4,20 @@ assert.ok(['api','bot','cron'].includes(process.env.SAAS_TARGET));
 const api = process.env.SAAS_TARGET === 'api';
 const {GROWTH_URL:url,GROWTH_INGEST_KEY:ingest,GROWTH_HMAC_KEY:hmac}=process.env;
 assert.ok(url==='http://dima-growth:3212' && ingest?.length>=32 && hmac?.length>=32 && hmac!==ingest);
-for (const name of ['READ','BUSINESS','SIGNALS']) assert.ok(!process.env['GROWTH_'+name+'_KEY']);
-for (const name of ['PRODUCT','ERASE','PREFERENCES']) assert.ok(api ? process.env['GROWTH_'+name+'_KEY']?.length>=32 : !process.env['GROWTH_'+name+'_KEY']);
-const get=(path,key)=>fetch(url+path,{headers:key?{authorization:'Bearer '+key,'X-Creator-Ref':'0'.repeat(64)}:{},
+for (const name of ['READ','SIGNALS']) assert.ok(!process.env['GROWTH_'+name+'_KEY']);
+assert.ok(process.env.SAAS_TARGET === 'cron' ? process.env.GROWTH_BUSINESS_KEY?.length>=32 : !process.env.GROWTH_BUSINESS_KEY);
+for (const name of ['ADMIN_READ','PRODUCT','ERASE','PREFERENCES']) assert.ok(api ? process.env['GROWTH_'+name+'_KEY']?.length>=32 : !process.env['GROWTH_'+name+'_KEY']);
+const get=(path,key)=>fetch(url+path,{headers:key?{authorization:'Bearer '+key,...(path.startsWith('/v1/preferences')?{'X-Creator-Ref':'0'.repeat(64)}:{})}:{},
     signal:AbortSignal.timeout(4000),redirect:'error'});
 assert.equal((await get('/health')).status,200);
 assert.equal((await get('/v1/preferences',ingest)).status,401);
 if (api) assert.equal((await get('/v1/preferences',process.env.GROWTH_PREFERENCES_KEY)).status,200);
 console.log('Growth health, role separation and private network verified for '+process.env.SAAS_TARGET);
+if (api) {
+    const response=await get('/v1/commercial?days=30',process.env.GROWTH_ADMIN_READ_KEY);
+    assert.equal(response.status,200);
+    assert.equal((await response.json()).window.days,30);
+}
+if (process.env.SAAS_TARGET==='cron') {
+    for(const route of ['/v1/commercial','/v1/preferences']) assert.equal((await get(route,process.env.GROWTH_BUSINESS_KEY)).status,401);
+}

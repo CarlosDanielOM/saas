@@ -37,6 +37,35 @@ assert.equal((await publicPost({event:'registration_started',visitor})).status,2
 assert.equal((await call('/growth/preferences')).status,401);
 await getMongoDBConnection('growth-test');
 const cache=await getDragonflyClient('growth-test');
+await cache.hSet('token:report-owner',{id:'533538623',login:'cdom201',display_name:'Owner'});
+await cache.hSet('token:report-other',{id:'222',login:'someone',display_name:'Other'});
+await cache.hSet('token:report-login',{id:'223',login:'cdom201',display_name:'Other'});
+const report=(part,token)=>call('/admin-site/growth/'+part,'GET',undefined,token);
+for(const name of ['ecosystem','summary','commercial']) {
+  assert.equal((await report(name)).status,401);
+  assert.equal((await report(name,'report-other')).status,403);
+  assert.equal((await report(name,'report-login')).status,403);
+  const response=await report(name,'report-owner');
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.deepEqual((await response.json()).data,{window:{days:30},endpoint:'/v1/'+name});
+  assert.equal((await report(name+'?creator_ref=x','report-owner')).status,400);
+}
+assert.equal((await report('ecosystem?days=30','report-owner')).status,400);
+for(const query of ['7&days=365','90.0','-1','31','1e1','']) {
+  assert.equal((await report('commercial?days='+query,'report-owner')).status,400);
+}
+for (const days of [7,30,90,365]) {
+  const data=await (await report('commercial?days='+days,'report-owner')).json();
+  assert.equal(data.data.window.days,days);
+}
+fs.writeFileSync(dir+'/report-down','');
+const down=await report('commercial','report-owner');
+assert.equal(down.status,503);
+assert.doesNotMatch(await down.text(),/internal fixture detail|fixture-ADMIN/);
+fs.unlinkSync(dir+'/report-down');
+assert.equal((await report('commercial','report-owner')).status,200);
+console.log('Verified private aggregate reports, owner checks, window validation, outage and retry');
 const account=(type,id,role='broadcaster')=>({type,id,name:'owner'+id,account_role:role,actived:true,chat_enabled:true,has_permissions:true});
 const owner=await Users.create({name:'fixture',accounts:[account('twitch','303','bot'),account('kick','101'),account('twitch','301'),account('twitch','302')]});
 const other=await Users.create({name:'other',accounts:[account('twitch','101')]});

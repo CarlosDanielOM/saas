@@ -319,3 +319,20 @@ test('producer delegates customer ownership using the actual externalId with moc
     assert.deepEqual(findOne.mock.calls[0].arguments, [{ polar_sh_customer_id: 'customer-1' }]);
     assert.deepEqual(findById.mock.calls[0].arguments, [externalId]);
 });
+
+test('commercial fields preserve money units and distinguish scheduled cancellation from an end', () => {
+    const paid = normalizePolarDomainEvent(input('order.paid', {...order, subscription, currency:'EUR'}));
+    assert.equal(paid.payload.currency, 'eur');
+    assert.equal(paid.payload.totalAmount, 600);
+    const update = normalizePolarDomainEvent(input('subscription.updated', {
+        ...subscription, currency:'usd', amount:999, cancelAtPeriodEnd:true, trialStart:timestamp, trialEnd:periodEnd,
+    }));
+    assert.equal(update.payload.amount, 999);
+    assert.equal(update.payload.cancelAtPeriodEnd, true);
+    assert.equal(update.payload.trialStart, timestamp.toISOString());
+    assert.equal(update.payload.trialEnd, periodEnd.toISOString());
+    assert.equal(update.payload.endedAt, undefined);
+    const incomplete = normalizePolarDomainEvent(input('subscription.updated', {...subscription, amount:1.5, currency:'missing'}));
+    assert.equal(incomplete.payload.amount, undefined);
+    assert.equal(incomplete.payload.currency, undefined);
+});
