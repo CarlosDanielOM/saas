@@ -62,6 +62,7 @@ export const WORKERS: WorkerDefinition[] = [
     { name: 'vod-clip-recommender', sourceEntry: 'src/workers/vod_clip_recommender.worker.ts', distEntry: 'dist/workers/vod_clip_recommender.worker.js' },
     { name: 'chat-log-retention', sourceEntry: 'src/workers/chat_log_retention.worker.ts', distEntry: 'dist/workers/chat_log_retention.worker.js', enabledEnv: 'CHAT_LOG_RETENTION_ENABLED' },
     { name: 'media-optimize', sourceEntry: 'src/workers/media_optimize.worker.ts', distEntry: 'dist/workers/media_optimize.worker.js', enabledEnv: 'MEDIA_OPTIMIZE_ENABLED' },
+    { name: 'growth-commercial', sourceEntry: 'src/workers/growth_commercial.worker.ts', distEntry: 'dist/workers/growth_commercial.worker.js', enabledEnv: 'GROWTH_COMMERCIAL_ENABLED' },
     { name: 'growth-delivery', sourceEntry: 'src/workers/growth_delivery.worker.ts', distEntry: 'dist/workers/growth_delivery.worker.js', enabledEnv: 'GROWTH_DELIVERY_ENABLED' },
 ];
 
@@ -73,10 +74,11 @@ export function resolveWorkerLaunch(worker: WorkerDefinition, config: Supervisor
     const entry = config.runtime === 'tsx' ? path.resolve(process.cwd(), worker.sourceEntry)
         : path.resolve(path.dirname(fileURLToPath(import.meta.url)), path.basename(worker.distEntry));
     const workerEnv = { ...env };
+    if (worker.name !== 'growth-commercial') delete workerEnv.GROWTH_BUSINESS_KEY;
     if (worker.name === 'growth-delivery') delete workerEnv.GROWTH_HMAC_KEY;
     else {
         delete workerEnv.GROWTH_INGEST_KEY;
-        delete workerEnv.GROWTH_URL;
+        if (worker.name !== 'growth-commercial') delete workerEnv.GROWTH_URL;
     }
     return { command: config.runtime === 'tsx' ? 'tsx' : process.execPath, args: [entry, ...flags],
         options: { stdio: 'inherit', env: { ...workerEnv, CRON_SUPERVISOR: 'true', CRON_WORKER_NAME: worker.name } } };

@@ -11,7 +11,7 @@ await runWorker({
             return { pass: async () => ({events: 0, failed: false}), delayMs: () => 60_000 };
         }
         if (process.env.GROWTH_URL !== 'http://dima-growth:3212' || !process.env.GROWTH_INGEST_KEY ||
-            ['HMAC','READ','BUSINESS','ERASE','PREFERENCES','PRODUCT','SIGNALS'].some(role => process.env['GROWTH_' + role + '_KEY'])) {
+            ['HMAC','ADMIN_READ','READ','BUSINESS','ERASE','PREFERENCES','PRODUCT','SIGNALS'].some(role => process.env['GROWTH_' + role + '_KEY'])) {
             throw new Error('invalid growth delivery credentials');
         }
         const { getMongoDBConnection } = await import('../utils/databases/mongodb.database.js');
