@@ -63,6 +63,8 @@ Register new owner-only endpoints with `ownerGet`, `ownerPut`, `ownerPost`, `own
 
 Overview’s “needs you” row `compat_removable` links to System → Versions. The owner-only tab shows OBS and Studio versions and compatibility entries; nothing is removed automatically. See [Overlay Studio widget modules](./OVERLAY_WIDGET_MODULES.md#page-versions-and-compatibility-code) for tracking and removal rules.
 
+Growth reports use `src/server/routes/admin_site/growth.route.ts`: owner-only GETs `/growth/summary` and `/growth/commercial` accept only `days=7|30|90|365` (default 30); `/growth/ecosystem` accepts no parameters. They return aggregate data in the standard envelope, never creator IDs. The server alone holds `GROWTH_ADMIN_READ_KEY` and calls the fixed private growth origin; the browser never receives the key. Failures return 503. The dashboard, `/growth` and `/commercial` share report tabs within the five main navigation destinations. See [growth reporting](../dima-growth/README.md#commercial-reporting-44) for coverage and definitions, and `ops/checks/admin-growth-browser.mjs` for the browser check.
+
 ### New endpoints
 
 All paths below have the `/admin-site` prefix and use GET unless stated otherwise.
