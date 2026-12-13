@@ -28,19 +28,20 @@ const (
 // Event is one validated, normalized event. Absent optional fields are "".
 type Event struct {
 	eventDetails
-	ID         string
-	Type       string
-	OccurredAt time.Time // UTC, microsecond precision (PostgreSQL timestamptz)
-	AnonRef    string
-	CreatorRef string
-	ChannelRef string
-	StreamRef  string
-	Platform   string
-	Scope      string
-	Module     string
-	Source     string
-	Campaign   string
-	Count      int // module_used only; 1 when not sent, 0 for other types
+	ID          string
+	Type        string
+	OccurredAt  time.Time // UTC, microsecond precision (PostgreSQL timestamptz)
+	AnonRef     string
+	CreatorRef  string
+	ChannelRef  string
+	StreamRef   string
+	Platform    string
+	AccountRole string
+	Scope       string
+	Module      string
+	Source      string
+	Campaign    string
+	Count       int // module_used only; 1 when not sent, 0 for other types
 
 	fingerprint [32]byte
 }
@@ -59,25 +60,29 @@ func invalid(format string, args ...any) error {
 }
 
 var (
-	eventTypes = set("visit", "signup", "link", "module_used", "stream_ended", "product_action")
-	platforms  = set("twitch", "kick")
-	scopes     = set("authorized", "ecosystem")
+	enrollmentTypes = set("registration_started", "account_authorized", "dashboard_return", "feature_configured")
+	platforms       = set("twitch", "kick")
+	scopes          = set("authorized", "ecosystem")
 	// Sources are a closed list so no raw URL or referrer text can be stored.
 	sources = set("direct", "referral", "search", "social", "email", "paid", "twitch", "kick", "docs", "partner", "other")
 	modules = set("commands", "timers", "overlays", "triggers", "tts", "moderation", "alerts", "ai",
 		"rewards", "sounds", "widgets", "analytics", "goals", "roulettes", "pets", "clips", "games")
 
-	knownFields = set("event_id", "occurred_at", "type", "anon_ref", "creator_ref", "channel_ref",
+	knownFields = set("event_id", "occurred_at", "type", "anon_ref", "creator_ref", "channel_ref", "account_role",
 		"stream_ref", "platform", "scope", "module", "source", "campaign", "count", "stream_seconds", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome", "input_origin", "measured_by", "credits_spent", "product_action")
 
 	// Fields after the common three, per type.
 	typeSpecs = map[string]struct{ required, optional []string }{
-		"product_action": {required: []string{"creator_ref", "product_action"}},
-		"visit":          {required: []string{"anon_ref", "source"}, optional: []string{"campaign"}},
-		"signup":         {required: []string{"creator_ref"}, optional: []string{"anon_ref"}},
-		"link":           {required: []string{"anon_ref", "creator_ref"}},
-		"module_used":    {required: []string{"platform", "channel_ref", "scope", "module"}, optional: []string{"creator_ref", "stream_ref", "count", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome", "input_origin", "measured_by", "credits_spent"}},
-		"stream_ended":   {required: []string{"platform", "channel_ref", "stream_ref", "scope", "stream_seconds"}, optional: []string{"creator_ref"}},
+		"registration_started": {required: []string{"anon_ref"}},
+		"account_authorized":   {required: []string{"creator_ref", "platform", "channel_ref", "account_role"}},
+		"dashboard_return":     {required: []string{"creator_ref"}},
+		"feature_configured":   {required: []string{"creator_ref", "platform", "channel_ref", "module"}},
+		"product_action":       {required: []string{"creator_ref", "product_action"}},
+		"visit":                {required: []string{"anon_ref", "source"}, optional: []string{"campaign"}},
+		"signup":               {required: []string{"creator_ref"}, optional: []string{"anon_ref"}},
+		"link":                 {required: []string{"anon_ref", "creator_ref"}},
+		"module_used":          {required: []string{"platform", "channel_ref", "scope", "module"}, optional: []string{"creator_ref", "stream_ref", "count", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome", "input_origin", "measured_by", "credits_spent"}},
+		"stream_ended":         {required: []string{"platform", "channel_ref", "stream_ref", "scope", "stream_seconds"}, optional: []string{"creator_ref"}},
 	}
 
 	// Fixed order for fingerprints.
@@ -222,8 +227,8 @@ func buildEvent(f map[string]string, idx int, now time.Time) (Event, error) {
 		return ev, invalid("events[%d].event_id: must be 32 lowercase hex characters", idx)
 	}
 	spec, ok := typeSpecs[ev.Type]
-	if !eventTypes[ev.Type] || !ok {
-		return ev, invalid("events[%d].type: must be one of visit, signup, link, module_used, stream_ended, product_action", idx)
+	if !ok {
+		return ev, invalid("events[%d].type: must be one of visit, signup, link, module_used, stream_ended, product_action, registration_started, account_authorized, dashboard_return, feature_configured", idx)
 	}
 	t, err := parseOccurredAt(f["occurred_at"], now)
 	if err != nil {
@@ -260,6 +265,10 @@ func buildEvent(f map[string]string, idx int, now time.Time) (Event, error) {
 			if !platforms[value] {
 				bad = "must be twitch or kick"
 			}
+		case "account_role":
+			if value != "broadcaster" && value != "bot" {
+				bad = "must be broadcaster or bot"
+			}
 		case "scope":
 			if !scopes[value] {
 				bad = "must be authorized or ecosystem"
@@ -292,6 +301,7 @@ func buildEvent(f map[string]string, idx int, now time.Time) (Event, error) {
 	ev.ChannelRef = f["channel_ref"]
 	ev.StreamRef = f["stream_ref"]
 	ev.Platform = f["platform"]
+	ev.AccountRole = f["account_role"]
 	ev.Scope = f["scope"]
 	ev.Module = f["module"]
 	ev.Source = f["source"]
@@ -408,6 +418,10 @@ func fingerprint(e *Event) [32]byte {
 		write(values[name])
 	}
 	e.fingerprintDetails(write)
+	if e.AccountRole != "" {
+		write("account_role")
+		write(e.AccountRole)
+	}
 	var out [32]byte
 	copy(out[:], h.Sum(nil))
 	return out

@@ -231,6 +231,34 @@ putprefs 409 "$grant"
 getsignals same_product_offers
 check '.signals=={}'
 echo 'Verified typed units, action categories, duplicate stream ends, creator erasure and delayed retries'
+# A creator with two Twitch channels, a bot, and a Kick channel sharing the
+# numeric platform ID, plus registration, setup, successful use and returns.
+enroll=$(jq -nc --argjson now "$(date -u +%s)" '
+ def at($n): (($now - (35-$n)*86400)|todateiso8601);
+ def owner: {creator_ref:("9"*64)};
+ def twitch: owner+{platform:"twitch", channel_ref:("7"*64)};
+ def auth: twitch+{type:"account_authorized",account_role:"broadcaster",occurred_at:at(2)};
+ {events:([
+ {type:"visit",anon_ref:("9"*64),source:"referral",occurred_at:at(0)},
+ {type:"registration_started",anon_ref:("9"*64),occurred_at:at(0)},
+ owner+{type:"signup",occurred_at:at(1)},
+ owner+{type:"link",anon_ref:("9"*64),occurred_at:at(1)},
+ auth,auth+{channel_ref:("6"*64)},auth+{account_role:"bot",channel_ref:("5"*64)},auth+{platform:"kick"},
+ twitch+{type:"feature_configured",module:"commands",occurred_at:at(3)},
+ twitch+{type:"module_used",module:"commands",scope:"authorized",occurred_at:at(4)},
+ owner+{type:"dashboard_return",occurred_at:at(8)},owner+{type:"dashboard_return",occurred_at:at(31)}
+ ]|to_entries|map(.value+{event_id:(("8"*30)+("0"+(.key|tostring))[-2:])}))}')
+post 400 "$(echo "$enroll"|jq '.events[4].account_role="owner"')"
+post 200 "$enroll"
+check '.accepted==12'
+post 200 "$enroll"
+check '.deduplicated==12'
+request 200 -H "Authorization: Bearer $readkey" "$base/v1/summary?days=60"
+check '.enrollment | .signups_after_start==1 and .authorized_creators==1 and .broadcasters.twitch=={accounts:2,creators:1} and .broadcasters.kick.accounts==1 and .first_configuration_creators==1 and .first_execution_creators==1 and .d7.rate==1 and .d30.rate==1'
+request 200 -X DELETE -H "Authorization: Bearer $GROWTH_ERASE_KEY" -H "X-Creator-Ref: $(printf "%064d" 0|tr 0 9)" "$base/v1/creator"
+request 200 -H "Authorization: Bearer $readkey" "$base/v1/summary?days=60"
+check '.enrollment | .registration_starts==0 and .authorized_creators==0 and .d30.rate==null'
+echo 'Verified multiple broadcasters per creator, bot exclusion, setup, activation, return cohorts and erasure'
 if [ -x /tmp/saas-fixtures/growth.test ]; then
     /tmp/saas-fixtures/growth.test -test.v -test.run '^Test(AnnualPostgres|Store)'
 fi

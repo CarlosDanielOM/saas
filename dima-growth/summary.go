@@ -11,6 +11,7 @@ import (
 
 // summary holds aggregate counts only: no refs, IDs or campaign text.
 type summary struct {
+	Enrollment         enrollment              `json:"enrollment"`
 	ProductActions     map[string]productTotal `json:"product_actions"`
 	Measurements       measurements            `json:"measurements"`
 	Window             summaryWindow           `json:"window"`
@@ -87,12 +88,6 @@ SELECT
     count(DISTINCT platform COLLATE "C" || ':' || channel_ref) FILTER (WHERE type = 'module_used' AND scope = 'ecosystem')
 FROM growth_analytics_events
 WHERE occurred_at >= $1 AND occurred_at <= $2`
-
-// A creator's signup time is their earliest stored signup event.
-const summarySignupsSQL = `
-SELECT count(*) FROM (
-    SELECT min(occurred_at) AS signed_at FROM growth_analytics_events WHERE type = 'signup' AND occurred_at >= $3 GROUP BY creator_ref
-) s WHERE signed_at >= $1 AND signed_at <= $2`
 
 const summaryCreators3PlusSQL = `
 SELECT count(*) FROM (
@@ -172,9 +167,11 @@ func (s *pgStore) summary(ctx context.Context, days int, now time.Time) (*summar
 	); err != nil {
 		return nil, err
 	}
-	if err := tx.QueryRow(ctx, summarySignupsSQL, from, to, historyStart(to)).Scan(&out.Signups); err != nil {
+	out.Enrollment, err = readEnrollment(ctx, tx, from, to, out.Visitors)
+	if err != nil {
 		return nil, err
 	}
+	out.Signups = out.Enrollment.Signups
 	if err := tx.QueryRow(ctx, summaryCreators3PlusSQL, from, to).Scan(&out.Creators3Plus); err != nil {
 		return nil, err
 	}

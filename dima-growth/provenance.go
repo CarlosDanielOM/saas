@@ -49,9 +49,23 @@ func provenance(ctx context.Context, pool *pgxpool.Pool, id string, product bool
 	var module, measuredBy string
 	err := pool.QueryRow(ctx, `SELECT coalesce(platform,'unknown'),coalesce(module,''),coalesce(input_origin,'unknown'),
  coalesce(measured_by,'unknown'),ARRAY(SELECT jsonb_object_keys(jsonb_strip_nulls(to_jsonb(e))))
- FROM growth_analytics_events e WHERE event_id=$1 AND occurred_at >= $2`, id, historyStart(now)).Scan(&report.Trigger, &module, &report.Input, &measuredBy, &fields)
+ FROM growth_analytics_events e WHERE event_id=$1 AND occurred_at >= $2
+ UNION ALL
+ SELECT 'cdom_product','','','',ARRAY(SELECT jsonb_object_keys(jsonb_strip_nulls(to_jsonb(e))))
+ FROM growth_analytics_enrollment e WHERE event_id=$1 AND occurred_at >= $2`, id, historyStart(now)).Scan(&report.Trigger, &module, &report.Input, &measuredBy, &fields)
 	if err != nil {
 		return report, err
+	}
+	report.OfferRule = "runtime_excluded"
+	if report.Trigger == "cdom_product" {
+		report.Origin = report.Trigger
+		for _, key := range fields {
+			switch key {
+			case "type", "platform", "account_role", "module":
+				report.Fields[key] = lineage{Source: report.Origin, Uses: []string{"product_analytics"}}
+			}
+		}
+		return report, nil
 	}
 	report.Origin = "unknown"
 	if report.Trigger != "unknown" {
@@ -60,7 +74,6 @@ func provenance(ctx context.Context, pool *pgxpool.Pool, id string, product bool
 	if module != "tts" {
 		report.Input = ""
 	}
-	report.OfferRule = "runtime_excluded"
 	for _, key := range fields {
 		field := lineage{Source: "cdom_product", Inputs: []string{"trigger"}, Uses: []string{"product_analytics", "wrapped"}}
 		switch key {
