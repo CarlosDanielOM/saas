@@ -7,6 +7,7 @@ import Users from '/app/dist/schemas/users.schema.js';
 import { CommandsSchema } from '/app/dist/schemas/commands.schema.js';
 import { ChannelModerationSettingsSchema } from '/app/dist/schemas/channel_moderation_settings.schema.js';
 import { messageHandler } from '/app/dist/handlers/message.handler.js';
+import { initializeQueues, drain } from '/app/dist/utils/growth/delivery.js';
 import { startGrowth, recordChannel } from '/app/dist/utils/growth/enrollment.js';
 import { createGrowthIds } from '/app/dist/utils/growth/events.js';
 
@@ -29,15 +30,32 @@ for (const cmd of ['unknown','unavailable','check']) await messageHandler(channe
     chatter_user_name:'Viewer',badges:[],message_id:'fixture-'+cmd,message:{text:'!'+cmd+' private input',fragments:[]}});
 recordChannel('998800',{type:'module_used',module:'commands',receipt:'bot'});
 recordChannel('998899',{type:'module_used',module:'commands',receipt:'missing'});
+const queue=await initializeQueues('runtime');
 const file='/tmp/saas-fixtures/growth.jsonl';
+for (let n=0;n<50&&!await queue.countDocuments();n++) await new Promise(resolve=>setTimeout(resolve,100));
+assert.equal((await drain(queue,'runtime')).sent,1);
 for (let n=0;n<50&&!fs.existsSync(file);n++) await new Promise(resolve=>setTimeout(resolve,100));
 assert.ok(fs.existsSync(file),'expected successful offline command delivery');
 const calls=fs.readFileSync(file,'utf8').trim().split('\n').map(line=>JSON.parse(line));
 const events=calls.flatMap(c=>c.data.events);
 const ids=createGrowthIds(process.env.GROWTH_HMAC_KEY);
 assert.equal(events.length,1);
-assert.deepEqual(events[0],{type:'module_used',module:'commands',scope:'authorized',platform:'twitch',occurred_at:events[0].occurred_at,
+assert.deepEqual(events[0],{type:'module_used',module:'commands',command_kind:'custom',scope:'authorized',platform:'twitch',occurred_at:events[0].occurred_at,
     creator_ref:ids.creatorRef(String(user._id)),channel_ref:ids.channelRef('twitch',channelID),
     event_id:ids.eventId({type:'module_used',platform:'twitch',channelId:channelID,receipt:'commands/fixture-check'})});
 console.log('Verified successful offline command only, with no text, viewer or bot identity');
+const {executeModerationAction}=await import('/app/dist/functions/moderation/execute_action.moderation.js');
+for(const action of ['delete','timeout','ban','warn']){
+    const outcome=await executeModerationAction({channelID,userID:'76255',username:'fixture-viewer',messageID:'private-'+action,
+        messageText:'private text',rule:{id:'rule-1',type:'emote_spam',reason:'private rule reason'},
+        step:{action,timeoutSeconds:action==='timeout'?60:undefined},offenseNumber:1});
+    assert.equal(outcome.error,false);
+}
+for (let n=0;n<50&&(await queue.countDocuments())<3;n++) await new Promise(resolve=>setTimeout(resolve,100));
+assert.equal((await drain(queue,'runtime')).sent,3);
+const moderation=fs.readFileSync(file,'utf8').trim().split('\n').flatMap(line=>JSON.parse(line).data.events).filter(e=>e.module==='moderation');
+assert.deepEqual(moderation.map(e=>e.action).sort(),['ban','message_deleted','timeout']);
+assert.ok(moderation.every(e=>e.reason==='spam'&&e.outcome==='applied'&&e.initiator==='automatic'));
+assert.doesNotMatch(JSON.stringify(moderation),/private|fixture-viewer|rule-1/);
+console.log('Verified applied ban, timeout and delete categories without message contents, names or rule text');
 process.exit(0);

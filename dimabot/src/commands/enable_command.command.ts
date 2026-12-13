@@ -1,4 +1,5 @@
 import { setAvailability } from '../utils/availability/service.js';
+import { recordCommandEnabled } from '../utils/growth_producers.js';
 
 interface EnableCommandResponse {
     error: boolean;
@@ -9,7 +10,8 @@ interface EnableCommandResponse {
 
 export async function enableCommandCommand(channelID: string, argument: string): Promise<EnableCommandResponse> {
     try {
-        await setAvailability('command', channelID, argument.trim(), true);
+        const saved = await setAvailability('command', channelID, argument.trim(), true);
+        if (saved.changed) recordCommandEnabled(channelID, saved.id);
 
         return {
             error: false,

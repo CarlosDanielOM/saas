@@ -7,6 +7,7 @@ import { compileBlacklistPattern } from '../utils/moderation/rules/blacklist.rul
 import { recordOffense, resolveOffenseStep } from '../utils/moderation/offenses.js';
 import { hasActivePermit } from '../utils/moderation/permit.js';
 import { executeModerationAction } from '../functions/moderation/execute_action.moderation.js';
+import { spamProtectionReason } from '../utils/growth_producers.js';
 import { inspectExpression, ruleExempt, shouldLogPermissionError, type UserIdentity } from '../utils/permissions/index.js';
 import { error as logError } from '../utils/logger.js';
 import { TWITCH_BOT_ACCOUNT_ID } from '../utils/header.js';
@@ -170,7 +171,8 @@ async function reviewPromotionalSpam(channelID: string, message: IChatMessage, i
     void executeModerationAction({
         channelID, userID: message.chatter_user_id!, username: message.chatter_user_name || message.chatter_user_login || '',
         messageID: message.message_id, messageText: message.message.text || '', rule: spamRule,
-        step: spamRule.firstOffense, offenseNumber: 1, decisionID: decision._id
+        step: spamRule.firstOffense, offenseNumber: 1, decisionID: decision._id,
+        growthReason: spamProtectionReason(decision.scores)
     }).catch(() => undefined);
     return true;
 }

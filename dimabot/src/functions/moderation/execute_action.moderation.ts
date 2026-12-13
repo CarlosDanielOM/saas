@@ -8,6 +8,7 @@ import { error as logError } from '../../utils/logger.js';
 import { ModerationActionLogSchema } from '../../schemas/moderation_action_log.schema.js';
 import { ModerationDecision } from '../../schemas/moderation_decision.schema.js';
 import type { IModerationOffenseStep, IModerationRule } from '../../schemas/channel_moderation_settings.schema.js';
+import { growthReceipt, moderationApplied, moderationRuleReason, recordModerationApplied, type ModerationReason } from '../../utils/growth_producers.js';
 
 const NOTICE_COOLDOWN_SECONDS = 60;
 
@@ -21,6 +22,8 @@ export interface ModerationExecutionInput {
     step: IModerationOffenseStep;
     offenseNumber: number;
     decisionID?: string;
+    /** Growth classification when the caller knows better than the rule type (spam protection's top category). */
+    growthReason?: ModerationReason;
 }
 
 export interface ModerationExecutionResult {
@@ -122,6 +125,10 @@ export async function executeModerationAction(input: ModerationExecutionInput): 
     }
 
     if (!result.error) {
+        // Twitch accepted it (an already banned user is an error). Receipt: the decision, else the message and rule.
+        const applied = moderationApplied(action, step.timeoutSeconds);
+        if (applied) recordModerationApplied(channelID, { action: applied, reason: input.growthReason ?? moderationRuleReason(rule.type),
+            initiator: 'automatic', receipt: input.decisionID ? growthReceipt('decision', input.decisionID) : growthReceipt(messageID, rule.id) });
         await sendNoticeThrottled(channelID, userID, username, rule.reason);
     } else {
         await logError({

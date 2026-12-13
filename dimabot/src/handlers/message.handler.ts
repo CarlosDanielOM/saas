@@ -1,4 +1,5 @@
 import { recordChannel } from '../utils/growth/enrollment.js';
+import { commandKind } from '../utils/growth_producers.js';
 import { traced, traceOutcome, observe, beginSpan } from '../utils/observability/telemetry.js';
 import { deliverAstMessage } from '../utils/ast_command_delivery.js';
 import TwitchStreamers from "../classes/twitch_streamers.class.js";
@@ -812,7 +813,8 @@ export const messageHandler = async (channelID: string, messageEventData: IChatM
                 error: commandOutcome.outcome === 'failed' || commandOutcome.reason === 'usage' ? failureText : null,
                 data: commandOutcome.reason === 'cooldown' ? { cooldownStore: 'shared' } : undefined });
             if (shouldTrackCommandUsage && commandOutcome?.outcome === 'ok' && messageEventData.message_id) {
-                recordChannel(channelID, { type: 'module_used', module: 'commands', receipt: messageEventData.message_id });
+                void recordChannel(channelID, { type: 'module_used', module: 'commands', receipt: messageEventData.message_id,
+                    command_kind: commandKind(commandDBData.command), occurredAt: new Date(receivedAt) });
             }
             if (shouldTrackCommandUsage) await captureStreamActivity({ channelID, eventID: messageEventData.message_id,
                 kind: 'command', key: String(commandDBData.command?.cmd || commandLower).toLowerCase(),

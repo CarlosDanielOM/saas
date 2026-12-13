@@ -4,6 +4,7 @@ import TwitchStreamers from "../classes/twitch_streamers.class.js";
 import { getMinimumCommandCooldown } from "../utils/command_cooldown.js";
 import { inspectExpression } from "../utils/permissions/index.js";
 import { CommandsSchema } from "../schemas/commands.schema.js";
+import { recordCommandCreated } from "../utils/growth_producers.js";
 
 interface CommandManagerResponse {
   error: boolean;
@@ -263,6 +264,7 @@ export async function createCommand(
         status: command.status ?? 500,
       };
     }
+    recordCommandCreated(channelID, command.command?._id);
 
     const cacheKey = `${channelID}:commands:${command.command?.cmd ?? "undefined"}`;
     await cacheClient.del(cacheKey);
