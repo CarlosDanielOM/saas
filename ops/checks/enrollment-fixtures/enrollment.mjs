@@ -23,9 +23,18 @@ globalThis.fetch = async (input, options={}) => {
   if (url.hostname !== 'dima-growth') return original(input,options);
   const headers = new Headers(options.headers);
   const ref = headers.get('X-Creator-Ref');
-  if (['/v1/commercial','/v1/ecosystem','/v1/summary','/v1/insights','/v1/experiments'].includes(url.pathname)) {
+  if (['/v1/commercial','/v1/ecosystem','/v1/summary','/v1/insights','/v1/engagement','/v1/experiments'].includes(url.pathname)) {
     assert.equal(method,'GET');
     assert.equal(headers.get('Authorization'), 'Bearer '+process.env.GROWTH_ADMIN_READ_KEY);
+    if(url.pathname==='/v1/engagement' && ref!==null) {
+      assert.match(ref,/^[a-f0-9]{64}$/);
+      assert.equal(options.redirect,'error');
+      assert.deepEqual([...url.searchParams.keys()],['days']);
+      const refs=JSON.parse(fs.readFileSync(dir+'/report-refs','utf8'));
+      assert.ok(refs.includes(ref));
+      await new Promise(resolve=>setTimeout(resolve,125));
+      return json({window:{days:Number(url.searchParams.get('days'))},uses:refs.indexOf(ref)+1});
+    }
     assert.equal(ref,null);
     assert.equal(options.redirect,'error');
     if (fs.existsSync(dir+'/report-down')) return json({error:'internal fixture detail'},500);

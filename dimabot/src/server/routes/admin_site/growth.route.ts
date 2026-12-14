@@ -4,7 +4,7 @@ import { AdminRequestError, ownerGet } from './shared.js';
 
 export const adminGrowthRouter = express.Router();
 const origin = 'http://dima-growth:3212';
-const reports = ['ecosystem', 'summary', 'commercial', 'insights', 'experiments', 'health'] as const;
+const reports = ['ecosystem', 'summary', 'commercial', 'insights', 'engagement', 'experiments', 'health'] as const;
 type Report = typeof reports[number];
 
 export function reportPath(report: Report, query: Record<string, unknown>): string {
@@ -25,7 +25,7 @@ export function reportPath(report: Report, query: Record<string, unknown>): stri
 // Coalesce simultaneous owner requests. Do not retain completed results across
 // preference changes. Never forward a browser URL, header, token or body.
 const pending = new Map<string, Promise<unknown>>();
-async function read(path: string) {
+async function read(path: string, creator?: string) {
     if (path === 'local:health') {
         const { growthHealth } = await import('../../../utils/growth/health.js');
         return growthHealth();
@@ -33,7 +33,7 @@ async function read(path: string) {
     const key = process.env.GROWTH_ADMIN_READ_KEY;
     if (!key || process.env.GROWTH_URL !== origin) throw new Error('Growth reporting unavailable');
     const response = await fetch(origin + path, {
-        headers: { authorization: 'Bearer ' + key },
+        headers: { authorization: 'Bearer ' + key, ...(creator ? {'X-Creator-Ref': creator} : {}) },
         redirect: 'error', signal: AbortSignal.timeout(22_000),
     });
     if (!response.ok) {
@@ -49,11 +49,38 @@ for (const report of reports) {
         if (req.user?.id !== CREATOR_TWITCH_USER_ID) throw new AdminRequestError('Owner access required', 403);
         const path = reportPath(report, req.query);
         try {
-            const result = pending.get(path) ?? read(path).finally(() => pending.delete(path));
-            pending.set(path, result);
-            return await result;
+            return await coalesced(path);
         } catch {
             res.status(503).json({ error: true, status: 503, message: 'Growth reporting is temporarily unavailable.' });
         }
     });
 }
+
+function coalesced(path: string, creator?: string) {
+    // The creator is sent only in a header, never in the growth URL. Two
+    // creators on the same window must never share an in-flight response.
+    const key = path + '\0' + (creator ?? '');
+    const result = pending.get(key) ?? read(path, creator).finally(() => pending.delete(key));
+    pending.set(key, result);
+    return result;
+}
+
+ownerGet(adminGrowthRouter, '/growth/engagement/:platform/:channelID', async (req, res) => {
+    if (req.user?.id !== CREATOR_TWITCH_USER_ID) throw new AdminRequestError('Owner access required', 403);
+    const path = reportPath('engagement', req.query);
+    const { platform, channelID } = req.params;
+    if ((platform !== 'twitch' && platform !== 'kick') || typeof channelID !== 'string' || !/^[1-9]\d{0,19}$/.test(channelID)) {
+        throw new AdminRequestError('Invalid broadcaster');
+    }
+    try {
+        const { resolveBroadcaster } = await import('../../../utils/growth/enrollment.js');
+        const { createGrowthIds } = await import('../../../utils/growth/events.js');
+        const owner = await resolveBroadcaster(platform, channelID);
+        if (!owner) throw new AdminRequestError('Broadcaster unavailable', 404);
+        const creator = createGrowthIds(process.env.GROWTH_HMAC_KEY ?? '').creatorRef(String(owner._id));
+        return await coalesced(path, creator);
+    } catch (error) {
+        if (error instanceof AdminRequestError) throw error;
+        res.status(503).json({ error: true, status: 503, message: 'Growth reporting is temporarily unavailable.' });
+    }
+});

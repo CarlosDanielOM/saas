@@ -22,12 +22,16 @@ if (process.env.SAAS_TARGET==='cron') {
     for(const route of ['/v1/commercial','/v1/preferences']) assert.equal((await get(route,process.env.GROWTH_BUSINESS_KEY)).status,401);
 }
 if (api) {
-    for(const path of ['/v1/insights?days=30','/v1/experiments']) {
+    for(const path of ['/v1/insights?days=30','/v1/engagement?days=30','/v1/experiments']) {
         assert.equal((await get(path,ingest)).status,401);
         const response=await get(path,process.env.GROWTH_ADMIN_READ_KEY);
         assert.equal(response.status,200);
         const body=await response.json();
         if (path.startsWith('/v1/insights')) assert.equal(body.stages.length,6);
-        else assert.equal(typeof body.enabled,'boolean');
+        else if (path.startsWith('/v1/engagement')) {
+            const t=body.totals;
+            assert.equal(body.active_creators,body.module_creators+body.enabled_only_creators);
+            assert.equal(t.streams,t.used+t.quiet_enabled+t.disabled+t.unknown);
+        } else assert.equal(typeof body.enabled,'boolean');
     }
 }

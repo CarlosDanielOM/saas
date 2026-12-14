@@ -41,7 +41,7 @@ await cache.hSet('token:report-owner',{id:'533538623',login:'cdom201',display_na
 await cache.hSet('token:report-other',{id:'222',login:'someone',display_name:'Other'});
 await cache.hSet('token:report-login',{id:'223',login:'cdom201',display_name:'Other'});
 const report=(part,token)=>call('/admin-site/growth/'+part,'GET',undefined,token);
-for(const name of ['ecosystem','summary','commercial','insights','experiments','health']) {
+for(const name of ['ecosystem','summary','commercial','engagement','insights','experiments','health']) {
   assert.equal((await report(name)).status,401);
   assert.equal((await report(name,'report-other')).status,403);
   assert.equal((await report(name,'report-login')).status,403);
@@ -59,15 +59,15 @@ for(const name of ['ecosystem','summary','commercial','insights','experiments','
 }
 for(const name of ['ecosystem','experiments','health']) assert.equal((await report(name+'?days=30','report-owner')).status,400);
 for(const query of ['7&days=365','90.0','-1','31','1e1','']) {
-  for(const name of ['commercial','insights']) assert.equal((await report(name+'?days='+query,'report-owner')).status,400);
+  for(const name of ['commercial','engagement','insights']) assert.equal((await report(name+'?days='+query,'report-owner')).status,400);
 }
-for (const days of [7,30,90,365]) for(const name of ['commercial','insights']) {
+for (const days of [7,30,90,365]) for(const name of ['commercial','engagement','insights']) {
   const data=await (await report(name+'?days='+days,'report-owner')).json();
   assert.equal(data.data.window.days,days);
 }
 fs.writeFileSync(dir+'/report-down','');
 assert.equal((await report('health','report-owner')).status,200);
-for(const name of ['commercial','insights','experiments']) {
+for(const name of ['commercial','engagement','insights','experiments']) {
 const down=await report(name,'report-owner');
 assert.equal(down.status,503);
 assert.doesNotMatch(await down.text(),/internal fixture detail|fixture-ADMIN/);
@@ -79,6 +79,24 @@ const account=(type,id,role='broadcaster')=>({type,id,name:'owner'+id,account_ro
 const owner=await Users.create({name:'fixture',accounts:[account('twitch','303','bot'),account('kick','101'),account('twitch','301'),account('twitch','302')]});
 const other=await Users.create({name:'other',accounts:[account('twitch','101')]});
 const ref=ids.creatorRef(String(owner._id));
+fs.writeFileSync(dir+'/report-refs',JSON.stringify([ref,ids.creatorRef(String(other._id))]));
+const specific=part=>report('engagement/'+part,'report-owner');
+assert.equal((await report('engagement/twitch/301')).status,401);
+assert.equal((await report('engagement/twitch/301','report-login')).status,403);
+for (const part of ['twitch/303','twitch/9999','kick/301']) assert.equal((await specific(part)).status,404);
+for (const part of ['unknown/301','twitch/301?creator_ref=x','twitch/3a','kick/0','kick/101?days=20']) {
+  assert.equal((await specific(part)).status,400);
+}
+const perCreator=await Promise.all(['twitch/301','twitch/101','kick/101','twitch/302'].map(part=>specific(part+'?days=90')));
+for(const [i,response] of perCreator.entries()) {
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.deepEqual((await response.json()).data,{window:{days:90},uses:i===1?2:1});
+}
+const ambiguous=await Users.create({name:'second',accounts:[account('twitch','301')]});
+assert.equal((await specific('twitch/301')).status,404);
+await Users.deleteOne({_id:ambiguous._id});
+console.log('Verified owner-only stream engagement, account resolution and concurrent creator isolation');
 for(const id of ['301','302','303','101','401']) await cache.hSet('token:test-'+id,{id,login:'owner'+id,display_name:'fixture'});
 const pref=(id,body)=>call('/growth/preferences',body?'PUT':'GET',body,'test-'+id);
 assert.equal((await pref('303')).status,403);
@@ -195,6 +213,26 @@ assert.equal(await (await queues()).product.countDocuments({creator_ref:otherRef
 assert.ok(await Users.exists({_id:owner._id}));
 assert.ok(calls().some(c=>c.role==='ERASE'&&c.ref===ids.creatorRef(String(other._id))));
 console.log('Verified API acquisition, owner roles, multi-account login, grant, execution and failed/successful erasure');
+// Kick has no native feed yet. Verify the common adapter with a supplied
+// provider stream ID, including an observation repeated within the throttle.
+const sighting={type:'stream_observed',streamId:'live-701',occurredAt:new Date(),receipt:'kick-sample-1'};
+await growth.recordChannel('101',sighting,'kick');
+await growth.recordChannel('101',{...sighting,receipt:'kick-sample-2'},'kick');
+await growth.recordChannel('303',sighting,'twitch');
+await growth.recordChannel('101',{type:'module_used',module:'commands',receipt:'same-message',streamId:sighting.streamId},'kick');
+await growth.recordChannel('101',{type:'stream_ended',streamId:sighting.streamId,stream_seconds:300,occurredAt:new Date()},'kick');
+await waitForWrites();
+await drain(runtime,'runtime');
+const kickRows=events().filter(e=>e.platform==='kick' && e.stream_ref);
+assert.deepEqual(kickRows.map(e=>e.type).sort(),['module_used','stream_ended','stream_observed']);
+assert.equal(kickRows.find(e=>e.type==='stream_observed').bot_state,'enabled');
+assert.equal(events().filter(e=>e.type==='stream_observed').length,1);
+for(const row of kickRows) {
+  assert.equal(row.creator_ref,ref);
+  assert.equal(row.channel_ref,ids.channelRef('kick','101'));
+  assert.equal(row.stream_ref,ids.streamRef('kick','101',sighting.streamId));
+}
+console.log('Verified supplied Kick session, multi-account attribution, repeat suppression and bot exclusion');
 const {healthCounters}=await import('/app/dist/utils/growth/health_counters.js');
 await healthCounters().stop();
 const deliveryStats=(await (await report('health','report-owner')).json()).data;
