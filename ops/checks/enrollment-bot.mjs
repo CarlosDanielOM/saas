@@ -44,6 +44,17 @@ assert.deepEqual(events[0],{type:'module_used',module:'commands',command_kind:'c
     creator_ref:ids.creatorRef(String(user._id)),channel_ref:ids.channelRef('twitch',channelID),
     event_id:ids.eventId({type:'module_used',platform:'twitch',channelId:channelID,receipt:'commands/fixture-check'})});
 console.log('Verified successful offline command only, with no text, viewer or bot identity');
+const {StreamSessionSchema}=await import('/app/dist/schemas/stream_session.schema.js');
+const streamID='79334522301';
+await StreamSessionSchema.create({channelID,channel,stream_id:streamID,started_at:new Date(Date.now()-10000),last_seen_live_at:new Date()});
+await messageHandler(channelID,{chatter_user_id:'viewer-id',chatter_user_login:'viewer',
+    chatter_user_name:'Viewer',badges:[],message_id:'fixture-live',message:{text:'!check private input',fragments:[]}});
+for (let n=0;n<50&&!await queue.countDocuments();n++) await new Promise(resolve=>setTimeout(resolve,100));
+assert.equal((await drain(queue,'runtime')).sent,1);
+const live=fs.readFileSync(file,'utf8').trim().split('\n').flatMap(line=>JSON.parse(line).data.events).at(-1);
+assert.deepEqual(live,{...events[0],occurred_at:live.occurred_at,stream_ref:ids.streamRef('twitch',channelID,streamID),
+    event_id:ids.eventId({type:'module_used',platform:'twitch',channelId:channelID,receipt:'commands/fixture-live'})});
+console.log('Verified the live command carries only a platform-qualified stream reference');
 const {executeModerationAction}=await import('/app/dist/functions/moderation/execute_action.moderation.js');
 for(const action of ['delete','timeout','ban','warn']){
     const outcome=await executeModerationAction({channelID,userID:'76255',username:'fixture-viewer',messageID:'private-'+action,
@@ -55,7 +66,7 @@ for (let n=0;n<50&&(await queue.countDocuments())<3;n++) await new Promise(resol
 assert.equal((await drain(queue,'runtime')).sent,3);
 const moderation=fs.readFileSync(file,'utf8').trim().split('\n').flatMap(line=>JSON.parse(line).data.events).filter(e=>e.module==='moderation');
 assert.deepEqual(moderation.map(e=>e.action).sort(),['ban','message_deleted','timeout']);
-assert.ok(moderation.every(e=>e.reason==='spam'&&e.outcome==='applied'&&e.initiator==='automatic'));
+assert.ok(moderation.every(e=>e.stream_ref===live.stream_ref && e.reason==='spam'&&e.outcome==='applied'&&e.initiator==='automatic'));
 assert.doesNotMatch(JSON.stringify(moderation),/private|fixture-viewer|rule-1/);
 console.log('Verified applied ban, timeout and delete categories without message contents, names or rule text');
 const {healthCounters}=await import('/app/dist/utils/growth/health_counters.js');
