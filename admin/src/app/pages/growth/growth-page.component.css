@@ -1,5 +1,38 @@
 /* Growth page layout. Tiles live in the growth-* components; shared pieces in growth-shared.css. */
 
+/* Stream engagement lives under Growth: one full-width link row in the header, not a fifth report tab. */
+.gr-live {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--fg);
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+.gr-live:hover {
+  border-color: var(--accent);
+}
+.gr-live > app-icon {
+  width: 1.1rem;
+  height: 1.1rem;
+  color: var(--accent);
+}
+.gr-live > span {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+}
+.gr-live strong {
+  margin-right: 0.3rem;
+  color: var(--fg);
+  font-weight: 750;
+}
+
 /* Header facts: one quiet line instead of a row of pills, so the answer and the goal reach the first screen. */
 .gr-head {
   gap: 0.4rem;

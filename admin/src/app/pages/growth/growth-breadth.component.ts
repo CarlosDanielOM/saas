@@ -59,7 +59,7 @@ interface Row {
           @for (row of shownPairs(); track row.key) {
             <li class="lf-bars__row" [attr.data-growth-pair]="row.key">
               <span class="lf-bars__name">{{ row.label }}</span>
-              <span class="lf-bars__value">{{ plural(row.creators, 'creator') }}<small>{{ row.share }} of active</small></span>
+              <span class="lf-bars__value">{{ plural(row.creators, 'creator') }}<small>{{ row.share }} of module users</small></span>
               <span class="lf-bar" aria-hidden="true"><span [style.width.%]="row.width"></span></span>
               @if (row.kept) {
                 <span class="gr-kept">{{ row.kept }}</span>
@@ -86,11 +86,11 @@ interface Row {
         </div>
       }
       <p class="gr-pad gr-meta">
-        A creator counts in every pair they use, so pairs overlap.
+        Shares are of creators who used a module. A creator counts in every pair they use, so pairs overlap.
         @if (compare() === 'none') {
           "Still active" compares with the 30 days before and starts on {{ firstCompare }}.
         } @else {
-          "Still active" means last period's members used any module this period, even a different one.
+          "Still active" means last period's members used a module or streamed with the bot enabled this period.
         }
       </p>
     </section>
@@ -124,8 +124,8 @@ export class GrowthBreadthComponent {
         label: band.label,
         sub: band.range,
         creators,
-        share: shareOf(creators, e.active_creators_30d),
-        width: barWidth(creators, e.active_creators_30d),
+        share: shareOf(creators, this.users()),
+        width: barWidth(creators, this.users()),
         kept: this.kept(m),
       };
     });
@@ -140,22 +140,27 @@ export class GrowthBreadthComponent {
         label: pair.modules.map(moduleLabel).join(' + '),
         sub: '',
         creators: pair.creators,
-        share: shareOf(pair.creators, e.active_creators_30d),
-        width: barWidth(pair.creators, e.active_creators_30d),
+        share: shareOf(pair.creators, this.users()),
+        width: barWidth(pair.creators, this.users()),
         kept: this.kept(pair),
       }))
       .sort((a, b) => b.creators - a.creators || a.label.localeCompare(b.label));
   });
   readonly shownPairs = computed(() => this.pairs().slice(0, PAIRS_FIRST));
 
+  /** Bands only hold creators with a module use; creators active only through a bot-on stream aren't in any band. */
+  readonly users = computed(() => Object.values(this.eco().bands).reduce((sum, band) => sum + Math.max(0, band?.creators ?? 0), 0));
+
   readonly insight = computed(() => {
     const e = this.eco();
-    const active = e.active_creators_30d;
-    if (!active) return 'Nobody is active yet, so there is no depth to show.';
-    const multi = active - (e.bands['exploring']?.creators ?? 0);
+    const users = this.users();
+    const only = Math.max(0, e.enabled_only_creators ?? 0);
+    const onlyText = only ? ` ${plural(only, 'more creator')} only went live with the bot on, with no module use.` : '';
+    if (!users) return `Nobody used a module yet, so there is no depth to show.${onlyText}`;
+    const multi = users - (e.bands['exploring']?.creators ?? 0);
     const top = this.pairs()[0];
     const pairText = top && top.creators ? ` The most common pair is ${top.label}.` : '';
-    if (!multi) return `Every active creator uses a single module so far.${pairText}`;
-    return `${plural(multi, 'creator')} of ${formatNumber(active)} use two or more modules (${shareOf(multi, active)}).${pairText}`;
+    if (!multi) return `Every creator who used a module uses a single one so far.${pairText}${onlyText}`;
+    return `${plural(multi, 'creator')} of ${formatNumber(users)} who used a module use two or more (${shareOf(multi, users)}).${pairText}${onlyText}`;
   });
 }

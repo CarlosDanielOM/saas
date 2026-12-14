@@ -3,9 +3,14 @@
     <div class="ws-head__top">
       <a routerLink="/users" class="lf-back"><app-icon name="back" />Users</a>
       @if (ws.user(); as user) {
-        <a class="lf-btn lf-btn--sm lf-btn--ghost ws-twitch" [href]="'https://twitch.tv/' + user.channel" target="_blank" rel="noopener"
-          ><app-icon name="twitch" />Twitch<span class="sr-only"> (opens in new tab)</span></a
-        >
+        <span class="ws-head__links">
+          <a class="lf-btn lf-btn--sm lf-btn--ghost ws-eng" [routerLink]="['/engagement', 'twitch', ws.channelID()]" data-ws-engagement-link
+            ><app-icon name="monitor" />Engagement</a
+          >
+          <a class="lf-btn lf-btn--sm lf-btn--ghost ws-twitch" [href]="'https://twitch.tv/' + user.channel" target="_blank" rel="noopener"
+            ><app-icon name="twitch" />Twitch<span class="sr-only"> (opens in new tab)</span></a
+          >
+        </span>
       }
     </div>
     @if (ws.user(); as user) {

@@ -11,6 +11,8 @@ interface Report {
   icon: string;
   /** Older addresses that open the same report. */
   aliases: string[];
+  /** Pages inside the report: the tab stays lit there, read out as "current" rather than "current page". */
+  sections?: string[];
 }
 
 /**
@@ -19,7 +21,8 @@ interface Report {
  */
 const REPORTS: Report[] = [
   { label: 'Overview', route: '/dashboard', icon: 'overview', aliases: ['/analytics'] },
-  { label: 'Growth', route: '/growth', icon: 'chart', aliases: [] },
+  // Stream engagement belongs to Growth: it keeps Growth lit without a fifth tab.
+  { label: 'Growth', route: '/growth', icon: 'chart', aliases: [], sections: ['/engagement'] },
   { label: 'Commercial', route: '/commercial', icon: 'dollar', aliases: [] },
   { label: 'Insights', route: '/insights', icon: 'bulb', aliases: [] },
 ];
@@ -40,7 +43,7 @@ const pathOf = (url: string): string => url.split(/[?#]/)[0];
           class="rt__tab"
           [routerLink]="report.route"
           [class.is-active]="isActive(report)"
-          [attr.aria-current]="isActive(report) ? 'page' : null"
+          [attr.aria-current]="current(report)"
           [attr.data-report]="report.route.slice(1)"
           ><app-icon class="rt__icon" [name]="report.icon" /><span>{{ report.label }}</span></a
         >
@@ -64,7 +67,13 @@ export class ReportTabsComponent {
   );
 
   isActive(report: Report): boolean {
+    return this.current(report) !== null;
+  }
+
+  current(report: Report): 'page' | 'true' | null {
     const path = this.path();
-    return [report.route, ...report.aliases].some((route) => path === route || path.startsWith(`${route}/`));
+    const within = (route: string) => path === route || path.startsWith(`${route}/`);
+    if ([report.route, ...report.aliases].some(within)) return 'page';
+    return (report.sections ?? []).some(within) ? 'true' : null;
   }
 }

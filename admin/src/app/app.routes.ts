@@ -70,6 +70,19 @@ export const routes: Routes = [
         title: 'Insights | DimaBot Admin',
       },
       {
+        // Growth's stream engagement report: everyone, or the creator behind one broadcaster account (all linked accounts).
+        path: 'engagement',
+        loadComponent: () =>
+          import('./pages/engagement/engagement-page.component').then((m) => m.EngagementPageComponent),
+        title: 'Stream engagement | DimaBot Admin',
+      },
+      {
+        path: 'engagement/:platform/:channelID',
+        loadComponent: () =>
+          import('./pages/engagement/engagement-page.component').then((m) => m.EngagementPageComponent),
+        title: 'Creator engagement | DimaBot Admin',
+      },
+      {
         path: 'users',
         loadComponent: () =>
           import('./pages/users/users-page.component').then((m) => m.UsersPageComponent),

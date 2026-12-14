@@ -1,0 +1,245 @@
+<div class="lf eg" [attr.data-eng-scope]="scopeName()" data-eng-page>
+  <div class="lf-main">
+    <app-report-tabs />
+
+    <header class="lf-head eg-head">
+      @if (creator(); as c) {
+        @if (c.platform === 'twitch') {
+          <a class="lf-back" [routerLink]="['/channels', c.channelID]" data-eng-workspace-link><app-icon name="back" />Channel workspace</a>
+        } @else {
+          <a class="lf-back" routerLink="/engagement" data-eng-all-link><app-icon name="back" />All creators</a>
+        }
+      } @else {
+        <a class="lf-back" routerLink="/growth"><app-icon name="back" />Growth</a>
+      }
+      <div class="lf-head__row">
+        <h1 class="lf-title">{{ title() }}</h1>
+        @if (scope().kind !== 'invalid') {
+          <button type="button" class="lf-btn lf-btn--sm" (click)="load()" [attr.aria-busy]="loading()" data-eng-refresh>
+            <app-icon name="refresh" [class.lf-spinning]="loading()" />Refresh
+          </button>
+        }
+      </div>
+      <p class="lf-sub">
+        @if (creator()) {
+          Does this creator use Dima while they're live? Every account linked to them is included.
+        } @else {
+          Do creators use Dima while they're live? The site is only the control panel; streams are where the bot works.
+        }
+      </p>
+      @if (creator(); as c) {
+        <p class="eg-source" data-eng-creator-source>
+          <app-icon name="user" /><span>Opened from {{ c.platformLabel }} channel <span class="eg-mono">{{ c.channelID }}</span> · all linked accounts</span>
+          @if (c.platform === 'twitch') {
+            <a routerLink="/engagement" class="eg-source__all" data-eng-all-link>All creators</a>
+          }
+        </p>
+      }
+      <p class="eg-facts">
+        <span><app-icon name="calendar" />Data since {{ startLabel }}</span>
+        <span><app-icon name="clock" />UTC days</span>
+        @if (at()) {
+          <span data-eng-updated>Updated {{ updated() }}</span>
+        }
+      </p>
+    </header>
+
+    @if (scope().kind === 'invalid' || (!report() && failure() === 'invalid')) {
+      <div class="lf-status lf-status--warn" role="alert" data-eng-invalid>
+        <app-icon name="alert" />
+        <div class="lf-status__body">
+          <h2 class="lf-status__title">This isn't a channel address the report can read</h2>
+          <p class="lf-status__text">Creator reports open from a Twitch or Kick channel ID, like a channel workspace's link. Nothing was requested.</p>
+          <div class="lf-status__actions">
+            <a class="lf-btn lf-btn--sm" routerLink="/engagement">See all creators</a>
+            <a class="lf-btn lf-btn--sm lf-btn--ghost" routerLink="/users">Find a channel</a>
+          </div>
+        </div>
+      </div>
+    } @else {
+      <div class="eg-period">
+        <div class="lf-seg eg-seg" role="radiogroup" aria-label="Period">
+          @for (p of periods; track p.days) {
+            <label>
+              <input
+                type="radio"
+                name="engagement-days"
+                [attr.aria-label]="p.short + ', last ' + p.long"
+                [checked]="days() === p.days"
+                (change)="setDays(p.days)"
+                [attr.data-eng-days]="p.days"
+              />
+              <span><span class="eg-seg__long">{{ p.long }}</span><span class="eg-seg__short" aria-hidden="true">{{ p.short }}</span></span>
+            </label>
+          }
+        </div>
+        @if (report()) {
+          <p class="eg-window">
+            <span data-eng-window>{{ windowText() }}</span>
+            @if (coverage()?.partial) {
+              <span class="lf-chip lf-chip--warn" data-eng-coverage>{{ coverage()!.covered }} of {{ coverage()!.total }} days collected</span>
+            }
+          </p>
+        }
+      </div>
+
+      @if (report() && failure()) {
+        <div class="lf-notice" role="status" data-eng-stale>
+          <span>
+            @if (stalePeriod()) {
+              Couldn't load the last {{ days() === 365 ? 'year' : days() + ' days' }}. Still showing the {{ periodChip().toLowerCase() }}.
+            } @else {
+              Couldn't refresh. Showing the numbers from {{ updated() }}.
+            }
+          </span>
+          <button type="button" class="lf-btn lf-btn--sm" (click)="load()" data-eng-retry="stale">Try again</button>
+        </div>
+      }
+
+      @if (report(); as r) {
+        <!-- The answer first: do creators use Dima while live? -->
+        @if (answer(); as a) {
+          <section
+            class="lf-status eg-answer"
+            role="status"
+            aria-labelledby="eg-answer-title"
+            data-eng-answer
+            [attr.data-eng-empty]="empty() ? '' : null"
+          >
+            <app-icon [name]="empty() ? 'info' : 'monitor'" />
+            <div class="lf-status__body">
+              <h2 class="lf-status__title eg-answer__title" id="eg-answer-title" data-eng-answer-title>{{ a.title }}</h2>
+              <p class="lf-status__text">{{ a.text }}</p>
+              @if (coverage()?.partial) {
+                <p class="lf-status__text eg-answer__partial">
+                  <app-icon name="info" />Only {{ coverage()!.covered }} of {{ coverage()!.total }} days are collected: data starts {{ startLabel }}, with no older history.
+                </p>
+              }
+            </div>
+          </section>
+        }
+
+        <div class="eg-body" [class.is-stale]="loading()" [attr.aria-busy]="loading()">
+          <ul class="lf-stats eg-kpis" [attr.aria-label]="'At a glance, ' + periodChip().toLowerCase()">
+            @for (k of kpis(); track k.key) {
+              <li class="lf-stat" [attr.data-eng-kpi]="k.key">
+                <span class="lf-stat__label">{{ k.label }}</span>
+                <span class="lf-stat__value">{{ k.value }}</span>
+                <span class="lf-stat__note" [class.lf-stat__note--warn]="k.tone === 'warn'">{{ k.note }}</span>
+              </li>
+            }
+          </ul>
+
+          @if (!empty()) {
+            <nav class="lf-strip eg-jumps" aria-label="On this page">
+              @for (j of jumps; track j.id) {
+                <button type="button" class="lf-chip" (click)="jump(j.id)" [attr.data-eng-jump]="j.id.slice(3)">{{ j.label }}</button>
+              }
+            </nav>
+
+            <div class="eg-grid">
+              <app-eng-status class="eg-w7 eg-anchor" id="eg-status" tabindex="-1" [totals]="r.totals" [periodChip]="periodChip()" />
+              <app-eng-depth class="eg-w5" [depth]="r.depth" [creator]="!!creator()" [periodChip]="periodChip()" />
+              <app-eng-daily class="eg-w12 eg-anchor" id="eg-daily" tabindex="-1" [report]="r" [periodChip]="periodChip()" />
+              <app-eng-time class="eg-w5 eg-anchor" id="eg-time" tabindex="-1" [totals]="r.totals" [periodChip]="periodChip()" />
+              <app-eng-modules class="eg-w7 eg-anchor" id="eg-modules" tabindex="-1" [report]="r" [creator]="!!creator()" />
+              <app-eng-platforms class="eg-w5 eg-anchor" id="eg-platforms" tabindex="-1" [report]="r" [creator]="!!creator()" />
+              <app-eng-measures class="eg-w7" [report]="r" />
+            </div>
+          }
+        </div>
+      } @else if (failure(); as f) {
+        @switch (f) {
+          @case ('forbidden') {
+            <div class="lf-status lf-status--warn" role="alert" data-eng-forbidden>
+              <app-icon name="key" />
+              <div class="lf-status__body">
+                <h2 class="lf-status__title">Only the owner can see engagement</h2>
+                <p class="lf-status__text">The server refused this account. Engagement reports are owner-only, like the other growth reports.</p>
+                <div class="lf-status__actions"><a class="lf-btn lf-btn--sm" routerLink="/dashboard">Back to Overview</a></div>
+              </div>
+            </div>
+          }
+          @case ('missing') {
+            <div class="lf-status" role="alert" data-eng-missing>
+              <app-icon name="info" />
+              <div class="lf-status__body">
+                <h2 class="lf-status__title">No creator found for this channel</h2>
+                <p class="lf-status__text">
+                  {{ creator()?.platformLabel }} channel <span class="eg-mono">{{ creator()?.channelID }}</span> isn't linked to a Dima account the report can
+                  read. That says nothing about whether they stream.
+                </p>
+                <div class="lf-status__actions">
+                  <a class="lf-btn lf-btn--sm" routerLink="/engagement">See all creators</a>
+                  @if (creator()?.platform === 'twitch') {
+                    <a class="lf-btn lf-btn--sm lf-btn--ghost" [routerLink]="['/channels', creator()!.channelID]">Open the channel</a>
+                  }
+                </div>
+              </div>
+            </div>
+          }
+          @default {
+            <div class="lf-status lf-status--warn" role="alert" data-eng-error>
+              <app-icon name="alert" />
+              <div class="lf-status__body">
+                <h2 class="lf-status__title">Couldn't load engagement</h2>
+                <p class="lf-status__text">The growth service didn't answer. Collection keeps running; only this page couldn't read it.</p>
+                <div class="lf-status__actions">
+                  <button type="button" class="lf-btn lf-btn--sm" (click)="load()" [attr.aria-busy]="loading()" data-eng-retry>Try again</button>
+                </div>
+              </div>
+            </div>
+          }
+        }
+      } @else {
+        <div class="eg-body" aria-busy="true" data-eng-loading>
+          <div class="lf-status">
+            <app-skeleton variant="circle" width="1.35rem" height="1.35rem" />
+            <div class="lf-status__body">
+              <h2 class="sr-only">Loading engagement</h2>
+              <app-skeleton width="60%" height="1.2rem" /><app-skeleton width="85%" height="0.9rem" />
+            </div>
+          </div>
+          <div class="lf-stats eg-kpis">
+            @for (i of [1, 2, 3, 4]; track i) {
+              <div class="lf-stat"><app-skeleton width="50%" height="0.75rem" /><app-skeleton width="40%" height="1.3rem" /></div>
+            }
+          </div>
+          <div class="lf-tile eg-skel"><app-skeleton width="40%" /><app-skeleton height="9rem" /></div>
+        </div>
+      }
+
+      <details class="lf-tile lf-tile--flush lf-more eg-limits eg-anchor" id="eg-limits" tabindex="-1" data-eng-limits>
+        <summary><span>What these numbers can and can't say</span><app-icon name="down" /></summary>
+        <div class="lf-more__body">
+          <ul>
+            <li>
+              <strong>Active</strong> means a successful module use in the period (during a stream or not) or a live stream seen with the bot on. A
+              dashboard visit is never activity.
+            </li>
+            <li>
+              <strong>Bot on</strong> means the bot was set up to work on the channel when the stream was checked (turned on with access, or chat on). It
+              is not proof the bot was connected the whole time, and coverage is not uptime.
+            </li>
+            <li><strong>Bot off</strong> needs a known account that was explicitly off. Anything unclear, or a stream seen only when it ended, is <strong>status unknown</strong>.</li>
+            <li>
+              Rates per hour divide uses inside ended streams by ended stream time. Open streams have no length yet, and uses outside a stream are left out
+              of per-hour numbers.
+            </li>
+            <li>
+              "Next stream used too" and the longest run compare one creator's streams in order. Streams that overlap for the same creator count as one. They
+              show what happened, not what caused it.
+            </li>
+            <li>Bot status during live streams is a new measurement with no backfill. Earlier streams show as status unknown unless a module was used.</li>
+            <li>Twitch reports streams today. Kick numbers appear only if Kick data is actually supplied.</li>
+            <li>Creators who turned analytics off aren't counted. Missing data isn't proof that something didn't happen.</li>
+          </ul>
+          <p>
+            Delivery and collection health are in <a routerLink="/insights" fragment="ins-health">Insights → Data health</a>. Module adoption and first use
+            stay based on real uses; see <a routerLink="/growth">Growth</a>.
+          </p>
+        </div>
+      </details>
+    }
+  </div>
+</div>

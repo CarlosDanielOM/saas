@@ -16,6 +16,9 @@
         </button>
       </div>
       <p class="lf-sub">What creators use and where new ones come from.</p>
+      <a class="gr-live" routerLink="/engagement" data-growth-engagement-link
+        ><app-icon name="monitor" /><span><strong>Stream engagement</strong> Do creators use Dima while they're live?</span><app-icon name="chevron"
+      /></a>
       <p class="gr-facts">
         <span data-growth-collection-start><app-icon name="calendar" />Data since {{ startLabel }}</span>
         <span><app-icon name="clock" />UTC days</span>
@@ -106,12 +109,12 @@
               <span class="lf-chip lf-chip--muted">Signups · last year</span>
             </div>
             <p class="gr-lead" data-growth-retention-answer>{{ retentionAnswer() }}</p>
-            <app-growth-checkpoints [checkpoints]="usageCheckpoints()" label="Module use after signup" />
+            <app-growth-checkpoints [checkpoints]="usageCheckpoints()" label="Active after signup" />
             <details class="lf-more gr-how">
               <summary>How checkpoints count<app-icon name="down" /></summary>
               <p class="lf-more__body gr-meta">
-                A creator counts at a checkpoint after using any module in the 24 hours starting on day 1, 7, 30 or 90 after their first signup.
-                "Still waiting" means that day hasn't fully passed yet. A dashboard visit alone doesn't count.
+                A creator counts at a checkpoint after a module use or a live stream seen with the bot on in the 24 hours starting on day 1, 7, 30 or
+                90 after their first signup. "Still waiting" means that day hasn't fully passed yet. A dashboard visit alone doesn't count.
               </p>
             </details>
           </section>
@@ -120,7 +123,7 @@
             <section class="lf-tile gr-tile gr-w5" aria-labelledby="gr-streams-title" data-growth-streams>
               <div class="lf-tile__head">
                 <h3 class="lf-h2" id="gr-streams-title"><app-icon name="monitor" />Streams seen</h3>
-                <span class="lf-chip lf-chip--muted">30 days</span>
+                <a class="lf-btn lf-btn--sm" routerLink="/engagement" data-growth-streams-engagement>Engagement<app-icon name="chevron" /></a>
               </div>
               @if (s.identified) {
                 <dl class="lf-dl">
@@ -143,13 +146,13 @@
                 </dl>
               } @else {
                 <p class="gr-empty" data-growth-streams-empty>
-                  <app-icon name="info" /><span>No streams identified in the last 30 days. A stream shows up once an event carries it.</span>
+                  <app-icon name="info" /><span>No streams identified in the last 30 days. See Engagement for live observations.</span>
                 </p>
               }
               <details class="lf-more gr-how">
                 <summary>How streams count<app-icon name="down" /></summary>
                 <p class="lf-more__body gr-meta">
-                  Any event can identify a stream, even without an end or a module use; only ended streams have a length. Ends reported more than 48
+                  This summary counts streams with a module use or a recorded end. Engagement also counts live observations. Ends reported more than 48
                   hours late are left out.
                 </p>
               </details>

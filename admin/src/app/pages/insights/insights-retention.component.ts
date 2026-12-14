@@ -86,7 +86,10 @@ const total = (rows: Retention[], day: 'd1' | 'd7'): Rate => {
         <summary>How return counts<app-icon name="down" /></summary>
         <div class="lf-more__body ins-meta">
           <ul>
-            <li>Day N counts a creator who used a module during day N after signing up (from N to N+1 full days later).</li>
+            <li>
+              Day N counts a creator who used a module or went live with the bot on during day N after signing up (from N to N+1 full days later). A
+              visit alone doesn't count.
+            </li>
             <li>Only days that finished by the report end count: a creator who signed up 3 days before the report end is still waiting for day 7.</li>
             <li>Returns are counted only through the report end, never after it.</li>
           </ul>

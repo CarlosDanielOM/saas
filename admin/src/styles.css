@@ -1521,7 +1521,7 @@ dialog.lf-dialog::backdrop {
 }
 
 /* Report actions must stay fully in view on keyboard focus, including narrow phones. */
-.lf-strip:is(.cm-jump, .cmt-metrics, .gr-jumps) {
+.lf-strip:is(.cm-jump, .cmt-metrics, .gr-jumps, .eg-jumps, .ed-metrics) {
   flex-wrap: wrap;
   overflow: visible;
 }

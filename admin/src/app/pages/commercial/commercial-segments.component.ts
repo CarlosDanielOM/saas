@@ -31,7 +31,7 @@ const GROUPS: Array<{ id: string; title: string; items: SegmentDef[] }> = [
     title: 'Free',
     items: [
       { key: 'engaged_free', label: 'Engaged on Free', hint: 'Latest known plan is Free, used 3 or more features', icon: 'sparkles' },
-      { key: 'active_free', label: 'Active on Free', hint: 'Latest known plan is Free, used a feature (includes Engaged on Free)', icon: 'user' },
+      { key: 'active_free', label: 'Active on Free', hint: 'Latest known plan is Free, used a feature or went live with the bot on (includes Engaged on Free)', icon: 'user' },
     ],
   },
   {
@@ -54,8 +54,9 @@ const GROUPS: Array<{ id: string; title: string; items: SegmentDef[] }> = [
         <h2 class="lf-h2" id="cm-segments-h" tabindex="-1"><app-icon name="users" />Creator groups</h2>
       </div>
       <p class="lf-note cmg-pad">
-        Counts of creators, never names. A creator can be in several groups, so they don't add up. Free groups count only creators whose plan was recorded
-        as Free; creators with no known plan are left out.
+        Counts of creators, never names. A creator can be in several groups, so they don't add up. Active means a feature use (live or offline) or a
+        live stream seen with the bot on; feature counts need real uses. Free groups count only creators whose plan was recorded as Free; creators with
+        no known plan are left out.
       </p>
       @for (group of groups(); track group.id) {
         <h3 class="cmg-h3" [id]="'cm-seg-' + group.id">{{ group.title }}</h3>

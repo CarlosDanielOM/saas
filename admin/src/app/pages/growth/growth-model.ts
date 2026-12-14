@@ -75,9 +75,12 @@ export interface StreamTotals {
 
 export interface EcosystemView extends ChannelActivity {
   window: ReportWindow;
+  /** Active: a successful module use (any scope, offline too) or a live stream seen with the bot on. */
   active_creators_1d: number;
   active_creators_7d: number;
   active_creators_30d: number;
+  /** Of the 30-day count, active only through a bot-on live stream with no module use. Absent before Step 4.6. */
+  enabled_only_creators?: number;
   new_creators: number;
   retained_creators: number;
   returning_creators: number;

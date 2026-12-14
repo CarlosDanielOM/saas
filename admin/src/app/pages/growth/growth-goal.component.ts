@@ -145,7 +145,13 @@ function dotPath(from: number, to: number): string {
           </div>
         }
       </dl>
-      <p class="gr-meta">A creator counts after one successful module use in the last 30 days. One creator can own several channels.</p>
+      @if (enabledOnly() > 0) {
+        <p class="gr-meta" data-growth-goal-split>{{ split() }}</p>
+      }
+      <p class="gr-meta">
+        A creator counts after a successful module use (live or offline) or a live stream seen with the bot on in the last 30 days. A dashboard
+        visit alone doesn't count. One creator can own several channels.
+      </p>
     </section>
   `,
 })
@@ -155,6 +161,12 @@ export class GrowthGoalComponent {
   readonly goal = computed(() => Math.max(1, this.eco().goal?.active_creators || 1000));
   readonly active = computed(() => Math.max(0, this.eco().active_creators_30d));
   readonly remaining = computed(() => Math.max(0, this.eco().goal?.remaining ?? this.goal() - this.active()));
+  /** Active only through a bot-on live stream; 0 or absent shows no split. */
+  readonly enabledOnly = computed(() => Math.max(0, this.eco().enabled_only_creators ?? 0));
+  readonly split = computed(
+    () =>
+      `${formatNumber(Math.max(0, this.active() - this.enabledOnly()))} used a module · ${formatNumber(this.enabledOnly())} only went live with the bot on, no module use yet.`,
+  );
 
   /** Dots lit: one per creator on the default goal, scaled if the goal ever changes; any creator lights at least one. */
   readonly filled = computed(() => {

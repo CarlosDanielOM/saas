@@ -211,7 +211,10 @@
       <div class="ins-zone__head">
         <p class="ins-zone__tags"><span class="ins-zone__badge ins-zone__badge--plain"><app-icon name="clock" />Fixed · rolling 7 and 30 days</span></p>
         <h2 class="ins-zone__title" id="ins-active-title">All active creators</h2>
-        <p class="ins-zone__note">Every creator with the bot on, whatever their signup date. The period doesn't change it.</p>
+        <p class="ins-zone__note">
+          Active means a module use (live or offline) or a live stream seen with the bot on; a visit alone doesn't count. Every signup date is
+          included, and the period doesn't change it.
+        </p>
       </div>
       @if (report(); as r) {
         <app-ins-activity id="ins-activity" tabindex="-1" [class.is-stale]="insights.loading()" [activity]="r.activity" />

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 
 import { GrowthApiService } from '../../services/growth-api.service';
@@ -70,6 +70,7 @@ const JUMPS = [
   styleUrls: ['./growth-shared.css', './growth-page.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    RouterLink,
     ReportTabsComponent,
     IconComponent,
     SkeletonComponent,
@@ -133,7 +134,12 @@ export class GrowthPageComponent implements OnInit, OnDestroy {
       : `${formatNumber(active)} of ${formatNumber(goal)} active creators${share}`;
     const parts: string[] = [];
     if (reached) parts.push(`The ${e.goal.year} goal of ${formatNumber(goal)} is met for the last 30 days.`);
-    else if (!active) parts.push(`Nobody has used a module in the last 30 days yet; ${formatNumber(goal)} to go.`);
+    else if (!active) parts.push(`No creator used a module or went live with the bot on in the last 30 days yet; ${formatNumber(goal)} to go.`);
+    // Active = a module use (live or offline) or a live stream seen with the bot on; say how many only went live.
+    const enabledOnly = e.enabled_only_creators;
+    if (active && typeof enabledOnly === 'number' && enabledOnly > 0) {
+      parts.push(`${formatNumber(Math.max(0, active - enabledOnly))} used a module; ${formatNumber(enabledOnly)} only went live with the bot on.`);
+    }
     if (active && previousPeriod(e.window) !== 'none') {
       parts.push(
         `${formatNumber(e.new_creators)} new, ${formatNumber(e.retained_creators)} kept, ${formatNumber(e.returning_creators)} came back and ${formatNumber(e.inactive_creators)} stopped.`,
@@ -163,7 +169,7 @@ export class GrowthPageComponent implements OnInit, OnDestroy {
     if (!first || !r.d1?.eligible) {
       return `${plural(r.signups, 'signup')} to follow. The first check needs a full day 1 after signup to pass, so no rate yet.`;
     }
-    return `${formatNumber(r.d1.returned)} of ${formatNumber(r.d1.eligible)} creators used a module again on day 1 (${rate(r.d1.rate)}), from ${plural(r.signups, 'signup')} in the last year.`;
+    return `${formatNumber(r.d1.returned)} of ${formatNumber(r.d1.eligible)} creators were active again on day 1 (${rate(r.d1.rate)}), from ${plural(r.signups, 'signup')} in the last year.`;
   });
 
   readonly streams = computed(() => {

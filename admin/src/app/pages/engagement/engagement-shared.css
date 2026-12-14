@@ -1,0 +1,96 @@
+/* Pieces every engagement tile shares. Each engagement component includes this file next to its own styles. */
+:host {
+  display: block;
+  min-width: 0;
+}
+.eg-tile {
+  display: grid;
+  gap: 0.85rem;
+  align-content: start;
+  height: 100%;
+}
+.eg-tile > .lf-tile__head {
+  margin: 0;
+}
+.eg-tile--flush {
+  gap: 0;
+}
+.eg-pad {
+  padding: 0 1rem 1rem;
+}
+.eg-lead {
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+.eg-meta {
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+.eg-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+.eg-empty app-icon {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.1rem;
+  color: var(--accent);
+}
+.eg-empty strong {
+  display: block;
+  color: var(--fg);
+}
+/* "How it's counted" disclosures sit flush with the bottom of their tile. */
+.eg-how {
+  align-self: end;
+  margin: 0 -1rem -1rem;
+}
+.eg-tile--flush > .eg-how {
+  margin: 0;
+}
+.lf-bars__value {
+  font-variant-numeric: tabular-nums;
+}
+.lf-bars__value small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+/* Colour keys: used is solid accent, bot-on-without-use a lighter accent, off amber, unknown hatched grey. */
+.eg-c-used {
+  background: var(--accent-solid);
+}
+.eg-c-quiet_enabled {
+  background: color-mix(in srgb, var(--accent-solid) 40%, var(--tile));
+}
+.eg-c-disabled {
+  background: var(--gold-deco);
+}
+.eg-c-unknown {
+  background: repeating-linear-gradient(135deg, var(--line-strong) 0 2px, transparent 2px 5px);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.eg-sw {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+@media (min-width: 640px) {
+  .eg-pad {
+    padding: 0 1.25rem 1.15rem;
+  }
+  .eg-how {
+    margin: 0 -1.25rem -1.15rem;
+  }
+}

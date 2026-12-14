@@ -135,7 +135,7 @@ interface Segment {
           }
         </ul>
       } @else {
-        <p class="gr-empty"><app-icon name="info" /><span>Nobody has used a module in the last 30 days, so there is nothing to split yet.</span></p>
+        <p class="gr-empty"><app-icon name="info" /><span>No creator used a module or went live with the bot on in the last 30 days, so there is nothing to split yet.</span></p>
       }
 
       @if (compare() === 'none') {

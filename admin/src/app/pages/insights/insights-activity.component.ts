@@ -7,7 +7,7 @@ import { MIN_SAMPLE, ofText, rateText } from './insights-model';
 const CAP = 12;
 
 /**
- * Every attributed creator with the bot on, whatever their signup date: kept week to week and month to
+ * Every attributed active creator (a module use of any scope, or a live stream seen with the bot on), whatever their signup date: kept week to week and month to
  * month, stopped, came back, and weeks in a row with activity. Fixed rolling windows, not the period.
  */
 @Component({
@@ -135,7 +135,7 @@ const CAP = 12;
           <li class="lf-stat" data-ins-activity-stat="reactivated">
             <span class="lf-stat__label">Came back</span>
             <span class="lf-stat__value">{{ num(a.reactivated) }}</span>
-            <span class="lf-stat__note">After a quiet 30 days, with earlier use</span>
+            <span class="lf-stat__note">After 30 days with no activity, active before that</span>
           </li>
         </ul>
 
@@ -154,7 +154,7 @@ const CAP = 12;
             </ol>
             <p class="ins-meta">Bars show creators per number of weeks in a row (1 to {{ cap }}+). Counted back from now in 7-day steps, up to {{ cap }} weeks. {{ plural(streakTotal(), 'creator') }} active in the last 7 days.</p>
           } @else {
-            <p class="ins-empty" data-ins-streaks-empty><app-icon name="info" /><span>No creator used a module in the last 7 days.</span></p>
+            <p class="ins-empty" data-ins-streaks-empty><app-icon name="info" /><span>No creator used a module or went live with the bot on in the last 7 days.</span></p>
           }
         </div>
       </div>
@@ -200,6 +200,6 @@ export class InsightsActivityComponent {
     if (!a.weekly.eligible && !a.monthly.eligible && !a.reactivated) return 'No creator was active in the 30 days before, so there is nothing to compare yet.';
     if (a.weekly.eligible) return `${rateText(a.weekly)} of the creators active the week before were active again in the last 7 days (${ofText(a.weekly)}).`;
     if (a.monthly.eligible) return `${ofText(a.monthly)} creators active the month before stayed active in the last 30 days (${rateText(a.monthly)}).`;
-    return `${plural(a.reactivated, 'creator')} came back after a quiet month.`;
+    return `${plural(a.reactivated, 'creator')} came back after a month with no activity.`;
   });
 }

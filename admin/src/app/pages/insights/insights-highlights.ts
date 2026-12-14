@@ -122,7 +122,7 @@ export function buildHighlights(r: InsightsReport, period: string): Highlight[] 
       kind: 'churn-balance',
       tone: more ? 'warn' : 'good',
       title: more ? `More creators stopped than came back: ${formatNumber(a.inactive)} vs ${formatNumber(a.reactivated)}` : `More creators came back than stopped: ${formatNumber(a.reactivated)} vs ${formatNumber(a.inactive)}`,
-      detail: 'Stopped: active in the 30 days before, not since. Came back: active now after a quiet 30 days, with earlier use.',
+      detail: 'Stopped: active in the 30 days before, not since. Came back: active now after 30 days with no activity, active before that. Active: a module use or a live stream seen with the bot on.',
       sample: `${plural(a.monthly.eligible, 'creator')} active in the 30 days before · last 30 days vs the 30 before`,
       target: 'ins-activity',
     });

@@ -64,6 +64,7 @@ const ACTION_ORDER = ['command_saved', 'overlay_saved', 'voice_selected', 'edito
           <div class="lf-stat" data-growth-period-stat="creators">
             <span class="lf-stat__label">Active creators</span>
             <span class="lf-stat__value">{{ num(s.active_creators) }}</span>
+            <span class="lf-stat__note">Used a module or went live with the bot on</span>
           </div>
           <div class="lf-stat" data-growth-period-stat="channels">
             <span class="lf-stat__label">Channels</span>

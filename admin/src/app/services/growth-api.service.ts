@@ -25,7 +25,10 @@ export interface ModuleActivity extends ChannelActivity {
 }
 export interface EcosystemReport extends ChannelActivity {
   window: ReportWindow;
+  /** Active = a successful module use (any scope, offline too) or a live stream seen with the bot on. */
   active_creators_1d: number; active_creators_7d: number; active_creators_30d: number;
+  /** Active in the 30 days only through a live stream seen with the bot on, with no module use. Absent before Step 4.6. */
+  enabled_only_creators?: number;
   new_creators: number; retained_creators: number; returning_creators: number; inactive_creators: number;
   goal: { year: number; active_creators: number; remaining: number; progress: number };
   modules: Record<string, ModuleActivity>;
@@ -113,6 +116,40 @@ export interface CommercialHealth {
 }
 export interface HealthReport { as_of: string; producers: ProducerHealth[]; queues: QueueHealth[]; commercial: CommercialHealth[] }
 
+/* ---------- Step 4.6: stream engagement (owner only, aggregates, no IDs) ---------- */
+
+export type EngagementDays = 7 | 30 | 90 | 365;
+export type EngagementPlatform = 'twitch' | 'kick';
+/**
+ * Stream totals. A stream is one creator + platform + channel + stream with any evidence in the window. States are
+ * exclusive: used (a real use), quiet_enabled (bot on, no use), disabled (only explicit "off"), unknown (the rest, an
+ * end alone included). `enabled` can overlap `used`. Ratios are 0..1 fractions, null without a denominator.
+ */
+export interface EngagementTotals {
+  creators: number; channels: number; streams: number; closed: number;
+  used: number; quiet_enabled: number; disabled: number; unknown: number; enabled: number;
+  coverage: number | null; use_rate: number | null;
+  repeated_creators: number; longest_streak: number;
+  /** Ended streams' length, clipped to the window and unioned per creator. Not bot uptime. */
+  seconds: number; covered_seconds: number;
+  uses: number; timed_uses: number; uses_per_hour: number | null; uses_per_stream: number | null;
+  distinct_modules: number;
+}
+export interface EngagementModule { uses: number; streams: number; creators: number; per_hour: number | null }
+export interface EngagementDay { date: string; streams: number; used: number; uses: number; seconds: number }
+export interface EngagementReport {
+  window: { from: string; to: string; days: number };
+  totals: EngagementTotals;
+  platforms: Record<EngagementPlatform, EngagementTotals>;
+  active_creators: number; module_creators: number; enabled_only_creators: number;
+  depth: { quiet: number; exploring: number; adopting: number; integrated: number; power: number };
+  modules: Record<string, EngagementModule>;
+  measurements: { tts_characters: number; tts_credits_spent: number; moderation: Array<{ action: string; reason: string; initiator: string; count: number }> };
+  metrics: Record<string, Record<string, number>>;
+  repeat: { eligible: number; returned: number; rate: number | null };
+  daily: EngagementDay[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class GrowthApiService {
   private readonly http = inject(HttpClient);
@@ -130,5 +167,13 @@ export class GrowthApiService {
   /** Rolling period; 30 days is the API default, so it is sent only for other periods. */
   insights(days = 30) { return this.read<InsightsReport>('insights', days === 30 ? undefined : days); }
   experiments() { return this.read<ExperimentsReport>('experiments'); }
+  /**
+   * Stream engagement for everyone, or for the one creator behind a broadcaster account (the server resolves it and
+   * covers every account linked to that creator). The period is always sent.
+   */
+  engagement(days: EngagementDays, broadcaster?: { platform: EngagementPlatform; channelID: string }) {
+    const path = broadcaster ? `engagement/${broadcaster.platform}/${encodeURIComponent(broadcaster.channelID)}` : 'engagement';
+    return this.read<EngagementReport>(path, days);
+  }
   health() { return this.read<HealthReport>('health'); }
 }

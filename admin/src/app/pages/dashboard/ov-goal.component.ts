@@ -34,7 +34,8 @@ interface FlowItem {
           <p class="ovg-figure" data-ov-goal-figure>
             <strong>{{ v.active }}</strong><span class="ovg-figure__of">/ {{ v.target }}</span>
           </p>
-          <p class="ovg-label">streamers used Dima in the last 30 days</p>
+          <p class="ovg-label">streamers active in the last 30 days</p>
+          <p class="ovp-note ovg-def" data-ov-goal-definition>{{ v.definition }}</p>
           <ul class="ovg-cadence" aria-label="At a glance">
             <li class="lf-chip lf-chip--accent">{{ v.share }} of the goal</li>
             @for (item of v.cadence; track item) {
@@ -99,6 +100,7 @@ interface FlowItem {
           <app-skeleton height="2.25rem" />
         </div>
       }
+      <a class="ovp-link ovg-live" routerLink="/engagement" data-ov-engagement-link><app-icon name="monitor" />Stream engagement<app-icon name="chevron" /></a>
     </section>
   `,
   styleUrls: ['./ov-pulse.css', './ov-goal.component.css'],
@@ -146,8 +148,15 @@ export class OvGoalComponent {
       goal.active1 !== null ? `${formatNumber(goal.active1)} in the last 24 h` : null,
     ].filter((item): item is string => item !== null);
 
+    // Say who counts, and split the count once the report says how many only went live with the bot on.
+    const definition =
+      goal.enabledOnly !== null && active > 0
+        ? `${formatNumber(Math.max(0, active - goal.enabledOnly))} used a feature · ${formatNumber(goal.enabledOnly)} only went live with the bot on`
+        : 'Used a feature (live or offline) or went live with the bot on. A visit alone doesn’t count.';
+
     return {
       active: formatNumber(active),
+      definition,
       target: formatNumber(goal.target),
       share: percent(goal.progress),
       cadence,
@@ -174,7 +183,7 @@ export class OvGoalComponent {
     if (goal.returning !== null)
       items.push({ key: 'back', value: `+${formatNumber(goal.returning)}`, label: 'back after a break', tone: goal.returning > 0 ? 'accent' : 'muted' });
     if (goal.inactive !== null)
-      items.push({ key: 'quiet', value: `−${formatNumber(goal.inactive)}`, label: 'went quiet', tone: goal.inactive > 0 ? 'warn' : 'muted' });
+      items.push({ key: 'stopped', value: `−${formatNumber(goal.inactive)}`, label: 'stopped', tone: goal.inactive > 0 ? 'warn' : 'muted' });
     if (goal.retained !== null && goal.inactive !== null) {
       const change = goal.active30 - (goal.retained + goal.inactive);
       items.push({
@@ -206,8 +215,9 @@ export class OvGoalComponent {
       return { key: band.key, creators: band.creators, text: `${formatNumber(band.creators)} ${band.creators === 1 ? meta.one : meta.many}` };
     });
     let line: string;
-    if (multi) line = `${formatNumber(multi)} of ${plural(total, 'streamer')} (${percent(multi / total)}) ${multi === 1 ? 'uses' : 'use'} more than one feature.`;
-    else line = total === 1 ? 'The one active streamer uses a single feature so far.' : `All ${formatNumber(total)} use a single feature so far.`;
+    // Bands count streamers who used a feature; those active only through a bot-on stream aren't in them.
+    if (multi) line = `${formatNumber(multi)} of ${plural(total, 'streamer')} who used a feature (${percent(multi / total)}) ${multi === 1 ? 'uses' : 'use'} more than one.`;
+    else line = total === 1 ? 'The one streamer who used a feature uses a single one so far.' : `All ${formatNumber(total)} who used a feature use a single one so far.`;
     return { line, segments };
   }
 }

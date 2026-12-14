@@ -20,8 +20,22 @@
 .ws-head__top .lf-back {
   min-height: 2.75rem;
 }
+.ws-head__links {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
 .ws-twitch {
   margin-right: -0.4rem;
+}
+/* Room for both links next to "Users" on a 320px phone: the icon joins from 400px. */
+.ws-eng app-icon {
+  display: none;
+}
+@media (min-width: 400px) {
+  .ws-eng app-icon {
+    display: inline-flex;
+  }
 }
 .ws-id {
   display: flex;

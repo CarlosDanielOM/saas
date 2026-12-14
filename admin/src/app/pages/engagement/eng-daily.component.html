@@ -1,0 +1,118 @@
+<section class="lf-tile lf-tile--flush eg-tile eg-tile--flush ed" aria-labelledby="eg-daily-title" data-eng-daily>
+  <div class="lf-tile__head">
+    <h2 class="lf-h2" id="eg-daily-title"><app-icon name="chart" />Day by day</h2>
+    <p class="ed-total" data-eng-daily-total>
+      <span>{{ periodChip() }}</span> <b>{{ format(total()) }}</b>
+      @if (metric() === 'streams' && total() > 0) {
+        <small>{{ num(usedTotal()) }} used Dima</small>
+      }
+    </p>
+  </div>
+  <div class="ed-body">
+    <div class="lf-strip ed-metrics" role="group" aria-label="What the chart shows">
+      @for (item of metrics; track item.key) {
+        <button type="button" class="lf-chip" [attr.aria-pressed]="metric() === item.key" (click)="metric.set(item.key)" [attr.data-eng-daily-metric]="item.key">
+          {{ item.label }}
+        </button>
+      }
+    </div>
+    <p class="lf-note">{{ current().note }}</p>
+
+    @if (anyData()) {
+      <figure class="ed-fig">
+        @let shown = picked();
+        <figcaption class="ed-read" aria-live="polite" data-eng-daily-read>
+          @if (shown) {
+            @if (shown.before) {
+              <b class="ed-read__off">Before collection started</b>
+            } @else {
+              <b>{{ format(shown.value) }}</b>
+              @if (metric() === 'streams' && shown.streams > 0) {
+                <span><i class="ed-sw"></i>{{ num(shown.used) }} used Dima</span>
+                <span><i class="ed-sw ed-sw--rest"></i>{{ num(shown.streams - shown.used) }} no use</span>
+              } @else if (metric() !== 'streams' && shown.streams > 0) {
+                <span>{{ plural(shown.streams, 'stream') }}</span>
+              }
+            }
+            <span class="ed-read__when">{{ shown.label }}{{ weekly() ? ' (' + shown.days + ' days)' : '' }}</span>
+          }
+        </figcaption>
+
+        <p class="ed-legend" aria-hidden="true">
+          @if (metric() === 'streams') {
+            <span><i class="ed-sw"></i>Used Dima</span><span><i class="ed-sw ed-sw--rest"></i>No recorded use</span>
+          }
+          @if (hasBefore()) {
+            <span><i class="ed-sw ed-sw--off"></i>Before collection</span>
+          }
+        </p>
+
+        <div class="ed-plot">
+          <span class="ed-max" aria-hidden="true">{{ max() > 0 ? format(max()) : '' }}</span>
+          <div
+            class="ed-bars"
+            [class.ed-bars--dense]="bars().length > 45"
+            role="toolbar"
+            [attr.aria-label]="current().name + ' per ' + step() + ', use arrow keys to move'"
+            (keydown)="onKey($event)"
+          >
+            @for (bar of bars(); track bar.key; let index = $index) {
+              <button
+                type="button"
+                class="ed-bar"
+                [class.is-picked]="index === pickedIndex()"
+                [class.is-off]="bar.before"
+                [attr.tabindex]="index === pickedIndex() ? 0 : -1"
+                [attr.aria-label]="bar.aria"
+                (click)="pick(index)"
+                (focus)="pick(index)"
+                data-eng-bar
+              >
+                <span class="ed-stack" [style.height.%]="bar.height">
+                  @if (bar.before) {
+                    <span class="ed-seg ed-seg--off"></span>
+                  } @else if (metric() === 'streams') {
+                    @if (bar.value > bar.used) {
+                      <span class="ed-seg ed-seg--rest" [style.flex-grow]="bar.value - bar.used"></span>
+                    }
+                    @if (bar.used > 0) {
+                      <span class="ed-seg" [style.flex-grow]="bar.used"></span>
+                    }
+                  } @else if (bar.value > 0) {
+                    <span class="ed-seg"></span>
+                  }
+                </span>
+              </button>
+            }
+          </div>
+        </div>
+        <div class="ed-axis" aria-hidden="true"><span>{{ firstLabel() }}</span><span>{{ lastLabel() }}</span></div>
+      </figure>
+    } @else {
+      <p class="eg-empty" data-eng-daily-empty>
+        <app-icon name="info" /><span><strong>Nothing to chart yet.</strong>No stream was seen in this period.</span>
+      </p>
+    }
+    <p class="eg-meta">
+      Days are UTC. A stream and its uses count once, on the day it was first seen in this period. Stream time is split at midnight, so each
+      day holds only its own hours{{ weekly() ? '. Each bar adds up 7 days' : '' }}.
+    </p>
+  </div>
+
+  @if (anyData()) {
+    <details class="lf-more ed-list" data-eng-daily-list>
+      <summary>Show as a list<app-icon name="down" /></summary>
+      <ul class="lf-rows">
+        @for (bar of newestFirst(); track bar.key) {
+          <li class="lf-row">
+            <span class="lf-row__main">
+              <span class="lf-row__title">{{ bar.label }}</span>
+              <span class="lf-row__meta">{{ plural(bar.streams, 'stream') }} · {{ num(bar.used) }} used Dima · {{ plural(bar.uses, 'use') }}</span>
+            </span>
+            <span class="lf-row__value">{{ format(bar.value) }}</span>
+          </li>
+        }
+      </ul>
+    </details>
+  }
+</section>

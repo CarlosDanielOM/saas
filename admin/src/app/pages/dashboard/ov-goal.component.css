@@ -25,6 +25,14 @@
   color: var(--muted);
   font-size: 0.88rem;
 }
+.ovg-def {
+  margin-top: 0.15rem;
+}
+/* The link to stream engagement closes the tile, aligned with the copy rather than the tile edge. */
+.ovg-live {
+  justify-self: start;
+  margin: 0 0 -0.35rem -0.5rem;
+}
 .ovg-cadence,
 .ovg-flow,
 .ovg-depth__key {

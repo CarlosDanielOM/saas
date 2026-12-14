@@ -99,8 +99,10 @@ export interface GoalReport {
   /** The goal's year, when the report names one. */
   year: number | null;
   target: number;
-  /** Streamers who used a Dima feature in the last 30, 7 and 1 days. */
+  /** Active streamers in the last 30, 7 and 1 days: a feature use (live or offline) or a live stream seen with the bot on. */
   active30: number;
+  /** Of the 30-day count, those active only through a live stream with the bot on (no feature use); null before the report sends it. */
+  enabledOnly: number | null;
   active7: number | null;
   active1: number | null;
   remaining: number;
@@ -130,6 +132,7 @@ export function readEcosystem(raw: unknown): GoalReport | null {
       year: maybe(goal, 'year'),
       target,
       active30,
+      enabledOnly: maybe(data, 'enabled_only_creators'),
       active7: maybe(data, 'active_creators_7d'),
       active1: maybe(data, 'active_creators_1d'),
       remaining: Math.max(0, maybe(goal, 'remaining') ?? target - active30),
