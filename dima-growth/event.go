@@ -37,6 +37,7 @@ type Event struct {
 	StreamRef   string
 	Platform    string
 	AccountRole string
+	BotState    string
 	PlanAtUse   string
 	Scope       string
 	Module      string
@@ -69,7 +70,7 @@ var (
 	modules = set("commands", "timers", "overlays", "triggers", "tts", "moderation", "alerts", "ai",
 		"rewards", "sounds", "widgets", "analytics", "goals", "roulettes", "pets", "clips", "games")
 
-	knownFields = set("event_id", "occurred_at", "type", "anon_ref", "creator_ref", "channel_ref", "account_role",
+	knownFields = set("event_id", "occurred_at", "type", "anon_ref", "creator_ref", "channel_ref", "account_role", "bot_state",
 		"stream_ref", "platform", "scope", "module", "source", "campaign", "count", "stream_seconds", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome", "input_origin", "measured_by", "credits_spent", "plan_at_use", "product_action", "metric", "value")
 
 	// Fields after the common three, per type.
@@ -84,6 +85,7 @@ var (
 		"link":                 {required: []string{"anon_ref", "creator_ref"}},
 		"module_metric":        {required: []string{"platform", "channel_ref", "scope", "module", "metric", "value"}, optional: []string{"creator_ref", "stream_ref"}},
 		"module_used":          {required: []string{"platform", "channel_ref", "scope", "module"}, optional: []string{"creator_ref", "stream_ref", "plan_at_use", "count", "tts_characters", "voice_tier", "overlay_seconds", "command_kind", "action", "reason", "initiator", "outcome", "input_origin", "measured_by", "credits_spent"}},
+		"stream_observed":      {required: []string{"platform", "creator_ref", "channel_ref", "stream_ref", "bot_state"}, optional: []string{"plan_at_use"}},
 		"stream_ended":         {required: []string{"platform", "channel_ref", "stream_ref", "scope", "stream_seconds"}, optional: []string{"creator_ref"}},
 	}
 
@@ -235,7 +237,7 @@ func buildEvent(f map[string]string, idx int, now time.Time) (Event, error) {
 	}
 	spec, ok := typeSpecs[ev.Type]
 	if !ok {
-		return ev, invalid("events[%d].type: must be one of visit, signup, link, module_used, module_metric, stream_ended, product_action, registration_started, account_authorized, dashboard_return, feature_configured", idx)
+		return ev, invalid("events[%d].type: must be one of visit, signup, link, module_used, module_metric, stream_observed, stream_ended, product_action, registration_started, account_authorized, dashboard_return, feature_configured", idx)
 	}
 	t, err := parseOccurredAt(f["occurred_at"], now)
 	if err != nil {
@@ -277,6 +279,11 @@ func buildEvent(f map[string]string, idx int, now time.Time) (Event, error) {
 				bad = "expected a known creator plan"
 			}
 			ev.PlanAtUse = value
+		case "bot_state":
+			if value != "enabled" && value != "disabled" && value != "unknown" {
+				bad = "expected enabled, disabled or unknown"
+			}
+			ev.BotState = value
 		case "account_role":
 			if value != "broadcaster" && value != "bot" {
 				bad = "must be broadcaster or bot"
@@ -433,6 +440,10 @@ func fingerprint(e *Event) [32]byte {
 	if e.PlanAtUse != "" {
 		write("plan_at_use")
 		write(e.PlanAtUse)
+	}
+	if e.BotState != "" {
+		write("bot_state")
+		write(e.BotState)
 	}
 	if e.AccountRole != "" {
 		write("account_role")

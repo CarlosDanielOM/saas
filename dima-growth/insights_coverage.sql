@@ -1,6 +1,8 @@
 -- $1 window start, $2 as of, $3 retained start, $4 previous window start,
 -- $5 fixed module vocabulary. Count only the current and preceding windows.
 -- Latest receipt dates and module timestamps are independent index probes.
+-- Stream observations of every bot state are runtime feed receipts; they
+-- never add module uses or module timestamps.
 WITH recent AS (
     SELECT CASE WHEN type IN ('visit','signup','link') THEN 'acquisition' ELSE 'runtime' END AS source,
            CASE WHEN type='module_used' THEN module END AS module,
@@ -21,6 +23,10 @@ WITH recent AS (
     FROM growth_analytics_metrics
     WHERE occurred_at BETWEEN $4 AND $2
     UNION ALL
+    SELECT 'runtime', NULL, count(*) FILTER (WHERE occurred_at >= $1), count(*) FILTER (WHERE occurred_at < $1), 0
+    FROM growth_analytics_observations
+    WHERE occurred_at BETWEEN $4 AND $2
+    UNION ALL
     SELECT 'product', NULL, count(*) FILTER (WHERE occurred_at >= $1), count(*) FILTER (WHERE occurred_at < $1), 0
     FROM growth_product_events e
     WHERE occurred_at BETWEEN $4 AND $2
@@ -35,6 +41,8 @@ WITH recent AS (
     ('runtime', (SELECT received_at FROM growth_analytics_events
         WHERE type IN ('module_used','stream_ended') AND occurred_at BETWEEN $3 AND $2 ORDER BY received_at DESC LIMIT 1)),
     ('runtime', (SELECT received_at FROM growth_analytics_metrics
+        WHERE occurred_at BETWEEN $3 AND $2 ORDER BY received_at DESC LIMIT 1)),
+    ('runtime', (SELECT received_at FROM growth_analytics_observations
         WHERE occurred_at BETWEEN $3 AND $2 ORDER BY received_at DESC LIMIT 1)),
     ('enrollment', (SELECT received_at FROM growth_analytics_enrollment
         WHERE occurred_at BETWEEN $3 AND $2 ORDER BY received_at DESC LIMIT 1)),

@@ -358,6 +358,52 @@ commerce_read 30
 check '.events==0 and .revenue.total_usd==0 and .subscriptions.active_paid==0'
 commerce_write 409 "$commerce"
 echo 'Verified commercial lifecycle, gross receipts, costs, repeat packs, role isolation, erasure and deduplication'
+# A private creator report with simultaneous Twitch/Kick streams, a quiet
+# enabled channel, a disabled observation and a stream of unknown status.
+owner46=$(printf '%064x' 4601)
+engagement="$base/v1/engagement"
+private_report() {
+    request 200 -H "Authorization: Bearer $readkey" -H "X-Creator-Ref: $owner46" "$engagement?days=$1"
+}
+request 401 "$engagement"
+request 401 -H "Authorization: Bearer $writekey" "$engagement"
+request 400 -H "Authorization: Bearer $readkey" "$engagement?days=14"
+request 400 -H "Authorization: Bearer $readkey" "$engagement?creator_ref=x"
+request 400 -H "Authorization: Bearer $readkey" -H 'X-Creator-Ref: bad' "$engagement"
+private_report 30
+check '.totals.streams==0 and .totals.coverage==null and .totals.uses_per_hour==null'
+sessions=$(jq -nc --arg ref "$owner46" --argjson now "$(date -u +%s)" '
+ def event($platform;$stream;$time): {platform:$platform,channel_ref:("e4"*32),creator_ref:$ref,stream_ref:($stream*64),occurred_at:(($now-$time)|todateiso8601)};
+ def sight($platform;$stream;$time;$state): event($platform;$stream;$time)+{type:"stream_observed",bot_state:$state};
+ def activity($platform;$stream;$time;$module): event($platform;$stream;$time)+{type:"module_used",scope:"authorized",module:$module,count:3};
+ def closed($platform;$stream;$time): event($platform;$stream;$time)+{type:"stream_ended",scope:"authorized",stream_seconds:3600};
+ {events:([sight("twitch";"1";7100;"enabled"),sight("kick";"2";4900;"enabled"),sight("kick";"2";4850;"enabled"),
+   activity("twitch";"1";4000;"commands"),activity("kick";"2";3000;"tts")+{tts_characters:85,credits_spent:9},
+   closed("twitch";"1";3600),closed("kick";"2";1800),sight("twitch";"3";1500;"enabled"),
+   sight("twitch";"4";1000;"disabled"),sight("twitch";"5";200;"unknown")]
+   |to_entries|map(.value+{event_id:("46"*15+("0"+(.key|tostring))[-2:])}))}')
+post 400 "$(echo "$sessions" |jq '.events[0].bot_state="other"')"
+post 400 "$(echo "$sessions" |jq '.events[1].scope="authorized"')"
+post 200 "$sessions"
+check '.accepted==10'
+post 200 "$sessions"
+check '.deduplicated==10'
+post 409 "$(echo "$sessions"|jq '.events[0].bot_state="disabled"')"
+request 200 -H "Authorization: Bearer $readkey" "$engagement?days=30"
+check '.totals.streams>=5 and .active_creators>=1 and .totals.streams==(.totals.used+.totals.quiet_enabled+.totals.disabled+.totals.unknown)'
+for window in 7 30 90 365;do
+    private_report "$window"
+    check '.totals|.creators==1 and .channels==2 and .streams==5 and .used==2 and .quiet_enabled==1 and .disabled==1 and .unknown==1 and .coverage==0.6 and .use_rate==0.4'
+    check '.repeat.eligible==1 and .repeat.returned==0 and .repeat.rate==0'
+    check '.totals|.closed==2 and .seconds==5400 and .covered_seconds==5400 and .timed_uses==6 and .uses_per_hour==4 and .repeated_creators==0 and .longest_streak==1'
+    check '.active_creators==1 and .depth.adopting==1 and .platforms.kick.used==1 and .platforms.twitch.used==1 and .modules.commands.uses==3 and .measurements.tts_characters==85 and .measurements.tts_credits_spent==9 and ([.daily[].seconds]|add)==5400'
+    check '([..|objects|keys[]|select(test("_ref$|^event_id$"))]|length)==0'
+done
+request 200 -X DELETE -H "Authorization: Bearer $GROWTH_ERASE_KEY" -H "X-Creator-Ref: $owner46" "$base/v1/creator"
+private_report 30
+check '.totals.streams==0 and .active_creators==0'
+post 409 "$sessions"
+echo 'Verified stream states, deduplication, overlapping platforms, hourly activity, erasure and replay'
 if [ -x /tmp/saas-fixtures/growth.test ]; then
     /tmp/saas-fixtures/growth.test -test.v -test.run '^Test(AnnualPostgres|Store)'
 fi

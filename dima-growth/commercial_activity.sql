@@ -75,46 +75,61 @@ WITH observations AS (
     WHERE a.current_paid
 ), activity AS (
     -- Count attributed runtime uses once. Commercial usage rows are solely
-    -- credit and cost observations, which can overlap these executions.
+    -- credit and cost observations, which can overlap these executions. An
+    -- observed live stream with the bot enabled is activity with module NULL
+    -- and no uses: it makes a creator active, never adds breadth or a feature.
     SELECT creator_ref,module,min(occurred_at)<$1 AS previous,max(occurred_at)>=$1 AS recent,
            sum(activity_count) FILTER (WHERE occurred_at >= $1) AS uses
-    FROM growth_analytics_events
-    WHERE type='module_used' AND creator_ref IS NOT NULL AND occurred_at BETWEEN $4 AND $2
+    FROM growth_creator_activity
+    WHERE creator_ref IS NOT NULL AND occurred_at BETWEEN $4 AND $2
     GROUP BY creator_ref,module
 ), creators AS (
-    SELECT creator_ref,bool_or(previous) AS previous,count(*) FILTER (WHERE recent) AS breadth
+    SELECT creator_ref,bool_or(previous) AS previous,bool_or(recent) AS active_now,
+           count(*) FILTER (WHERE recent AND module IS NOT NULL) AS breadth
     FROM activity GROUP BY creator_ref
 ), members AS (
     SELECT a.*,coalesce(c.current_paid,false) AS paying,
-           NOT a.previous AND EXISTS (
+           NOT a.previous AND (EXISTS (
                SELECT FROM growth_analytics_events e
                WHERE e.creator_ref=a.creator_ref AND e.type='module_used'
                  AND e.occurred_at >= $3 AND e.occurred_at < $4
-           ) AS came_back
+           ) OR EXISTS (
+               SELECT FROM growth_analytics_observations o
+               WHERE o.creator_ref=a.creator_ref AND o.bot_state='enabled'
+                 AND o.occurred_at >= $3 AND o.occurred_at < $4
+           )) AS came_back
     FROM creators a LEFT JOIN customers c USING (creator_ref)
 ), segments AS (
+    -- The plan comes from the latest commercial observation or the latest
+    -- plan recorded at runtime (a module use or an enabled observation).
     SELECT count(*) FILTER (WHERE breadth=1 AND NOT previous AND NOT came_back) AS exploring,
-           count(*) FILTER (WHERE breadth>0 AND NOT paying AND latest.plan='free') AS active_free,
+           count(*) FILTER (WHERE active_now AND NOT paying AND latest.plan='free') AS active_free,
            count(*) FILTER (WHERE breadth>=3 AND NOT paying AND latest.plan='free') AS engaged_free,
-           count(*) FILTER (WHERE breadth=0) AS at_risk,
+           count(*) FILTER (WHERE NOT active_now) AS at_risk,
            count(*) FILTER (WHERE came_back) AS returning_count
     FROM members m LEFT JOIN LATERAL (
         SELECT observed.plan FROM (
-            (SELECT plan,occurred_at,1 AS priority FROM growth_analytics_commercial
+            (SELECT plan,occurred_at,1 AS priority,event_id FROM growth_analytics_commercial
              WHERE creator_ref=m.creator_ref AND occurred_at BETWEEN $3 AND $2 AND plan<>'unknown'
              ORDER BY occurred_at DESC,event_id DESC LIMIT 1)
             UNION ALL
-            (SELECT plan_at_use,occurred_at,2 FROM growth_analytics_events
+            (SELECT plan_at_use,occurred_at,2,event_id FROM growth_analytics_events
              WHERE type='module_used' AND creator_ref=m.creator_ref AND occurred_at BETWEEN $1 AND $2 AND plan_at_use IS NOT NULL
              ORDER BY occurred_at DESC,event_id DESC LIMIT 1)
-        ) observed ORDER BY occurred_at DESC,priority DESC LIMIT 1
+            UNION ALL
+            (SELECT plan_at_use,occurred_at,2,event_id FROM growth_analytics_observations
+             WHERE bot_state='enabled' AND creator_ref=m.creator_ref AND occurred_at BETWEEN $1 AND $2 AND plan_at_use IS NOT NULL
+             ORDER BY occurred_at DESC,event_id DESC LIMIT 1)
+        ) observed ORDER BY occurred_at DESC,priority DESC,event_id DESC LIMIT 1
     ) latest ON true
 ), features AS (
-    SELECT module AS feature,count(*) FILTER (WHERE recent) AS creators,coalesce(sum(uses),0)::bigint AS uses,
+    -- Feature retention keeps its module-use definition: previous users of
+    -- the feature who used any module in the current window.
+    SELECT a.module AS feature,count(*) FILTER (WHERE a.recent) AS creators,coalesce(sum(a.uses),0)::bigint AS uses,
            count(*) FILTER (WHERE a.previous) AS previous_creators,
-           count(*) FILTER (WHERE a.previous AND breadth>0) AS retained_creators,
-           count(*) FILTER (WHERE recent AND paying) AS paid_creators
-    FROM activity a JOIN members m USING (creator_ref) GROUP BY module
+           count(*) FILTER (WHERE a.previous AND m.breadth>0) AS retained_creators,
+           count(*) FILTER (WHERE a.recent AND m.paying) AS paid_creators
+    FROM activity a JOIN members m USING (creator_ref) WHERE a.module IS NOT NULL GROUP BY a.module
 )
 SELECT t.first_payments,t.trial_starts,t.trial_conversions,x.upgrades,x.downgrades,x.cancellations,
        p.starting_paid,p.churned,p.premium,p.pro,r.mrr,

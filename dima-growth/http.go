@@ -32,6 +32,7 @@ type backend interface {
 	ingestCommercial(ctx context.Context, events []commercialEvent) (ingestResult, error)
 	commercial(ctx context.Context, days int, now time.Time) (*commercialReport, error)
 	insights(ctx context.Context, days int, now time.Time) (*insightsReport, error)
+	engagement(ctx context.Context, days int, now time.Time, creator string) (*engagementReport, error)
 	summary(ctx context.Context, days int, now time.Time) (*summary, error)
 	ecosystem(ctx context.Context, now time.Time) (*ecosystemReport, error)
 }
@@ -71,6 +72,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/ecosystem", s.handleEcosystem)
 	mux.HandleFunc("GET /v1/commercial", s.handleCommercial)
 	mux.HandleFunc("GET /v1/insights", s.handleInsights)
+	mux.HandleFunc("GET /v1/engagement", s.handleEngagement)
 	mux.HandleFunc("POST /v1/commercial/events", s.handleCommercialEvents)
 	mux.HandleFunc("GET /v1/wrap", s.handleWrap)
 	s.policyRoutes(mux)
@@ -275,8 +277,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // Owner reports accept only the four canonical window choices.
 func reportDays(w http.ResponseWriter, r *http.Request) (int, bool) {
+	return windowDays(w, r, false)
+}
+
+func windowDays(w http.ResponseWriter, r *http.Request, creatorAllowed bool) (int, bool) {
 	days, msg := parseDays(r)
-	if r.ContentLength != 0 || len(r.Header.Values("X-Creator-Ref")) != 0 || len(r.Header.Values("X-Event-ID")) != 0 ||
+	if r.ContentLength != 0 || (!creatorAllowed && len(r.Header.Values("X-Creator-Ref")) != 0) || len(r.Header.Values("X-Event-ID")) != 0 ||
 		msg != "" || (days != 7 && days != 30 && days != 90 && days != 365) ||
 		(r.URL.RawQuery != "" && r.URL.RawQuery != "days="+strconv.Itoa(days)) {
 		writeError(w, 400, "invalid_request", "expected only days=7, 30, 90 or 365")
@@ -303,4 +309,32 @@ func (s *server) handleInsights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, out)
+}
+
+func (s *server) handleEngagement(w http.ResponseWriter, r *http.Request) {
+	if !authorized(r, s.readHash) {
+		unauthorized(w)
+		return
+	}
+	days, ok := windowDays(w, r, true)
+	if !ok {
+		return
+	}
+	var creator string
+	if refs := r.Header.Values("X-Creator-Ref"); len(refs) > 0 {
+		if len(refs) != 1 || !isLowerHex(refs[0], 64) {
+			writeError(w, 400, "invalid_request", "invalid creator header")
+			return
+		}
+		creator = refs[0]
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), summaryTimeout)
+	defer cancel()
+	report, err := s.store.engagement(ctx, days, s.now(), creator)
+	if err != nil {
+		slog.Error("stream engagement query failed", "reason", safeErr(err))
+		writeError(w, 503, "unavailable", "stream engagement unavailable")
+		return
+	}
+	writeJSON(w, 200, report)
 }

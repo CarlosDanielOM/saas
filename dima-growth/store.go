@@ -29,6 +29,9 @@ var enrollmentSchema string
 //go:embed metrics.sql
 var metricSchema string
 
+//go:embed observations.sql
+var observationSchema string
+
 //go:embed commercial.sql
 var commercialSchema string
 
@@ -124,7 +127,7 @@ func applySchema(ctx context.Context, pool *pgxpool.Pool) error {
 		return err
 	}
 	// No arguments: pgx sends this as one simple-protocol multi-statement query.
-	if _, err := tx.Exec(ctx, schemaSQL+"\n"+wrapSchema+"\n"+measurementSchema+"\n"+policySchema+"\n"+enrollmentSchema+"\n"+metricSchema+"\n"+commercialSchema+"\n"+experimentSchema+"\n"+insightIndexes); err != nil {
+	if _, err := tx.Exec(ctx, schemaSQL+"\n"+wrapSchema+"\n"+measurementSchema+"\n"+policySchema+"\n"+enrollmentSchema+"\n"+metricSchema+"\n"+commercialSchema+"\n"+experimentSchema+"\n"+insightIndexes+"\n"+observationSchema); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -144,6 +147,14 @@ func (s *pgStore) ready(ctx context.Context) error {
 	return p.Ping(ctx)
 }
 
+const insertObservationSQL = `
+INSERT INTO growth_stream_observations(event_id,occurred_at,fingerprint,creator_ref,creator_digest,platform,channel_ref,stream_ref,bot_state,plan_at_use)
+SELECT $1,$2::timestamptz,$3::bytea,$4,sha256(convert_to('creator:'||$4,'UTF8')),$5,$6,$7,$8,NULLIF($9,'')
+WHERE NOT EXISTS (SELECT FROM growth_events WHERE event_id=$1)
+  AND NOT EXISTS (SELECT FROM growth_module_metrics WHERE event_id=$1)
+  AND NOT EXISTS (SELECT FROM growth_enrollment_events WHERE event_id=$1)
+ON CONFLICT (event_id) DO NOTHING`
+
 const insertEventSQL = `
 INSERT INTO growth_events (event_id, type, occurred_at, fingerprint, anon_ref, creator_ref, channel_ref,
     stream_ref, platform, scope, module, source, campaign, activity_count,
@@ -153,6 +164,7 @@ SELECT $1, $2, $3::timestamptz, $4::bytea, NULLIF($5, ''), NULLIF($6, ''), NULLI
     NULLIF($15,0),NULLIF($16,''),NULLIF($17,0),NULLIF($18,0),NULLIF($19,''),NULLIF($20,''),NULLIF($21,''),NULLIF($22,''),NULLIF($23,''),NULLIF($24,''),NULLIF($25,0),NULLIF($26,'')
 WHERE NOT EXISTS (SELECT FROM growth_enrollment_events WHERE event_id=$1)
   AND NOT EXISTS (SELECT FROM growth_module_metrics WHERE event_id=$1)
+  AND NOT EXISTS (SELECT FROM growth_stream_observations WHERE event_id=$1)
 ON CONFLICT (event_id) DO NOTHING`
 
 const insertEnrollmentSQL = `
@@ -160,6 +172,7 @@ INSERT INTO growth_enrollment_events (event_id,type,occurred_at,fingerprint,anon
 SELECT $1,$2,$3::timestamptz,$4::bytea,NULLIF($5,''),NULLIF($6,''),NULLIF($7,''),NULLIF($8,''),NULLIF($9,''),NULLIF($10,'')
 WHERE NOT EXISTS (SELECT FROM growth_events WHERE event_id=$1)
   AND NOT EXISTS (SELECT FROM growth_module_metrics WHERE event_id=$1)
+  AND NOT EXISTS (SELECT FROM growth_stream_observations WHERE event_id=$1)
 ON CONFLICT (event_id) DO NOTHING`
 
 const insertMetricSQL = `
@@ -167,6 +180,7 @@ INSERT INTO growth_module_metrics (event_id,occurred_at,fingerprint,creator_ref,
 SELECT $1,$2::timestamptz,$3::bytea,NULLIF($4,''),$5,$6,NULLIF($7,''),$8,$9,$10,$11::integer
 WHERE NOT EXISTS (SELECT FROM growth_events WHERE event_id=$1)
   AND NOT EXISTS (SELECT FROM growth_enrollment_events WHERE event_id=$1)
+  AND NOT EXISTS (SELECT FROM growth_stream_observations WHERE event_id=$1)
 ON CONFLICT (event_id) DO NOTHING`
 
 const upsertLinkSQL = `
@@ -235,6 +249,10 @@ func ingestOnce(ctx context.Context, pool *pgxpool.Pool, events []Event) (ingest
 			b.Queue(insertProductSQL, e.ID, e.CreatorRef, productOrigin(e.ProductAction), e.ProductAction, e.OccurredAt, e.fingerprint[:])
 			continue
 		}
+		if e.Type == "stream_observed" {
+			b.Queue(insertObservationSQL, e.ID, e.OccurredAt, e.fingerprint[:], e.CreatorRef, e.Platform, e.ChannelRef, e.StreamRef, e.BotState, e.PlanAtUse)
+			continue
+		}
 		if e.Type == "module_metric" {
 			b.Queue(insertMetricSQL, e.ID, e.OccurredAt, e.fingerprint[:], e.CreatorRef, e.Platform, e.ChannelRef,
 				e.StreamRef, e.Scope, e.Module, e.Metric, e.Value)
@@ -264,6 +282,7 @@ func ingestOnce(ctx context.Context, pool *pgxpool.Pool, events []Event) (ingest
 	if len(existing) > 0 {
 		stored := make(map[string][]byte, len(existing))
 		lookup := `SELECT event_id, fingerprint FROM growth_events WHERE event_id = ANY($1)
+ UNION ALL SELECT event_id, fingerprint FROM growth_stream_observations WHERE event_id = ANY($1)
  UNION ALL SELECT event_id, fingerprint FROM growth_module_metrics WHERE event_id = ANY($1)
  UNION ALL SELECT event_id, fingerprint FROM growth_enrollment_events WHERE event_id = ANY($1)`
 		if len(ids) == 0 {
@@ -408,6 +427,9 @@ DELETE FROM growth_events WHERE event_id IN (
 	deleteOldEnrollmentSQL = `
 DELETE FROM growth_enrollment_events WHERE event_id IN (
     SELECT event_id FROM growth_enrollment_events WHERE occurred_at < $1 ORDER BY occurred_at LIMIT $2) AND occurred_at < $1`
+	deleteOldObservationsSQL = `
+DELETE FROM growth_stream_observations WHERE event_id IN (
+    SELECT event_id FROM growth_stream_observations WHERE occurred_at < $1 ORDER BY occurred_at LIMIT $2) AND occurred_at < $1`
 	deleteOldMetricsSQL = `
 DELETE FROM growth_module_metrics WHERE event_id IN (
     SELECT event_id FROM growth_module_metrics WHERE occurred_at < $1 ORDER BY occurred_at LIMIT $2) AND occurred_at < $1`
@@ -427,7 +449,7 @@ func (s *pgStore) cleanup(ctx context.Context, now time.Time) (int64, error) {
 	}
 	cutoff := historyStart(now)
 	var total int64
-	for _, q := range []string{deleteOldEventsSQL, deleteOldEnrollmentSQL, deleteOldMetricsSQL, deleteOldCommercialSQL, deleteOldExposuresSQL, deleteOldLinksSQL, deleteOldDailySQL, deleteOldStreamsSQL, deleteErasedSQL, deleteOldProductsSQL} {
+	for _, q := range []string{deleteOldEventsSQL, deleteOldEnrollmentSQL, deleteOldMetricsSQL, deleteOldObservationsSQL, deleteOldCommercialSQL, deleteOldExposuresSQL, deleteOldLinksSQL, deleteOldDailySQL, deleteOldStreamsSQL, deleteErasedSQL, deleteOldProductsSQL} {
 		for i := 0; i < cleanupMaxBatches; i++ {
 			qctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			tag, err := pool.Exec(qctx, q, cutoff, cleanupBatchSize)

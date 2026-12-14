@@ -1,7 +1,9 @@
 -- $1 window start, $2 report end, $3 retained start.
 -- The cohort is every creator whose first retained signup is in the window.
 -- Every milestone is bounded by the report end. A use is an authorized,
--- creator-linked module_used row. Creator-keyed lookups on base tables
+-- creator-linked module_used row. Stages, first modules, plans, breadth,
+-- journeys and features stay module uses; only day returns also accept an
+-- observed live stream with the bot enabled. Creator-keyed lookups on base tables
 -- inherit the cohort's analytics filter, as in the enrollment summary.
 -- The result is one row of bounded aggregates; per-creator facts stay here.
 WITH signed AS (
@@ -134,13 +136,18 @@ WITH signed AS (
     WHERE g.key IS NOT NULL
 ), day_returns AS (
     -- Closed windows only: [n, n+1) days after signup. Each probe stops at
-    -- the first use through the creator/time index.
+    -- the first use or enabled observation through a creator/time index.
     SELECT s.creator_ref, w.n, s.signed_at + (w.n+1) * interval '24 hours' <= $2 AS eligible,
            CASE WHEN s.signed_at + (w.n+1) * interval '24 hours' <= $2 THEN EXISTS (
                SELECT FROM growth_events e
-               WHERE e.type='module_used' AND e.scope='authorized' AND e.creator_ref=s.creator_ref
+               WHERE e.type='module_used' AND e.creator_ref=s.creator_ref
                  AND e.occurred_at >= s.signed_at + w.n * interval '24 hours'
                  AND e.occurred_at < s.signed_at + (w.n+1) * interval '24 hours'
+           ) OR EXISTS (
+               SELECT FROM growth_stream_observations o
+               WHERE o.bot_state='enabled' AND o.creator_ref=s.creator_ref
+                 AND o.occurred_at >= s.signed_at + w.n * interval '24 hours'
+                 AND o.occurred_at < s.signed_at + (w.n+1) * interval '24 hours'
            ) ELSE false END AS returned
     FROM signed s CROSS JOIN (VALUES (1),(7),(14),(30),(60),(90)) w(n)
 ), retained AS (

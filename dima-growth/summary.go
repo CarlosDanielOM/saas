@@ -81,12 +81,20 @@ SELECT
     count(*) FILTER (WHERE type = 'link'),
     count(*) FILTER (WHERE type = 'module_used'),
     coalesce(sum(activity_count) FILTER (WHERE type = 'module_used'), 0),
-    count(DISTINCT anon_ref COLLATE "C") FILTER (WHERE type = 'visit'),
-    count(DISTINCT creator_ref COLLATE "C") FILTER (WHERE type = 'module_used'),
-    count(DISTINCT platform COLLATE "C" || ':' || channel_ref) FILTER (WHERE type = 'module_used'),
-    count(DISTINCT platform COLLATE "C" || ':' || channel_ref) FILTER (WHERE type = 'module_used' AND scope = 'authorized'),
-    count(DISTINCT platform COLLATE "C" || ':' || channel_ref) FILTER (WHERE type = 'module_used' AND scope = 'ecosystem')
+    count(DISTINCT anon_ref COLLATE "C") FILTER (WHERE type = 'visit')
 FROM growth_analytics_events
+WHERE occurred_at >= $1 AND occurred_at <= $2`
+
+// Active creators and channels: a successful module use in any scope or an
+// observed live stream with the bot enabled. Observations project the
+// authorized scope. Samples, modules and creators_3plus stay module uses.
+const summaryActiveSQL = `
+SELECT
+    count(DISTINCT creator_ref COLLATE "C"),
+    count(DISTINCT platform COLLATE "C" || ':' || channel_ref),
+    count(DISTINCT platform COLLATE "C" || ':' || channel_ref) FILTER (WHERE scope = 'authorized'),
+    count(DISTINCT platform COLLATE "C" || ':' || channel_ref) FILTER (WHERE scope = 'ecosystem')
+FROM growth_creator_activity
 WHERE occurred_at >= $1 AND occurred_at <= $2`
 
 const summaryCreators3PlusSQL = `
@@ -163,7 +171,12 @@ func (s *pgStore) summary(ctx context.Context, days int, now time.Time) (*summar
 	sm := &out.Samples
 	if err := tx.QueryRow(ctx, summaryCountsSQL, from, to).Scan(
 		&sm.Events, &sm.VisitEvents, &sm.SignupEvents, &sm.LinkEvents, &sm.ModuleUsedEvents, &sm.ModuleActivityTotal,
-		&out.Visitors, &out.ActiveCreators, &out.ActiveChannels, &out.AuthorizedChannels, &out.EcosystemChannels,
+		&out.Visitors,
+	); err != nil {
+		return nil, err
+	}
+	if err := tx.QueryRow(ctx, summaryActiveSQL, from, to).Scan(
+		&out.ActiveCreators, &out.ActiveChannels, &out.AuthorizedChannels, &out.EcosystemChannels,
 	); err != nil {
 		return nil, err
 	}

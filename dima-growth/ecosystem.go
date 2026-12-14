@@ -16,7 +16,10 @@ type ecosystemReport struct {
 	Retained  int64         `json:"retained_creators"`
 	Returning int64         `json:"returning_creators"`
 	Inactive  int64         `json:"inactive_creators"`
-	Goal      ecosystemGoal `json:"goal"`
+	// Active in the current 30 days only through enabled stream observations,
+	// with no module use in that window.
+	EnabledOnly int64         `json:"enabled_only_creators"`
+	Goal        ecosystemGoal `json:"goal"`
 	channelActivity
 	Modules      map[string]*moduleActivity `json:"modules"`
 	Bands        map[string]*membership     `json:"bands"`
@@ -80,14 +83,17 @@ type usageRetention struct {
 	D90     returnWindow `json:"d90"`
 }
 
-// The two 30-day periods do not overlap. Look further back only for
-// creators missing from the previous period, using the partial creator/time
-// index. Their current usage already establishes analytics eligibility.
+// Activity is a successful module use in any scope or an observed live
+// stream with the bot enabled (growth_creator_activity, module NULL). The two
+// 30-day periods do not overlap. Look further back only for creators missing
+// from the previous period, using the partial creator/time indexes. Their
+// current activity already establishes analytics eligibility.
 const creatorLifecycleSQL = `
 WITH active AS (
-    SELECT creator_ref, max(occurred_at) AS latest, min(occurred_at) < $1 AS previous
-    FROM growth_analytics_events
-    WHERE type='module_used' AND creator_ref IS NOT NULL AND occurred_at BETWEEN $2 AND $3
+    SELECT creator_ref, max(occurred_at) AS latest, min(occurred_at) < $1 AS previous,
+           coalesce(bool_or(module IS NOT NULL) FILTER (WHERE occurred_at >= $1), false) AS used_module
+    FROM growth_creator_activity
+    WHERE creator_ref IS NOT NULL AND occurred_at BETWEEN $2 AND $3
     GROUP BY creator_ref
 )
 SELECT count(*) FILTER (WHERE latest >= $4),
@@ -95,28 +101,36 @@ SELECT count(*) FILTER (WHERE latest >= $4),
        count(*) FILTER (WHERE latest >= $1),
        count(*) FILTER (WHERE latest >= $1 AND previous),
        count(*) FILTER (WHERE latest < $1),
-       count(*) FILTER (WHERE NOT previous AND EXISTS (
+       count(*) FILTER (WHERE NOT previous AND (EXISTS (
            SELECT FROM growth_events e
            WHERE e.type='module_used' AND e.creator_ref=a.creator_ref
              AND e.occurred_at >= $6 AND e.occurred_at < $2
-       ))
+       ) OR EXISTS (
+           SELECT FROM growth_stream_observations o
+           WHERE o.bot_state='enabled' AND o.creator_ref=a.creator_ref
+             AND o.occurred_at >= $6 AND o.occurred_at < $2
+       ))),
+       count(*) FILTER (WHERE latest >= $1 AND NOT used_module)
 FROM active a`
 
 // Reduce repeated uses to a creator/module row before forming combinations.
 // The result is bounded by the module vocabulary, never the number of users.
-// A retained module requires use of that same module in both periods.
+// A retained module requires use of that same module in both periods. Module
+// counts, bands and pairs use real module uses only (an enabled observation
+// has module NULL); band and pair retention accepts any current activity.
 const adoptionSQL = `
 WITH activity AS (
     SELECT creator_ref,module,max(occurred_at) >= $1 AS recent,min(occurred_at) < $1 AS previous
-    FROM growth_analytics_events
-    WHERE type='module_used' AND creator_ref IS NOT NULL AND occurred_at BETWEEN $2 AND $3
+    FROM growth_creator_activity
+    WHERE creator_ref IS NOT NULL AND occurred_at BETWEEN $2 AND $3
     GROUP BY creator_ref,module
 ), creators AS (
-    SELECT creator_ref, array_agg(module) FILTER (WHERE recent) AS recent_modules,
-           array_agg(module) FILTER (WHERE previous) AS previous_modules
+    SELECT creator_ref, array_agg(module) FILTER (WHERE recent AND module IS NOT NULL) AS recent_modules,
+           array_agg(module) FILTER (WHERE previous AND module IS NOT NULL) AS previous_modules,
+           bool_or(recent) AS still_active
     FROM activity GROUP BY creator_ref
 ), periods AS (
-    SELECT p.names, p.recent, c.recent_modules IS NOT NULL AS still_active
+    SELECT p.names, p.recent, c.still_active
     FROM creators c CROSS JOIN LATERAL
         (VALUES (c.recent_modules,true),(c.previous_modules,false)) p(names,recent)
     WHERE p.names IS NOT NULL
@@ -128,7 +142,7 @@ WITH activity AS (
 )
 SELECT 'module',module,'',count(*) FILTER (WHERE recent),count(*) FILTER (WHERE previous),
        count(*) FILTER (WHERE recent AND previous)
-FROM activity GROUP BY module
+FROM activity WHERE module IS NOT NULL GROUP BY module
 UNION ALL
 SELECT 'band',band,'',count(*) FILTER (WHERE recent),count(*) FILTER (WHERE NOT recent),
        count(*) FILTER (WHERE NOT recent AND still_active)
@@ -145,7 +159,7 @@ func (out *ecosystemReport) readAdoption(ctx context.Context, tx pgx.Tx) error {
 	from, to := out.Window.From, out.Window.To
 	prior := from.Add(-30 * 24 * time.Hour)
 	if err := tx.QueryRow(ctx, creatorLifecycleSQL, from, prior, to, to.Add(-24*time.Hour), to.Add(-7*24*time.Hour), historyStart(to)).Scan(
-		&out.Active1, &out.Active7, &out.Active30, &out.Retained, &out.Inactive, &out.Returning); err != nil {
+		&out.Active1, &out.Active7, &out.Active30, &out.Retained, &out.Inactive, &out.Returning, &out.EnabledOnly); err != nil {
 		return err
 	}
 	out.New = out.Active30 - out.Retained - out.Returning
@@ -189,18 +203,21 @@ func (out *ecosystemReport) module(name string) *moduleActivity {
 }
 
 // A channel is qualified by platform. Activity in both scopes counts once
-// overall and once in each scope. Unattributed uses count here too.
+// overall and once in each scope. Unattributed uses count here too. Enabled
+// stream observations (authorized scope, zero uses) make a channel active
+// overall but never in a module row: GROUPING tells the overall set apart
+// from the observations' NULL module.
 const channelActivitySQL = `
 WITH channels AS (
-    SELECT module,platform,channel_ref,bool_or(scope='authorized') AS authorized,
+    SELECT module,GROUPING(module)=1 AS overall,platform,channel_ref,bool_or(scope='authorized') AS authorized,
            bool_or(scope='ecosystem') AS ecosystem,sum(activity_count) AS uses
-    FROM growth_analytics_events
-    WHERE type='module_used' AND occurred_at BETWEEN $1 AND $2
+    FROM growth_creator_activity
+    WHERE occurred_at BETWEEN $1 AND $2
     GROUP BY GROUPING SETS ((module,platform,channel_ref),(platform,channel_ref))
 )
 SELECT coalesce(module,''),sum(uses)::bigint,count(*),
        count(*) FILTER (WHERE authorized),count(*) FILTER (WHERE ecosystem)
-FROM channels GROUP BY module`
+FROM channels WHERE overall OR module IS NOT NULL GROUP BY module`
 
 func (out *ecosystemReport) readChannels(ctx context.Context, tx pgx.Tx) error {
 	from, to := out.Window.From, out.Window.To
@@ -232,8 +249,9 @@ func (out *ecosystemReport) readChannels(ctx context.Context, tx pgx.Tx) error {
 }
 
 // Match enrollment's first retained signup and full 24-hour day windows,
-// using real module usage instead of dashboard visits. Each indexed lookup
-// can stop at the first qualifying use by the eligible signup's creator.
+// using real activity (a module use or an enabled stream observation) instead
+// of dashboard visits. Each indexed lookup can stop at the first qualifying
+// activity by the eligible signup's creator.
 const usageRetentionSQL = `
 WITH signed AS (
     SELECT creator_ref,min(occurred_at) AS signed_at
@@ -246,10 +264,13 @@ WITH signed AS (
     FROM (VALUES (24),(168),(720),(2160)) days(h) LEFT JOIN signed ON true
 )
 SELECT h,count(creator_ref),count(*) FILTER (WHERE ends <= $2),
-       count(*) FILTER (WHERE ends <= $2 AND EXISTS (
+       count(*) FILTER (WHERE ends <= $2 AND (EXISTS (
            SELECT FROM growth_events e WHERE e.type='module_used' AND e.creator_ref=w.creator_ref
              AND e.occurred_at >= w.starts AND e.occurred_at < w.ends
-       ))
+       ) OR EXISTS (
+           SELECT FROM growth_stream_observations o WHERE o.bot_state='enabled' AND o.creator_ref=w.creator_ref
+             AND o.occurred_at >= w.starts AND o.occurred_at < w.ends
+       )))
 FROM windows w GROUP BY h ORDER BY h`
 
 func (out *usageRetention) read(ctx context.Context, tx pgx.Tx, to time.Time) error {
