@@ -11,7 +11,7 @@ import { DomainEventCheckpointSchema } from '../schemas/domain_event_checkpoint.
 
 // Block eager service imports as well as every queue/network boundary before importing analytics.
 mock.module('../classes/twitch_streamers.class.js', { defaultExport: {} });
-mock.module('./header.js', { namedExports: { getTwitchAppHeader: () => assert.fail('No Helix calls') } });
+mock.module('./header.js', { namedExports: { getTwitchAppHeader: () => ({'Client-Id':'fixture', Authorization:'fixture', 'Content-Type':'application/json'}) } });
 mock.module('./siteanalytics.js', { namedExports: { getLiveChannelsBoard: () => assert.fail('No cache reconciliation') } });
 mock.module('./logger.js', { namedExports: { error: async () => undefined, info: async () => undefined, warn: async () => undefined } });
 mock.module('./databases/dragonfly.database.js', { namedExports: { getDragonflyClient: () => assert.fail('No database connections') } });
@@ -259,8 +259,44 @@ test('explicit superseded source is never reopened based on legacy offline check
     assert.equal(h.session.status, 'orphaned');
 });
 
+test('an unavailable or incomplete live list is not an offline check', async t => {
+    const h = setup(t);
+    t.mock.method(StreamSessionSchema, 'find', (() => query([{ ...h.session }])) as never);
+    t.mock.method(StreamViewerSnapshotSchema, 'deleteMany', (async () => ({ deletedCount: 0 })) as never);
+    const miss = t.mock.method(StreamSessionSchema, 'findOneAndUpdate', (async () => null) as never);
+    const responses = [
+        new Response(null, {status:503}), Response.json({}), Response.json({data:[],pagination:{cursor:'next'}}),
+        Response.json({data:[null]}), Response.json({data:[],pagination:{}}),
+    ];
+    const fetches=t.mock.method(globalThis,'fetch',async () => responses.shift()!);
+    for(let i=0;i<4;i++) await collectLiveViewerSnapshots();
+    assert.equal(miss.mock.callCount(),0);
+    await collectLiveViewerSnapshots();
+    assert.equal(fetches.mock.callCount(),5);
+    assert.equal(miss.mock.callCount(),1);
+});
+
+test('a different provider ID cannot inherit the previous stream and one failed write does not skip other sessions', async t => {
+    const h = setup(t);
+    const rows = ['channel', 'second', 'third'].map(channelID => ({ ...h.session, channelID }));
+    t.mock.method(StreamSessionSchema, 'find', (() => query(rows)) as never);
+    t.mock.method(StreamViewerSnapshotSchema, 'deleteMany', (async () => ({ deletedCount: 0 })) as never);
+    const sampled: string[] = [];
+    t.mock.method(StreamViewerSnapshotSchema.prototype, 'save', (async function(this: { channelID: string }) {
+        sampled.push(this.channelID);
+        if (this.channelID === 'second') throw new Error('one failed sample');
+    }) as never);
+    t.mock.method(globalThis, 'fetch', async () => Response.json({
+        data: rows.map(({channelID}, i) => ({user_id:channelID,id:i===0?'other':'stream'}))
+    }));
+    await collectLiveViewerSnapshots();
+    assert.deepEqual(sampled, ['second', 'third']);
+    assert.equal(h.session.stream_id, 'stream');
+});
+
 test('snapshot closure cannot overwrite a concurrent EventSub closure or enqueue a second summary', async t => {
     const h = setup(t);
+    t.mock.method(globalThis,'fetch',async () => Response.json({data:[],pagination:{}}));
     t.mock.method(StreamSessionSchema, 'find', (() => query([{ ...h.session }])) as never);
     t.mock.method(StreamViewerSnapshotSchema, 'deleteMany', (async () => ({ deletedCount: 0 })) as never);
     t.mock.method(StreamSessionSchema, 'findOneAndUpdate', (async (filter: any) => {

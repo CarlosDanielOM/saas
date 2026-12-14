@@ -15,7 +15,7 @@ import UsersSchema from '../schemas/users.schema.js';
 import { enqueueClipRecommendationJob } from './ai/clip_recommendations/clip_recommendations_queue.js';
 import { incrementSessionMetricAtEventTime } from './stream_session_event_projection.js';
 import { DomainEventPrerequisiteMissingError } from '../domain_events/domain_event.types.js';
-import { recordStreamEnded } from './growth_producers.js';
+import { recordStreamConfirmed, recordStreamEnded } from './growth_producers.js';
 
 const DEFAULT_DASHBOARD_DAYS = 30;
 const OFFLINE_CHECK_THRESHOLD = 2;
@@ -344,7 +344,7 @@ async function reconcileLiveSessionsFromCachedBoard(reason: string): Promise<{ r
     }
 }
 
-async function fetchLiveStreamsByChannelIds(channelIDs: string[]): Promise<Map<string, TwitchLiveStream>> {
+async function fetchLiveStreamsByChannelIds(channelIDs: string[], checked?: Set<string>): Promise<Map<string, TwitchLiveStream>> {
     const liveByChannelID = new Map<string, TwitchLiveStream>();
     const uniqueChannelIDs = Array.from(new Set(channelIDs.filter((id) => Boolean(id))));
 
@@ -357,7 +357,7 @@ async function fetchLiveStreamsByChannelIds(channelIDs: string[]): Promise<Map<s
 
         const batches = chunkArray(uniqueChannelIDs, 100);
         for (const batch of batches) {
-            const params = new URLSearchParams({ type: 'live' });
+            const params = new URLSearchParams({ type: 'live', first: '100' });
             for (const channelID of batch) {
                 params.append('user_id', channelID);
             }
@@ -383,9 +383,15 @@ async function fetchLiveStreamsByChannelIds(channelIDs: string[]): Promise<Map<s
             }
 
             const data = await response.json();
-            const streams = Array.isArray(data?.data) ? data.data as TwitchLiveStream[] : [];
+            if (!Array.isArray(data?.data)) continue;
+            const streams = data.data as TwitchLiveStream[];
+            // Absence is evidence only for a complete, successful batch.
+            // On errors or partial pages, preserve the existing session.
+            if (!data.pagination?.cursor && streams.every(s => s?.user_id && batch.includes(s.user_id))) {
+                for (const id of batch) checked?.add(id);
+            }
             for (const stream of streams) {
-                if (!stream.user_id) {
+                if (!stream?.user_id || !batch.includes(stream.user_id)) {
                     continue;
                 }
                 liveByChannelID.set(stream.user_id, stream);
@@ -438,12 +444,16 @@ async function executeWithRetry<T>(
     throw lastError || new Error(`${operationName} failed after ${retries + 1} attempts`);
 }
 
-export async function recordStreamOnlineEvent(input: RecordStreamOnlineInput): Promise<void> {
+/**
+ * Applies a stream start. Resolves true only when this call applied it and left that stream's session live (a new
+ * session, or the already-live one confirmed); false for replays, repairs, superseded history and closed streams.
+ */
+export async function recordStreamOnlineEvent(input: RecordStreamOnlineInput): Promise<boolean> {
     const { channelID, channel } = input;
 
     if (!channelID) {
         console.warn('recordStreamOnlineEvent: channelID is empty, returning early');
-        return;
+        return false;
     }
 
     const startedAt = toDate(input.startedAt);
@@ -454,7 +464,7 @@ export async function recordStreamOnlineEvent(input: RecordStreamOnlineInput): P
     try {
         if (input.eventKey && await StreamSessionSchema.exists({
             channelID, applied_domain_event_keys: input.eventKey
-        })) return;
+        })) return false;
 
         const existingStream = await StreamSessionSchema.findOne({
             channelID, stream_id: streamID
@@ -512,7 +522,7 @@ export async function recordStreamOnlineEvent(input: RecordStreamOnlineInput): P
                         throw new Error(`Session changed while applying stream.online for ${channelID}`);
                     }
                 }
-                return;
+                return false;
             }
         }
 
@@ -541,7 +551,7 @@ export async function recordStreamOnlineEvent(input: RecordStreamOnlineInput): P
                 throw new Error(`Live session changed while applying stream.online for ${channelID}`);
             }
             console.log('recordStreamOnlineEvent: Session updated successfully', { channelID, streamID });
-            return;
+            return true;
         }
 
         if (newerSession) {
@@ -579,7 +589,7 @@ export async function recordStreamOnlineEvent(input: RecordStreamOnlineInput): P
             if (result.matchedCount === 0 && !result.upsertedCount) {
                 throw new Error(`Historical session changed while applying stream.online for ${channelID}`);
             }
-            return;
+            return false;
         }
         if (existingLive && existingLive.stream_id !== streamID) {
             console.log('recordStreamOnlineEvent: New stream detected, orphaning old session', {
@@ -667,6 +677,7 @@ export async function recordStreamOnlineEvent(input: RecordStreamOnlineInput): P
         }
 
         console.log('recordStreamOnlineEvent: Session created successfully', { channelID, streamID });
+        return true;
     } catch (error) {
         console.error('recordStreamOnlineEvent: All retries exhausted, session creation failed', {
             channelID,
@@ -1353,79 +1364,105 @@ export async function collectLiveViewerSnapshots(): Promise<void> {
             return;
         }
 
-        const liveByChannelID = await fetchLiveStreamsByChannelIds(activeSessions.map((session) => session.channelID));
+        const checked = new Set<string>();
+        const liveByChannelID = await fetchLiveStreamsByChannelIds(activeSessions.map((session) => session.channelID), checked);
 
         for (const session of activeSessions) {
-            const liveStream = liveByChannelID.get(session.channelID) || null;
+            try {
+                const liveStream = liveByChannelID.get(session.channelID) || null;
 
-            if (liveStream) {
-                const capturedAt = new Date();
-                const viewers = Math.max(0, Number(liveStream.viewer_count ?? 0));
+                if (liveStream) {
+                    // A new broadcast must get its own session. Never move an old
+                    // start time, counters or growth identity onto a different ID.
+                    if (!liveStream.id || liveStream.id.startsWith('stream-')) continue;
+                    if (liveStream.id !== session.stream_id && !session.stream_id.startsWith('stream-')) {
+                        const started = Date.parse(liveStream.started_at ?? '');
+                        if (started > +session.started_at && started <= Date.now()) {
+                            const applied = await recordStreamOnlineEvent({
+                                channelID: session.channelID, channel: liveStream.user_login || liveStream.user_name || '',
+                                streamID: liveStream.id, startedAt: liveStream.started_at
+                            });
+                            if (applied) recordStreamConfirmed(session.channelID, liveStream.id, new Date());
+                        }
+                        continue;
+                    }
+                    const capturedAt = new Date();
+                    const viewers = Math.max(0, Number(liveStream.viewer_count ?? 0));
 
-                await new StreamViewerSnapshotSchema({
-                    channelID: session.channelID,
-                    session_id: session._id,
-                    stream_id: liveStream.id || session.stream_id,
-                    captured_at: capturedAt,
-                    viewers,
-                    title: liveStream.title || '',
-                    game_name: liveStream.game_name || '',
-                    messages: Math.max(0, Number(session.messages || 0)),
-                    commands: Math.max(0, Number(session.commands || 0))
-                }).save();
+                    await new StreamViewerSnapshotSchema({
+                        channelID: session.channelID,
+                        session_id: session._id,
+                        stream_id: liveStream.id,
+                        captured_at: capturedAt,
+                        viewers,
+                        title: liveStream.title || '',
+                        game_name: liveStream.game_name || '',
+                        messages: Math.max(0, Number(session.messages || 0)),
+                        commands: Math.max(0, Number(session.commands || 0))
+                    }).save();
 
-                const nextSampleCount = Number(session.sample_count || 0) + 1;
-                const nextSampleTotal = Number(session.sample_total_viewers || 0) + viewers;
-                const peakViewers = Math.max(Number(session.peak_viewers || 0), viewers);
+                    const nextSampleCount = Number(session.sample_count || 0) + 1;
+                    const nextSampleTotal = Number(session.sample_total_viewers || 0) + viewers;
+                    const peakViewers = Math.max(Number(session.peak_viewers || 0), viewers);
 
-                await StreamSessionSchema.updateOne(
+                    const confirmed = await StreamSessionSchema.updateOne(
+                        { _id: session._id, status: 'live', ended_at: null, stream_id: session.stream_id },
+                        {
+                            $set: {
+                                stream_id: liveStream.id,
+                                sample_count: nextSampleCount,
+                                sample_total_viewers: nextSampleTotal,
+                                average_viewers: Math.round(nextSampleTotal / nextSampleCount),
+                                peak_viewers: peakViewers,
+                                last_seen_live_at: capturedAt,
+                                consecutive_offline_checks: 0
+                            }
+                        }
+                    );
+                    // Helix says live now and the session is still the live one: a fresh, verified sighting (throttled downstream).
+                    if (confirmed?.matchedCount > 0) recordStreamConfirmed(session.channelID, liveStream.id, capturedAt);
+
+                    continue;
+                }
+
+                if (!checked.has(session.channelID)) continue;
+                const updatedSession = await StreamSessionSchema.findOneAndUpdate(
                     { _id: session._id, status: 'live', ended_at: null, stream_id: session.stream_id },
-                    {
-                        $set: {
-                            stream_id: liveStream.id || session.stream_id,
-                            sample_count: nextSampleCount,
-                            sample_total_viewers: nextSampleTotal,
-                            average_viewers: Math.round(nextSampleTotal / nextSampleCount),
-                            peak_viewers: peakViewers,
-                            last_seen_live_at: capturedAt,
-                            consecutive_offline_checks: 0
-                        }
-                    }
+                    { $inc: { consecutive_offline_checks: 1 } },
+                    { new: true }
                 );
 
-                continue;
-            }
-
-            const updatedSession = await StreamSessionSchema.findOneAndUpdate(
-                { _id: session._id, status: 'live', ended_at: null, stream_id: session.stream_id },
-                { $inc: { consecutive_offline_checks: 1 } },
-                { new: true }
-            );
-
-            if (updatedSession && updatedSession.consecutive_offline_checks >= OFFLINE_CHECK_THRESHOLD) {
-                const now = new Date();
-                const closed = await StreamSessionSchema.updateOne(
-                    { _id: updatedSession._id, status: 'live', ended_at: null,
-                        stream_id: session.stream_id, consecutive_offline_checks: updatedSession.consecutive_offline_checks },
-                    {
-                        $set: {
-                            ended_at: now,
-                            status: 'orphaned',
-                            closure_source: 'snapshot',
-                            duration_minutes: getDurationMinutes(updatedSession.started_at, now)
+                if (updatedSession && updatedSession.consecutive_offline_checks >= OFFLINE_CHECK_THRESHOLD) {
+                    const now = new Date();
+                    const closed = await StreamSessionSchema.updateOne(
+                        { _id: updatedSession._id, status: 'live', ended_at: null,
+                            stream_id: session.stream_id, consecutive_offline_checks: updatedSession.consecutive_offline_checks },
+                        {
+                            $set: {
+                                ended_at: now,
+                                status: 'orphaned',
+                                closure_source: 'snapshot',
+                                duration_minutes: getDurationMinutes(updatedSession.started_at, now)
+                            }
                         }
-                    }
-                );
+                    );
 
-                if (!closed.modifiedCount) continue;
-                recordStreamEnded(session.channelID, updatedSession, now);
-                await enqueuePostStreamSummaryJob({
-                    channelID: session.channelID,
-                    sessionID: String(updatedSession._id),
-                    streamID: String(updatedSession.stream_id || ''),
-                    reason: 'orphaned_session_reconciliation',
-                    requestedBy: 'collectLiveViewerSnapshots'
-                });
+                    if (!closed.modifiedCount) continue;
+                    recordStreamEnded(session.channelID, updatedSession, now);
+                    await enqueuePostStreamSummaryJob({
+                        channelID: session.channelID,
+                        sessionID: String(updatedSession._id),
+                        streamID: String(updatedSession.stream_id || ''),
+                        reason: 'orphaned_session_reconciliation',
+                        requestedBy: 'collectLiveViewerSnapshots'
+                    });
+                }
+            } catch (error) {
+                await logError({
+                    worker: 'stream_analytics', function: 'collectLiveViewerSnapshots',
+                    message: 'Failed to sample a live session',
+                    error: error instanceof Error ? error.message : String(error)
+                }, { destination: 'console' });
             }
         }
     } catch (error) {

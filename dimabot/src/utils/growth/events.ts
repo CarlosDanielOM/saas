@@ -8,7 +8,7 @@ export const SCOPES = ['authorized', 'ecosystem'] as const;
 export const SOURCES = ['direct', 'referral', 'search', 'social', 'email', 'paid', 'twitch', 'kick', 'docs', 'partner', 'other'] as const;
 export const MODULES = ['commands', 'timers', 'overlays', 'triggers', 'tts', 'moderation', 'alerts', 'ai',
     'rewards', 'sounds', 'widgets', 'analytics', 'goals', 'roulettes', 'pets', 'clips', 'games'] as const;
-export const EVENT_TYPES = ['visit', 'signup', 'link', 'module_used', 'module_metric', 'stream_ended', 'product_action', 'registration_started', 'account_authorized', 'feature_configured', 'dashboard_return'] as const;
+export const EVENT_TYPES = ['visit', 'signup', 'link', 'module_used', 'module_metric', 'stream_ended', 'stream_observed', 'product_action', 'registration_started', 'account_authorized', 'feature_configured', 'dashboard_return'] as const;
 export const PRODUCT_ACTIONS = ['command_saved', 'overlay_saved', 'voice_selected', 'editor_limit_reached', 'credit_pack_purchased'] as const;
 export const INPUT_ORIGINS = ['twitch', 'kick', 'creator_template', 'dashboard', 'unknown'] as const;
 export const MEASUREMENT_SOURCES = ['provider', 'cdom'] as const;
@@ -17,6 +17,9 @@ export const VOICE_TIERS = ['standard', 'ai'] as const;
 export const MODERATION_ACTIONS = ['ban', 'timeout', 'message_deleted', 'attack_mitigated'] as const;
 export const MODERATION_REASONS = ['follow_bot', 'spam', 'ads', 'self_promotion', 'profanity', 'insults', 'scam', 'raid', 'rule', 'other'] as const;
 export const MODERATION_INITIATORS = ['automatic', 'manual'] as const;
+/** stream_observed: whether the bot is configured to operate on the broadcaster account at the observation. */
+export const BOT_STATES = ['enabled', 'disabled', 'unknown'] as const;
+export const CREATOR_PLANS = ['free', 'premium', 'pro'] as const;
 /** Only applied actions are reported; already-banned, failed or unknown results are never sent. */
 export const MODERATION_OUTCOMES = ['applied'] as const;
 
@@ -30,6 +33,12 @@ export const MAX_COUNT = 1_000_000;
 export const MAX_TTS_CHARACTERS = 1_000_000;
 export const MAX_OVERLAY_SECONDS = 86_400;
 export const MAX_STREAM_SECONDS = 604_800;
+/** stream_observed: a sighting older than this when it reaches growth is history (late retry, replay), never a new observation. */
+export const STREAM_OBSERVED_MAX_AGE_MS = 10 * 60_000;
+/** stream_observed: clock skew tolerated for a sighting stamped slightly ahead of this host. */
+export const STREAM_OBSERVED_MAX_SKEW_MS = 2 * 60_000;
+/** stream_observed: one observation per stream per this interval while nothing changes (snapshot ticks are 5 min apart). */
+export const STREAM_OBSERVED_REPEAT_MS = 10 * 60_000;
 const MAX_RAW_ID_LENGTH = 512;
 
 interface Common {
@@ -92,6 +101,19 @@ export interface StreamEndedEvent extends Common {
     creator_ref?: string;
     stream_seconds: number;
 }
+/**
+ * A verified, fresh sighting of a live stream (EventSub online or a Helix confirmation), at the time it was seen.
+ * No scope, count, module or duration: duration stays with stream_ended.
+ */
+export interface StreamObservedEvent extends Common {
+    type: 'stream_observed';
+    platform: Platform;
+    creator_ref: string;
+    channel_ref: string;
+    stream_ref: string;
+    bot_state: (typeof BOT_STATES)[number];
+    plan_at_use?: (typeof CREATOR_PLANS)[number];
+}
 export interface ProductActionEvent extends Common {
     type: 'product_action';
     creator_ref: string;
@@ -103,7 +125,7 @@ export type EnrollmentEvent = Common & (
     | { type: 'account_authorized'; creator_ref: string; platform: Platform; channel_ref: string; account_role: 'broadcaster' | 'bot' }
     | { type: 'feature_configured'; creator_ref: string; platform: Platform; channel_ref: string; module: Module }
 );
-export type GrowthEvent = EnrollmentEvent | ProductActionEvent | VisitEvent | SignupEvent | LinkEvent | ModuleUsedEvent | ModuleMetricEvent | StreamEndedEvent;
+export type GrowthEvent = EnrollmentEvent | ProductActionEvent | VisitEvent | SignupEvent | LinkEvent | ModuleUsedEvent | ModuleMetricEvent | StreamEndedEvent | StreamObservedEvent;
 
 /** Wire form: whitelisted fields only, frozen. */
 export type SerializedEvent = Readonly<Record<string, string | number>>;
@@ -179,6 +201,7 @@ const ALLOWED: Record<EventType, { required: string[]; optional: string[] }> = {
     },
     module_metric: { required: ['platform', 'channel_ref', 'scope', 'module', 'metric', 'value'], optional: ['creator_ref', 'stream_ref'] },
     stream_ended: { required: ['platform', 'channel_ref', 'stream_ref', 'scope', 'stream_seconds'], optional: ['creator_ref'] },
+    stream_observed: { required: ['platform', 'creator_ref', 'channel_ref', 'stream_ref', 'bot_state'], optional: ['plan_at_use'] },
 };
 const KNOWN_FIELDS = new Set(Object.values(ALLOWED).flatMap(({ required, optional }) => [...required, ...optional]));
 const MODULE_FIELDS: Record<string, Module> = {
@@ -215,6 +238,7 @@ export function serializeEvent(input: GrowthEvent): SerializedEvent {
             case 'anon_ref': case 'creator_ref': case 'channel_ref': case 'stream_ref':
                 if (!isHex(v, 64)) fail(k, 'must be 64 lowercase hex characters'); break;
             case 'account_role': if (v !== 'broadcaster' && v !== 'bot') fail(k, 'unknown account role'); break;
+            case 'bot_state': if (!has(BOT_STATES, v)) fail(k, 'must be enabled, disabled or unknown'); break;
             case 'platform': if (!has(PLATFORMS, v)) fail(k, 'must be twitch or kick'); break;
             case 'scope': if (!has(SCOPES, v)) fail(k, 'must be authorized or ecosystem'); break;
             case 'module': if (!has(MODULES, v)) fail(k, 'unknown module'); break;
@@ -225,7 +249,7 @@ export function serializeEvent(input: GrowthEvent): SerializedEvent {
                 break;
             case 'value': intIn(k, v, 1, 1_000_000_000); break;
             case 'plan_at_use':
-                if (!present('creator_ref') || !has(['free','premium','pro'],v)) fail(k, 'expected a known creator plan');
+                if (!present('creator_ref') || !has(CREATOR_PLANS, v)) fail(k, 'expected a known creator plan');
                 break;
             case 'count': intIn(k, v, 1, MAX_COUNT); break;
             case 'command_kind': if (!has(COMMAND_KINDS, v)) fail(k, 'must be custom or built_in'); break;

@@ -49,6 +49,7 @@ async function bootstrap(): Promise<void> {
         { getMongoDBConnection },
         { collectLiveViewerSnapshots, reconcileLiveSessionsOnStartup },
         { recoverStreamOperationsReconciliations },
+        { closeGrowth },
         { error: logError, info: logInfo, warn: logWarn }
     ] = await Promise.all([
         import('../classes/twitch_streamers.class.js'),
@@ -56,6 +57,7 @@ async function bootstrap(): Promise<void> {
         import('../utils/databases/mongodb.database.js'),
         import('../utils/stream_analytics.js'),
         import('../domain_events/stream_operations_events.js'),
+        import('../utils/growth/enrollment.js'),
         import('../utils/logger.js')
     ]);
 
@@ -121,6 +123,7 @@ async function bootstrap(): Promise<void> {
             signal
         }, { destination: 'console' });
 
+        await closeGrowth();
         await releaseWorkerLock(lockOwnerId);
         process.exit(0);
     };
@@ -165,6 +168,7 @@ async function bootstrap(): Promise<void> {
 
     if (RUN_ONCE) {
         await runSnapshotTick(lockOwnerId, 'run_once');
+        await closeGrowth();
         await releaseWorkerLock(lockOwnerId);
         return;
     }

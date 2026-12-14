@@ -12,6 +12,7 @@ import {
 import { CANONICAL_BITS_EVENT_TYPE, isLegacyBitsEventType } from '../utils/eventsub.js';
 import { recordTimelineMoment } from '../utils/stream_timeline.js';
 import { requestWidgetSessionRefresh } from '../widget_feed/session-refresh.js';
+import { recordOnlineObserved } from '../utils/growth_producers.js';
 
 interface SubscriptionEventData extends Record<string, unknown> {
     broadcaster_user_id?: string;
@@ -158,7 +159,7 @@ export async function applyStreamAnalyticsDomainEvent(event: DomainEventEnvelope
             return;
         case 'stream.started': {
             const streamID = String(event.streamID || rawEvent.id || `stream-${event.channelID}-${event.occurredAt.toISOString()}`);
-            await recordStreamOnlineEvent({
+            const live = await recordStreamOnlineEvent({
                 channelID: event.channelID,
                 channel: String(rawEvent.broadcaster_user_login || ''),
                 streamID,
@@ -166,6 +167,8 @@ export async function applyStreamAnalyticsDomainEvent(event: DomainEventEnvelope
                 eventKey: event.eventKey,
                 reopenClosed: false
             });
+            // Fresh deliveries only: replays, repairs and late retries are filtered out by recordOnlineObserved.
+            if (live) recordOnlineObserved(event.channelID, event);
             return;
         }
         case 'stream.ended':

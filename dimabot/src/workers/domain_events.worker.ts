@@ -75,6 +75,10 @@ async function shutdown(code: number): Promise<void> {
         forceExit.unref();
         try {
             const { default: mongoose } = await import('mongoose');
+            if (consumerID === 'stream-analytics-v1') {
+                const { closeGrowth } = await import('../utils/growth/enrollment.js');
+                await closeGrowth();
+            }
             await mongoose.disconnect();
         } finally {
             process.exit(code);

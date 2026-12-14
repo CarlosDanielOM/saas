@@ -9,7 +9,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { recordChannel } from './growth/enrollment.js';
-import { countCodePoints, MAX_STREAM_SECONDS, MAX_TTS_CHARACTERS, type MODERATION_REASONS } from './growth/events.js';
+import { countCodePoints, MAX_STREAM_SECONDS, MAX_TTS_CHARACTERS, STREAM_OBSERVED_MAX_AGE_MS, STREAM_OBSERVED_MAX_SKEW_MS,
+    type MODERATION_REASONS, type Platform } from './growth/events.js';
 import RESERVED_COMMANDS from '../config/commands/reservedcommands.json' with { type: 'json' };
 
 type Milestone = Parameters<typeof recordChannel>[1];
@@ -34,10 +35,10 @@ export function growthReceipt(...parts: unknown[]): string | null {
     return value.length <= MAX_RECEIPT_LENGTH && value.isWellFormed() && value.trim() === value && !/\p{Cc}/u.test(value) ? value : null;
 }
 
-function send(channelID: string, milestone: Milestone): void {
+function send(channelID: string, milestone: Milestone, platform: Platform = 'twitch'): void {
     if (!channelID) return;
     try {
-        void Promise.resolve(recordChannel(channelID, milestone)).catch(() => undefined);
+        void Promise.resolve(recordChannel(channelID, milestone, platform)).catch(() => undefined);
     } catch {
         // Growth delivery is best effort; the caller carries on.
     }
@@ -215,7 +216,7 @@ export function recordTtsCompleted(channelID: string, speechID: unknown, details
 
 /** The milestone for a session that just closed, or null when it is not a usable, recent closure. */
 export function streamEndedMilestone(session: { stream_id?: unknown; started_at?: unknown }, endedAt: Date, now = Date.now()): Milestone | null {
-    const streamId = typeof session.stream_id === 'string' ? growthReceipt(session.stream_id) : null;
+    const streamId = providerStreamId(session.stream_id);
     const started = session.started_at instanceof Date ? session.started_at.getTime() : new Date(String(session.started_at ?? '')).getTime();
     const ended = endedAt instanceof Date ? endedAt.getTime() : NaN;
     if (!streamId || !Number.isFinite(started) || !Number.isFinite(ended) || now - ended > STREAM_ENDED_MAX_AGE_MS) return null;
@@ -223,12 +224,84 @@ export function streamEndedMilestone(session: { stream_id?: unknown; started_at?
     return seconds ? { type: 'stream_ended', streamId, stream_seconds: seconds, occurredAt: new Date(ended) } : null;
 }
 
-/** Call once, right after this process closed a live session (EventSub offline, snapshot check or a newer stream). */
-export function recordStreamEnded(channelID: string, session: { stream_id?: unknown; started_at?: unknown }, endedAt: Date): void {
+/**
+ * Call once, right after this process closed a live session (EventSub offline, snapshot check or a newer stream).
+ * `platform` lets another platform's own lifecycle report its closures; Twitch is the only one that has one today.
+ */
+export function recordStreamEnded(channelID: string, session: { stream_id?: unknown; started_at?: unknown }, endedAt: Date, platform: Platform = 'twitch'): void {
     try {
         const milestone = streamEndedMilestone(session, endedAt);
-        if (milestone) send(channelID, milestone);
+        if (milestone) send(channelID, milestone, platform);
     } catch {
         // Never fail the session update that reported it.
+    }
+}
+
+/** A provider stream ID usable in a ref: present and clean; our synthetic `stream-<channel>-<ms>` fallbacks are not provider IDs. */
+function providerStreamId(value: unknown): string | null {
+    if (typeof value !== 'string' || value.startsWith('stream-')) return null;
+    return growthReceipt(value);
+}
+
+/**
+ * A verified, fresh sighting of a live stream: the provider told us `streamId` is live at `observedAt` (EventSub online,
+ * a Helix /streams confirmation, or another platform's equivalent). `receipt` names that sighting and must be the same
+ * on every retry of it. Stale, future or malformed sightings are dropped; repeats are throttled where they are recorded.
+ * Never call it for tests, previews, replays, repairs or a session that is not live.
+ */
+export function recordStreamObserved(channelID: string, input: { streamId: unknown; observedAt: Date; receipt: string | null }, platform: Platform = 'twitch'): void {
+    try {
+        const streamId = providerStreamId(input.streamId);
+        const at = input.observedAt instanceof Date ? input.observedAt.getTime() : NaN;
+        const now = Date.now();
+        if (!streamId || !input.receipt || !Number.isFinite(at) || now - at > STREAM_OBSERVED_MAX_AGE_MS || at - now > STREAM_OBSERVED_MAX_SKEW_MS) return;
+        send(channelID, { type: 'stream_observed', streamId, occurredAt: new Date(at), receipt: input.receipt }, platform);
+    } catch {
+        // Never fail the session update that reported it.
+    }
+}
+
+/** What a journaled Twitch stream.online carries (`DomainEventEnvelope`), structurally. */
+export interface OnlineEnvelope {
+    eventKey?: unknown; source?: unknown; type?: unknown; streamID?: unknown; journaledAt?: unknown;
+    payload?: { event?: unknown }; metadata?: { messageTimestamp?: unknown; staleRetry?: unknown };
+}
+
+/**
+ * The sighting a stream.online envelope proves, or null when it is a test, a Twitch stale retry, has no provider stream
+ * ID, or reaches us late (consumer backlog, retry or admin replay of a retained event). Its time is when Twitch sent the
+ * notification (else when we journaled it): fixed per envelope, so retries stamp the same sighting.
+ */
+export function onlineObservation(event: OnlineEnvelope, now = Date.now()): { streamId: string; observedAt: Date; receipt: string } | null {
+    if (event.source !== 'twitch-eventsub' || event.type !== 'stream.started' || event.metadata?.staleRetry === true) return null;
+    const raw = event.payload?.event && typeof event.payload.event === 'object' ? event.payload.event as { id?: unknown } : {};
+    const streamId = providerStreamId(event.streamID || raw.id);
+    const receipt = growthReceipt('online', event.eventKey);
+    const journaled = event.journaledAt instanceof Date ? event.journaledAt.getTime() : NaN;
+    const stamp = event.metadata?.messageTimestamp;
+    const sent = typeof stamp === 'string' && stamp ? Date.parse(stamp) : NaN;
+    const at = Number.isFinite(sent) ? sent : journaled;
+    if (!streamId || !receipt || !Number.isFinite(journaled) || !Number.isFinite(at)) return null;
+    if (now - journaled > STREAM_OBSERVED_MAX_AGE_MS || now - at > STREAM_OBSERVED_MAX_AGE_MS || at - now > STREAM_OBSERVED_MAX_SKEW_MS) return null;
+    return { streamId, observedAt: new Date(at), receipt };
+}
+
+/** Call only after stream.online was applied by this delivery and left that stream's session live. */
+export function recordOnlineObserved(channelID: string, event: OnlineEnvelope): void {
+    try {
+        const observation = onlineObservation(event);
+        if (observation) recordStreamObserved(channelID, observation);
+    } catch {
+        // Never fail the delivery that reported it.
+    }
+}
+
+/** The snapshot worker confirmed through Helix that a live session's stream is live at `capturedAt`. */
+export function recordStreamConfirmed(channelID: string, streamId: unknown, capturedAt: Date): void {
+    try {
+        const at = capturedAt instanceof Date ? capturedAt.getTime() : NaN;
+        if (Number.isFinite(at)) recordStreamObserved(channelID, { streamId, observedAt: capturedAt, receipt: growthReceipt('helix', at) });
+    } catch {
+        // Never fail the snapshot that reported it.
     }
 }

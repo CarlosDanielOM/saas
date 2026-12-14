@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
-import { createGrowthIds, serializeEvent, type GrowthEvent } from './growth/events.js';
+import { createGrowthIds, serializeEvent, STREAM_OBSERVED_MAX_AGE_MS, STREAM_OBSERVED_MAX_SKEW_MS, type GrowthEvent } from './growth/events.js';
+import type { OnlineEnvelope } from './growth_producers.js';
 
 type Milestone = Record<string, unknown>;
 const calls: Array<[string, Milestone]> = [];
+const platforms: unknown[] = [];
 let mode: 'ok' | 'throw' | 'reject' = 'ok';
-mock.module('./growth/enrollment.js', { namedExports: { recordChannel: (channel: string, milestone: Milestone) => {
+mock.module('./growth/enrollment.js', { namedExports: { recordChannel: (channel: string, milestone: Milestone, platform?: unknown) => {
     if (mode === 'throw') throw new Error('growth unavailable');
     if (mode === 'reject') return Promise.reject(new Error('growth unavailable'));
     calls.push([channel, milestone]);
+    platforms.push(platform);
     return Promise.resolve();
 } } });
 const growth = await import('./growth_producers.js');
@@ -168,7 +171,8 @@ test('only recent, real closures become stream_ended', () => {
     assert.equal(growth.streamEndedMilestone({ ...session, started_at: new Date(now - 8 * 86400_000) }, new Date(now), now), null);
     assert.equal(growth.streamEndedMilestone(session, new Date(now - growth.STREAM_ENDED_MAX_AGE_MS - 1), now), null);
     assert.equal(growth.streamEndedMilestone({ started_at: session.started_at }, new Date(now), now), null);
-    growth.recordStreamEnded('55', { stream_id: 'stream-55-1', started_at: new Date(Date.now() - 600_000) }, new Date());
+    assert.equal(growth.streamEndedMilestone({ ...session, stream_id: 'stream-55-1764000000000' }, new Date(now), now), null);
+    growth.recordStreamEnded('55', { stream_id: '315000000001', started_at: new Date(Date.now() - 600_000) }, new Date());
     assert.equal(take()[0][1].stream_seconds, 600);
 });
 
@@ -180,4 +184,87 @@ test('a failing growth call never reaches the caller', async () => {
     await new Promise((resolve) => setImmediate(resolve));
     mode = 'ok';
     assert.equal(take().length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// stream_observed producers (Step 4.6)
+
+const takePlatforms = () => platforms.splice(0);
+
+function onlineEnvelope(now: number, overrides: Record<string, unknown> = {}) {
+    return {
+        eventKey: 'twitch-eventsub:msg-1', source: 'twitch-eventsub', type: 'stream.started', streamID: '315000000009',
+        journaledAt: new Date(now - 2_000), payload: { event: { id: '315000000009', started_at: new Date(now - 60_000).toISOString() } },
+        metadata: { messageTimestamp: new Date(now - 3_000).toISOString(), staleRetry: false }, ...overrides,
+    } as OnlineEnvelope;
+}
+
+test('a fresh EventSub online is one sighting stamped when Twitch sent it, the same on every retry', () => {
+    const now = Date.UTC(2026, 11, 14, 20, 0, 0);
+    const first = growth.onlineObservation(onlineEnvelope(now), now)!;
+    assert.deepEqual(first, { streamId: '315000000009', observedAt: new Date(now - 3_000), receipt: 'online/twitch-eventsub:msg-1' });
+    // A retry of the same envelope a minute later names the same sighting at the same time.
+    assert.deepEqual(growth.onlineObservation(onlineEnvelope(now), now + 60_000), first);
+    // Without a message timestamp, the journal time stands in (still fixed per envelope).
+    assert.deepEqual(growth.onlineObservation(onlineEnvelope(now, { metadata: { messageTimestamp: '' } }), now)?.observedAt, new Date(now - 2_000));
+    // The stream ID falls back to the payload's provider ID.
+    assert.equal(growth.onlineObservation(onlineEnvelope(now, { streamID: undefined }), now)?.streamId, '315000000009');
+});
+
+test('tests, stale retries, synthetic streams, late deliveries and replays are never sightings', () => {
+    const now = Date.UTC(2026, 11, 14, 20, 0, 0);
+    const old = now - STREAM_OBSERVED_MAX_AGE_MS - 1;
+    for (const overrides of [
+        { source: 'twitch-eventsub-test' }, { source: 'other' }, { type: 'stream.ended' },
+        { metadata: { messageTimestamp: new Date(now).toISOString(), staleRetry: true } },
+        { streamID: undefined, payload: { event: {} } },
+        { streamID: 'stream-55-1764000000000', payload: { event: { id: 'stream-55-1764000000000' } } },
+        { eventKey: '' }, { eventKey: undefined },
+        // Consumer backlog or an admin replay of a retained event: journaled long ago.
+        { journaledAt: new Date(old), metadata: { messageTimestamp: new Date(old).toISOString() } },
+        // A fresh journal of an old Twitch message (late Twitch retry).
+        { metadata: { messageTimestamp: new Date(old).toISOString() } },
+        // Stamped well ahead of this host's clock.
+        { metadata: { messageTimestamp: new Date(now + STREAM_OBSERVED_MAX_SKEW_MS + 1).toISOString() } },
+        { journaledAt: 'yesterday' },
+    ]) assert.equal(growth.onlineObservation(onlineEnvelope(now, overrides), now), null, JSON.stringify(overrides));
+});
+
+test('sightings reach growth with their platform and only when fresh', () => {
+    take(); takePlatforms();
+    const at = new Date(Date.now() - 1_000);
+    growth.recordStreamConfirmed('55', '315000000009', at);
+    growth.recordStreamObserved('kick-77', { streamId: 'k-900', observedAt: at, receipt: 'kick-live/k-900/1' }, 'kick');
+    growth.recordOnlineObserved('55', onlineEnvelope(Date.now()));
+    // Dropped: stale, synthetic, no receipt, no stream, invalid time.
+    growth.recordStreamConfirmed('55', '315000000009', new Date(Date.now() - STREAM_OBSERVED_MAX_AGE_MS - 1));
+    growth.recordStreamConfirmed('55', 'stream-55-1', at);
+    growth.recordStreamConfirmed('55', '', at);
+    growth.recordStreamConfirmed('55', '315000000009', new Date(NaN));
+    growth.recordStreamObserved('55', { streamId: '315000000009', observedAt: at, receipt: null });
+    growth.recordOnlineObserved('55', onlineEnvelope(Date.now(), { source: 'twitch-eventsub-test' }));
+    const sent = take();
+    assert.deepEqual(sent.map(([channel, m]) => [channel, m.type, m.streamId, m.receipt]), [
+        ['55', 'stream_observed', '315000000009', `helix/${at.getTime()}`],
+        ['kick-77', 'stream_observed', 'k-900', 'kick-live/k-900/1'],
+        ['55', 'stream_observed', '315000000009', 'online/twitch-eventsub:msg-1'],
+    ]);
+    assert.deepEqual((sent[0][1].occurredAt as Date).getTime(), at.getTime());
+    assert.deepEqual(takePlatforms(), ['twitch', 'kick', 'twitch']);
+    // A Kick closure reports on its own platform; Twitch stays the default.
+    growth.recordStreamEnded('kick-77', { stream_id: 'k-900', started_at: new Date(Date.now() - 600_000) }, new Date(), 'kick');
+    assert.equal(take()[0][1].type, 'stream_ended');
+    assert.deepEqual(takePlatforms(), ['kick']);
+});
+
+test('a failing growth call never reaches a stream observation', async () => {
+    mode = 'throw';
+    assert.doesNotThrow(() => growth.recordStreamConfirmed('55', '315000000009', new Date()));
+    mode = 'reject';
+    assert.doesNotThrow(() => growth.recordOnlineObserved('55', onlineEnvelope(Date.now())));
+    assert.doesNotThrow(() => growth.recordOnlineObserved('55', null as never));
+    await new Promise((resolve) => setImmediate(resolve));
+    mode = 'ok';
+    assert.equal(take().length, 0);
+    takePlatforms();
 });
