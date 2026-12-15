@@ -54,6 +54,7 @@ await withBrowser(async browser=>{
       await page.keyboard.press('Enter');
       await page.waitForURL(/\/creators.*filter=active/);
       await see('[data-creator-key="twitch:7000"]');
+      assert.equal(await el('[data-creators-health-link]').getAttribute('href'),'/creator-health');
       await see('[data-creators-unresolved]');
       assert.equal(await page.locator('[data-creator-key="twitch:7002"]').count(),0);
       await inspect('list');
@@ -66,6 +67,7 @@ await withBrowser(async browser=>{
       await el('[data-creator-detail]').evaluate(el=>el.scrollIntoView({block:'start'}));
       await inspect('detail');
       assert.match(await el('[data-creator-replays]').getAttribute('href'),/replays.*7000/);
+      assert.equal(await el('[data-creator-timeline]').getAttribute('href'),'/creator-timeline/twitch/7000');
       await el('[data-creator-engagement]').click();
       await see('[data-eng-creator-name]');
       assert.match(await el('[data-eng-creator-name]').innerText(),/rainydays/i);

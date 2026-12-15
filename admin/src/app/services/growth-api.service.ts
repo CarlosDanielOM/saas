@@ -179,6 +179,64 @@ export interface CreatorsReport {
   creators: CreatorRow[];
 }
 
+/* ---------- Step 5: creator health and one creator's timeline (owner only, private, read-only) ---------- */
+
+/**
+ * The bot's first stream after a setup save: `no_setup` (no save in the window), `waiting` (no stream since),
+ * `pending` (still open, no use yet), or the stream's state (`used`, `quiet_enabled`, `disabled`, `unknown`).
+ */
+export type FirstStream = 'no_setup' | 'waiting' | 'used' | 'quiet_enabled' | 'disabled' | 'unknown' | 'pending';
+/**
+ * One creator's streams over a period, the same states as engagement. `uses` and `modules` count stream-linked uses
+ * only (positive keys); `active` also counts offline use and bot-on streams with no use.
+ */
+export interface HealthPeriod {
+  streams: number; used: number; quiet_enabled: number; disabled: number; unknown: number;
+  uses: number; modules: Record<string, number>; active: boolean;
+}
+export interface CreatorHealthRow {
+  name: string; platform: EngagementPlatform; channelID: string; plan: CreatorPlan; accounts: CreatorAccount[];
+  current: HealthPeriod; previous: HealthPeriod; last_active_at: string | null;
+  /** The first observed setup save in the window (can be an edit of an older setup) and its module. */
+  setup_at: string | null; setup_module: string | null;
+  first_stream_at: string | null; first_stream: FirstStream; setup_used: boolean;
+  /** Used on 2+ streams in the period before and on none of 2+ streams now. */
+  lost_modules: string[];
+  signup_at: string | null;
+  /** First observed payment in the window (could be a renewal). */
+  paid_at: string | null;
+  /** Latest canceling or ended state seen in the window: a past signal, not the plan now. */
+  cancel_at: string | null; cancel_status: 'canceling' | 'ended' | null;
+  /** The 14 days before the event, event excluded; null without the event. */
+  before_paid: HealthPeriod | null; before_cancel: HealthPeriod | null;
+}
+export interface CreatorHealthReport {
+  window: { days: number; from: string; to: string };
+  truncated: boolean;
+  unresolved: number;
+  creators: CreatorHealthRow[];
+}
+
+export type TimelineKind =
+  | 'signup' | 'account_authorized' | 'dashboard_return' | 'feature_configured' | 'product_action' | 'stream'
+  | 'offline_use' | 'subscription_paid' | 'subscription_state' | 'pack_paid' | 'replay';
+export interface TimelineEvent {
+  at: string; kind: TimelineKind;
+  platform?: EngagementPlatform; module?: string; action?: string;
+  state?: 'used' | 'quiet_enabled' | 'disabled' | 'unknown';
+  modules?: Record<string, number>; count?: number; ended_at?: string;
+  plan?: string; status?: string; amount_cents?: number;
+  /** A replay session UUID: opens `/replays?session=…`. */
+  session?: string; errors?: number; repeats?: number;
+}
+export interface CreatorTimelineReport {
+  window: { days: number; from: string; to: string };
+  /** More rows matched than the 300 most recent the API returns. */
+  truncated: boolean;
+  events: TimelineEvent[];
+  name?: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class GrowthApiService {
   private readonly http = inject(HttpClient);
@@ -207,4 +265,10 @@ export class GrowthApiService {
   health() { return this.read<HealthReport>('health'); }
   /** Named creators for the owner; the period is always sent. Opened by the Creators page only, never by a report mount. */
   creators(days: EngagementDays) { return this.read<CreatorsReport>('creators', days); }
+  /** Who may need help on stream; the period is always sent. Opened by the Creator health page only. */
+  creatorHealth(days: EngagementDays) { return this.read<CreatorHealthReport>('creator-health', days); }
+  /** One creator's combined timeline (every linked account); the period is always sent. */
+  creatorTimeline(days: EngagementDays, broadcaster: { platform: EngagementPlatform; channelID: string }) {
+    return this.read<CreatorTimelineReport>(`creator-timeline/${broadcaster.platform}/${encodeURIComponent(broadcaster.channelID)}`, days);
+  }
 }

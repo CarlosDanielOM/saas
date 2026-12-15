@@ -21,6 +21,9 @@ import { IconComponent } from '../../shared/icon/icon.component';
             <a class="ca-tools" routerLink="/observability" [queryParams]="{ channel: channelID, tab: 'logs' }" data-channel-logs
               ><app-icon name="pulse" />Errors and slow calls for this channel<app-icon name="chevron"
             /></a>
+            <a class="ca-tools" [routerLink]="['/creator-timeline', 'twitch', channelID]" data-channel-timeline
+              ><app-icon name="history" />Creator timeline<app-icon name="chevron"
+            /></a>
             <a class="ca-tools" routerLink="/replays" [queryParams]="{ platform: 'twitch', channelID: channelID }" data-channel-replays
               ><app-icon name="play" />Session replays: where they may get stuck<app-icon name="chevron"
             /></a>

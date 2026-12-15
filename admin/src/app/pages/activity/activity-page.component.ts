@@ -1,13 +1,16 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { FeedExplorerComponent } from '../../shared/feed/feed-explorer.component';
 import { IconComponent } from '../../shared/icon/icon.component';
+import { timelineLink } from '../creator-health/creator-health-links';
 
 /**
  * "What just happened?": everything the bot did and heard, for every channel, one streamer or one viewer.
- * Under the title: who the creators are (`/creators`) and where they may get stuck (`/replays`). Plain links,
- * so this page makes no extra requests.
+ * Under the title: who the creators are (`/creators`), where they may get stuck (`/replays`), who may need help on
+ * stream (`/creator-health`) and, with one channel picked, its creator's timeline. Plain links, so this page makes no
+ * extra requests.
  */
 @Component({
   selector: 'app-activity-page',
@@ -24,10 +27,16 @@ import { IconComponent } from '../../shared/icon/icon.component';
   imports: [FeedExplorerComponent, IconComponent, RouterLink],
 })
 export class ActivityPageComponent {
-  private readonly route = inject(ActivatedRoute);
+  private readonly params = toSignal(inject(ActivatedRoute).queryParamMap, { requireSync: true });
 
   get replayFilter() {
-    const channelID = this.route.snapshot.queryParamMap.get('channel');
+    const channelID = this.params().get('channel');
     return channelID && /^[1-9]\d{0,19}$/.test(channelID) ? { platform: 'twitch', channelID } : null;
+  }
+
+  /** With one Twitch channel picked, that creator's combined timeline. */
+  get timeline(): string[] | null {
+    const filter = this.replayFilter;
+    return filter ? timelineLink('twitch', filter.channelID) : null;
   }
 }

@@ -11,6 +11,7 @@ import { IconComponent } from '../../shared/icon/icon.component';
 import { ReportTabsComponent } from '../../shared/report-tabs/report-tabs.component';
 import { SkeletonComponent } from '../../shared/skeleton/skeleton.component';
 import { COLLECTION_START_LABEL, windowLabel } from '../growth/growth-model';
+import { HEALTH_PATH, daysParams, timelineLink } from '../creator-health/creator-health-links';
 import { type CreatorsQuery, creatorsParams } from '../creators/creators-links';
 import { AvatarComponent } from '../../shared/avatar/avatar.component';
 import {
@@ -147,6 +148,12 @@ export class EngagementPageComponent {
     return this.scope().kind === 'all' && r ? parseDays(String(r.window.days)) : null;
   });
   readonly creatorsAll = computed(() => creatorsParams({ days: this.days() }));
+  /** Creator health and timelines for the same period: plain links, so the report sends nothing for them. */
+  readonly healthPath = HEALTH_PATH;
+  readonly healthDays = computed(() => daysParams(this.days()));
+  timelineOf(c: { platform: EngagementPlatform; channelID: string }): string[] {
+    return timelineLink(c.platform, c.channelID);
+  }
   readonly title = computed(() => (this.scope().kind === 'all' ? 'Stream engagement' : 'Creator engagement'));
 
   /* ---------- Period ---------- */

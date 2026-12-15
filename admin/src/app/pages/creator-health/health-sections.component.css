@@ -1,0 +1,163 @@
+/* The pattern tiles under the Creator health list (beside it on wide screens). */
+:host {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.hs {
+  display: grid;
+  gap: 0.55rem;
+  padding-bottom: 0.85rem;
+}
+.hs__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+.hs__meta {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+.hs__lead,
+.hs__foot,
+.hs__warn {
+  padding-inline: 1rem;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+.hs__foot {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.hs__warn {
+  color: var(--warn);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+.hs__bars {
+  border-block: 1px solid var(--line);
+}
+.hs__row {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.hs__row:hover:not(:disabled) {
+  background: var(--tile-2);
+}
+.hs__row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.hs__row[aria-pressed='true'] {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent-solid);
+}
+.hs__row:disabled {
+  cursor: default;
+}
+.hs__row:disabled .lf-bars__value {
+  color: var(--muted);
+}
+.hs__bar {
+  grid-column: 1 / -1;
+}
+.hs__bar--warn > span {
+  background: var(--gold-deco);
+}
+.hs__bar--muted > span {
+  background: var(--line-strong);
+}
+.hs__who {
+  min-height: 2.75rem;
+  padding: 0 0.25rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.hs__who[aria-pressed='true'] {
+  background: var(--accent-soft);
+  text-decoration: none;
+}
+.hs__who:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+/* Stream states: the same colour keys as Engagement and the Creators rows. */
+.hs__mix {
+  display: flex;
+  gap: 2px;
+  height: 0.75rem;
+  margin-inline: 1rem;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--line);
+}
+.hs__mix > span {
+  min-width: 3px;
+}
+.hs__legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem 0.75rem;
+  margin: 0;
+  padding: 0 1rem;
+  list-style: none;
+}
+.hs__legend li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+}
+.hs__legend b {
+  font-variant-numeric: tabular-nums;
+}
+.hs__sw {
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 3px;
+}
+.hs-c-used {
+  background: var(--accent-solid);
+}
+.hs-c-quiet_enabled {
+  background: color-mix(in srgb, var(--accent-solid) 40%, var(--tile));
+}
+.hs-c-disabled {
+  background: var(--gold-deco);
+}
+.hs-c-unknown {
+  background: repeating-linear-gradient(135deg, var(--line-strong) 0 2px, transparent 2px 5px);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+@media (min-width: 640px) {
+  .hs__lead,
+  .hs__foot,
+  .hs__warn,
+  .hs__legend {
+    padding-inline: 1.25rem;
+  }
+  .hs__mix {
+    margin-inline: 1.25rem;
+  }
+}

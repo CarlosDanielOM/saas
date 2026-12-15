@@ -42,6 +42,7 @@
         <a class="lf-btn lf-btn--sm" routerLink="/replays" [queryParams]="{ platform: r.platform, channelID: r.channelID }" data-creator-replays
           ><app-icon name="play" />Replays</a
         >
+        <a class="lf-btn lf-btn--sm" [routerLink]="timeline()" [queryParams]="daysParam()" data-creator-timeline><app-icon name="history" />Timeline</a>
       </div>
 
       <ul class="cr__facts" [attr.aria-label]="'Numbers for the ' + period()">

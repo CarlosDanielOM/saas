@@ -240,6 +240,7 @@ try {
   await page.locator('[data-feed-sheet] .lf-choice', { hasText: 'Failed only' }).click();
   await page.locator('[data-feed-apply]').click();
   await waitFeed((q) => q.channel === '700000001' && q.outcome === 'failed', 'channel + failed request');
+  await page.locator('[data-activity-timeline-link][href="/creator-timeline/twitch/700000001"]').waitFor({state:'attached'});
   await eventually(async () => param('channel'), '700000001', 'channel in URL');
   assert.equal(param('outcome'), 'failed');
   await eventually(() => lastSummary().channel, '700000001', 'summary narrowed to the streamer');
@@ -248,6 +249,7 @@ try {
   assert.match(await page.locator('[data-feed-problems]').innerText(), /Failed only/);
   await page.locator('[data-feed-active="channel"]').click();
   await waitFeed((q) => !q.channel && q.outcome === 'failed', 'channel chip removed');
+  await page.locator('[data-activity-timeline-link]').waitFor({state:'detached'});
   await page.locator('[data-feed-problems]').click();
   await waitFeed((q) => !q.outcome, 'failed off');
 
@@ -271,6 +273,8 @@ try {
   await waitFeed((q) => q.kinds === 'command,alert' && q.outcome === 'problems' && q.channel === '700000002' && Math.abs(hoursBack(q.from) - 1) < 0.1, 'deep link request');
   await until(() => page.getByRole('radio', { name: '1 hour' }).isChecked(), 'range restored');
   assert.equal(await page.locator('[data-activity-replays-link]').getAttribute('href'), '/replays?platform=twitch&channelID=700000002');
+  assert.equal(await page.locator('[data-activity-health-link]').getAttribute('href'), '/creator-health');
+  assert.equal(await page.locator('[data-activity-timeline-link]').getAttribute('href'), '/creator-timeline/twitch/700000002');
   await eventually(() => kindChip('alert').getAttribute('aria-pressed'), 'true', 'Chat alerts chip on');
   await until(async () => (await page.locator('h1').innerText()) === 'luna_plays only', 'channel name from the rows');
   await eventually(() => page.locator('[data-feed-problems]').getAttribute('aria-pressed'), 'true', 'Problems chip on');
@@ -398,6 +402,7 @@ try {
   assert.equal(await page.locator('app-feed-list .feed-row__meta b').count(), 0, 'channel names hidden');
   assert.equal(await page.locator('app-channel-activity h1').count(), 0, 'no page h1 inside the tab');
   assert.equal(await page.locator('[data-channel-logs]').getAttribute('href'), '/observability?channel=700000001&tab=logs');
+  assert.equal(await page.locator('[data-channel-timeline]').getAttribute('href'), '/creator-timeline/twitch/700000001');
   await openSheet();
   assert.equal(await page.locator('[data-feed-sheet] app-channel-picker').count(), 0, 'no streamer picker in the tab');
   await page.keyboard.press('Escape');

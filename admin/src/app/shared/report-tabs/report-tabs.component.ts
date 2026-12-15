@@ -21,8 +21,14 @@ interface Report {
  */
 const REPORTS: Report[] = [
   { label: 'Overview', route: '/dashboard', icon: 'overview', aliases: ['/analytics'] },
-  // Stream engagement and the creator list belong to Growth: they keep Growth lit without a fifth tab.
-  { label: 'Growth', route: '/growth', icon: 'chart', aliases: [], sections: ['/engagement', '/creators'] },
+  // Stream engagement, the creator list, creator health and timelines belong to Growth: they keep Growth lit without a fifth tab.
+  {
+    label: 'Growth',
+    route: '/growth',
+    icon: 'chart',
+    aliases: [],
+    sections: ['/engagement', '/creators', '/creator-health', '/creator-timeline'],
+  },
   { label: 'Commercial', route: '/commercial', icon: 'dollar', aliases: [] },
   { label: 'Insights', route: '/insights', icon: 'bulb', aliases: [] },
 ];

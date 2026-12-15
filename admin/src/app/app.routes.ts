@@ -89,6 +89,20 @@ export const routes: Routes = [
         title: 'Creators | DimaBot Admin',
       },
       {
+        // Growth's "who may need help on stream" list: setup outcomes, live use, comparisons and payments, by name.
+        path: 'creator-health',
+        loadComponent: () =>
+          import('./pages/creator-health/creator-health-page.component').then((m) => m.CreatorHealthPageComponent),
+        title: 'Creator health | DimaBot Admin',
+      },
+      {
+        // One creator's combined timeline (all linked accounts); opened from Creator health, Creators, Engagement or Activity.
+        path: 'creator-timeline/:platform/:channelID',
+        loadComponent: () =>
+          import('./pages/creator-timeline/creator-timeline-page.component').then((m) => m.CreatorTimelinePageComponent),
+        title: 'Creator timeline | DimaBot Admin',
+      },
+      {
         // Owner-only dashboard interaction replays (opt-in by each creator); `?platform=&channelID=` narrows to one creator.
         path: 'replays',
         loadComponent: () => import('./pages/replays/replays-page.component').then((m) => m.ReplaysPageComponent),

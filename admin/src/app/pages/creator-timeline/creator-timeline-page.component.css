@@ -1,0 +1,365 @@
+/* One creator's timeline. Phones: compact header, answer, chips, then the day-grouped events with time, icon and text. */
+.tl .lf-main {
+  gap: 0.55rem;
+  padding-top: 0.75rem;
+}
+.tl-head {
+  display: grid;
+  gap: 0.25rem;
+}
+.tl-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+/* The page title and the name say where you are; the kicker is for wider screens. */
+.tl-kicker {
+  display: none;
+  margin-bottom: -0.2rem;
+}
+.tl-head__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+}
+.tl-name {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tl-seg {
+  flex-wrap: nowrap;
+}
+.tl-seg > label > span {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding-inline: 0.6rem;
+}
+.tl-source {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.tl-mono {
+  font-family: var(--mono);
+  font-size: 0.82em;
+}
+.tl-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.tl-links .lf-btn {
+  min-height: 2.75rem;
+}
+/* Three links fit one row on a 320px phone without their icons. */
+@media (max-width: 419.98px) {
+  .tl-links .lf-btn app-icon {
+    display: none;
+  }
+}
+.tl-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2.75rem;
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tl-refresh app-icon {
+  width: 1rem;
+  height: 1rem;
+}
+.tl-refresh:focus-visible {
+  outline: 2px solid var(--accent);
+  border-radius: 6px;
+}
+
+.tl-answer {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--tile);
+}
+.tl-answer__title {
+  font-size: 1.02rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.tl-answer__text {
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+.tl-attn__btn {
+  min-height: 2.75rem;
+  padding: 0 0.1rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--warn);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 750;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.tl-attn__btn[aria-pressed='true'] {
+  background: var(--warn-soft);
+  text-decoration: none;
+}
+.tl-attn__btn:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.tl-notes {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0.1rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--warn);
+  font-size: 0.74rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.tl-strip {
+  gap: 0.35rem;
+}
+.tl-strip .lf-chip {
+  min-height: 2.75rem;
+}
+
+.tl-list {
+  transition: opacity 0.2s;
+}
+.tl-list.is-stale {
+  opacity: 0.55;
+}
+.tl-list__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+.tl-list__shown {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+.tl-days {
+  display: grid;
+}
+.tl-day__label {
+  padding: 0.45rem 0.85rem;
+  border-top: 1px solid var(--line);
+  background: var(--tile-2);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.tl-events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tl-ev {
+  display: grid;
+  grid-template-columns: 3.5rem 1.75rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0 0.5rem;
+  padding: 0.6rem 0.85rem;
+  border-top: 1px solid var(--line);
+}
+.tl-ev__time {
+  padding-top: 0.3rem;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tl-ev__icon {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.tl-ev__icon app-icon {
+  width: 1rem;
+  height: 1rem;
+}
+.tl-ev.is-friction .tl-ev__icon {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.tl-ev.is-visit .tl-ev__icon {
+  background: var(--btn);
+  color: var(--muted);
+}
+.tl-ev__body {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.tl-ev__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.45rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.tl-ev__title .lf-chip {
+  min-height: 1.4rem;
+  padding-inline: 0.5rem;
+  font-size: 0.7rem;
+}
+.tl-ev__detail {
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.tl-ev__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  justify-self: start;
+  min-height: 2.75rem;
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tl-ev__link app-icon {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.tl-empty {
+  display: grid;
+  justify-items: start;
+  gap: 0.6rem;
+  padding: 1rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.tl-empty > app-icon {
+  width: 1.4rem;
+  height: 1.4rem;
+  color: var(--accent);
+}
+.tl-empty strong {
+  display: block;
+  color: var(--fg);
+  font-size: 0.98rem;
+}
+.tl-empty .lf-btn {
+  min-height: 2.75rem;
+}
+
+.tl-skel {
+  display: grid;
+  gap: 1rem;
+}
+.tl-skel__row {
+  display: grid;
+  grid-template-columns: 3.5rem 1.75rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.55rem;
+}
+.tl-skel__row > span {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.tl-limits {
+  border: 1px solid var(--line);
+}
+.tl-limits > summary {
+  min-height: 3rem;
+  color: var(--fg);
+  font-size: 0.92rem;
+}
+.tl-limits ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+.tl-limits strong {
+  color: var(--fg);
+}
+
+@media (min-width: 640px) {
+  .tl .lf-main {
+    gap: 0.9rem;
+    padding-top: 1rem;
+  }
+  .tl-kicker {
+    display: block;
+  }
+  .tl-answer {
+    padding: 0.85rem 1.1rem;
+  }
+  .tl-ev,
+  .tl-day__label {
+    padding-inline: 1.25rem;
+  }
+  .tl-ev {
+    grid-template-columns: 4.5rem 2rem minmax(0, 1fr);
+  }
+  .tl-ev__icon {
+    width: 2rem;
+    height: 2rem;
+  }
+  .tl-limits > summary {
+    padding-inline: 1.25rem;
+  }
+}
+@media (min-width: 960px) {
+  .tl-head__row {
+    justify-content: flex-start;
+    gap: 0.75rem 1.5rem;
+  }
+  .tl-strip .lf-chip {
+    min-height: 2.25rem;
+  }
+  .tl .lf-main {
+    width: min(100%, 60rem);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-list {
+    transition: none;
+  }
+}

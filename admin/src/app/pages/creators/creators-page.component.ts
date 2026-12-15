@@ -12,6 +12,7 @@ import { ReportTabsComponent } from '../../shared/report-tabs/report-tabs.compon
 import { SkeletonComponent } from '../../shared/skeleton/skeleton.component';
 import { PERIODS, PLATFORM_LABEL, periodText } from '../engagement/engagement-model';
 import { COLLECTION_START_LABEL, collectionDay, coverage, moduleLabel, previousPeriod, windowLabel } from '../growth/growth-model';
+import { HEALTH_PATH, daysParams } from '../creator-health/creator-health-links';
 import { CreatorRowComponent } from './creator-row.component';
 import type { CreatorFilter } from './creators-links';
 import {
@@ -116,6 +117,9 @@ export class CreatorsPageComponent {
   readonly compareFrom = computed(() => collectionDay(this.shownDays()));
   readonly compareFull = computed(() => collectionDay(this.shownDays() * 2));
   readonly updated = computed(() => clockTime(this.at()));
+  /** Creator health for the same period: a plain link, so this page sends nothing for it. */
+  readonly healthPath = HEALTH_PATH;
+  readonly healthParams = computed(() => daysParams(this.state().days));
 
   setDays(days: EngagementDays): void {
     if (days !== this.state().days) this.update({ days, page: 1 });

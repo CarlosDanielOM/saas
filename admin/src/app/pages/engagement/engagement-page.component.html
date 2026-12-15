@@ -41,6 +41,7 @@
               {{ creatorName() }} ·
             }Opened from {{ c.platformLabel }} channel <span class="eg-mono">{{ c.channelID }}</span> · all linked accounts</span
           >
+          <a [routerLink]="timelineOf(c)" [queryParams]="healthDays()" class="eg-source__all" data-eng-timeline-link>Timeline</a>
           @if (c.platform === 'twitch') {
             <a routerLink="/engagement" class="eg-source__all" data-eng-all-link>All creators</a>
           }
@@ -54,6 +55,7 @@
         }
         @if (scope().kind === 'all') {
           <a class="eg-facts__link" routerLink="/creators" [queryParams]="creatorsAll()" data-creators-link="all"><app-icon name="users" />Creators by name</a>
+          <a class="eg-facts__link" [routerLink]="healthPath" [queryParams]="healthDays()" data-eng-health-link><app-icon name="alert" />Who may need help</a>
         }
       </p>
     </header>

@@ -1,0 +1,328 @@
+<div class="lf hl" data-health-page>
+  <div class="lf-main">
+    <app-report-tabs />
+
+    <!-- Compact top so the first named rows reach the first phone screen. Definitions live in the disclosure at the bottom. -->
+    <header class="hl-head">
+      <div class="hl-top">
+        <a class="lf-back hl-back" routerLink="/creators" [queryParams]="creatorsLink()" data-health-creators-link><app-icon name="back" />Creators</a>
+        <button type="button" class="hl-refresh" (click)="load()" [attr.aria-busy]="loading()" data-health-refresh>
+          <app-icon name="refresh" [class.lf-spinning]="loading()" />Refresh
+        </button>
+      </div>
+      <div class="hl-head__row">
+        <h1 class="lf-title">Creator health</h1>
+        <div class="lf-seg hl-seg" role="radiogroup" aria-label="Period">
+          @for (p of periods; track p.days) {
+            <label>
+              <input
+                type="radio"
+                name="health-days"
+                [attr.aria-label]="p.short + ': last ' + p.long"
+                [checked]="state().days === p.days"
+                (change)="setDays(p.days)"
+                [attr.data-health-days]="p.days"
+              />
+              <span aria-hidden="true">{{ p.short }}</span>
+            </label>
+          }
+        </div>
+      </div>
+      <p class="lf-sub hl-sub">Who may need help getting the bot working on stream, and what happened. Signs, not verdicts.</p>
+      @if (report() || at()) {
+        <p class="hl-window">
+          @if (report()) {
+            <span data-health-window>{{ windowText() }}</span>
+            @if (collected()?.partial) {
+              <span class="lf-chip lf-chip--warn" data-health-coverage>{{ collected()!.covered }} of {{ collected()!.total }} days collected</span>
+            }
+          }
+          @if (at()) {
+            <span data-health-updated>Updated {{ updated() }}</span>
+          }
+        </p>
+      }
+    </header>
+
+    @if (report() && failure()) {
+      <div class="lf-notice" role="status" data-health-stale>
+        <span>
+          @if (stalePeriod()) {
+            Couldn't load the last {{ state().days === 365 ? 'year' : state().days + ' days' }}. Still showing the {{ period() }}.
+          } @else {
+            Couldn't refresh. Showing the list from {{ updated() }}.
+          }
+        </span>
+        <button type="button" class="lf-btn lf-btn--sm" (click)="load()" data-health-retry="stale">Try again</button>
+      </div>
+    }
+
+    @if (report(); as r) {
+      @if (answer(); as a) {
+        <section class="hl-answer" role="status" aria-labelledby="hl-answer-title" data-health-answer>
+          <h2 class="hl-answer__title" id="hl-answer-title" data-health-answer-title>{{ a.title }}</h2>
+          <p class="hl-answer__text">{{ a.text }}</p>
+          @if (attention().length) {
+            <details class="hl-signs" data-health-signs>
+              <summary>
+                <span>See the {{ attention().length === 1 ? 'sign' : num(attention().length) + ' signs' }}</span><app-icon name="down" />
+              </summary>
+              <ul class="hl-attn">
+                @for (item of attention(); track item.key) {
+                  <li>
+                    <button
+                      type="button"
+                      class="hl-attn__btn"
+
+                      [attr.aria-label]="item.label"
+                      (click)="pick({ show: item.key })"
+                      [attr.data-health-attention]="item.key"
+                    >
+                      {{ item.text }}
+                    </button>
+                  </li>
+                }
+              </ul>
+            </details>
+          } @else if (r.rows.length) {
+            <p>
+              <button type="button" class="lf-btn lf-btn--sm hl-all" (click)="showEveryone()" data-health-show-all>Show everyone ({{ num(r.rows.length) }})</button>
+            </p>
+          }
+          @if (compare() !== 'full' || r.truncated || r.unresolved || r.skipped) {
+            <p class="hl-notes">
+              @if (compare() !== 'full') {
+                <span [attr.data-health-compare]="compare()">Comparing with before starts {{ startDay() }}</span>
+              }
+              @if (r.truncated) {
+                <span data-health-truncated>Latest {{ num(r.rows.length) }} only</span>
+              }
+              @if (r.unresolved) {
+                <span data-health-unresolved>{{ num(r.unresolved) }} without a safe name not listed</span>
+              }
+              @if (r.skipped) {
+                <span data-health-skipped>{{ plural(r.skipped, 'row') }} unreadable</span>
+              }
+            </p>
+          }
+        </section>
+      }
+
+      @if (r.rows.length) {
+        <div class="hl-grid">
+          <div class="hl-col">
+            <div class="hl-tools">
+              <form class="hl-search" role="search" (submit)="$event.preventDefault(); submitSearch()">
+                <div class="lf-search">
+                  <app-icon name="search" />
+                  <input
+                    #search
+                    type="search"
+                    class="lf-input"
+                    aria-label="Search creators by name or channel ID"
+                    placeholder="Name or ID"
+                    enterkeyhint="search"
+                    maxlength="100"
+                    [value]="searchInput()"
+                    (input)="onSearch($any($event.target).value)"
+                    data-health-search
+                  />
+                  @if (searchInput()) {
+                    <button
+                      type="button"
+                      class="lf-btn lf-btn--ghost lf-btn--icon lf-btn--sm lf-search__clear"
+                      aria-label="Clear search"
+                      (click)="clearSearch(search)"
+                      data-health-search-clear
+                    >
+                      <app-icon name="x" />
+                    </button>
+                  }
+                </div>
+              </form>
+              <select class="lf-input hl-sort" aria-label="Sort creators" (change)="filter({ sort: $any($event.target).value })" data-health-sort>
+                @for (s of sorts; track s.key) {
+                  <option [value]="s.key" [selected]="s.key === state().sort">{{ s.label }}</option>
+                }
+              </select>
+            </div>
+
+            <div class="lf-strip hl-strip" role="group" aria-label="Show">
+              @for (s of shows(); track s.key) {
+                <button
+                  type="button"
+                  class="lf-chip"
+                  [attr.aria-pressed]="show() === s.key"
+                  (click)="setShow(s.key)"
+                  [title]="s.hint"
+                  [attr.data-health-filter]="s.key"
+                >
+                  {{ s.label }} <span class="lf-chip__count" data-health-count>{{ num(counts().get(s.key) ?? 0) }}</span>
+                </button>
+              }
+            </div>
+
+            @if (applied().length || state().q) {
+              <div class="hl-applied">
+                @for (a of applied(); track a.key) {
+                  <button type="button" class="lf-chip lf-chip--accent" (click)="remove(a.key)" [attr.aria-label]="'Remove filter: ' + a.label" [attr.data-health-applied]="a.key">
+                    {{ a.label }}<app-icon name="x" />
+                  </button>
+                }
+                <button type="button" class="lf-btn lf-btn--sm lf-btn--ghost" (click)="clearAll()" data-health-clear>Clear all</button>
+              </div>
+            }
+
+            <section class="lf-tile lf-tile--flush hl-list" aria-labelledby="hl-list-title" [class.is-stale]="loading()" [attr.aria-busy]="loading()">
+              <div class="lf-tile__head hl-list__head">
+                <h2 class="lf-h2" id="hl-list-title" tabindex="-1">{{ showLabel() }}: {{ plural(filtered().length, 'creator') }}</h2>
+                <span class="hl-list__shown" data-health-shown>
+                  @if (filtered().length > shown().length) {
+                    Showing {{ num(shown().length) }} of {{ num(filtered().length) }}
+                  } @else {
+                    {{ periodChip() }}
+                  }
+                </span>
+              </div>
+              @if (shown().length) {
+                <ul class="hl-rows" data-health-list>
+                  @for (c of shown(); track c.key) {
+                    <li>
+                      <app-health-row [row]="c" [expanded]="state().open === c.key" [compare]="compare()" [days]="shownDays()" (toggle)="toggle(c.key)" />
+                    </li>
+                  }
+                </ul>
+                @if (more() > 0) {
+                  <div class="lf-more-row">
+                    <button type="button" class="lf-btn lf-btn--sm" (click)="showMore()" data-health-show-more>Show {{ num(more()) }} more</button>
+                  </div>
+                }
+              } @else {
+                <div class="hl-empty" data-health-no-match>
+                  <app-icon [name]="show() === 'look' && !applied().length && !state().q ? 'ok' : 'filter'" />
+                  <span>
+                    @if (show() === 'look' && !applied().length && !state().q) {
+                      <strong>Nobody needs a look right now</strong>No setup, stream or comparison sign in the {{ period() }}. Everyone listed is one tap away.
+                    } @else {
+                      <strong>No creators match</strong>Try another chip or search. The counts on the chips show what each would list.
+                    }
+                  </span>
+                  <button type="button" class="lf-btn lf-btn--sm" (click)="showEveryone()" data-health-no-match-all>Show everyone ({{ num(r.rows.length) }})</button>
+                </div>
+              }
+            </section>
+          </div>
+
+          <app-health-sections
+            class="hl-side"
+            [rows]="r.rows"
+            [compare]="compare()"
+            [days]="shownDays()"
+            [first]="state().first"
+            [dropped]="state().dropped"
+            [show]="show()"
+            (pick)="pick($event)"
+          />
+        </div>
+      } @else {
+        <div class="lf-tile hl-empty hl-empty--page" data-health-empty>
+          <app-icon name="users" />
+          <span><strong>Nobody to list yet</strong>Creators who turned analytics off never appear. Pick a longer period, or check data health in Insights.</span>
+          <a class="lf-btn lf-btn--sm" routerLink="/insights" fragment="ins-health">Data health</a>
+        </div>
+      }
+    } @else if (failure() === 'forbidden') {
+      <div class="lf-status lf-status--warn" role="alert" data-health-forbidden>
+        <app-icon name="key" />
+        <div class="lf-status__body">
+          <h2 class="lf-status__title">Only the owner can see creator health</h2>
+          <p class="lf-status__text">The server refused this account. Creator names are owner-only, like the other growth reports.</p>
+          <div class="lf-status__actions"><a class="lf-btn lf-btn--sm" routerLink="/dashboard">Back to Overview</a></div>
+        </div>
+      </div>
+    } @else if (failure()) {
+      <div class="lf-status lf-status--warn" role="alert" data-health-error>
+        <app-icon name="alert" />
+        <div class="lf-status__body">
+          <h2 class="lf-status__title">Couldn't load creator health</h2>
+          <p class="lf-status__text">The growth service didn't answer or sent something this page can't read. Collection keeps running.</p>
+          <div class="lf-status__actions">
+            <button type="button" class="lf-btn lf-btn--sm" (click)="load()" [attr.aria-busy]="loading()" data-health-retry>Try again</button>
+            <a class="lf-btn lf-btn--sm lf-btn--ghost" routerLink="/creators" [queryParams]="creatorsLink()">Open Creators</a>
+          </div>
+        </div>
+      </div>
+    } @else {
+      <div class="hl-loading" aria-busy="true" data-health-loading>
+        <div class="lf-status">
+          <app-skeleton variant="circle" width="1.35rem" height="1.35rem" />
+          <div class="lf-status__body">
+            <h2 class="sr-only">Loading creator health</h2>
+            <app-skeleton width="60%" height="1.2rem" /><app-skeleton width="85%" height="0.9rem" />
+          </div>
+        </div>
+        <div class="lf-tile hl-skel">
+          @for (i of [1, 2, 3, 4, 5]; track i) {
+            <div class="hl-skel__row">
+              <app-skeleton variant="circle" width="2.5rem" height="2.5rem" />
+              <span><app-skeleton width="45%" height="0.95rem" /><app-skeleton width="70%" height="0.75rem" /></span>
+            </div>
+          }
+        </div>
+      </div>
+    }
+
+    <details class="lf-tile lf-tile--flush lf-more hl-limits" data-health-limits>
+      <summary><span>What the signs mean, and what they can't say</span><app-icon name="down" /></summary>
+      <div class="lf-more__body">
+        <ul>
+          <li>
+            Live stream observations currently come from Twitch only. Linked Kick accounts can still appear.
+          </li>
+          <li>
+            <strong>Needs a look</strong> lists creators with at least one sign below. Signs come straight from what was recorded; nothing here predicts
+            anything, and nothing is sent to anyone.
+          </li>
+          <li>
+            <strong>Setup save</strong> is the first one seen in the period, so it can be an edit of an older setup. Only 7 features report setup saves,
+            so a creator can be set up without one showing.
+          </li>
+          <li>
+            <strong>First stream after setup</strong> is the next stream on the same channel that started after the save. While it's still open with
+            nothing used it's <em>Still open</em>, and an unclear bot status is never counted as a miss.
+          </li>
+          <li>
+            <strong>Setup not used live</strong>: that first stream had the bot on with nothing used, the bot off, or used a different feature.
+            <strong>Signed up, no setup</strong> only lists creators who are also not active.
+          </li>
+          <li>
+            <strong>Bot on, no use</strong> still counts as active. <strong>Live, no use</strong> means every stream with a known status had no feature
+            use; streams with an unclear status don't count.
+          </li>
+          <li>
+            Use with no stream linked counts as activity but isn't in stream counts; it could still have been during a stream, and the Timeline lists it. No stream isn't
+            proof someone stopped using Dima.
+          </li>
+          <li>
+            <strong>Not active now</strong>: active in the period before, nothing in this one. <strong>Feature unused now</strong>: used on 2+ streams
+            before, none of 2+ streams with a known status now. <strong>Less use live</strong>: the share of known streams with a use fell
+            {{ minDrop }}+ points, with {{ minKnown }}+ known streams in both periods. These start once the period before is fully collected (after
+            {{ floorLabel }}).
+          </li>
+          <li>
+            <strong>Paid</strong> is the first payment seen in the period and can be a renewal. <strong>Canceled</strong> is a canceling or ended state
+            seen in the period, not necessarily the plan now. The {{ lookback }} days before each describe what happened, not why.
+          </li>
+          <li>
+            To see what happened, open a row's <strong>Timeline</strong>: streams, setup saves, payments, dashboard visits and replays together.
+            Replays exist only for creators who turned them on, for 7 days. <a routerLink="/replays" data-health-replays-all>All replays</a>
+          </li>
+          <li>
+            Only the 2,000 most recent creators are listed; creators without a safe name or with analytics off aren't. Periods are whole UTC days
+            back from now.
+          </li>
+        </ul>
+      </div>
+    </details>
+  </div>
+</div>

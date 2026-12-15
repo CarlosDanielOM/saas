@@ -1,0 +1,352 @@
+/* Creator health layout. Rows style themselves (health-row.component.css), the pattern tiles too
+   (health-sections.component.css). Phones: compact top, answer, list, then patterns; wide screens put patterns beside the list. */
+.hl .lf-main {
+  gap: 0.55rem;
+  padding-top: 0.75rem;
+}
+.hl-head {
+  display: grid;
+  gap: 0.15rem;
+}
+.hl-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.hl-head__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+}
+.hl-sub {
+  display: none;
+}
+.hl-seg {
+  flex-wrap: nowrap;
+}
+.hl-seg > label > span {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding-inline: 0.6rem;
+}
+.hl-window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.6rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.hl-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2.75rem;
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hl-refresh app-icon {
+  width: 1rem;
+  height: 1rem;
+}
+.hl-refresh:focus-visible {
+  outline: 2px solid var(--accent);
+  border-radius: 6px;
+}
+
+/* The answer: one heading, one line, the signs behind it in one disclosure, and one compact line of notes. */
+.hl-answer {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--tile);
+}
+.hl-answer__title {
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.hl-answer__text {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+.hl-signs > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2.75rem;
+  color: var(--warn);
+  font-size: 0.85rem;
+  font-weight: 750;
+  list-style: none;
+  cursor: pointer;
+}
+.hl-signs > summary::-webkit-details-marker {
+  display: none;
+}
+.hl-signs > summary > span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.hl-signs > summary app-icon {
+  width: 1rem;
+  height: 1rem;
+  transition: transform 0.15s;
+}
+.hl-signs[open] > summary app-icon {
+  transform: rotate(180deg);
+}
+.hl-signs > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  border-radius: 4px;
+}
+.hl-attn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.9rem;
+  margin: 0 0 0.2rem;
+  padding: 0;
+  list-style: none;
+}
+.hl-attn__btn {
+  min-height: 2.75rem;
+  padding: 0 0.1rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--warn);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.hl-attn__btn[aria-pressed='true'] {
+  background: var(--warn-soft);
+  text-decoration: none;
+}
+.hl-attn__btn:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.hl-all {
+  min-height: 2.75rem;
+  margin-top: 0.2rem;
+}
+.hl-notes {
+  color: var(--warn);
+  font-size: 0.74rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.hl-notes > span + span::before {
+  content: ' · ';
+  color: var(--muted);
+}
+
+.hl-grid {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.hl-col {
+  display: grid;
+  align-content: start;
+  gap: 0.7rem;
+  min-width: 0;
+}
+.hl-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.hl-search {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.hl-sort {
+  flex: 0 0 7.6rem;
+  width: 7.6rem;
+  padding-left: 0.7rem;
+}
+.hl-strip {
+  gap: 0.35rem;
+}
+.hl-strip .lf-chip {
+  min-height: 2.75rem;
+}
+.hl-applied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.hl-applied .lf-chip {
+  min-height: 2.75rem;
+  white-space: normal;
+  text-align: left;
+}
+.hl-applied .lf-btn {
+  min-height: 2.75rem;
+}
+
+.hl-list {
+  transition: opacity 0.2s;
+}
+.hl-list.is-stale {
+  opacity: 0.55;
+}
+.hl-list__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+.hl-list__head h2:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.hl-list__shown {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.hl-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hl-rows > li {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+}
+.hl-empty {
+  display: grid;
+  justify-items: start;
+  gap: 0.6rem;
+  padding: 1rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.hl-empty > app-icon {
+  width: 1.4rem;
+  height: 1.4rem;
+  color: var(--accent);
+}
+.hl-empty strong {
+  display: block;
+  color: var(--fg);
+  font-size: 0.98rem;
+}
+.hl-empty .lf-btn {
+  min-height: 2.75rem;
+}
+
+.hl-loading {
+  display: grid;
+  gap: 0.85rem;
+}
+.hl-skel {
+  display: grid;
+  gap: 1rem;
+}
+.hl-skel__row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.hl-skel__row > span {
+  display: grid;
+  flex: 1;
+  gap: 0.4rem;
+}
+
+.hl-limits {
+  border: 1px solid var(--line);
+}
+.hl-limits > summary {
+  min-height: 3rem;
+  color: var(--fg);
+  font-size: 0.92rem;
+}
+.hl-limits ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+.hl-limits strong {
+  color: var(--fg);
+}
+.hl-limits a {
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (min-width: 640px) {
+  .hl .lf-main {
+    gap: 0.9rem;
+    padding-top: 1rem;
+  }
+  .hl-sub {
+    display: block;
+  }
+  .hl-sort {
+    flex-basis: 10rem;
+    width: 10rem;
+  }
+  .hl-answer {
+    padding: 0.85rem 1.1rem;
+  }
+  .hl-empty {
+    padding-inline: 1.25rem;
+  }
+  .hl-limits > summary {
+    padding-inline: 1.25rem;
+  }
+}
+@media (min-width: 960px) {
+  .hl-head__row {
+    justify-content: flex-start;
+    gap: 0.75rem 1.5rem;
+  }
+  .hl-strip .lf-chip,
+  .hl-applied .lf-chip {
+    min-height: 2.25rem;
+  }
+}
+@media (min-width: 1120px) {
+  .hl-grid {
+    grid-template-columns: minmax(0, 1.7fr) minmax(19rem, 1fr);
+    align-items: start;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hl-list,
+  .hl-signs > summary app-icon {
+    transition: none;
+  }
+}

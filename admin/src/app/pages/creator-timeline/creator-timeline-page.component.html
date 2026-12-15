@@ -1,0 +1,295 @@
+<div class="lf tl" data-timeline-page>
+  <div class="lf-main">
+    <app-report-tabs />
+
+    <header class="tl-head">
+      <div class="tl-top">
+        <a class="lf-back tl-back" [routerLink]="healthPath" [queryParams]="daysParam()" data-timeline-back><app-icon name="back" />Creator health</a>
+        @if (creator()) {
+          <button type="button" class="tl-refresh" (click)="load()" [attr.aria-busy]="loading()" data-timeline-refresh>
+            <app-icon name="refresh" [class.lf-spinning]="loading()" />Refresh
+          </button>
+        }
+      </div>
+      <p class="lf-kicker tl-kicker">Creator timeline</p>
+      <div class="tl-head__row">
+        @if (name(); as n) {
+          <h1 class="lf-title tl-name"><app-avatar [name]="n" [fetch]="false" /><span data-timeline-name>{{ n }}</span></h1>
+        } @else {
+          <h1 class="lf-title">{{ creator() ? 'This creator' : 'Creator timeline' }}</h1>
+        }
+        @if (creator()) {
+          <div class="lf-seg tl-seg" role="radiogroup" aria-label="Period">
+            @for (p of periods; track p.days) {
+              <label>
+                <input
+                  type="radio"
+                  name="timeline-days"
+                  [attr.aria-label]="p.short + ': last ' + p.long"
+                  [checked]="state().days === p.days"
+                  (change)="setDays(p.days)"
+                  [attr.data-timeline-days]="p.days"
+                />
+                <span aria-hidden="true">{{ p.short }}</span>
+              </label>
+            }
+          </div>
+        }
+      </div>
+      @if (creator(); as c) {
+        <p class="tl-source" data-timeline-source>
+          {{ c.platformLabel }} channel <span class="tl-mono">{{ c.channelID }}</span> · every linked account
+          @if (report()) {
+            · <span data-timeline-window>{{ windowText() }}</span>
+          }
+          @if (at()) {
+            · <span data-timeline-updated>Updated {{ updated() }}</span>
+          }
+        </p>
+        @if (collected()?.partial) {
+          <p><span class="lf-chip lf-chip--warn" data-timeline-coverage>{{ collected()!.covered }} of {{ collected()!.total }} days collected</span></p>
+        }
+        <nav class="tl-links" aria-label="This creator elsewhere">
+          @if (c.platform === 'twitch') {
+            <a class="lf-btn lf-btn--sm" [routerLink]="['/channels', c.channelID]" data-timeline-workspace><app-icon name="settings" />Workspace</a>
+          }
+          <a class="lf-btn lf-btn--sm" [routerLink]="['/engagement', c.platform, c.channelID]" [queryParams]="daysParam()" data-timeline-engagement
+            ><app-icon name="monitor" />Engagement</a
+          >
+          <a class="lf-btn lf-btn--sm" routerLink="/replays" [queryParams]="replayQuery()" data-timeline-replays><app-icon name="play" />Replays</a>
+        </nav>
+      }
+    </header>
+
+    @if (report() && failure() === 'failed') {
+      <div class="lf-notice" role="status" data-timeline-stale>
+        <span>
+          @if (stalePeriod()) {
+            Couldn't load the last {{ state().days === 365 ? 'year' : state().days + ' days' }}. Still showing the {{ period() }}.
+          } @else {
+            Couldn't refresh. Showing the timeline from {{ updated() }}.
+          }
+        </span>
+        <button type="button" class="lf-btn lf-btn--sm" (click)="load()" data-timeline-retry="stale">Try again</button>
+      </div>
+    }
+
+    @if (report(); as r) {
+      @if (answer(); as a) {
+        <section class="tl-answer" role="status" aria-labelledby="tl-answer-title" data-timeline-answer>
+          <h2 class="tl-answer__title" id="tl-answer-title" data-timeline-answer-title>{{ a.title }}</h2>
+          <p class="tl-answer__text">{{ a.text }}</p>
+          @if (friction()) {
+            <p class="tl-attn">
+              <button
+                type="button"
+                class="tl-attn__btn"
+                [attr.aria-pressed]="state().show === 'friction'"
+                (click)="setShow('friction')"
+                data-timeline-attention="friction"
+              >
+                {{ plural(friction(), 'event') }} with possible friction<span class="sr-only">: show them</span>
+              </button>
+            </p>
+          }
+          @if (r.truncated || r.skipped) {
+            <ul class="tl-notes" aria-label="What the timeline leaves out">
+              @if (r.truncated) {
+                <li data-timeline-truncated>Earlier events in this period aren't shown: the timeline keeps the latest 300 rows and 100 replays</li>
+              }
+              @if (r.skipped) {
+                <li data-timeline-skipped>{{ plural(r.skipped, 'row') }} couldn't be read</li>
+              }
+            </ul>
+          }
+        </section>
+      }
+
+      @if (r.events.length) {
+        <div class="lf-strip tl-strip" role="group" aria-label="Show">
+          @for (s of shows; track s.key) {
+            <button
+              type="button"
+              class="lf-chip"
+              [attr.aria-pressed]="state().show === s.key"
+              (click)="setShow(s.key)"
+              [title]="s.hint"
+              [attr.data-timeline-filter]="s.key"
+            >
+              {{ s.label }} <span class="lf-chip__count" data-timeline-count>{{ num(counts().get(s.key) ?? 0) }}</span>
+            </button>
+          }
+        </div>
+
+        <section class="lf-tile lf-tile--flush tl-list" aria-labelledby="tl-list-title" [class.is-stale]="loading()" [attr.aria-busy]="loading()">
+          <div class="lf-tile__head tl-list__head">
+            <h2 class="lf-h2" id="tl-list-title">{{ showLabel() }}: {{ plural(filtered().length, 'event') }}</h2>
+            <span class="tl-list__shown">
+              @if (filtered().length > shown().length) {
+                Showing {{ num(shown().length) }} of {{ num(filtered().length) }}
+              } @else {
+                Newest first · your time zone
+              }
+            </span>
+          </div>
+          @if (shown().length) {
+            <div class="tl-days" data-timeline-list>
+              @for (d of days(); track d.key) {
+                <section class="tl-day" [attr.aria-labelledby]="'tl-day-' + d.key" data-timeline-day>
+                  <h3 class="tl-day__label" [id]="'tl-day-' + d.key">{{ d.label }}</h3>
+                  <ol class="tl-events">
+                    @for (e of d.events; track e.key) {
+                      <li
+                        class="tl-ev"
+                        [class.is-friction]="e.friction"
+                        [class.is-visit]="e.groups.includes('visits')"
+                        data-timeline-event
+                        [attr.data-timeline-kind]="e.kind"
+                        [attr.data-timeline-state]="e.kind === 'stream' ? (e.state ?? 'unknown') : null"
+                        [attr.data-timeline-friction]="e.friction ? '' : null"
+                      >
+                        <time class="tl-ev__time" [attr.datetime]="e.at" [title]="e.full">{{ e.clock }}</time>
+                        <span class="tl-ev__icon" aria-hidden="true"><app-icon [name]="e.icon" /></span>
+                        <div class="tl-ev__body">
+                          <p class="tl-ev__title">
+                            <span>{{ e.title }}</span>
+                            @if (e.chip; as chip) {
+                              <span [class]="'lf-chip lf-chip--' + chip.tone">{{ chip.label }}</span>
+                            }
+                          </p>
+                          @if (e.detail) {
+                            <p class="tl-ev__detail">{{ e.detail }}</p>
+                          }
+                          @if (e.kind === 'replay' && e.session) {
+                            <a
+                              class="tl-ev__link"
+                              routerLink="/replays"
+                              [queryParams]="{ session: e.session, platform: creator()?.platform, channelID: creator()?.channelID }"
+                              data-timeline-replay
+                              ><app-icon name="play" />Watch this session<span class="sr-only">, {{ e.full }}</span></a
+                            >
+                          }
+                        </div>
+                      </li>
+                    }
+                  </ol>
+                </section>
+              }
+            </div>
+            @if (more() > 0) {
+              <div class="lf-more-row">
+                <button type="button" class="lf-btn lf-btn--sm" (click)="showMore()" data-timeline-show-more>Show {{ num(more()) }} more</button>
+              </div>
+            }
+          } @else {
+            <div class="tl-empty" data-timeline-no-match>
+              <app-icon name="filter" />
+              <span><strong>Nothing of this kind in the {{ period() }}</strong>The counts on the chips show what each would list.</span>
+              <button type="button" class="lf-btn lf-btn--sm" (click)="setShow('all')">Show everything</button>
+            </div>
+          }
+        </section>
+      } @else {
+        <div class="lf-tile tl-empty" data-timeline-empty>
+          <app-icon name="history" />
+          <span
+            ><strong>No events to show</strong>Pick a longer period. Data starts Dec 13, 2026, and creators who turned analytics off never appear.</span
+          >
+        </div>
+      }
+    } @else if (failure() === 'invalid') {
+      <div class="lf-status lf-status--warn" role="alert" data-timeline-invalid>
+        <app-icon name="alert" />
+        <div class="lf-status__body">
+          <h2 class="lf-status__title">This isn't a creator address the timeline can read</h2>
+          <p class="lf-status__text">Timelines open from a Twitch or Kick channel ID, like the links on Creators and Creator health. Nothing was requested.</p>
+          <div class="lf-status__actions">
+            <a class="lf-btn lf-btn--sm" [routerLink]="healthPath">Creator health</a>
+            <a class="lf-btn lf-btn--sm lf-btn--ghost" routerLink="/users">Find a channel</a>
+          </div>
+        </div>
+      </div>
+    } @else if (failure() === 'forbidden') {
+      <div class="lf-status lf-status--warn" role="alert" data-timeline-forbidden>
+        <app-icon name="key" />
+        <div class="lf-status__body">
+          <h2 class="lf-status__title">Only the owner can see creator timelines</h2>
+          <p class="lf-status__text">The server refused this account, so nothing from this creator is shown.</p>
+          <div class="lf-status__actions"><a class="lf-btn lf-btn--sm" routerLink="/dashboard">Back to Overview</a></div>
+        </div>
+      </div>
+    } @else if (failure() === 'missing') {
+      <div class="lf-status lf-status--warn" role="alert" data-timeline-not-found>
+        <app-icon name="user" />
+        <div class="lf-status__body">
+          <h2 class="lf-status__title">No creator found for this channel</h2>
+          <p class="lf-status__text">The account isn't linked to a creator the console can name, or it was removed.</p>
+          <div class="lf-status__actions">
+            <a class="lf-btn lf-btn--sm" [routerLink]="healthPath">Creator health</a>
+            <a class="lf-btn lf-btn--sm lf-btn--ghost" routerLink="/users">Find a channel</a>
+          </div>
+        </div>
+      </div>
+    } @else if (failure()) {
+      <div class="lf-status lf-status--warn" role="alert" data-timeline-error>
+        <app-icon name="alert" />
+        <div class="lf-status__body">
+          <h2 class="lf-status__title">Couldn't load the timeline</h2>
+          <p class="lf-status__text">The growth service didn't answer or sent something this page can't read. Collection keeps running.</p>
+          <div class="lf-status__actions">
+            <button type="button" class="lf-btn lf-btn--sm" (click)="load()" [attr.aria-busy]="loading()" data-timeline-retry>Try again</button>
+          </div>
+        </div>
+      </div>
+    } @else {
+      <div class="tl-loading" aria-busy="true" data-timeline-loading>
+        <h2 class="sr-only">Loading the timeline</h2>
+        <div class="lf-tile tl-skel">
+          @for (i of [1, 2, 3, 4, 5, 6]; track i) {
+            <div class="tl-skel__row">
+              <app-skeleton width="3rem" height="0.8rem" />
+              <app-skeleton variant="circle" width="1.75rem" height="1.75rem" />
+              <span><app-skeleton width="55%" height="0.95rem" /><app-skeleton width="80%" height="0.75rem" /></span>
+            </div>
+          }
+        </div>
+      </div>
+    }
+
+    <details class="lf-tile lf-tile--flush lf-more tl-limits" data-timeline-limits>
+      <summary><span>What the timeline shows, and what it can't say</span><app-icon name="down" /></summary>
+      <div class="lf-more__body">
+        <ul>
+          <li>
+            <strong>Streams</strong> currently come from Twitch only. Each row shows the first evidence in the period, with
+            the end when it was seen. <strong>Bot on, no use</strong> still counts as active; an unclear status isn't a miss.
+          </li>
+          <li>
+            <strong>Use with no stream linked</strong>: uses Dima couldn't tie to a stream (they could still have been live), grouped per feature and UTC
+            day, at the latest use.
+          </li>
+          <li>
+            <strong>Setup saves</strong>: the first save seen can be an edit of an older setup. Only 7 features report setup saves.
+          </li>
+          <li><strong>Visits</strong> (signup, account approval, coming back to the dashboard) show what the creator did on the site, not bot use.</li>
+          <li>
+            <strong>Payments</strong> are what was observed: a payment can be a renewal, and a subscription state is what was seen then, not
+            necessarily the plan now.
+          </li>
+          <li>
+            <strong>Replays</strong> exist only for creators who turned them on, for 7 days, latest 100. Errors (refusals included) and repeat clicks are
+            possible friction, not proof something broke.
+          </li>
+          <li>
+            <strong>Possible friction</strong> collects those replays, streams with the bot on and nothing used or the bot off, and editor plan
+            limits. It's a place to start reading, not a verdict.
+          </li>
+          <li>
+            The timeline keeps the latest 300 rows in the period, replays included. Times are in your time zone; periods are whole UTC days back from
+            now. No stream isn't proof someone stopped using Dima.
+          </li>
+        </ul>
+      </div>
+    </details>
+  </div>
+</div>

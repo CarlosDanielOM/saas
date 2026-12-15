@@ -55,6 +55,10 @@
   outline: 2px solid var(--accent);
   border-radius: 6px;
 }
+.crs-health {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 
 /* The answer: one heading, one line of numbers, the signs worth a look, and what the counts leave out. */
 .crs-answer {

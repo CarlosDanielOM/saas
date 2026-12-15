@@ -65,6 +65,7 @@ await withBrowser(async browser=>{
     await check('creator');
     await has('[data-eng-page][data-eng-scope="creator"]');
     await has('[data-eng-workspace-link][href="/channels/84601"]');
+    await has('[data-eng-timeline-link][href="/creator-timeline/twitch/84601"]');
     assert.ok(calls.at(-1).path.endsWith('/twitch/84601'));
     if(width===390) {
       failure=503;
@@ -78,6 +79,7 @@ await withBrowser(async browser=>{
       await check('quiet');
       await view.goto('/engagement/kick/84601?days=365');
       await see('[data-eng-creator-source]');
+      await has('[data-eng-timeline-link][href="/creator-timeline/kick/84601?days=365"]');
       assert.ok(calls.at(-1).path.endsWith('/kick/84601')&&calls.at(-1).query==='days=365');
       mode='empty';
       await el('[data-eng-all-link]').click();

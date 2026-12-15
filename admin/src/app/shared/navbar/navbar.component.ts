@@ -52,10 +52,18 @@ export class NavbarComponent {
     switch (route) {
       case '/dashboard':
         // The Overview tab covers all four owner reports (Overview, Growth, Commercial, Insights) and Growth's engagement,
-        // creator list. Replays are reached from Activity.
-        return ['/dashboard', '/analytics', '/growth', '/engagement', '/creators', '/commercial', '/insights'].some(
-          (report) => path === report || path.startsWith(`${report}/`),
-        );
+        // creator list, creator health and timelines. Replays are reached from Activity.
+        return [
+          '/dashboard',
+          '/analytics',
+          '/growth',
+          '/engagement',
+          '/creators',
+          '/creator-health',
+          '/creator-timeline',
+          '/commercial',
+          '/insights',
+        ].some((report) => path === report || path.startsWith(`${report}/`));
       case '/activity':
         return path === '/activity' || path === '/replays';
       case '/ai':

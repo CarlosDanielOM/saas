@@ -36,6 +36,9 @@
         <button type="button" class="crs-refresh" (click)="load()" [attr.aria-busy]="loading()" data-creators-refresh>
           <app-icon name="refresh" [class.lf-spinning]="loading()" />Refresh
         </button>
+        <a class="crs-refresh crs-health" [routerLink]="healthPath" [queryParams]="healthParams()" data-creators-health-link
+          ><app-icon name="alert" />Who may need help</a
+        >
       </p>
     </header>
 

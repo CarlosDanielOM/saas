@@ -7,6 +7,7 @@ import { dateTime, formatCreditValue, formatCredits, formatNumber, formatUSD, pl
 import { IconComponent } from '../../shared/icon/icon.component';
 import { PLATFORM_LABEL, STATES } from '../engagement/engagement-model';
 import { barWidth, formatSeconds, moduleLabel, rate } from '../growth/growth-model';
+import { timelineLink } from '../creator-health/creator-health-links';
 import { type CreatorStatus, type CreatorView, PLAN_LABEL } from './creators-model';
 
 const STATUS: Record<CreatorStatus, { label: string; tone: string }> = {
@@ -54,6 +55,8 @@ export class CreatorRowComponent {
   readonly periodTitle = computed(() => (this.days() === 365 ? 'Last year' : `Last ${this.days()} days`));
   readonly before = computed(() => (this.days() === 365 ? 'year before' : `${this.days()} days before`));
   readonly daysParam = computed(() => (this.days() === 30 ? {} : { days: this.days() }));
+  /** The creator's combined timeline: a plain link, opened for every linked account. */
+  readonly timeline = computed(() => timelineLink(this.row().platform, this.row().channelID));
 
   readonly platforms = computed(() => {
     const names = [...new Set(this.row().accounts.map((a) => PLATFORM_LABEL[a.platform]))];

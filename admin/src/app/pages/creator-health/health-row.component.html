@@ -1,0 +1,175 @@
+@let r = row();
+<div class="hr" [class.is-open]="expanded()" data-health-row [attr.data-health-key]="r.key" [attr.data-health-situation]="r.situation">
+  <button
+    type="button"
+    class="hr__head"
+    (click)="toggle.emit()"
+    [attr.aria-expanded]="expanded()"
+    [attr.aria-controls]="expanded() ? id() : null"
+    data-health-toggle
+  >
+    <app-avatar [name]="r.name" [fetch]="expanded() && r.platform === 'twitch'" />
+    <span class="hr__main">
+      <span class="hr__title">
+        <span class="hr__name" data-health-name>{{ r.name }}</span>
+        <span
+          class="lf-chip"
+          [class.lf-chip--muted]="r.plan === 'free' || r.plan === 'unknown'"
+          [class.lf-chip--gold]="r.plan === 'premium'"
+          [class.lf-chip--pro]="r.plan === 'pro'"
+          data-health-plan
+          >{{ planLabel[r.plan] }}</span
+        >
+        <span [class]="'lf-chip lf-chip--' + situation().tone" data-health-situation-chip>{{ situation().label }}</span>
+      </span>
+      <span class="hr__meta">{{ meta() }}</span>
+    </span>
+    <span class="hr__end">
+      <span class="hr__last" [title]="last().long" data-health-last>{{ last().short }}</span>
+      <app-icon name="down" class="hr__chev" />
+    </span>
+  </button>
+
+  @if (expanded()) {
+    <div class="hr__detail" [id]="id()" role="region" [attr.aria-label]="r.name + ', details'" data-health-detail>
+      <div class="hr__links">
+        <a class="lf-btn lf-btn--sm lf-btn--primary" [routerLink]="timeline()" [queryParams]="daysParam()" data-health-timeline
+          ><app-icon name="history" />Timeline</a
+        >
+        @if (workspace(); as w) {
+          <a class="lf-btn lf-btn--sm" [routerLink]="['/channels', w.channelID]" data-health-workspace><app-icon name="settings" />Workspace</a>
+        }
+        <a class="lf-btn lf-btn--sm" [routerLink]="['/engagement', r.platform, r.channelID]" [queryParams]="daysParam()" data-health-engagement
+          ><app-icon name="monitor" />Engagement</a
+        >
+        <a class="lf-btn lf-btn--sm" routerLink="/replays" [queryParams]="{ platform: r.platform, channelID: r.channelID }" data-health-replays
+          ><app-icon name="play" />Replays</a
+        >
+      </div>
+
+      @if (reasons().length) {
+        <section class="hr__part hr__part--wide" [attr.aria-labelledby]="id() + '-why'">
+          <h3 class="hr__h" [id]="id() + '-why'">Why it's listed</h3>
+          <ul class="hr__reasons" data-health-signals>
+            @for (x of reasons(); track x.key) {
+              <li [attr.data-health-signal]="x.key">{{ x.text }}</li>
+            }
+          </ul>
+        </section>
+      }
+
+      <section class="hr__part" [attr.aria-labelledby]="id() + '-setup'">
+        <h3 class="hr__h" [id]="id() + '-setup'">Setup and first stream</h3>
+        <dl class="lf-dl hr__dl">
+          <div data-health-setup>
+            <dt>Setup save</dt>
+            <dd>{{ setupText() }}</dd>
+          </div>
+          @if (r.setup_at) {
+            <div data-health-first-stream [attr.data-health-first-state]="r.first_stream">
+              <dt>First stream after it</dt>
+              <dd>
+                {{ firstText().state }}
+                @if (firstText().at) {
+                  <small>Started or first seen {{ firstText().at }}</small>
+                }
+              </dd>
+            </div>
+          }
+          @if (r.signup_at) {
+            <div data-health-signup>
+              <dt>Signed up</dt>
+              <dd>{{ when(r.signup_at) }}</dd>
+            </div>
+          }
+        </dl>
+      </section>
+
+      <section class="hr__part" [attr.aria-labelledby]="id() + '-streams'">
+        <h3 class="hr__h" [id]="id() + '-streams'">Streams</h3>
+        <table class="hr__table" data-health-periods>
+          <caption class="sr-only">
+            Streams in the {{ periodTitle().toLowerCase() }} and {{ before() }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col"><span class="sr-only">Measure</span></th>
+              <th scope="col">{{ periodTitle() }}</th>
+              <th scope="col">{{ beforeTitle() }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (m of metrics; track m.key) {
+              <tr [attr.data-health-metric]="m.key">
+                <th scope="row">{{ m.label }}</th>
+                <td data-health-period="current">{{ num(r.current[m.key]) }}</td>
+                <td data-health-period="previous">
+                  @if (compare() === 'none') {
+                    <span aria-hidden="true">—</span><span class="sr-only">Not collected</span>
+                  } @else {
+                    {{ num(r.previous[m.key]) }}
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        @if (compare() !== 'full') {
+          <p class="hr__note" data-health-previous-gated>
+            {{ compare() === 'none' ? 'The period before wasn’t collected yet' : 'The period before is only partly collected' }}; comparisons start
+            {{ startDay() }}.
+          </p>
+        }
+        <p class="hr__note">{{ shareText() }}</p>
+      </section>
+
+      <section class="hr__part" [attr.aria-labelledby]="id() + '-modules'">
+        <h3 class="hr__h" [id]="id() + '-modules'">Features used during streams</h3>
+        @if (modulesNow()) {
+          <p class="hr__text" data-health-modules>{{ modulesNow() }}</p>
+        } @else {
+          <p class="hr__note">No use linked to a stream in this period. Use with no stream linked shows in the Timeline.</p>
+        }
+        @if (r.signals.dropped) {
+          <p class="hr__flag" data-health-lost>
+            <app-icon name="alert" /><span>Unused on streams now, used on 2+ before: {{ r.lost_modules.map(label).join(', ') }}</span>
+          </p>
+        }
+      </section>
+
+      @if (r.paid_at || r.cancel_at) {
+        <section class="hr__part" [attr.aria-labelledby]="id() + '-money'">
+          <h3 class="hr__h" [id]="id() + '-money'">Payments</h3>
+          <dl class="lf-dl hr__dl">
+            @if (r.paid_at) {
+              <div data-health-paid>
+                <dt>Paid</dt>
+                <dd>{{ when(r.paid_at) }} <small>First payment seen in this period; it could be a renewal</small></dd>
+              </div>
+            }
+            @if (r.cancel_at) {
+              <div data-health-cancel [attr.data-health-cancel-status]="r.cancel_status">
+                <dt>{{ r.cancel_status === 'ended' ? 'Subscription ended' : 'Set to cancel' }}</dt>
+                <dd>{{ when(r.cancel_at) }} <small>Seen in this period; not necessarily the plan now</small></dd>
+              </div>
+            }
+          </dl>
+          @for (b of befores(); track b.key) {
+            <div class="hr__before" [attr.data-health-before]="b.key">
+              <p class="hr__text"><b>{{ b.title }}:</b> {{ b.line }}</p>
+              @if (b.partial) {
+                <p class="hr__flag" data-health-lookback="incomplete">
+                  <app-icon name="info" /><span>Part of these {{ lookback }} days is before {{ floorLabel }}, so counts can run low.</span>
+                </p>
+              }
+            </div>
+          }
+        </section>
+      }
+
+      @if (linked()) {
+        <p class="hr__note hr__part--wide" data-health-linked>Covers every linked account: {{ linked() }}.</p>
+      }
+    </div>
+  }
+</div>

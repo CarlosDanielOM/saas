@@ -1,0 +1,145 @@
+<!-- First stream after a setup save: the "did it work the first time?" answer. -->
+<section class="lf-tile lf-tile--flush hs" aria-labelledby="hs-first-title" data-health-first>
+  <div class="lf-tile__head hs__head">
+    <h2 class="lf-h2" id="hs-first-title">First stream after setup</h2>
+  </div>
+  <p class="hs__lead" data-health-first-lead>{{ firstLead() }}</p>
+  @if (outcomes().setups) {
+    <ul class="lf-bars hs__bars">
+      @for (o of outcomes().rows; track o.key) {
+        <li>
+          <button
+            type="button"
+            class="lf-bars__row hs__row"
+            [attr.aria-pressed]="first() === o.key"
+            [disabled]="!o.count"
+            (click)="pickOutcome(o.key)"
+            [attr.data-health-first-filter]="o.key"
+          >
+            <span class="lf-bars__name">{{ o.label }}<small>{{ o.hint }}</small></span>
+            <span class="lf-bars__value">{{ num(o.count) }}</span>
+            <span [class]="'lf-bar hs__bar hs__bar--' + o.tone" aria-hidden="true"><span [style.width.%]="o.width"></span></span>
+          </button>
+        </li>
+      }
+    </ul>
+  }
+  <p class="hs__foot">A setup save is the first one seen in this period, so it can be an edit of an older setup. Only 7 features report setup saves.</p>
+</section>
+
+<!-- Streams: Dima use on stream, whether or not anyone visited the dashboard. -->
+<section class="lf-tile lf-tile--flush hs" aria-labelledby="hs-streams-title" data-health-streams>
+  <div class="lf-tile__head hs__head">
+    <h2 class="lf-h2" id="hs-streams-title">Streams seen</h2>
+    <span class="hs__meta">{{ plural(streams().creators, 'creator') }}</span>
+  </div>
+  @if (streams().streams) {
+    <p class="hs__lead">
+      @if (streams().known) {
+        Dima was used on {{ num(streams().used) }} of {{ plural(streams().known, 'stream') }} with a known status
+        ({{ share(streams().used, streams().known) }}).
+      }
+      @if (streams().unknown) {
+        Bot status was unclear on {{ plural(streams().unknown, 'stream') }}.
+      }
+      @if (streams().quiet_enabled) {
+        {{ num(streams().quiet_enabled) }} had the bot on with no use, which still counts as active.
+      }
+    </p>
+    <span class="hs__mix" aria-hidden="true">
+      @for (s of streams().states; track s.key) {
+        @if (s.count > 0) {
+          <span [class]="'hs-c-' + s.key" [style.flex-grow]="s.count"></span>
+        }
+      }
+    </span>
+    <ul class="hs__legend" [attr.aria-label]="plural(streams().streams, 'stream') + ' by bot status'">
+      @for (s of streams().states; track s.key) {
+        <li [attr.data-health-stream-state]="s.key">
+          <span [class]="'hs__sw hs-c-' + s.key" aria-hidden="true"></span><span>{{ s.label }}</span><b>{{ num(s.count) }}</b>
+        </li>
+      }
+    </ul>
+    <p class="hs__foot">{{ plural(streams().uses, 'use') }} linked to a stream. Use with no stream linked counts as activity, not here.</p>
+  } @else {
+    <p class="hs__lead">No stream seen for a listed creator in this period. That doesn't mean they stopped using Dima.</p>
+  }
+</section>
+
+<!-- Features used on several streams before and on none now: only with the period before fully collected. -->
+<section class="lf-tile lf-tile--flush hs" aria-labelledby="hs-features-title" data-health-features>
+  <div class="lf-tile__head hs__head">
+    <h2 class="lf-h2" id="hs-features-title">Features unused now</h2>
+  </div>
+  @if (compare() !== 'full') {
+    <p class="hs__lead" data-health-features-gated>Starts {{ startDay() }}, once the period before is fully collected.</p>
+  } @else if (features().length) {
+    <p class="hs__lead">Used on 2 or more streams before, and on none of 2 or more streams with a known status now.</p>
+    <ul class="lf-bars hs__bars">
+      @for (f of features(); track f.key) {
+        <li>
+          <button
+            type="button"
+            class="lf-bars__row hs__row"
+            [attr.aria-pressed]="dropped() === f.key"
+            (click)="pickDropped(f.key)"
+            [attr.data-health-dropped-filter]="f.key"
+          >
+            <span class="lf-bars__name">{{ f.label }}</span>
+            <span class="lf-bars__value">{{ plural(f.creators, 'creator') }}</span>
+            <span class="lf-bar hs__bar" aria-hidden="true"><span [style.width.%]="f.width"></span></span>
+          </button>
+        </li>
+      }
+    </ul>
+  } @else {
+    <p class="hs__lead">No feature went unused on stream after being used on several streams before.</p>
+  }
+</section>
+
+<!-- What creators did in the 14 days before a payment or a cancellation: patterns, not causes. -->
+@for (g of groups(); track g.key) {
+  <section class="lf-tile lf-tile--flush hs" [attr.aria-labelledby]="'hs-' + g.key + '-title'" [attr.data-health-group]="g.key">
+    <div class="lf-tile__head hs__head">
+      <h2 class="lf-h2" [id]="'hs-' + g.key + '-title'">{{ g.title }}</h2>
+      @if (g.n) {
+        <button
+          type="button"
+          class="hs__who"
+          [attr.aria-pressed]="show() === g.show"
+          (click)="pickGroup(g.show)"
+          [attr.data-health-group-who]="g.key"
+        >
+          Show {{ g.n === 1 ? 'them' : 'all ' + num(g.n) }}<span class="sr-only"> in the list for {{ g.title }}</span>
+        </button>
+      }
+    </div>
+    @if (g.n) {
+      <p class="hs__lead">
+        <span data-health-group-n>{{ plural(g.n, 'creator') }}</span>. {{ num(g.streamed) }} went live and {{ num(g.used) }} used Dima on a stream in
+        the {{ lookback }} days before. {{ g.lead }}
+      </p>
+      @if (g.n < 5) {
+        <p class="hs__warn" data-health-group-small>Too few to call a pattern: open each creator's timeline instead.</p>
+      }
+      @if (g.partial) {
+        <p class="hs__warn" data-health-group-lookback>{{ num(g.partial) }} of {{ num(g.n) }} look back before {{ floorLabel }}, so counts can run low.</p>
+      }
+      @if (g.modules.length) {
+        <ul class="lf-bars hs__bars" [attr.aria-label]="'Features used during streams in the ' + lookback + ' days before'">
+          @for (m of g.modules; track m.key) {
+            <li class="lf-bars__row" [attr.data-health-group-module]="m.key">
+              <span class="lf-bars__name">{{ m.label }}</span>
+              <span class="lf-bars__value">{{ num(m.creators) }} of {{ num(g.n) }}</span>
+              <span class="lf-bar hs__bar" aria-hidden="true"><span [style.width.%]="m.width"></span></span>
+            </li>
+          }
+        </ul>
+      } @else {
+        <p class="hs__foot">No feature was used during a stream in those days.</p>
+      }
+    } @else {
+      <p class="hs__lead">{{ g.key === 'paid' ? 'No payment' : 'No cancellation' }} seen in this period.</p>
+    }
+  </section>
+}

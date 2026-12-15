@@ -4,6 +4,10 @@
       <nav feedHeadLinks class="ap-links" aria-label="Creators">
         <a class="ap-link" routerLink="/creators" data-activity-creators-link><app-icon name="users" />Who's using Dima<app-icon name="chevron" /></a>
         <a class="ap-link" routerLink="/replays" [queryParams]="replayFilter" data-activity-replays-link><app-icon name="play" />Session replays: where creators may get stuck<app-icon name="chevron" /></a>
+        <a class="ap-link" routerLink="/creator-health" data-activity-health-link><app-icon name="alert" />Who may need help on stream<app-icon name="chevron" /></a>
+        @if (timeline; as t) {
+          <a class="ap-link" [routerLink]="t" data-activity-timeline-link><app-icon name="history" />This creator's timeline<app-icon name="chevron" /></a>
+        }
       </nav>
     </app-feed-explorer>
   </div>
