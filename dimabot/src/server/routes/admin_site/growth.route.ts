@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import { CREATOR_TWITCH_USER_ID } from '../../../middleware/admin.middleware.js';
+import { healthEvidence, reportMetadata, timelineEvents } from './creator_reports.js';
 import { accountKey, directory, oneBroadcaster } from './creator_directory.js';
 import { replayID, validFrame } from '../replay.js';
 import { AdminRequestError, ownerGet, type AuthRequest } from './shared.js';
@@ -8,11 +9,12 @@ import { AdminRequestError, ownerGet, type AuthRequest } from './shared.js';
 export const adminGrowthRouter = express.Router();
 const origin = 'http://dima-growth:3212';
 const reports = ['ecosystem', 'summary', 'commercial', 'insights', 'engagement', 'experiments', 'health'] as const;
-type Report = typeof reports[number] | 'creators';
+const namedReports = ['creators', 'creator-health', 'creator-timeline'] as const;
+type Report = typeof reports[number] | typeof namedReports[number];
 
 export function reportPath(report: Report, query: Record<string, unknown>): string {
     const fixed = report === 'ecosystem' || report === 'experiments' || report === 'health';
-    if ((report !== 'creators' && !reports.includes(report)) || Object.keys(query).some(k => k !== 'days' || fixed)) {
+    if (![...reports, ...namedReports].includes(report) || Object.keys(query).some(k => k !== 'days' || fixed)) {
         throw new AdminRequestError('Unknown report option');
     }
     // Health comes from our local delivery queues, even during a growth outage.
@@ -114,16 +116,28 @@ function namedGet(route: string, handler: (req: AuthRequest) => Promise<unknown>
     });
 }
 
-namedGet('/growth/creators',async req=>{
-    const path = reportPath('creators',req.query);
-    const [result,index] = await Promise.all([coalesced(path),directory()]);
-    const {window,truncated,creators} = result as Record<string,unknown>;
-    const input = rows(creators,2000);
-    const named = input.flatMap(row=>{
-        const person = index.people.get(row.creator_ref);
-        return person ? [{...publicReport(row),...person}] : [];
+for (const report of ['creators', 'creator-health'] as const) {
+    namedGet('/growth/' + report, async req => {
+        const path = reportPath(report, req.query);
+        const [result, index] = await Promise.all([coalesced(path), directory()]);
+        const {window, truncated, creators} = result as Record<string, unknown>;
+        const input = rows(creators, 2000);
+        const named = input.flatMap(row => {
+            const person = index.people.get(row.creator_ref);
+            if (!person) return [];
+            const evidence = report === 'creator-health' ? healthEvidence(row) : publicReport(row);
+            return [{ ...evidence, ...person }];
+        });
+        const meta = report === 'creator-health' ? reportMetadata(result) : { window, truncated };
+        return { ...meta, unresolved: input.length - named.length, creators: named };
     });
-    return {window,truncated,unresolved:input.length-named.length,creators:named};
+}
+
+namedGet('/growth/creator-timeline/:platform/:channelID', async req => {
+    const path = reportPath('creator-timeline', req.query);
+    const { ref, name } = await oneBroadcaster(req.params.platform, req.params.channelID);
+    const report = await coalesced(path, ref) as Record<string, unknown>;
+    return { ...reportMetadata(report), name, events: timelineEvents(report.events) };
 });
 
 namedGet('/replays',async req=>{

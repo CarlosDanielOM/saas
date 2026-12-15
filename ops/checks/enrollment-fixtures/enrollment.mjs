@@ -23,12 +23,33 @@ globalThis.fetch = async (input, options={}) => {
   if (url.hostname !== 'dima-growth') return original(input,options);
   const headers = new Headers(options.headers);
   const ref = headers.get('X-Creator-Ref');
-  if (url.pathname === '/v1/creators' || url.pathname.startsWith('/v1/replays')) {
+  if (url.pathname.startsWith('/v1/creator-') || url.pathname === '/v1/creators' || url.pathname.startsWith('/v1/replays')) {
     assert.equal(method,'GET');
     assert.equal(headers.get('Authorization'), 'Bearer '+process.env.GROWTH_ADMIN_READ_KEY);
     assert.equal(options.redirect,'error');
     if(fs.existsSync(dir+'/report-down'))return json({message:'private detail'},500);
     const refs=JSON.parse(fs.readFileSync(dir+'/report-refs','utf8'));
+    const at = '2026-12-15T00:00:00Z';
+    const window={days:Number(url.searchParams.get('days')),from:'2026-12-08T00:00:00Z',to:at,creator_ref:refs[0]};
+    const bad=fs.existsSync(dir+'/report-malformed');
+    if(url.pathname==='/v1/creator-health'){
+      assert.equal(ref,null);
+      const period={active:true,streams:1,used:1,quiet_enabled:0,disabled:0,unknown:0,uses:2,modules:{commands:2},secret:'private detail'};
+      return json({window,truncated:false,creators:[...refs,'f'.repeat(64)].map(creator_ref=>({
+        creator_ref,current:period,previous:period,last_active_at:at,setup_at:at,setup_module:'commands',
+        first_stream_at:at,first_stream:'used',setup_used:true,lost_modules:bad?['private detail']:[],
+        signup_at:null,paid_at:null,cancel_at:null,cancel_status:null,before_paid:null,before_cancel:null
+      }))});
+    }
+    if(url.pathname==='/v1/creator-timeline'){
+      assert.ok(refs.includes(ref));
+      await new Promise(resolve=>setTimeout(resolve,80));
+      const i=refs.indexOf(ref);
+      return json({window,truncated:false,events:[
+        {at,kind:'stream',platform:'twitch',state:'used',count:i+1,modules:{commands:i+1},stream_ref:ref},
+        {at,kind:'replay',session:bad?'private detail':'aaaaaaaa-bbbb-4222-8999-'+String(i).padStart(12,'0'),
+          errors:i,repeats:0,frames:['private detail']}]});
+    }
     if(url.pathname==='/v1/creators') {
       assert.equal(ref,null);
       return json({window:{days:Number(url.searchParams.get('days'))},truncated:false,

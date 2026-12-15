@@ -112,7 +112,7 @@ const named = async path=>{
   assert.doesNotMatch(JSON.stringify(data),/secret|private detail|_ref|owner303|[0-9a-f]{64}/);
   return data;
 };
-for (const path of ['growth/creators','replays','replays/'+sessionID]){
+for (const path of ['growth/creators','growth/creator-health','growth/creator-timeline/twitch/301','replays','replays/'+sessionID]){
   assert.equal((await ownerRead(path,null)).status,401);
   assert.equal((await ownerRead(path,'report-other')).status,403);
   assert.equal((await ownerRead(path,'report-login')).status,403);
@@ -125,6 +125,22 @@ for (const path of ['growth/creators','replays','replays/'+sessionID]){
   assert.equal((await ownerRead(path+'?creator_ref=x')).status,400);
 }
 assert.equal((await ownerRead('growth/creators?days=14')).status,400);
+assert.equal((await ownerRead('growth/creator-health?days=14')).status,400);
+assert.equal((await ownerRead('growth/creator-timeline/kick/0')).status,400);
+assert.equal((await ownerRead('growth/creator-timeline/twitch/303')).status,404);
+const health=await named('growth/creator-health?days=30');
+assert.equal(health.unresolved,1);
+assert.deepEqual(health.creators.map(c=>[c.name,c.current.used,c.first_stream]),[['owner301',1,'used'],['owner101',1,'used']]);
+const timelines=await Promise.all(['twitch/301','twitch/101','kick/101'].map(p=>named('growth/creator-timeline/'+p+'?days=7')));
+assert.deepEqual(timelines.map(t=>[t.name,t.events[0].count,t.events[1].errors]),[['owner301',1,0],['owner101',2,1],['owner101',1,0]]);
+fs.writeFileSync(dir+'/report-malformed','');
+for (const path of ['growth/creator-health','growth/creator-timeline/twitch/301']){
+  const invalid=await ownerRead(path);
+  assert.equal(invalid.status,503);
+  assert.doesNotMatch(await invalid.text(),/private detail/);
+}
+fs.unlinkSync(dir+'/report-malformed');
+console.log('Verified private health counts, concurrent creator timelines, malformed responses and access checks');
 const people=await named('growth/creators?days=7');
 assert.equal(people.window.days,7);
 assert.equal(people.unresolved,1);
@@ -170,7 +186,7 @@ for(const body of [{...batch,creator_ref:ref},{...batch,frames:[{...frame,text:'
 assert.equal((await send({...batch,pad:'x'.repeat(49152)})).status,413);
 fs.writeFileSync(dir+'/report-down','');
 assert.equal((await send(batch)).status,503);
-for (const path of ['growth/creators','replays','replays/'+sessionID]){
+for (const path of ['growth/creators','growth/creator-health','growth/creator-timeline/twitch/301','replays','replays/'+sessionID]){
   const failed=await ownerRead(path);
   assert.equal(failed.status,503);
   assert.doesNotMatch(await failed.text(),/private detail/);
