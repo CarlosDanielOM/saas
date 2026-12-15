@@ -25,4 +25,3 @@
 .rp-ev__page { flex-shrink: 0; max-width: 40%; color: var(--muted); font-size: 0.75rem; font-weight: 650; text-align: right; }
 .rp-quiet { padding: 0.3rem 1rem 0.3rem 4.25rem; border-top: 1px dashed var(--line-strong); color: var(--muted); font-size: 0.75rem; font-style: italic; }
 .rp-none { padding: 0 1rem 1rem; color: var(--muted); font-size: 0.88rem; }
-
