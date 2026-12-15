@@ -3,7 +3,8 @@
 -- on the third parameter for one creator and is removed for the aggregate,
 -- so each scan keeps its own index (engagement.go). Every source is an
 -- analytics-visible view, each is scanned once, and only aggregates leave
--- the statement: no refs, IDs or per-creator rows.
+-- the statement: no refs, IDs or per-creator rows. The owner creator list
+-- reuses these CTEs for its listed creators (see the projection marker).
 --
 -- A stream is (creator, platform, channel, stream) with an in-window
 -- observation, attributed use or end. Its state is used, quiet_enabled,
@@ -160,7 +161,8 @@ WITH ends AS MATERIALIZED (
     FROM spans
 ), merged AS MATERIALIZED (
     -- Disjoint spans per creator; summing them never double counts an hour.
-    SELECT grp, kind, min(lo) AS lo, max(hi) AS hi
+    -- creator_ref is a group key, kept for the per-creator owner list.
+    SELECT grp, kind, creator_ref, min(lo) AS lo, max(hi) AS hi
     FROM (
         SELECT grp, kind, creator_ref, lo, hi,
                sum(opens) OVER (PARTITION BY grp, kind, creator_ref COLLATE "C" ORDER BY lo, hi
@@ -222,6 +224,8 @@ WITH ends AS MATERIALIZED (
     FROM day_streams s FULL JOIN day_seconds t USING (day)
     WHERE coalesce(s.streams, 0) > 0 OR coalesce(t.seconds, 0) > 0
 )
+-- engagement:aggregate-projection. The CTEs above are shared: creators.go
+-- cuts here and appends the per-creator projection (creators_streams.sql).
 SELECT
     (SELECT coalesce(jsonb_agg(jsonb_build_object(
                 'grp', t.grp, 'creators', t.creators, 'channels', t.channels, 'streams', t.streams,

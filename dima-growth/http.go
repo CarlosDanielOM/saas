@@ -77,6 +77,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/wrap", s.handleWrap)
 	s.policyRoutes(mux)
 	s.experimentRoutes(mux)
+	s.creatorRoutes(mux)
+	s.replayRoutes(mux)
 	return mux
 }
 

@@ -399,6 +399,41 @@ for window in 7 30 90 365;do
     check '.active_creators==1 and .depth.adopting==1 and .platforms.kick.used==1 and .platforms.twitch.used==1 and .modules.commands.uses==3 and .measurements.tts_characters==85 and .measurements.tts_credits_spent==9 and ([.daily[].seconds]|add)==5400'
     check '([..|objects|keys[]|select(test("_ref$|^event_id$"))]|length)==0'
 done
+# The creator key is private to the API. Only the authenticated read role
+# may join these values. Replay consent has its own version and retention.
+request 401 -H "Authorization: Bearer $writekey" "$base/v1/creators"
+request 400 -H "Authorization: Bearer $readkey" -H "X-Creator-Ref: $owner46" "$base/v1/creators"
+request 400 -H "Authorization: Bearer $readkey" "$base/v1/creators?days=14"
+request 200 -H "Authorization: Bearer $readkey" "$base/v1/creators?days=7"
+check "any(.creators[]; .creator_ref==\"$owner46\" and .active and .streams==5 and .used==2 and .seconds==5400 and .live_modules.commands==3 and .modules.tts==3 and .uses==6 and .longest_streak==1)"
+check 'all(.creators[]; (has("name") or has("channel_ref") or has("stream_ref"))|not)'
+pref_auth="Authorization: Bearer $GROWTH_PREFERENCES_KEY"
+header="X-Creator-Ref: $owner46"
+choice="$base/v1/replay/preference"
+recording=73cc361c-04d6-4bad-8896-b3ac67782222
+request 401 -H "Authorization: Bearer $readkey" -H "$header" "$choice"
+request 200 -H "$pref_auth" -H "$header" "$choice"
+check '.enabled==false and .version==0'
+request 200 -X PUT -H "$pref_auth" -H "$header" -H 'Content-Type: application/json' --data-binary '{"enabled":true,"version":0}' "$choice"
+check '.enabled==true and .version==1'
+capture=$(jq -nc --arg session "$recording" '{session:$session,version:1,frames:[{seq:0,ms:0,page:"commands",kind:"open",width:390,height:844,x:0,y:0,scroll:0,boxes:[{role:"save",x:40,y:100,w:320,h:85}]}]}')
+send_replay() {
+    request "$1" -H "$pref_auth" -H "$header" -H 'Content-Type: application/json' --data-binary "$2" "$base/v1/replay"
+}
+send_replay 400 "$(echo "$capture"|jq '.frames[0].boxes[0].label="hidden input"')"
+send_replay 204 "$capture"
+request 401 -H "$pref_auth" "$base/v1/replays"
+request 200 -H "Authorization: Bearer $readkey" -H "$header" "$base/v1/replays"
+check ".sessions|length==1 and .[0].id==\"$recording\" and .[0].creator_ref==\"$owner46\" and (.[0]|has(\"frames\")|not)"
+request 200 -H "Authorization: Bearer $readkey" "$base/v1/replays/$recording"
+check '.frames[0].boxes[0].role=="save" and .frame_count==1'
+putprefs 200 '{"version":0,"wrapped":false,"product_analytics":false,"personalization":false,"same_product_offers":false,"cross_product_offers":false}'
+request 404 -H "Authorization: Bearer $readkey" "$base/v1/replays/$recording"
+request 200 -H "$pref_auth" -H "$header" "$choice"
+check '.enabled==false and .version>1'
+request 200 -H "Authorization: Bearer $readkey" "$base/v1/creators"
+check "all(.creators[]; .creator_ref!=\"$owner46\")"
+echo 'Verified private creator rollups, consent, masked replay and product opt-out'
 request 200 -X DELETE -H "Authorization: Bearer $GROWTH_ERASE_KEY" -H "X-Creator-Ref: $owner46" "$base/v1/creator"
 private_report 30
 check '.totals.streams==0 and .active_creators==0'
