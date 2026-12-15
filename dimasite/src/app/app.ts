@@ -13,6 +13,10 @@ import { filter, map, take } from 'rxjs';
 
 import { LanguageService } from './services/language.service';
 import { ThemeService } from './services/theme.service';
+import { focusSkipTarget } from './shared/utils/skip-link';
+
+/** Pages without their own `skipHref` route data; skipToMain finds their `<main>`. */
+const DEFAULT_SKIP_HREF = '#main';
 
 @Component({
   selector: 'app-root',
@@ -29,21 +33,27 @@ export class App {
   protected readonly language = inject(LanguageService);
 
   /**
-   * The skip link is for people. Routes marked `data: { skipLink: false }` (OBS browser
-   * sources, the demo-video recorder) have no reader and no keyboard, so they don't get one.
+   * The skip link's href, or null for no link. The skip link is for people: routes marked
+   * `data: { skipLink: false }` (OBS browser sources, the demo-video recorder) have no reader
+   * and no keyboard, so they don't get one. Routes may name a real target with
+   * `data: { skipHref }` (the landing: `#home`, `/es#home`, so the link works without
+   * script and stays on /es despite `<base href="/">`); others use `#main`, and
+   * skipToMain finds their `<main>`.
    */
-  protected readonly showSkipLink = toSignal(
+  protected readonly skipHref = toSignal(
     this.router.events.pipe(
       filter((event) => event instanceof NavigationEnd),
       map(() => {
+        let href = DEFAULT_SKIP_HREF;
         for (let route = this.router.routerState.snapshot.root; route; route = route.firstChild!) {
-          if (route.data['skipLink'] === false) return false;
+          if (route.data['skipLink'] === false) return null;
+          if (typeof route.data['skipHref'] === 'string') href = route.data['skipHref'];
           if (!route.firstChild) break;
         }
-        return true;
+        return href;
       })
     ),
-    { initialValue: true }
+    { initialValue: DEFAULT_SKIP_HREF as string | null }
   );
 
   constructor() {
@@ -97,21 +107,13 @@ export class App {
   }
 
   /**
-   * Moves keyboard and screen-reader focus to the page's main region. A plain
-   * `href="#…"` can't do it here: with `<base href="/">` it would go to the home page.
+   * Moves keyboard and screen-reader focus to the skip target (the href's fragment, else the
+   * page's main region). The plain `#main` href can't do it: with `<base href="/">` it would
+   * go to the home page, and most pages have no `id="main"`.
    */
   protected skipToMain(event: Event): void {
     event.preventDefault();
-    const main = this.document.querySelector<HTMLElement>('main, [role="main"]');
-    if (!main) {
-      return;
-    }
-    if (!main.hasAttribute('tabindex')) {
-      main.setAttribute('tabindex', '-1');
-      main.setAttribute('data-skip-target', '');
-    }
-    main.focus({ preventScroll: true });
-    main.scrollIntoView({ block: 'start' });
+    focusSkipTarget(event.currentTarget as HTMLAnchorElement, this.document);
   }
 
   /**

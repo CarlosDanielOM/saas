@@ -1,4 +1,4 @@
-@if (showSkipLink()) {
-  <a class="skip-link" href="#main" (click)="skipToMain($event)">{{ language.translate('common.skipToMain') }}</a>
+@if (skipHref(); as href) {
+  <a class="skip-link" [attr.href]="href" (click)="skipToMain($event)">{{ language.translate('common.skipToMain') }}</a>
 }
 <router-outlet />

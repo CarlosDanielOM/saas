@@ -24,6 +24,11 @@ const loadLandingPage = () =>
 
 /** The landing page in each language (hreflang). */
 const LANDING_ALTERNATES = { en: '/', es: '/es' } as const;
+/**
+ * The skip link's target on each landing page: its <main id="home">, on the page's own URL
+ * (`#home` alone would resolve against <base href="/"> and leave /es). Same as the brand link.
+ */
+const LANDING_SKIP_HREF = { en: '#home', es: '/es#home' } as const;
 
 /** Language-pinned URL families: /es and /es/… are Spanish, /vs and /vs/… are English. */
 const PAGE_FAMILY: Record<SupportedLanguage, RegExp> = { es: /^\/es(?:[/?#]|$)/, en: /^\/vs(?:[/?#]|$)/ };
@@ -96,7 +101,10 @@ export const routes: Routes = [
     loadComponent: loadLandingPage,
     title: 'pageTitles.landing',
     resolve: { language: () => inject(LanguageService).releaseRouteLanguage() },
-    data: { seo: { path: '/', alternates: LANDING_ALTERNATES, descriptionKey: 'seo.landing', faq: LANDING_FAQ, product: true } satisfies SeoRouteData }
+    data: {
+      seo: { path: '/', alternates: LANDING_ALTERNATES, descriptionKey: 'seo.landing', faq: LANDING_FAQ, product: true } satisfies SeoRouteData,
+      skipHref: LANDING_SKIP_HREF.en
+    }
   },
   {
     // Spanish landing: its own URL so Spanish searches find a Spanish page.
@@ -106,7 +114,10 @@ export const routes: Routes = [
     loadComponent: loadLandingPage,
     title: 'pageTitles.landing',
     ...SPANISH_PAGE,
-    data: { seo: { path: '/es', alternates: LANDING_ALTERNATES, descriptionKey: 'seo.landing', faq: LANDING_FAQ, product: true } satisfies SeoRouteData }
+    data: {
+      seo: { path: '/es', alternates: LANDING_ALTERNATES, descriptionKey: 'seo.landing', faq: LANDING_FAQ, product: true } satisfies SeoRouteData,
+      skipHref: LANDING_SKIP_HREF.es
+    }
   },
   ...COMPARE_ROUTES,
   // === Design Mocks (public, no auth) ===

@@ -46,7 +46,8 @@
     </div>
   </header>
 
-  <main id="home" class="lf-main">
+  <!-- The skip link's and the brand link's target (#home, /es#home): focusable, no ring (styles.css). -->
+  <main id="home" class="lf-main" tabindex="-1" data-skip-target>
     <section class="lf-bento lf-bento--hero" [attr.aria-label]="t('common.sliceAccessibility.hero')">
       <article class="lf-tile lf-tile--intro">
         <p class="lf-kicker">{{ t('landing.hero.kicker') }}</p>

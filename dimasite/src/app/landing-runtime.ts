@@ -10,6 +10,7 @@ import {
 } from './features/landing/landing-view';
 import { createLandingActions } from './services/landing-actions';
 import { rememberExperiments } from './shared/utils/experiments';
+import { focusSkipTarget } from './shared/utils/skip-link';
 import {
   type LiveChannelBoardEntry,
   type SiteAnalyticsStatus,
@@ -43,7 +44,7 @@ const setText = (node: Node, text: string) => {
  * Runs the prerendered landing page (/ and /es, production) without Angular: the
  * markup and every string come from the prerendered LandingPageComponent (data-lf
  * hooks, data-lf-labels), so this file holds only behaviour. Sign-in, plans, Discord and
- * growth signals belong to createLandingActions(); the live board uses the same stream and
+ * growth signals belong to createLandingActions(); the live board uses the same poller and
  * view rules as the Angular page. The build decides when this runs instead of Angular
  * (language mismatch, other routes, previews use Angular).
  */
@@ -87,16 +88,10 @@ export function initLandingRuntime(): void {
       event.target instanceof Element ? event.target.closest<HTMLElement>('[data-lf], a.skip-link') : null;
     if (!target) return;
     if (target.matches('a.skip-link')) {
-      // As App.skipToMain: `#main` would resolve against <base href="/"> and leave /es.
+      // As App.skipToMain. The href (#home, /es#home) also works on its own; this keeps the
+      // reader on a URL with a query string and focuses the target the same way everywhere.
       event.preventDefault();
-      const main = document.querySelector<HTMLElement>('main, [role="main"]');
-      if (!main) return;
-      if (!main.hasAttribute('tabindex')) {
-        main.setAttribute('tabindex', '-1');
-        main.setAttribute('data-skip-target', '');
-      }
-      main.focus({ preventScroll: true });
-      main.scrollIntoView({ block: 'start' });
+      focusSkipTarget(target as HTMLAnchorElement);
       return;
     }
     const [action, value = ''] = (target.dataset['lf'] ?? '').split(':');
@@ -321,11 +316,12 @@ export function initLandingRuntime(): void {
     setText(feed, text.status[status]);
   };
 
-  let stopBoard: (() => void) | null = null;
+  let boardStarted = false;
   const startBoard = () => {
     const text = labels;
-    if (stopBoard || !text) return;
-    stopBoard = connectSiteAnalytics({
+    if (boardStarted || !text) return;
+    boardStarted = true;
+    connectSiteAnalytics({
       snapshot: ({ stats, liveChannels }) => {
         for (const [key, update] of counters) update(stats[key] ?? 0);
         renderBoard(liveChannels, text);
@@ -334,7 +330,7 @@ export function initLandingRuntime(): void {
     });
   };
   // Give the prerendered controls the first paint. Fetch the live board on
-  // the following frame. A background tab need not stream until it is visible.
+  // the following frame. The poller itself waits while the tab is hidden.
   let boardFrame = requestAnimationFrame(() => {
     boardFrame = requestAnimationFrame(startBoard);
   });
@@ -343,10 +339,10 @@ export function initLandingRuntime(): void {
   const bootLanguage = readStorage(LANGUAGE_KEY);
   const bootPath = location.pathname;
   window.addEventListener('pagehide', () => {
-    // An open stream keeps the page out of the back/forward cache and runs while it is hidden.
+    // A board not started yet starts on pageshow. A running one pauses and resumes by
+    // itself (connectSiteAnalytics), keeping its data and status, so a restored page
+    // does not flash "reconnecting".
     cancelAnimationFrame(boardFrame);
-    stopBoard?.();
-    stopBoard = null;
   });
   window.addEventListener('pageshow', (event) => {
     if (!event.persisted) return;

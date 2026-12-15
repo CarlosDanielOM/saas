@@ -2,15 +2,18 @@ import type { SiteStats } from '../../models/site-stats.model';
 import { compareLiveChannels } from '../../services/live-channel-order';
 
 /**
- * Public site metrics and live channels (snapshot + server-sent events). Framework-free:
+ * Public site metrics and live channels (a snapshot loaded every 10 s). Framework-free:
  * SiteAnalyticsService feeds signals from it, and the prerendered landing runtime
  * (landing-runtime.ts) feeds the DOM from it without loading Angular.
  *
  * Always the production API, so ng serve, previews and production show real data.
  */
 const SITE_ANALYTICS_URL = 'https://api.domdimabot.com/config/site/analytics';
-const RECONNECT_MS = 3500;
-/** Failed reconnects shown as "reconnecting" before the board reads "offline". */
+/** Pause after each answer or failure before the next request. */
+const POLL_MS = 10_000;
+/** A request still running after this long counts as a failure. */
+const REQUEST_TIMEOUT_MS = 8_000;
+/** Failures in a row shown as "reconnecting" before the board reads "offline". */
 const QUIET_RETRIES = 3;
 
 export interface LiveChannelBoardEntry {
@@ -85,77 +88,134 @@ export function parseSiteAnalytics(payload: Record<string, unknown>): SiteAnalyt
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object';
 
 /**
- * Loads the snapshot, then follows the stream; after an error it reloads the snapshot and
- * reconnects every 3.5 s. Browser only. Returns stop(): closes the stream, cancels the
- * retry, and drops answers that arrive later.
+ * Loads the snapshot, then loads it again 10 s after each answer (or failure) while the
+ * page is visible. Browser only: on the server it does nothing.
+ *
+ * - One request at a time, cut off after 8 s.
+ * - Hidden tab or page entering the back/forward cache: the request in flight is dropped and
+ *   nothing runs. Back on screen it loads at once if the last answer is 10 s old, otherwise
+ *   when it would have.
+ * - The listener hears only changes: an identical answer, or the same status, is not repeated.
+ *   The first answer reports 'connected'; failures report 'reconnecting', then 'disconnected'
+ *   after QUIET_RETRIES in a row, until an answer arrives.
+ *
+ * Returns stop(): cancels the timer and the request, removes its listeners and drops answers
+ * that arrive later.
  */
 export function connectSiteAnalytics(listener: SiteAnalyticsListener): () => void {
-  let source: EventSource | null = null;
-  let retry: ReturnType<typeof setTimeout> | undefined;
-  let failures = 0;
+  if (typeof document === 'undefined' || typeof fetch !== 'function') return () => undefined;
+
   let stopped = false;
-  let snapshot: AbortController | undefined;
+  /** Between pagehide and pageshow (back/forward cache). */
+  let pageHidden = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let request: AbortController | null = null;
+  let requestTimeout: ReturnType<typeof setTimeout> | undefined;
+  /** When the last request ended (answer or failure); 0 = none yet. */
+  let lastEnded = 0;
+  let failures = 0;
+  let lastStatus: SiteAnalyticsStatus | undefined;
+  let lastPayload = '';
 
-  const deliver = (payload: unknown) => {
-    if (!stopped && isRecord(payload)) listener.snapshot(parseSiteAnalytics(payload));
+  const paused = () => stopped || pageHidden || document.visibilityState === 'hidden';
+
+  const setStatus = (status: SiteAnalyticsStatus) => {
+    if (status === lastStatus) return;
+    lastStatus = status;
+    listener.status(status);
   };
 
-  const loadSnapshot = () => {
-    snapshot?.abort();
-    const request = snapshot = new AbortController();
-    fetch(SITE_ANALYTICS_URL, { signal: request.signal })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body: unknown) => {
-        if (!request.signal.aborted && isRecord(body)) deliver(body['data']);
+  const deliver = (payload: Record<string, unknown>) => {
+    // Ignore API metadata such as fetchedAt that changes independently of the board.
+    const snapshot = parseSiteAnalytics(payload);
+    const key = JSON.stringify(snapshot);
+    if (key === lastPayload) return;
+    lastPayload = key;
+    listener.snapshot(snapshot);
+  };
+
+  /** Drops the request in flight without counting it as a failure. */
+  const cancelRequest = () => {
+    clearTimeout(requestTimeout);
+    const current = request;
+    request = null;
+    current?.abort();
+  };
+
+  const schedule = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    if (paused() || request) return;
+    const wait = lastEnded ? Math.max(0, lastEnded + POLL_MS - Date.now()) : 0;
+    timer = setTimeout(load, wait);
+  };
+
+  const load = () => {
+    timer = undefined;
+    if (paused() || request) return;
+    const current = (request = new AbortController());
+    requestTimeout = setTimeout(() => current.abort(), REQUEST_TIMEOUT_MS);
+    fetch(SITE_ANALYTICS_URL, { signal: current.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json() as Promise<unknown>;
       })
-      // The stream's retries recover the board.
-      .catch(() => undefined);
+      .then((body) => {
+        if (current !== request) return;
+        const data = isRecord(body) ? body['data'] : undefined;
+        if (!isRecord(data)) throw new Error('Unexpected answer');
+        failures = 0;
+        deliver(data);
+        setStatus('connected');
+      })
+      .catch(() => {
+        // A request dropped on purpose (hidden, stopped) is not a failure.
+        if (current !== request) return;
+        failures += 1;
+        setStatus(failures > QUIET_RETRIES ? 'disconnected' : 'reconnecting');
+      })
+      .finally(() => {
+        if (current !== request) return;
+        clearTimeout(requestTimeout);
+        request = null;
+        lastEnded = Date.now();
+        schedule();
+      });
   };
 
-  const connect = () => {
-    if (stopped) return;
-    source?.close();
-    listener.status('reconnecting');
-    const stream = new EventSource(`${SITE_ANALYTICS_URL}/stream`);
-    source = stream;
-    stream.onopen = () => {
-      if (stream !== source) return;
-      failures = 0;
-      listener.status('connected');
-    };
-    stream.onmessage = (event: MessageEvent<string>) => {
-      let payload: unknown;
-      try {
-        payload = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      if (stream !== source || !isRecord(payload)) return;
-      // A late HTTP snapshot must not overwrite more recent stream data.
-      snapshot?.abort();
-      deliver(payload);
-      listener.status('connected');
-    };
-    stream.onerror = () => {
-      if (stream !== source) return;
-      stream.close();
-      source = null;
-      failures += 1;
-      listener.status(failures > QUIET_RETRIES ? 'disconnected' : 'reconnecting');
-      loadSnapshot();
-      clearTimeout(retry);
-      retry = setTimeout(connect, RECONNECT_MS);
-    };
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden') {
+      clearTimeout(timer);
+      cancelRequest();
+    } else {
+      schedule();
+    }
+  };
+  const onPageHide = () => {
+    // An open request would keep the page out of the back/forward cache.
+    pageHidden = true;
+    clearTimeout(timer);
+    cancelRequest();
+  };
+  const onPageShow = () => {
+    pageHidden = false;
+    schedule();
   };
 
-  loadSnapshot();
-  connect();
+  // Preserve the loading state until the first response, even on a slow network.
+  setStatus('reconnecting');
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pagehide', onPageHide);
+  window.addEventListener('pageshow', onPageShow);
+  schedule();
 
   return () => {
+    if (stopped) return;
     stopped = true;
-    snapshot?.abort();
-    clearTimeout(retry);
-    source?.close();
-    source = null;
+    clearTimeout(timer);
+    cancelRequest();
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('pagehide', onPageHide);
+    window.removeEventListener('pageshow', onPageShow);
   };
 }

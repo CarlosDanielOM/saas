@@ -2,6 +2,7 @@ import { isPlatformBrowser } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   OnInit,
   PLATFORM_ID,
   computed,
@@ -112,6 +113,7 @@ const FEATURE_GUIDES: readonly FeatureGuide[] = [
 export class LandingPageComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly siteAnalytics = inject(SiteAnalyticsService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly linksService = inject(LinksService);
   private readonly languageService = inject(LanguageService);
   private readonly sessionAuth = inject(SessionAuthService);
@@ -121,7 +123,7 @@ export class LandingPageComponent implements OnInit {
 
   readonly fallbackAvatar = LIVE_BOARD_FALLBACK_AVATAR;
 
-  /** Live production site metrics + channels (SSE → api.domdimabot.com). */
+  /** Live production site metrics + channels (polled from api.domdimabot.com every 10 s). */
   readonly siteStats = this.siteAnalytics.siteStats;
   readonly liveChannels = this.siteAnalytics.liveChannels;
   readonly analyticsConnectionStatus = this.siteAnalytics.connectionStatus;
@@ -296,11 +298,11 @@ export class LandingPageComponent implements OnInit {
   );
 
   ngOnInit(): void {
-    // start() is browser-only internally: no SSE connection, no snapshot fetch
-    // and no live telemetry is serialized during prerender. The live board
-    // hydrates in its deterministic empty state and updates once the browser
-    // establishes the stream.
-    this.siteAnalytics.start();
+    // start() is browser-only internally: no snapshot fetch, no timer and no live
+    // telemetry is serialized during prerender. The live board hydrates in its
+    // deterministic empty state and updates once the browser loads the snapshot.
+    // Leaving the page stops the polling.
+    this.destroyRef.onDestroy(this.siteAnalytics.start());
 
     if (this.isBrowser) {
       this.onWindowScroll();

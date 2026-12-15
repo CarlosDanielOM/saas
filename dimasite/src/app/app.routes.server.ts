@@ -6,8 +6,8 @@ import { COMPETITORS } from './features/compare/compare-data';
  * Hybrid rendering route modes.
  *
  * Only truly public, static pages are prerendered. Live telemetry on
- * the landing page is NOT prerendered — SiteAnalyticsService only opens its
- * SSE connection in the browser, so prerendered HTML contains the static
+ * the landing page is NOT prerendered — SiteAnalyticsService only requests
+ * snapshots in the browser, so prerendered HTML contains the static
  * landing content plus the deterministic empty state of the live board.
  *
  * Everything else (authenticated app routes, login, tip/commands pages, design

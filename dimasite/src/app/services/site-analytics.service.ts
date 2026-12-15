@@ -12,7 +12,7 @@ import {
 export type { LiveChannelBoardEntry } from '../shared/utils/site-analytics-stream';
 
 /**
- * Public site analytics (metrics + live channels) as signals. The stream itself lives in
+ * Public site analytics (metrics + live channels) as signals. The polling itself lives in
  * shared/utils/site-analytics-stream.ts, which the prerendered landing runtime also uses.
  */
 @Injectable({ providedIn: 'root' })
@@ -24,30 +24,44 @@ export class SiteAnalyticsService {
   readonly connectionStatus = signal<SiteAnalyticsStatus>('disconnected');
 
   private stop: (() => void) | null = null;
+  private users = 0;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.teardown());
   }
 
   /**
-   * Idempotent — safe to call from multiple consumers.
-   * Browser-only: during prerender/SSR no snapshot is fetched and no SSE
-   * connection is opened, so live telemetry is never baked into static HTML.
+   * Safe to call from multiple consumers: they share one poller. Returns release(); the
+   * poller stops once every consumer that started it has released it (the signals keep
+   * the last data for the next start).
+   * Browser-only: during prerender/SSR no snapshot is fetched and no timer is set, so live
+   * telemetry is never baked into static HTML.
    */
-  start(): void {
-    if (!this.isBrowser || this.stop) {
-      return;
+  start(): () => void {
+    if (!this.isBrowser) {
+      return () => undefined;
     }
-    this.stop = connectSiteAnalytics({
-      snapshot: ({ stats, liveChannels }) => {
-        this.siteStats.set(stats);
-        this.liveChannels.set(liveChannels);
-      },
-      status: (status) => this.connectionStatus.set(status)
-    });
+    this.users += 1;
+    if (!this.stop) {
+      this.stop = connectSiteAnalytics({
+        snapshot: ({ stats, liveChannels }) => {
+          this.siteStats.set(stats);
+          this.liveChannels.set(liveChannels);
+        },
+        status: (status) => this.connectionStatus.set(status)
+      });
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.users -= 1;
+      if (this.users <= 0) this.teardown();
+    };
   }
 
   private teardown(): void {
+    this.users = 0;
     this.stop?.();
     this.stop = null;
     this.connectionStatus.set('disconnected');
