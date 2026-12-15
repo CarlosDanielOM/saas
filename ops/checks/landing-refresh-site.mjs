@@ -67,9 +67,10 @@ await withBrowser(async browser => {
       await axe(page, { label });
       const result = await new AxeBuilder({ page }).withRules(['skip-link']).analyze();
       assert.deepEqual(result.violations.map(v => v.id), [], label + ' skip-link');
-      // The local static server redirects /es to /es/, where axe ignores the /es#home link.
-      // The exact href and keyboard assertions above cover that case too.
-      if (new URL(page.url()).pathname === path) {
+      // axe only selects hrefs starting with # or /#. Check /es#home directly in both render paths.
+      if (es) {
+        assert.equal(await page.getByRole('main').getAttribute('id'), 'home', label + ' accessible target');
+      } else {
         assert.ok(result.passes.some(rule => rule.id === 'skip-link'), label + ' skip-link rule did not run');
       }
       if (layout.width === 320 && layout.theme === 'dark') {
