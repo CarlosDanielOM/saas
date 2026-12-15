@@ -23,6 +23,43 @@ globalThis.fetch = async (input, options={}) => {
   if (url.hostname !== 'dima-growth') return original(input,options);
   const headers = new Headers(options.headers);
   const ref = headers.get('X-Creator-Ref');
+  if (url.pathname === '/v1/creators' || url.pathname.startsWith('/v1/replays')) {
+    assert.equal(method,'GET');
+    assert.equal(headers.get('Authorization'), 'Bearer '+process.env.GROWTH_ADMIN_READ_KEY);
+    assert.equal(options.redirect,'error');
+    if(fs.existsSync(dir+'/report-down'))return json({message:'private detail'},500);
+    const refs=JSON.parse(fs.readFileSync(dir+'/report-refs','utf8'));
+    if(url.pathname==='/v1/creators') {
+      assert.equal(ref,null);
+      return json({window:{days:Number(url.searchParams.get('days'))},truncated:false,
+        creators:[...refs,'f'.repeat(64)].map((creator_ref,i)=>({creator_ref,active:true,modules:{commands:3},uses:3,
+          live_modules:{commands:2},streams:2,used:1,credits:i+7,private_data:'private detail'}))});
+    }
+    const sessions=refs.map((creator_ref,i)=>({creator_ref,id:'aaaaaaaa-bbbb-4222-8999-'+String(i).padStart(12,'0'),
+      started_at:new Date().toISOString(),duration_ms:25,frame_count:1,clicks:0,errors:0,repeats:0,pages:['commands'],secret:'private detail'}));
+    if(url.pathname==='/v1/replays')return json({truncated:false,sessions:sessions.filter(s=>!ref||ref===s.creator_ref)});
+    const session=sessions.find(s=>url.pathname.endsWith('/'+s.id));
+    if(!session)return json({},404);
+    return json({...session,frames:[{seq:0,ms:25,page:'commands',kind:'open',width:320,height:780,x:0,y:0,scroll:0,boxes:[]}]});
+  }
+  if(url.pathname==='/v1/replay/preference'||url.pathname==='/v1/replay'){
+    assert.equal(headers.get('Authorization'), 'Bearer '+process.env.GROWTH_PREFERENCES_KEY);
+    assert.equal(options.redirect,'error');
+    const refs=JSON.parse(fs.readFileSync(dir+'/report-refs','utf8'));
+    if(method==='GET' && ref===refs[1])return json({enabled:false,version:3});
+    assert.equal(ref,refs[0]);
+    if (fs.existsSync(dir+'/report-down')) return json({error:'private detail'},503);
+    if(url.pathname==='/v1/replay'){
+      assert.equal(method,'POST');
+      const data=JSON.parse(options.body);
+      if (data.version!==1) return json({},409);
+      assert.equal(data.frames.length,12);
+      return new Response(null,{status:204});
+    }
+    if(method==='GET')return json({enabled:false,version:0});
+    assert.equal(method,'PUT');
+    return json({enabled:JSON.parse(options.body).enabled,version:1});
+  }
   if (['/v1/commercial','/v1/ecosystem','/v1/summary','/v1/insights','/v1/engagement','/v1/experiments'].includes(url.pathname)) {
     assert.equal(method,'GET');
     assert.equal(headers.get('Authorization'), 'Bearer '+process.env.GROWTH_ADMIN_READ_KEY);

@@ -1,3 +1,4 @@
+import { mountReplay } from './replay.js';
 import express, { type Request, type Response } from 'express';
 import cors from 'cors';
 import { authMiddleware } from '../../middleware/auth.middleware.js';
@@ -13,6 +14,7 @@ const allowed = new Set(['https://domdimabot.com', 'https://www.domdimabot.com']
 growthRoute.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 growthRoute.use(cors({ origin: (origin, done) => done(null, !!origin && allowed.has(origin)),
     methods: ['GET', 'POST', 'PUT'], allowedHeaders: ['Content-Type', 'Authorization'], maxAge: 86400 }));
+mountReplay(growthRoute, allowed);
 growthRoute.use(express.json({ limit: 1024, inflate: false }));
 growthRoute.post('/acquisition', async (req: Request, res: Response) => {
     if (!allowed.has(req.get('origin') ?? '') || req.get('authorization')) return res.sendStatus(403);

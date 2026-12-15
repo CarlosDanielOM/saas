@@ -40,7 +40,8 @@ const cache=await getDragonflyClient('growth-test');
 await cache.hSet('token:report-owner',{id:'533538623',login:'cdom201',display_name:'Owner'});
 await cache.hSet('token:report-other',{id:'222',login:'someone',display_name:'Other'});
 await cache.hSet('token:report-login',{id:'223',login:'cdom201',display_name:'Other'});
-const report=(part,token)=>call('/admin-site/growth/'+part,'GET',undefined,token);
+const adminOrigin='https://admin.domdimabot.com';
+const report=(part,token)=>call('/admin-site/growth/'+part,'GET',undefined,token,{origin:adminOrigin});
 for(const name of ['ecosystem','summary','commercial','engagement','insights','experiments','health']) {
   assert.equal((await report(name)).status,401);
   assert.equal((await report(name,'report-other')).status,403);
@@ -91,13 +92,91 @@ const perCreator=await Promise.all(['twitch/301','twitch/101','kick/101','twitch
 for(const [i,response] of perCreator.entries()) {
   assert.equal(response.status,200);
   assert.equal(response.headers.get('cache-control'),'no-store');
-  assert.deepEqual((await response.json()).data,{window:{days:90},uses:i===1?2:1});
+  assert.deepEqual((await response.json()).data,{window:{days:90},uses:i===1?2:1,name:['owner301','owner101','owner101','owner302'][i]});
 }
 const ambiguous=await Users.create({name:'second',accounts:[account('twitch','301')]});
 assert.equal((await specific('twitch/301')).status,404);
 await Users.deleteOne({_id:ambiguous._id});
 console.log('Verified owner-only stream engagement, account resolution and concurrent creator isolation');
 for(const id of ['301','302','303','101','401']) await cache.hSet('token:test-'+id,{id,login:'owner'+id,display_name:'fixture'});
+// Named reports must resolve on the server, including collisions, without
+// exposing other fields from an upstream response or Mongo.
+const ownerRead = (path,token='report-owner',from=adminOrigin)=>call('/admin-site/'+path,'GET',null,token,{origin:from});
+const sessionID='aaaaaaaa-bbbb-4222-8999-000000000000';
+const named = async path=>{
+  const r=await ownerRead(path);
+  assert.equal(r.status,200,path);
+  assert.equal(r.headers.get('cache-control'),'no-store');
+  assert.equal(r.headers.get('access-control-allow-origin'),adminOrigin);
+  const {data}=await r.json();
+  assert.doesNotMatch(JSON.stringify(data),/secret|private detail|_ref|owner303|[0-9a-f]{64}/);
+  return data;
+};
+for (const path of ['growth/creators','replays','replays/'+sessionID]){
+  assert.equal((await ownerRead(path,null)).status,401);
+  assert.equal((await ownerRead(path,'report-other')).status,403);
+  assert.equal((await ownerRead(path,'report-login')).status,403);
+  const denied=await ownerRead(path,'report-owner','https://outside.invalid');
+  assert.equal(denied.status,403);
+  assert.equal(denied.headers.get('access-control-allow-origin'),null);
+  const pre=await call('/admin-site/'+path,'OPTIONS',null,null,{origin:adminOrigin,'access-control-request-method':'GET'});
+  assert.equal(pre.status,204);
+  assert.equal(pre.headers.get('access-control-allow-origin'),adminOrigin);
+  assert.equal((await ownerRead(path+'?creator_ref=x')).status,400);
+}
+assert.equal((await ownerRead('growth/creators?days=14')).status,400);
+const people=await named('growth/creators?days=7');
+assert.equal(people.window.days,7);
+assert.equal(people.unresolved,1);
+assert.deepEqual(people.creators.map(c=>[c.name,c.credits,c.accounts.length]),[['owner301',7,3],['owner101',8,1]]);
+assert.equal((await named('replays')).sessions.length,2);
+assert.equal((await named('replays?platform=kick&channelID=101')).sessions[0].name,'owner301');
+assert.equal((await named('replays?platform=twitch&channelID=101')).sessions[0].name,'owner101');
+assert.equal((await ownerRead('replays?platform=twitch&channelID=303')).status,404);
+assert.equal((await ownerRead('replays?channelID=101')).status,400);
+assert.equal((await ownerRead('replays/abc')).status,400);
+assert.equal((await ownerRead('replays/'+sessionID.slice(0,-1)+'7')).status,404);
+const detail=await named('replays/'+sessionID);
+assert.equal(detail.name,'owner301');
+assert.equal(detail.frames[0].page,'commands');
+console.log('Verified named creator and private replay list, details, owner isolation, exclusions and safe projection');
+
+const choice='/growth/replay/preference', ingest='/growth/replay', yes={enabled:true,version:0};
+const frame={seq:0,ms:0,page:'dashboard',kind:'open',width:390,height:844,x:0,y:0,scroll:0,
+  boxes:[{role:'button',x:10,y:15,w:110,h:25}]};
+const batch={session:sessionID,version:1,frames:Array.from({length:12},(_,seq)=>({...frame,seq,ms:seq*100}))};
+const send=(batch,extra)=>call(ingest,'POST',batch,'test-301',extra);
+assert.equal((await call(choice)).status,401);
+assert.equal((await call(choice,'GET',null,'test-301',{origin:'https://outside.invalid'})).status,403);
+assert.equal((await call(choice+'?id=301','GET',null,'test-301')).status,400);
+assert.deepEqual(await (await call(choice,'GET',null,'test-302')).json(),{enabled:false,version:0});
+assert.deepEqual(await (await call(choice,'GET',null,'test-101')).json(),{enabled:false,version:3});
+assert.equal((await call(choice,'GET',null,'test-303')).status,403);
+assert.deepEqual(await (await call(choice,'GET',null,'test-301')).json(),{enabled:false,version:0});
+assert.equal((await call(choice,'PUT',yes,'test-301',{'sec-gpc':'1'})).status,403);
+assert.equal((await call(choice,'PUT',{...yes,enabled:false},'test-301',{dnt:'1'})).status,200);
+assert.deepEqual(await (await call(choice,'PUT',yes,'test-301')).json(),{enabled:true,version:1});
+assert.equal((await call(ingest,'POST',batch)).status,401);
+assert.equal((await send(batch,{origin:'https://outside.invalid'})).status,403);
+assert.equal((await send(batch,{dnt:'1'})).status,403);
+assert.equal((await send(batch,{'sec-gpc':'1'})).status,403);
+assert.equal((await send({...batch,version:2})).status,409);
+assert.equal((await send(batch)).status,204);
+for(const body of [{...batch,creator_ref:ref},{...batch,frames:[{...frame,text:'hidden'}]},
+    {...batch,frames:[{...frame,page:'/private?token=redacted'}]}, {...batch,frames:[{...frame,boxes:[{...frame.boxes[0],href:'private'}]}]},
+    {...batch,frames:[{...frame,x:1100}]},{...batch,session:'private'},{...batch,frames:[...batch.frames,frame]}]){
+    assert.equal((await send(body)).status,400);
+}
+assert.equal((await send({...batch,pad:'x'.repeat(49152)})).status,413);
+fs.writeFileSync(dir+'/report-down','');
+assert.equal((await send(batch)).status,503);
+for (const path of ['growth/creators','replays','replays/'+sessionID]){
+  const failed=await ownerRead(path);
+  assert.equal(failed.status,503);
+  assert.doesNotMatch(await failed.text(),/private detail/);
+}
+fs.unlinkSync(dir+'/report-down');
+console.log('Verified separate consent, origin, auth, privacy signals, frame schema, upload limits and failure closure');
 const pref=(id,body)=>call('/growth/preferences',body?'PUT':'GET',body,'test-'+id);
 assert.equal((await pref('303')).status,403);
 assert.equal((await call('/auth/login','POST',{},'test-303')).status,403);

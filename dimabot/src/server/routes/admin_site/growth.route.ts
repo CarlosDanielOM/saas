@@ -1,15 +1,18 @@
 import express from 'express';
+import cors from 'cors';
 import { CREATOR_TWITCH_USER_ID } from '../../../middleware/admin.middleware.js';
-import { AdminRequestError, ownerGet } from './shared.js';
+import { accountKey, directory, oneBroadcaster } from './creator_directory.js';
+import { replayID, validFrame } from '../replay.js';
+import { AdminRequestError, ownerGet, type AuthRequest } from './shared.js';
 
 export const adminGrowthRouter = express.Router();
 const origin = 'http://dima-growth:3212';
 const reports = ['ecosystem', 'summary', 'commercial', 'insights', 'engagement', 'experiments', 'health'] as const;
-type Report = typeof reports[number];
+type Report = typeof reports[number] | 'creators';
 
 export function reportPath(report: Report, query: Record<string, unknown>): string {
     const fixed = report === 'ecosystem' || report === 'experiments' || report === 'health';
-    if (!reports.includes(report) || Object.keys(query).some(k => k !== 'days' || fixed)) {
+    if ((report !== 'creators' && !reports.includes(report)) || Object.keys(query).some(k => k !== 'days' || fixed)) {
         throw new AdminRequestError('Unknown report option');
     }
     // Health comes from our local delivery queues, even during a growth outage.
@@ -38,10 +41,11 @@ async function read(path: string, creator?: string) {
     });
     if (!response.ok) {
         await response.body?.cancel();
+        if (path.startsWith('/v1/replays/') && response.status === 404) throw new AdminRequestError('Session unavailable',404);
         throw new Error('Growth reporting unavailable');
     }
     const result = await response.json() as { window?: unknown };
-    if (!result?.window) throw new Error('Invalid growth response');
+    if (!path.startsWith('/v1/replays') && !result?.window) throw new Error('Invalid growth response');
     return result;
 }
 for (const report of reports) {
@@ -65,22 +69,97 @@ function coalesced(path: string, creator?: string) {
     return result;
 }
 
-ownerGet(adminGrowthRouter, '/growth/engagement/:platform/:channelID', async (req, res) => {
-    if (req.user?.id !== CREATOR_TWITCH_USER_ID) throw new AdminRequestError('Owner access required', 403);
+
+// These are the only private responses containing pseudonyms. Join them here
+// and project explicit fields, never proxy a raw creator list to the browser.
+type InternalRow = Record<string, unknown> & { creator_ref: string };
+function rows(value: unknown, limit: number): InternalRow[] {
+    if (!Array.isArray(value) || value.length > limit ||
+        !value.every(r=>r && typeof r.creator_ref === 'string' && /^[0-9a-f]{64}$/.test(r.creator_ref))) {
+        throw new Error('Invalid growth response');
+    }
+    return value;
+}
+
+function publicReport(row: InternalRow) {
+    const {active,previous,enabled_only,last_active_at,streams,used,quiet_enabled,disabled,unknown,seconds,
+        longest_streak,uses,modules,live_modules,credits,cost_usd,missing_costs} = row;
+    return {active,previous,enabled_only,last_active_at,streams,used,quiet_enabled,disabled,unknown,seconds,
+        longest_streak,uses,modules,live_modules,credits,cost_usd,missing_costs};
+}
+
+function sessionSummary(row: InternalRow) {
+    const {id,started_at,duration_ms,frame_count,clicks,errors,repeats,pages} = row;
+    return {id,started_at,duration_ms,frame_count,clicks,errors,repeats,pages};
+}
+
+// Register only the named routes ahead of legacy wildcard CORS. Even an
+// OPTIONS request or an error response gets this origin policy.
+export const adminNamedRouter = express.Router();
+const adminOrigin = 'https://admin.domdimabot.com';
+function namedGet(route: string, handler: (req: AuthRequest) => Promise<unknown>) {
+    adminNamedRouter.use(route,(req,res,next)=>{
+        res.set('Cache-Control','no-store').vary('Origin');
+        if (req.get('origin') && req.get('origin') !== adminOrigin) return res.sendStatus(403);
+        if (!['OPTIONS','GET','HEAD'].includes(req.method)) return res.sendStatus(405);
+        next();
+    },cors({origin:(from,done)=>done(null,from === adminOrigin),methods:['GET'],allowedHeaders:['Content-Type','Authorization']}));
+    ownerGet(adminNamedRouter,route,async (req,res)=>{
+        if (req.user?.id !== CREATOR_TWITCH_USER_ID) throw new AdminRequestError('Owner access required',403);
+        try { return await handler(req); }
+        catch (error) {
+            if (error instanceof AdminRequestError) throw error;
+            res.status(503).json({error:true,status:503,message:'Growth reporting is temporarily unavailable.'});
+        }
+    });
+}
+
+namedGet('/growth/creators',async req=>{
+    const path = reportPath('creators',req.query);
+    const [result,index] = await Promise.all([coalesced(path),directory()]);
+    const {window,truncated,creators} = result as Record<string,unknown>;
+    const input = rows(creators,2000);
+    const named = input.flatMap(row=>{
+        const person = index.people.get(row.creator_ref);
+        return person ? [{...publicReport(row),...person}] : [];
+    });
+    return {window,truncated,unresolved:input.length-named.length,creators:named};
+});
+
+namedGet('/replays',async req=>{
+    const keys = Object.keys(req.query);
+    if (keys.some(k=>k!=='platform' && k!=='channelID')) throw new AdminRequestError('Invalid session filter');
+    if (keys.length) accountKey(req.query.platform,req.query.channelID);
+    const index = await directory();
+    const ref = keys.length ? index.resolve(req.query.platform,req.query.channelID).ref : undefined;
+    const result = await read('/v1/replays',ref) as Record<string,unknown>;
+    const sessions = rows(result.sessions,100).flatMap(row=>{
+        if (ref && row.creator_ref !== ref) throw new Error('Unexpected account');
+        const person = index.people.get(row.creator_ref);
+        if (!person) return [];
+        const {name,platform,channelID,accounts} = person;
+        return [{name,platform,channelID,accounts,...sessionSummary(row)}];
+    });
+    return {sessions,truncated:result.truncated};
+});
+
+namedGet('/replays/:id',async req=>{
+    const id = req.params.id;
+    if (typeof id !== 'string' || !replayID.test(id) || Object.keys(req.query).length) throw new AdminRequestError('Invalid session');
+    const [row] = rows([await read('/v1/replays/'+id)],1);
+    const index = await directory();
+    const person = index.people.get(row.creator_ref);
+    if (!person) throw new AdminRequestError('Session unavailable',404);
+    if (row.id !== id || !Array.isArray(row.frames) || row.frames.length > 600 || !row.frames.every(validFrame)) {
+        throw new Error('Invalid replay');
+    }
+    const {name,platform,channelID,accounts} = person;
+    return {name,platform,channelID,accounts,...sessionSummary(row),frames:row.frames};
+});
+
+namedGet('/growth/engagement/:platform/:channelID', async req => {
     const path = reportPath('engagement', req.query);
-    const { platform, channelID } = req.params;
-    if ((platform !== 'twitch' && platform !== 'kick') || typeof channelID !== 'string' || !/^[1-9]\d{0,19}$/.test(channelID)) {
-        throw new AdminRequestError('Invalid broadcaster');
-    }
-    try {
-        const { resolveBroadcaster } = await import('../../../utils/growth/enrollment.js');
-        const { createGrowthIds } = await import('../../../utils/growth/events.js');
-        const owner = await resolveBroadcaster(platform, channelID);
-        if (!owner) throw new AdminRequestError('Broadcaster unavailable', 404);
-        const creator = createGrowthIds(process.env.GROWTH_HMAC_KEY ?? '').creatorRef(String(owner._id));
-        return await coalesced(path, creator);
-    } catch (error) {
-        if (error instanceof AdminRequestError) throw error;
-        res.status(503).json({ error: true, status: 503, message: 'Growth reporting is temporarily unavailable.' });
-    }
+    const { ref, name } = await oneBroadcaster(req.params.platform, req.params.channelID);
+    const report = await coalesced(path,ref);
+    return { ...report as object, name };
 });

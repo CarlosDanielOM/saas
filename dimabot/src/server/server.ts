@@ -34,6 +34,7 @@ import { siteRoute } from "./routes/site.route.js";
 import { polarshWebhook } from "./routes/webhooks/polarsh.webhook.js";
 import { billingRoute } from "./routes/billing.route.js";
 import { dashboardRoute } from "./routes/dashboard.route.js";
+import { adminNamedRouter } from './routes/admin_site/growth.route.js';
 import { adminSiteRoute } from "./routes/admin_site.route.js";
 import { analyticsRoute } from "./routes/analytics.route.js";
 import { timerRoute } from "./routes/timer.route.js";
@@ -81,6 +82,7 @@ export const server = async (): Promise<Express.Application> => {
         app.use('/v1', oauthApiRoute);
         app.all('/.well-known/oauth-authorization-server', oauthMetadata);
         app.use(express.static(path.join(__dirname, 'routes', 'public')));
+        app.use('/admin-site', adminNamedRouter);
         app.use(cors());
         app.use('/observability', observabilityRoute);
 
