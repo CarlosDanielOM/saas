@@ -329,10 +329,23 @@ func (s *pgStore) replaySessions(ctx context.Context, creator string, now time.T
 		return nil, false, err
 	}
 	defer tx.Rollback(context.Background())
+	sessions, truncated, err := readReplaySessions(ctx, tx, creator, now)
+	if err != nil {
+		return nil, false, err
+	}
+	for i := range sessions {
+		sessions[i].StartedAt = sessions[i].StartedAt.Truncate(time.Millisecond)
+	}
+	return sessions, truncated, tx.Commit(ctx)
+}
+
+// Timelines share the snapshot, visibility rules and summary calculation with the replay list.
+func readReplaySessions(ctx context.Context, tx pgx.Tx, creator string, now time.Time) ([]replaySession, bool, error) {
 	statement := `SELECT s.id::text,s.creator_ref,s.started_at` + replayVisibleSQL
-	args := []any{now.Add(-replayTTL), replayListLimit + 1}
+	statement += " AND s.started_at <= $3"
+	args := []any{now.Add(-replayTTL), replayListLimit + 1, now}
 	if creator != "" {
-		statement += " AND s.creator_ref=$3"
+		statement += " AND s.creator_ref=$4"
 		args = append(args, creator)
 	}
 	rows, err := tx.Query(ctx, statement+" ORDER BY s.started_at DESC,s.id DESC LIMIT $2", args...)
@@ -346,12 +359,15 @@ func (s *pgStore) replaySessions(ctx context.Context, creator string, now time.T
 			rows.Close()
 			return nil, false, err
 		}
-		r.StartedAt = r.StartedAt.UTC().Truncate(time.Millisecond)
+		r.StartedAt = r.StartedAt.UTC()
 		sessions = append(sessions, r)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, false, err
+	}
+	if len(sessions) == 0 {
+		return sessions, false, nil
 	}
 	truncated := len(sessions) > replayListLimit
 	if truncated {
@@ -383,7 +399,7 @@ func (s *pgStore) replaySessions(ctx context.Context, creator string, now time.T
 	for i := range sessions {
 		summarizeReplay(&sessions[i], frames[sessions[i].ID])
 	}
-	return sessions, truncated, tx.Commit(ctx)
+	return sessions, truncated, nil
 }
 
 func (s *pgStore) replaySession(ctx context.Context, id string, now time.Time) (*replayDetail, error) {

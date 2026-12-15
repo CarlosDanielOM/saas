@@ -427,14 +427,43 @@ request 200 -H "Authorization: Bearer $readkey" -H "$header" "$base/v1/replays"
 check ".sessions|length==1 and .[0].id==\"$recording\" and .[0].creator_ref==\"$owner46\" and (.[0]|has(\"frames\")|not)"
 request 200 -H "Authorization: Bearer $readkey" "$base/v1/replays/$recording"
 check '.frames[0].boxes[0].role=="save" and .frame_count==1'
+# Creator health and individual timeline are separate, strictly scoped reads.
+health="$base/v1/creator-health"
+timeline="$base/v1/creator-timeline"
+request 401 -H "$pref_auth" "$health"
+request 400 -H "Authorization: Bearer $readkey" -H "$header" "$health"
+request 200 -H "Authorization: Bearer $readkey" "$health?days=7"
+check "any(.creators[]; .creator_ref==\"$owner46\" and .current.streams==5 and .current.used==2 and .current.modules.commands==3 and .current.active and .first_stream==\"no_setup\")"
+# A setup preceding the same-channel stream drives the first-stream result.
+post 200 "$(echo "$sessions" | jq -c '{events:[.events[0] | del(.bot_state,.stream_ref) |
+    .type="feature_configured" | .module="commands" | .event_id=("51"*16) |
+    .occurred_at=(.occurred_at|fromdateiso8601 - 600|todateiso8601)]}')"
+request 200 -H "Authorization: Bearer $readkey" "$health?days=7"
+check "any(.creators[]; .creator_ref==\"$owner46\" and .setup_module==\"commands\" and .first_stream==\"used\" and .setup_used)"
+request 401 -H "$pref_auth" -H "$header" "$timeline"
+request 400 -H "Authorization: Bearer $readkey" "$timeline"
+request 400 -H "Authorization: Bearer $readkey" -H "$header" -H "$header" "$timeline"
+request 200 -H "Authorization: Bearer $readkey" -H "$header" "$timeline?days=30"
+check "any(.events[]; .kind==\"replay\" and .session==\"$recording\")"
+check '([.events[] | select(.kind=="stream")] | length)==5 and any(.events[]; .modules.commands==3 and .state=="used")'
+check '([..|objects|keys[]|select(test("_ref$|^event_id$|^frames$"))]|length)==0'
 putprefs 200 '{"version":0,"wrapped":false,"product_analytics":false,"personalization":false,"same_product_offers":false,"cross_product_offers":false}'
 request 404 -H "Authorization: Bearer $readkey" "$base/v1/replays/$recording"
 request 200 -H "$pref_auth" -H "$header" "$choice"
 check '.enabled==false and .version>1'
 request 200 -H "Authorization: Bearer $readkey" "$base/v1/creators"
 check "all(.creators[]; .creator_ref!=\"$owner46\")"
+request 200 -H "Authorization: Bearer $readkey" -H "$header" "$timeline"
+check '.events==[] and .truncated==false'
+request 200 -H "Authorization: Bearer $readkey" "$health"
+check "all(.creators[]; .creator_ref!=\"$owner46\")"
+echo 'Verified creator health, timeline, opt-out and replay visibility'
 echo 'Verified private creator rollups, consent, masked replay and product opt-out'
 request 200 -X DELETE -H "Authorization: Bearer $GROWTH_ERASE_KEY" -H "X-Creator-Ref: $owner46" "$base/v1/creator"
+request 200 -H "Authorization: Bearer $readkey" -H "$header" "$timeline"
+check '.events==[]'
+request 200 -H "Authorization: Bearer $readkey" "$health"
+check "all(.creators[]; .creator_ref!=\"$owner46\")"
 private_report 30
 check '.totals.streams==0 and .active_creators==0'
 post 409 "$sessions"

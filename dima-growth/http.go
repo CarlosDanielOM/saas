@@ -78,6 +78,8 @@ func (s *server) routes() http.Handler {
 	s.policyRoutes(mux)
 	s.experimentRoutes(mux)
 	s.creatorRoutes(mux)
+	s.creatorHealthRoutes(mux)
+	mux.HandleFunc("GET /v1/creator-timeline", s.handleCreatorTimeline)
 	s.replayRoutes(mux)
 	return mux
 }
