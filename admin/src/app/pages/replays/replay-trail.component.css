@@ -1,0 +1,28 @@
+:host { display: grid; gap: 0.85rem; min-width: 0; }
+/* Moments and trail */
+.rp-block .lf-tile__head { padding-bottom: 0.5rem; }
+.rp-hot__head { display: grid; gap: 0.2rem; }
+.rp-hot, .rp-trail { margin: 0; padding: 0; list-style: none; }
+.rp-hot__btn, .rp-ev { display: flex; align-items: center; gap: 0.65rem; width: 100%; padding: 0.65rem 1rem; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rp-hot__btn:hover, .rp-ev:hover { background: var(--tile-2); }
+.rp-hot__btn:focus-visible, .rp-ev:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rp-hot__icon { display: grid; place-items: center; flex-shrink: 0; width: 2.1rem; height: 2.1rem; border-radius: 0.7rem; background: var(--warn-soft); color: var(--warn); }
+.rp-hot__btn[data-type='error'] .rp-hot__icon { background: var(--danger-soft); color: var(--danger); }
+.rp-hot__btn[data-type='backtrack'] .rp-hot__icon { background: var(--accent-soft); color: var(--accent); }
+.rp-hot__main { display: grid; flex: 1; gap: 0.1rem; min-width: 0; }
+.rp-hot__title { font-weight: 700; }
+.rp-hot__detail { color: var(--muted); font-size: 0.82rem; }
+.rp-hot__go { flex-shrink: 0; color: var(--accent); font-size: 0.8rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.rp-trail { position: relative; max-height: 22rem; overflow-y: auto; overscroll-behavior: contain; }
+.rp-ev { align-items: baseline; min-height: 2.75rem; padding-block: 0.55rem; }
+.rp-ev[aria-current='step'] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent-solid); }
+.rp-ev__time { flex-shrink: 0; width: 2.6rem; color: var(--muted); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+.rp-ev__text { flex: 1; min-width: 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+.rp-ev[data-tone='danger'] .rp-ev__text { color: var(--danger); font-weight: 700; }
+.rp-ev[data-tone='warn'] .rp-ev__text { color: var(--warn); font-weight: 700; }
+.rp-ev[data-tone='accent'] .rp-ev__text { font-weight: 700; }
+.rp-ev__hot { display: inline-block; margin-left: 0.35rem; padding: 0 0.4rem; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-size: 0.7rem; font-weight: 750; }
+.rp-ev__page { flex-shrink: 0; max-width: 40%; color: var(--muted); font-size: 0.75rem; font-weight: 650; text-align: right; }
+.rp-quiet { padding: 0.3rem 1rem 0.3rem 4.25rem; border-top: 1px dashed var(--line-strong); color: var(--muted); font-size: 0.75rem; font-style: italic; }
+.rp-none { padding: 0 1rem 1rem; color: var(--muted); font-size: 0.88rem; }
+

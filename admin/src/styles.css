@@ -1328,6 +1328,22 @@ a.lf-bars__row:hover {
   overflow-wrap: anywhere;
 }
 
+/* A number that opens the creators behind it (a drill-down into /creators). */
+a.lf-drill {
+  display: inline-block;
+  min-height: 1.5rem;
+  border-radius: 4px;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+a.lf-drill:hover {
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}
+
 /* "Load more" under a list. */
 .lf-more-row {
   display: flex;

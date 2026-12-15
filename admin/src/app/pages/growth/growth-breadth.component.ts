@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { IconComponent } from '../../shared/icon/icon.component';
+import { type CreatorBand, creatorsParams } from '../creators/creators-links';
 import { formatNumber, plural } from '../../shared/format';
 import { BANDS, type EcosystemView, type Membership, barWidth, collectionDay, moduleLabel, previousPeriod, rate, shareOf } from './growth-model';
 
@@ -13,7 +15,11 @@ interface Row {
   share: string;
   width: number;
   kept: string;
+  /** Creator-list query for a band the rows can reproduce; pairs have none. */
+  link?: Record<string, string> | null;
 }
+
+const LINKED_BANDS: CreatorBand[] = ['exploring', 'adopting', 'integrated', 'power'];
 
 /**
  * How deep creators go: the four breadth bands (1, 2–3, 4–5, 6+ modules) and the module pairs used
@@ -22,7 +28,7 @@ interface Row {
 @Component({
   selector: 'app-growth-breadth',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent],
+  imports: [IconComponent, RouterLink],
   styleUrls: ['./growth-shared.css'],
   styles: `
     .gr-kept {
@@ -44,7 +50,18 @@ interface Row {
         @for (row of bands(); track row.key) {
           <li class="lf-bars__row" [attr.data-growth-band]="row.key">
             <span class="lf-bars__name">{{ row.label }}<small>{{ row.sub }}</small></span>
-            <span class="lf-bars__value">{{ num(row.creators) }}<small>{{ row.share }}</small></span>
+            @if (row.link) {
+              <a
+                class="lf-bars__value lf-drill"
+                routerLink="/creators"
+                [queryParams]="row.link"
+                [attr.data-creators-link]="'band:' + row.key"
+                >{{ num(row.creators) }}<small>{{ row.share }}</small
+                ><span class="sr-only">{{ row.creators === 1 ? 'creator' : 'creators' }} used {{ row.sub }}. Show them</span></a
+              >
+            } @else {
+              <span class="lf-bars__value">{{ num(row.creators) }}<small>{{ row.share }}</small></span>
+            }
             <span class="lf-bar" aria-hidden="true"><span [style.width.%]="row.width"></span></span>
             @if (row.kept) {
               <span class="gr-kept">{{ row.kept }}</span>
@@ -127,6 +144,7 @@ export class GrowthBreadthComponent {
         share: shareOf(creators, this.users()),
         width: barWidth(creators, this.users()),
         kept: this.kept(m),
+        link: creators > 0 && LINKED_BANDS.includes(band.key as CreatorBand) ? creatorsParams({ band: band.key as CreatorBand }) : null,
       };
     });
   });

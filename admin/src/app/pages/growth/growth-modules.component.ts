@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { IconComponent } from '../../shared/icon/icon.component';
+import { creatorsParams } from '../creators/creators-links';
 import { formatNumber, plural } from '../../shared/format';
 import { MODULES, type EcosystemView, barWidth, collectionDay, metricLine, moduleLabel, previousPeriod, shareOf } from './growth-model';
 
@@ -17,6 +19,8 @@ interface ModuleRow {
   lost: number;
   configured: number;
   metrics: string;
+  /** Creators with a use of this module in the 30 days, when there are any. */
+  link: Record<string, string> | null;
 }
 
 /** Module order for ties: the owner's usual order, then anything new alphabetically. */
@@ -30,7 +34,7 @@ const rank = (key: string) => (ORDER.includes(key) ? ORDER.indexOf(key) : ORDER.
 @Component({
   selector: 'app-growth-modules',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent],
+  imports: [IconComponent, RouterLink],
   styleUrls: ['./growth-shared.css'],
   styles: `
     .gr-mod__flow {
@@ -71,7 +75,18 @@ const rank = (key: string) => (ORDER.includes(key) ? ORDER.indexOf(key) : ORDER.
           @for (row of rows(); track row.key) {
             <li class="lf-bars__row" [attr.data-growth-module]="row.key">
               <span class="lf-bars__name">{{ row.label }}<small>{{ row.uses }} · {{ row.channels }}</small></span>
-              <span class="lf-bars__value">{{ num(row.creators) }}<small>{{ row.share }} of active</small></span>
+              @if (row.link) {
+                <a
+                  class="lf-bars__value lf-drill"
+                  routerLink="/creators"
+                  [queryParams]="row.link"
+                  [attr.data-creators-link]="'module:' + row.key"
+                  >{{ num(row.creators) }}<small>{{ row.share }} of active</small
+                  ><span class="sr-only">{{ row.creators === 1 ? 'creator' : 'creators' }} used {{ row.label }}. Show them</span></a
+                >
+              } @else {
+                <span class="lf-bars__value">{{ num(row.creators) }}<small>{{ row.share }} of active</small></span>
+              }
               <span class="lf-bar" aria-hidden="true"><span [style.width.%]="row.width"></span></span>
               @if (compare() !== 'none' || row.configured) {
                 <span class="gr-mod__flow">
@@ -159,6 +174,7 @@ export class GrowthModulesComponent {
         lost: m.lost_creators,
         configured: m.feature_configured,
         metrics: metricLine(e.metrics[key], key),
+        link: m.active_creators > 0 ? creatorsParams({ module: key }) : null,
       };
     });
   });

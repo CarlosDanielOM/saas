@@ -12,8 +12,15 @@
       } @else {
         <a class="lf-back" routerLink="/growth"><app-icon name="back" />Growth</a>
       }
+      @if (creatorName()) {
+        <p class="lf-kicker eg-kicker">Creator engagement</p>
+      }
       <div class="lf-head__row">
-        <h1 class="lf-title">{{ title() }}</h1>
+        @if (creatorName(); as name) {
+          <h1 class="lf-title eg-name"><app-avatar [name]="name" [fetch]="false" /><span data-eng-creator-name>{{ name }}</span></h1>
+        } @else {
+          <h1 class="lf-title">{{ title() }}</h1>
+        }
         @if (scope().kind !== 'invalid') {
           <button type="button" class="lf-btn lf-btn--sm" (click)="load()" [attr.aria-busy]="loading()" data-eng-refresh>
             <app-icon name="refresh" [class.lf-spinning]="loading()" />Refresh
@@ -29,7 +36,11 @@
       </p>
       @if (creator(); as c) {
         <p class="eg-source" data-eng-creator-source>
-          <app-icon name="user" /><span>Opened from {{ c.platformLabel }} channel <span class="eg-mono">{{ c.channelID }}</span> · all linked accounts</span>
+          <app-icon name="user" /><span
+            >@if (creatorName()) {
+              {{ creatorName() }} ·
+            }Opened from {{ c.platformLabel }} channel <span class="eg-mono">{{ c.channelID }}</span> · all linked accounts</span
+          >
           @if (c.platform === 'twitch') {
             <a routerLink="/engagement" class="eg-source__all" data-eng-all-link>All creators</a>
           }
@@ -40,6 +51,9 @@
         <span><app-icon name="clock" />UTC days</span>
         @if (at()) {
           <span data-eng-updated>Updated {{ updated() }}</span>
+        }
+        @if (scope().kind === 'all') {
+          <a class="eg-facts__link" routerLink="/creators" [queryParams]="creatorsAll()" data-creators-link="all"><app-icon name="users" />Creators by name</a>
         }
       </p>
     </header>
@@ -122,11 +136,22 @@
         <div class="eg-body" [class.is-stale]="loading()" [attr.aria-busy]="loading()">
           <ul class="lf-stats eg-kpis" [attr.aria-label]="'At a glance, ' + periodChip().toLowerCase()">
             @for (k of kpis(); track k.key) {
-              <li class="lf-stat" [attr.data-eng-kpi]="k.key">
-                <span class="lf-stat__label">{{ k.label }}</span>
-                <span class="lf-stat__value">{{ k.value }}</span>
-                <span class="lf-stat__note" [class.lf-stat__note--warn]="k.tone === 'warn'">{{ k.note }}</span>
-              </li>
+              @if (k.link; as l) {
+                <li class="eg-kpi" [attr.data-eng-kpi]="k.key">
+                  <a class="lf-stat eg-kpi__link" routerLink="/creators" [queryParams]="l.query" [attr.data-creators-link]="l.id">
+                    <span class="lf-stat__label">{{ k.label }}<app-icon name="chevron" /></span>
+                    <span class="lf-stat__value">{{ k.value }}</span>
+                    <span class="lf-stat__note" [class.lf-stat__note--warn]="k.tone === 'warn'">{{ k.note }}</span>
+                    <span class="sr-only">. {{ l.label }}</span>
+                  </a>
+                </li>
+              } @else {
+                <li class="lf-stat" [attr.data-eng-kpi]="k.key">
+                  <span class="lf-stat__label">{{ k.label }}</span>
+                  <span class="lf-stat__value">{{ k.value }}</span>
+                  <span class="lf-stat__note" [class.lf-stat__note--warn]="k.tone === 'warn'">{{ k.note }}</span>
+                </li>
+              }
             }
           </ul>
 
@@ -138,11 +163,11 @@
             </nav>
 
             <div class="eg-grid">
-              <app-eng-status class="eg-w7 eg-anchor" id="eg-status" tabindex="-1" [totals]="r.totals" [periodChip]="periodChip()" />
-              <app-eng-depth class="eg-w5" [depth]="r.depth" [creator]="!!creator()" [periodChip]="periodChip()" />
+              <app-eng-status class="eg-w7 eg-anchor" id="eg-status" tabindex="-1" [totals]="r.totals" [periodChip]="periodChip()" [drill]="drillDays()" />
+              <app-eng-depth class="eg-w5" [depth]="r.depth" [creator]="!!creator()" [periodChip]="periodChip()" [drill]="drillDays()" />
               <app-eng-daily class="eg-w12 eg-anchor" id="eg-daily" tabindex="-1" [report]="r" [periodChip]="periodChip()" />
               <app-eng-time class="eg-w5 eg-anchor" id="eg-time" tabindex="-1" [totals]="r.totals" [periodChip]="periodChip()" />
-              <app-eng-modules class="eg-w7 eg-anchor" id="eg-modules" tabindex="-1" [report]="r" [creator]="!!creator()" />
+              <app-eng-modules class="eg-w7 eg-anchor" id="eg-modules" tabindex="-1" [report]="r" [creator]="!!creator()" [drill]="drillDays()" />
               <app-eng-platforms class="eg-w5 eg-anchor" id="eg-platforms" tabindex="-1" [report]="r" [creator]="!!creator()" />
               <app-eng-measures class="eg-w7" [report]="r" />
             </div>

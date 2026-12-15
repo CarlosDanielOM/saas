@@ -1,0 +1,327 @@
+/* Creators page layout. Each row's own styles live in creator-row.component.css. Phones get a compact top so the
+   first named rows show on the first screen; rare guidance sits in the disclosure at the bottom. */
+.crs .lf-main {
+  gap: 0.7rem;
+}
+.crs-head {
+  display: grid;
+  gap: 0.25rem;
+}
+.crs-head__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+}
+.crs-sub {
+  display: none;
+}
+.crs-seg {
+  flex-wrap: nowrap;
+}
+.crs-seg > label > span {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding-inline: 0.6rem;
+}
+.crs-window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.6rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.crs-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2.75rem;
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.crs-refresh app-icon {
+  width: 1rem;
+  height: 1rem;
+}
+.crs-refresh:focus-visible {
+  outline: 2px solid var(--accent);
+  border-radius: 6px;
+}
+
+/* The answer: one heading, one line of numbers, the signs worth a look, and what the counts leave out. */
+.crs-answer {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--tile);
+}
+.crs-answer__title {
+  font-size: 1.02rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.crs-answer__text {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.crs-attn {
+  font-size: 0.85rem;
+  line-height: 1.9;
+}
+.crs-attn__lead {
+  margin-right: 0.35rem;
+  color: var(--muted);
+  font-weight: 650;
+}
+.crs-attn__btn {
+  padding: 0.2rem 0.1rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--warn);
+  font: inherit;
+  font-weight: 750;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.crs-attn__btn[aria-pressed='true'] {
+  background: var(--warn-soft);
+  text-decoration: none;
+}
+.crs-attn__btn:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.crs-attn__sep {
+  margin: 0 0.35rem;
+  color: var(--muted);
+}
+.crs-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.9rem;
+  margin: 0.1rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--warn);
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+
+/* Keep enough space to type on small phones. */
+.crs-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.crs-search {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.crs-more {
+  position: relative;
+  min-height: 2.9rem;
+  min-width: 2.9rem;
+  flex-shrink: 0;
+}
+.crs-more__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.crs-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--accent-solid);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+.crs-sort {
+  flex: 0 0 7.6rem;
+  width: 7.6rem;
+  padding-left: 0.7rem;
+}
+.crs-strip {
+  gap: 0.35rem;
+}
+.crs-strip .lf-chip {
+  min-height: 2.75rem;
+}
+.crs-applied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.crs-applied .lf-chip {
+  min-height: 2.75rem;
+  white-space: normal;
+  text-align: left;
+}
+.crs-applied .lf-btn {
+  min-height: 2.75rem;
+}
+
+/* The list. */
+.crs-list {
+  transition: opacity 0.2s;
+}
+.crs-list.is-stale {
+  opacity: 0.55;
+}
+.crs-list__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+.crs-list__shown {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.crs-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.crs-rows > li {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+}
+.crs-empty {
+  display: grid;
+  justify-items: start;
+  gap: 0.6rem;
+  padding: 1rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.crs-empty > app-icon {
+  width: 1.4rem;
+  height: 1.4rem;
+  color: var(--accent);
+}
+.crs-empty strong {
+  display: block;
+  color: var(--fg);
+  font-size: 0.98rem;
+}
+.crs-empty .lf-btn {
+  min-height: 2.75rem;
+}
+
+.crs-loading {
+  display: grid;
+  gap: 0.85rem;
+}
+.crs-skel {
+  display: grid;
+  gap: 1rem;
+}
+.crs-skel__row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.crs-skel__row > span {
+  display: grid;
+  flex: 1;
+  gap: 0.4rem;
+}
+
+.crs-limits {
+  border: 1px solid var(--line);
+}
+.crs-limits > summary {
+  min-height: 3rem;
+  color: var(--fg);
+  font-size: 0.92rem;
+}
+.crs-limits ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+.crs-limits strong {
+  color: var(--fg);
+}
+.crs-limits a {
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (min-width: 420px) {
+  .crs-more__label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+}
+@media (min-width: 640px) {
+  .crs .lf-main {
+    gap: 0.9rem;
+  }
+  .crs-sub {
+    display: block;
+  }
+  .crs-sort {
+    flex-basis: 10rem;
+    width: 10rem;
+  }
+  .crs-answer {
+    padding: 0.85rem 1.1rem;
+  }
+  .crs-empty {
+    padding-inline: 1.25rem;
+  }
+  .crs-limits > summary {
+    padding-inline: 1.25rem;
+  }
+}
+@media (min-width: 960px) {
+  .crs-head__row {
+    justify-content: flex-start;
+    gap: 0.75rem 1.5rem;
+  }
+  .crs-strip .lf-chip,
+  .crs-applied .lf-chip {
+    min-height: 2.25rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .crs-list {
+    transition: none;
+  }
+}

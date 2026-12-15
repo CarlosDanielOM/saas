@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
-import type { EngagementReport } from '../../services/growth-api.service';
+import type { EngagementDays, EngagementReport } from '../../services/growth-api.service';
 import { formatNumber, plural } from '../../shared/format';
 import { IconComponent } from '../../shared/icon/icon.component';
 import { barWidth, shareOf } from '../growth/growth-model';
 import { DEPTH } from './engagement-model';
+import { creatorsParams } from '../creators/creators-links';
 
 /**
  * "How many modules do creators use while live?": creators seen in streams by distinct modules used in those
@@ -13,7 +15,7 @@ import { DEPTH } from './engagement-model';
 @Component({
   selector: 'app-eng-depth',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent],
+  imports: [IconComponent, RouterLink],
   styleUrls: ['./engagement-shared.css'],
   styles: `
     .lf-bars__row.is-quiet .lf-bar > span {
@@ -35,13 +37,24 @@ import { DEPTH } from './engagement-model';
           @for (row of rows(); track row.key) {
             <li class="lf-bars__row" [class.is-quiet]="row.key === 'quiet'" [class.is-mine]="creator() && row.count > 0" [attr.data-eng-band]="row.key">
               <span class="lf-bars__name">{{ row.label }}<small>{{ row.range }}</small></span>
-              <span class="lf-bars__value">
-                @if (creator()) {
-                  {{ row.count ? 'This creator' : '—' }}
-                } @else {
-                  {{ num(row.count) }}<small>{{ row.share }}</small>
-                }
-              </span>
+              @if (row.link) {
+                <a
+                  class="lf-bars__value lf-drill"
+                  routerLink="/creators"
+                  [queryParams]="row.link"
+                  [attr.data-creators-link]="'live-band:' + row.key"
+                  >{{ num(row.count) }}<small>{{ row.share }}</small
+                  ><span class="sr-only">{{ row.count === 1 ? 'creator' : 'creators' }} with {{ row.range }} used while live. Show them</span></a
+                >
+              } @else {
+                <span class="lf-bars__value">
+                  @if (creator()) {
+                    {{ row.count ? 'This creator' : '—' }}
+                  } @else {
+                    {{ num(row.count) }}<small>{{ row.share }}</small>
+                  }
+                </span>
+              }
               <span class="lf-bar" aria-hidden="true"><span [style.width.%]="row.width"></span></span>
             </li>
           }
@@ -58,6 +71,8 @@ export class EngDepthComponent {
   readonly depth = input.required<EngagementReport['depth']>();
   readonly creator = input(false);
   readonly periodChip = input.required<string>();
+  /** The period, on the everyone view: each band links to its creators. */
+  readonly drill = input<EngagementDays | null>(null);
 
   readonly num = formatNumber;
 
@@ -67,7 +82,9 @@ export class EngDepthComponent {
     const total = this.total();
     return DEPTH.map((band) => {
       const count = this.depth()[band.key];
-      return { ...band, count, share: shareOf(count, total), width: barWidth(count, total) };
+      const days = this.drill();
+      const link = days && !this.creator() && count > 0 ? creatorsParams({ days, band: band.key, live: true }) : null;
+      return { ...band, count, share: shareOf(count, total), width: barWidth(count, total), link };
     });
   });
 

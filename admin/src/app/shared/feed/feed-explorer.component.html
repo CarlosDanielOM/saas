@@ -41,6 +41,7 @@
       </div>
       <ng-container [ngTemplateOutlet]="liveToggle" />
     </div>
+    <ng-content select="[feedHeadLinks]" />
     <ng-container [ngTemplateOutlet]="activeFilters" />
   </header>
 } @else {

@@ -1,10 +1,15 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
-import type { EngagementTotals } from '../../services/growth-api.service';
+import type { EngagementDays, EngagementTotals } from '../../services/growth-api.service';
 import { formatNumber, plural } from '../../shared/format';
 import { IconComponent } from '../../shared/icon/icon.component';
 import { shareOf } from '../growth/growth-model';
-import { STATES } from './engagement-model';
+import { STATES, type StateKey } from './engagement-model';
+import { type CreatorFilter, creatorsParams } from '../creators/creators-links';
+
+/** Each stream state opens the creators with at least one stream in that state. */
+const STATE_FILTER: Record<StateKey, CreatorFilter> = { used: 'used_live', quiet_enabled: 'quiet_enabled', disabled: 'disabled', unknown: 'unknown' };
 
 /**
  * "What happened in each stream?": the four exclusive stream states as one stacked bar and a legend with counts and
@@ -13,7 +18,7 @@ import { STATES } from './engagement-model';
 @Component({
   selector: 'app-eng-status',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent],
+  imports: [IconComponent, RouterLink],
   styleUrls: ['./engagement-shared.css'],
   styles: `
     .eg-mix {
@@ -56,6 +61,23 @@ import { STATES } from './engagement-model';
     .eg-legend b small {
       font-weight: 600;
     }
+    .eg-who {
+      grid-column: 2 / -1;
+      display: inline-flex;
+      align-items: center;
+      justify-self: start;
+      gap: 0.2rem;
+      min-height: 1.75rem;
+      color: var(--accent);
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .eg-who app-icon {
+      width: 0.9rem;
+      height: 0.9rem;
+    }
   `,
   template: `
     @let t = totals();
@@ -79,6 +101,11 @@ import { STATES } from './engagement-model';
               <span [class]="'eg-sw eg-c-' + s.key" aria-hidden="true"></span>
               <span>{{ s.label }}<small>{{ s.hint }}</small></span>
               <b>{{ num(s.count) }}<small>{{ s.share }}</small></b>
+              @if (s.link) {
+                <a class="eg-who" routerLink="/creators" [queryParams]="s.link" [attr.data-creators-link]="'state:' + s.key"
+                  >Creators with a stream like this<app-icon name="chevron"
+                /></a>
+              }
             </li>
           }
         </ul>
@@ -95,13 +122,21 @@ import { STATES } from './engagement-model';
 export class EngStatusComponent {
   readonly totals = input.required<EngagementTotals>();
   readonly periodChip = input.required<string>();
+  /** The period, on the everyone view: each state links to its creators. Null on a creator's own report. */
+  readonly drill = input<EngagementDays | null>(null);
 
   readonly num = formatNumber;
   readonly plural = plural;
 
   readonly rows = computed(() => {
     const t = this.totals();
-    return STATES.map((s) => ({ ...s, count: t[s.key], share: shareOf(t[s.key], t.streams) }));
+    const days = this.drill();
+    return STATES.map((s) => ({
+      ...s,
+      count: t[s.key],
+      share: shareOf(t[s.key], t.streams),
+      link: days && t[s.key] > 0 ? creatorsParams({ days, filter: STATE_FILTER[s.key] }) : null,
+    }));
   });
 
   readonly lead = computed(() => {

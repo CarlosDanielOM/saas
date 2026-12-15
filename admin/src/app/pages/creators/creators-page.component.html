@@ -1,0 +1,293 @@
+<div class="lf crs" data-creators-page>
+  <div class="lf-main">
+    <app-report-tabs />
+
+    <!-- Compact top: names should reach the first phone screen. Rare guidance lives in the disclosure at the bottom. -->
+    <header class="crs-head">
+      <div class="crs-head__row">
+        <h1 class="lf-title">Creators</h1>
+        <div class="lf-seg crs-seg" role="radiogroup" aria-label="Period">
+          @for (p of periods; track p.days) {
+            <label>
+              <input
+                type="radio"
+                name="creators-days"
+                [attr.aria-label]="'Last ' + p.long"
+                [checked]="state().days === p.days"
+                (change)="setDays(p.days)"
+                [attr.data-creators-days]="p.days"
+              />
+              <span aria-hidden="true">{{ p.short }}</span>
+            </label>
+          }
+        </div>
+      </div>
+      <p class="lf-sub crs-sub">Who uses Dima, and where someone might be stuck. Names show only in this console.</p>
+      <p class="crs-window">
+        @if (report()) {
+          <span data-creators-window>{{ windowText() }}</span>
+          @if (collected()?.partial) {
+            <span class="lf-chip lf-chip--warn" data-creators-coverage>{{ collected()!.covered }} of {{ collected()!.total }} days collected</span>
+          }
+        }
+        @if (at()) {
+          <span data-creators-updated>Updated {{ updated() }}</span>
+        }
+        <button type="button" class="crs-refresh" (click)="load()" [attr.aria-busy]="loading()" data-creators-refresh>
+          <app-icon name="refresh" [class.lf-spinning]="loading()" />Refresh
+        </button>
+      </p>
+    </header>
+
+    @if (report() && failure()) {
+      <div class="lf-notice" role="status" data-creators-stale>
+        <span>
+          @if (stalePeriod()) {
+            Couldn't load the last {{ state().days === 365 ? 'year' : state().days + ' days' }}. Still showing the {{ period() }}.
+          } @else {
+            Couldn't refresh. Showing the list from {{ updated() }}.
+          }
+        </span>
+        <button type="button" class="lf-btn lf-btn--sm" (click)="load()" data-creators-retry="stale">Try again</button>
+      </div>
+    }
+
+    @if (report(); as r) {
+      <!-- The answer first: who's active, the signs worth a look, and what the counts leave out. -->
+      @if (answer(); as a) {
+        <section class="crs-answer" role="status" aria-labelledby="crs-answer-title" data-creators-answer>
+          <h2 class="crs-answer__title" id="crs-answer-title" data-creators-answer-title>{{ a.title }}</h2>
+          <p class="crs-answer__text">{{ a.text }}</p>
+          @if (attention().length) {
+            <p class="crs-attn">
+              <span class="crs-attn__lead">Worth a look:</span>
+              @for (item of attention(); track item.key; let last = $last) {
+                <button
+                  type="button"
+                  class="crs-attn__btn"
+                  [attr.aria-pressed]="state().filter === item.key"
+                  [attr.aria-label]="item.label"
+                  (click)="setFilter(item.key)"
+                  [attr.data-creators-attention]="item.key"
+                >
+                  {{ item.text }}</button
+                >@if (!last) {<span class="crs-attn__sep" aria-hidden="true">·</span>}
+              }
+            </p>
+          }
+          @if (compare() !== 'full' || r.truncated || r.unresolved || r.skipped) {
+            <ul class="crs-notes" aria-label="What the counts leave out">
+              @if (compare() === 'none') {
+                <li data-creators-compare="none">Kept and Stopped start {{ compareFrom() }}</li>
+              } @else if (compare() === 'partial') {
+                <li data-creators-compare="partial">{{ beforeTitle() }} partly collected: Stopped runs low</li>
+              }
+              @if (r.truncated) {
+                <li data-creators-truncated>Only the {{ num(r.rows.length) }} most recent are listed</li>
+              }
+              @if (r.unresolved) {
+                <li data-creators-unresolved>{{ num(r.unresolved) }} without a safe name {{ r.unresolved === 1 ? "isn't" : "aren't" }} listed</li>
+              }
+              @if (r.skipped) {
+                <li data-creators-skipped>{{ plural(r.skipped, 'row') }} couldn't be read</li>
+              }
+            </ul>
+          }
+        </section>
+      }
+
+      @if (totals().all) {
+        <div class="crs-tools">
+          <form class="crs-search" role="search" (submit)="$event.preventDefault(); submitSearch()">
+            <div class="lf-search">
+              <app-icon name="search" />
+              <input
+                #search
+                type="search"
+                class="lf-input"
+                aria-label="Search creators by name or channel ID"
+                placeholder="Name or ID"
+                enterkeyhint="search"
+                maxlength="100"
+                [value]="searchInput()"
+                (input)="onSearch($any($event.target).value)"
+                data-creators-search
+              />
+              @if (searchInput()) {
+                <button
+                  type="button"
+                  class="lf-btn lf-btn--ghost lf-btn--icon lf-btn--sm lf-search__clear"
+                  aria-label="Clear search"
+                  (click)="clearSearch(search)"
+                  data-creators-search-clear
+                >
+                  <app-icon name="x" />
+                </button>
+              }
+            </div>
+          </form>
+          <button type="button" class="lf-btn lf-btn--sm crs-more" (click)="sheetOpen.set(true)" aria-haspopup="dialog" data-creators-more>
+            <app-icon name="filter" /><span class="crs-more__label">Filters</span>
+            @if (sheetFilters()) {
+              <span class="crs-badge" data-creators-more-count>{{ sheetFilters() }}<span class="sr-only"> on</span></span>
+            }
+          </button>
+          <select class="lf-input crs-sort" aria-label="Sort creators" (change)="filter({ sort: $any($event.target).value })" data-creators-sort>
+            @for (s of sorts; track s.key) {
+              <option [value]="s.key" [selected]="s.key === state().sort">{{ s.label }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="lf-strip crs-strip" role="group" aria-label="Show">
+          @for (f of strip(); track f.key) {
+            <button
+              type="button"
+              class="lf-chip"
+              [attr.aria-pressed]="state().filter === f.key"
+              (click)="setFilter(f.key)"
+              [title]="f.hint"
+              [attr.data-creators-filter]="f.key"
+            >
+              {{ f.label }} <span class="lf-chip__count" data-creators-count>{{ num(counts().get(f.key) ?? 0) }}</span>
+            </button>
+          }
+        </div>
+
+        @if (applied().length || state().q) {
+          <div class="crs-applied">
+            @for (a of applied(); track a.key) {
+              <button type="button" class="lf-chip lf-chip--accent" (click)="remove(a.key)" [attr.aria-label]="'Remove filter: ' + a.label" [attr.data-creators-applied]="a.key">
+                {{ a.label }}<app-icon name="x" />
+              </button>
+            }
+            <button type="button" class="lf-btn lf-btn--sm lf-btn--ghost" (click)="clearAll()" data-creators-clear>Clear all</button>
+          </div>
+        }
+
+        <section class="lf-tile lf-tile--flush crs-list" aria-labelledby="crs-list-title" [class.is-stale]="loading()" [attr.aria-busy]="loading()">
+          <div class="lf-tile__head crs-list__head">
+            <h2 class="lf-h2" id="crs-list-title">{{ plural(filtered().length, 'creator') }}</h2>
+            <span class="crs-list__shown" data-creators-shown>
+              @if (filtered().length > shown().length) {
+                Showing {{ num(shown().length) }} of {{ num(filtered().length) }}
+              } @else {
+                {{ periodChip() }}
+              }
+            </span>
+          </div>
+          @if (shown().length) {
+            <ul class="crs-rows" data-creators-list>
+              @for (c of shown(); track c.key) {
+                <li>
+                  <app-creator-row [row]="c" [expanded]="state().open === c.key" [compare]="compare()" [days]="shownDays()" (toggle)="toggle(c.key)" />
+                </li>
+              }
+            </ul>
+            @if (more() > 0) {
+              <div class="lf-more-row">
+                <button type="button" class="lf-btn lf-btn--sm" (click)="showMore()" data-creators-show-more>Show {{ num(more()) }} more</button>
+              </div>
+            }
+          } @else {
+            <div class="crs-empty" data-creators-no-match>
+              <app-icon name="filter" />
+              <span><strong>No creators match these filters</strong>Try another filter or search. Counts on the chips show what each would list.</span>
+              <button type="button" class="lf-btn lf-btn--sm" (click)="clearAll()">Clear all filters</button>
+            </div>
+          }
+        </section>
+      } @else {
+        <div class="lf-tile crs-empty crs-empty--page" data-creators-empty>
+          <app-icon name="users" />
+          <span><strong>Nobody to list yet</strong>Creators who turned analytics off never appear. Pick a longer period, or check data health in Insights.</span>
+          <a class="lf-btn lf-btn--sm" routerLink="/insights" fragment="ins-health">Data health</a>
+        </div>
+      }
+    } @else if (failure() === 'forbidden') {
+      <div class="lf-status lf-status--warn" role="alert" data-creators-forbidden>
+        <app-icon name="key" />
+        <div class="lf-status__body">
+          <h2 class="lf-status__title">Only the owner can see creators</h2>
+          <p class="lf-status__text">The server refused this account. Creator names are owner-only, like the other growth reports.</p>
+          <div class="lf-status__actions"><a class="lf-btn lf-btn--sm" routerLink="/dashboard">Back to Overview</a></div>
+        </div>
+      </div>
+    } @else if (failure()) {
+      <div class="lf-status lf-status--warn" role="alert" data-creators-error>
+        <app-icon name="alert" />
+        <div class="lf-status__body">
+          <h2 class="lf-status__title">Couldn't load creators</h2>
+          <p class="lf-status__text">The growth service didn't answer. Collection keeps running; only this page couldn't read it.</p>
+          <div class="lf-status__actions">
+            <button type="button" class="lf-btn lf-btn--sm" (click)="load()" [attr.aria-busy]="loading()" data-creators-retry>Try again</button>
+          </div>
+        </div>
+      </div>
+    } @else {
+      <div class="crs-loading" aria-busy="true" data-creators-loading>
+        <div class="lf-status">
+          <app-skeleton variant="circle" width="1.35rem" height="1.35rem" />
+          <div class="lf-status__body">
+            <h2 class="sr-only">Loading creators</h2>
+            <app-skeleton width="60%" height="1.2rem" /><app-skeleton width="85%" height="0.9rem" />
+          </div>
+        </div>
+        <div class="lf-tile crs-skel">
+          @for (i of [1, 2, 3, 4, 5]; track i) {
+            <div class="crs-skel__row">
+              <app-skeleton variant="circle" width="2.5rem" height="2.5rem" />
+              <span><app-skeleton width="45%" height="0.95rem" /><app-skeleton width="70%" height="0.75rem" /></span>
+            </div>
+          }
+        </div>
+      </div>
+    }
+
+    <details class="lf-tile lf-tile--flush lf-more crs-limits" data-creators-limits>
+      <summary><span>What this list can and can't say</span><app-icon name="down" /></summary>
+      <div class="lf-more__body">
+        <ul>
+          <li>
+            <strong>Active</strong> means a successful feature use in the period (live or offline) or a live stream seen with the bot on. A dashboard
+            visit is never activity, and a viewer is never a creator.
+          </li>
+          <li>
+            <strong>Worth a look</strong> lists signs, not proof that anyone is stuck. To see how someone used their dashboard, open their row, then
+            Replays. Replays exist only for creators who turned them on. <a routerLink="/replays" data-creators-replays-all>All replays</a>
+          </li>
+          <li>
+            <strong>New or back</strong>, <strong>Kept</strong> and <strong>Stopped</strong> compare with the same length of time just before. The list can't
+            tell new creators from ones coming back after a longer break. Data starts {{ startLabel }} with no older history, so until
+            {{ compareFrom() }} everyone active counts as new or back, and until {{ compareFull() }} Stopped and Kept run low.
+          </li>
+          <li>
+            Only the 2,000 most recently active creators are listed. Creators without a safe name aren't listed; Growth and Engagement totals include
+            them.
+          </li>
+          <li>
+            Stream counts, stream time and runs follow Engagement: <strong>bot on</strong> is what was seen when a stream was checked, not uptime, and
+            overlapping streams count once.
+          </li>
+          <li>Credits and provider cost come from recorded usage in the period. A missing cost isn't zero; rows say when costs are missing.</li>
+          <li>The plan is the creator's plan now, not during the period.</li>
+          <li>
+            Counts on this page are of listed creators. Growth and Engagement count at a different moment and include creators without a safe name, so
+            their totals can differ a little.
+          </li>
+          <li>Periods are whole UTC days back from now. Creators who turned analytics off aren't listed. Missing data isn't proof that something didn't happen.</li>
+        </ul>
+      </div>
+    </details>
+  </div>
+</div>
+
+<app-creators-sheet
+  [open]="sheetOpen()"
+  [state]="state()"
+  [modules]="modules()"
+  [active]="activeFilters()"
+  (changed)="filter($event)"
+  (clear)="clearAll()"
+  (closed)="sheetOpen.set(false)"
+/>

@@ -5,6 +5,7 @@ import { clockTime, formatCompact, formatNumber, plural } from '../../shared/for
 import { IconComponent } from '../../shared/icon/icon.component';
 import { SkeletonComponent } from '../../shared/skeleton/skeleton.component';
 import { BANDS, type GoalReport, type ReportSource, percent } from './ov-growth';
+import { creatorsParams } from '../creators/creators-links';
 
 /** Milestones as shares of the goal: 10, 25, 50, 100, 250, 500, 750 and 1,000 for a goal of 1,000. */
 const MILESTONES = [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1];
@@ -15,7 +16,17 @@ interface FlowItem {
   value: string;
   label: string;
   tone: 'ok' | 'accent' | 'warn' | 'danger' | 'muted';
+  /** The creators behind it, where the creator list can reproduce the number. */
+  link?: Record<string, string>;
 }
+
+/** Creator-list links for the numbers it can reproduce (30-day window unless named). */
+const LINKS = {
+  active: creatorsParams({ filter: 'active' }),
+  week: creatorsParams({ days: 7, filter: 'active' }),
+  fresh: creatorsParams({ filter: 'new_or_back' }),
+  stopped: creatorsParams({ filter: 'stopped' }),
+};
 
 /**
  * "Road to 1,000": active streamers against the yearly goal, a milestone path that shows early progress
@@ -38,10 +49,23 @@ interface FlowItem {
           <p class="ovp-note ovg-def" data-ov-goal-definition>{{ v.definition }}</p>
           <ul class="ovg-cadence" aria-label="At a glance">
             <li class="lf-chip lf-chip--accent">{{ v.share }} of the goal</li>
-            @for (item of v.cadence; track item) {
-              <li class="lf-chip lf-chip--muted">{{ item }}</li>
+            @for (item of v.cadence; track item.text) {
+              @if (item.link) {
+                <li>
+                  <a class="lf-chip lf-chip--muted ovg-chip-link" routerLink="/creators" [queryParams]="item.link" data-creators-link="active-7"
+                    >{{ item.text }}<app-icon name="chevron"
+                  /></a>
+                </li>
+              } @else {
+                <li class="lf-chip lf-chip--muted">{{ item.text }}</li>
+              }
             }
           </ul>
+          @if (goalActive() > 0) {
+            <a class="ovp-link ovg-who" routerLink="/creators" [queryParams]="links.active" data-creators-link="active"
+              ><app-icon name="users" />See who's active<app-icon name="chevron"
+            /></a>
+          }
         </div>
         <div class="ovg-path" role="img" [attr.aria-label]="v.pathLabel">
           <span class="ovg-path__track"><span class="ovg-path__fill" [style.width.%]="v.fill"></span></span>
@@ -56,9 +80,22 @@ interface FlowItem {
         <p class="ovg-next" data-ov-goal-next>{{ v.next }}</p>
         <ul class="ovg-flow" aria-label="Change from the 30 days before">
           @for (item of v.flow; track item.key) {
-            <li class="ovg-flow__item" [attr.data-tone]="item.tone"><strong>{{ item.value }}</strong> {{ item.label }}</li>
+            <li class="ovg-flow__item" [attr.data-tone]="item.tone">
+              @if (item.link) {
+                <a class="lf-drill" routerLink="/creators" [queryParams]="item.link" [attr.data-creators-link]="item.key"
+                  ><strong>{{ item.value }}</strong> {{ item.label }}</a
+                >
+              } @else {
+                <strong>{{ item.value }}</strong> {{ item.label }}
+              }
+            </li>
           }
         </ul>
+        @if (v.fresh > 0) {
+          <a class="ovp-link ovg-who" routerLink="/creators" [queryParams]="links.fresh" data-creators-link="new_or_back"
+            >See the {{ v.freshText }} new or back<app-icon name="chevron"
+          /></a>
+        }
         @if (v.flowNote) {
           <p class="ovp-note">{{ v.flowNote }}</p>
         }
@@ -73,7 +110,11 @@ interface FlowItem {
             <ul class="ovg-depth__key">
               @for (seg of d.segments; track seg.key) {
                 @if (seg.creators > 0) {
-                  <li><i class="ovg-seg" [attr.data-band]="seg.key"></i>{{ seg.text }}</li>
+                  <li>
+                    <a class="lf-drill ovg-band" routerLink="/creators" [queryParams]="seg.link" [attr.data-creators-link]="'band:' + seg.key"
+                      ><i class="ovg-seg" [attr.data-band]="seg.key"></i>{{ seg.text }}</a
+                    >
+                  </li>
                 }
               }
             </ul>
@@ -110,7 +151,9 @@ interface FlowItem {
 export class OvGoalComponent {
   readonly source = input.required<ReportSource<GoalReport>>();
 
+  readonly links = LINKS;
   readonly title = computed(() => `Road to ${formatNumber(this.source().data()?.target ?? 1000)}`);
+  readonly goalActive = computed(() => this.source().data()?.active30 ?? 0);
   readonly at = computed(() => clockTime(this.source().at()));
 
   readonly view = computed(() => {
@@ -143,10 +186,13 @@ export class OvGoalComponent {
       if (pace) next += ` To reach ${formatNumber(goal.target)} by the end of ${goal.year}, about ${formatNumber(pace)} more each month.`;
     }
 
+    // The 7-day count has a creator list; the creator list has no 24-hour window, so that chip stays plain.
     const cadence = [
-      goal.active7 !== null ? `${formatNumber(goal.active7)} in the last 7 days` : null,
-      goal.active1 !== null ? `${formatNumber(goal.active1)} in the last 24 h` : null,
-    ].filter((item): item is string => item !== null);
+      goal.active7 !== null ? { text: `${formatNumber(goal.active7)} in the last 7 days`, link: goal.active7 > 0 ? LINKS.week : null } : null,
+      goal.active1 !== null ? { text: `${formatNumber(goal.active1)} in the last 24 h`, link: null } : null,
+    ].filter((item): item is { text: string; link: Record<string, string> | null } => item !== null);
+    // "New" and "back after a break" together are the creators active now and not in the 30 days before.
+    const fresh = (goal.fresh ?? 0) + (goal.returning ?? 0);
 
     // Say who counts, and split the count once the report says how many only went live with the bot on.
     const definition =
@@ -165,6 +211,8 @@ export class OvGoalComponent {
       pathLabel: `Milestones ${values.map(formatNumber).join(', ')}. ${formatNumber(active)} active now.`,
       next,
       flow: this.flow(goal),
+      fresh: goal.fresh !== null && goal.returning !== null ? fresh : 0,
+      freshText: formatNumber(fresh),
       flowNote: this.flowNote(goal),
       depth: this.depth(goal),
     };
@@ -183,7 +231,13 @@ export class OvGoalComponent {
     if (goal.returning !== null)
       items.push({ key: 'back', value: `+${formatNumber(goal.returning)}`, label: 'back after a break', tone: goal.returning > 0 ? 'accent' : 'muted' });
     if (goal.inactive !== null)
-      items.push({ key: 'stopped', value: `−${formatNumber(goal.inactive)}`, label: 'stopped', tone: goal.inactive > 0 ? 'warn' : 'muted' });
+      items.push({
+        key: 'stopped',
+        value: `−${formatNumber(goal.inactive)}`,
+        label: 'stopped',
+        tone: goal.inactive > 0 ? 'warn' : 'muted',
+        ...(goal.inactive > 0 ? { link: LINKS.stopped } : {}),
+      });
     if (goal.retained !== null && goal.inactive !== null) {
       const change = goal.active30 - (goal.retained + goal.inactive);
       items.push({
@@ -212,7 +266,12 @@ export class OvGoalComponent {
     const multi = total - (goal.bands.find((band) => band.key === 'exploring')?.creators ?? 0);
     const segments = goal.bands.map((band) => {
       const meta = BANDS.find((item) => item.key === band.key)!;
-      return { key: band.key, creators: band.creators, text: `${formatNumber(band.creators)} ${band.creators === 1 ? meta.one : meta.many}` };
+      return {
+        key: band.key,
+        creators: band.creators,
+        text: `${formatNumber(band.creators)} ${band.creators === 1 ? meta.one : meta.many}`,
+        link: creatorsParams({ band: band.key }),
+      };
     });
     let line: string;
     // Bands count streamers who used a feature; those active only through a bot-on stream aren't in them.

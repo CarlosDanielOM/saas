@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { IconComponent } from '../../shared/icon/icon.component';
+import { creatorsParams } from '../creators/creators-links';
 import { formatNumber, plural } from '../../shared/format';
 import { COLLECTION_START_LABEL, type EcosystemView, collectionDay, previousPeriod, shareOf } from './growth-model';
 
@@ -17,7 +19,7 @@ interface Segment {
 @Component({
   selector: 'app-growth-activity',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent],
+  imports: [IconComponent, RouterLink],
   styleUrls: ['./growth-shared.css'],
   styles: `
     .gr-act .lf-stats {
@@ -87,6 +89,34 @@ interface Segment {
       align-items: flex-start;
       font-size: 0.85rem;
     }
+    .lf-stat .lf-stat__label app-icon {
+      margin-left: auto;
+      color: var(--accent);
+    }
+    .gr-legend__drill {
+      text-align: right;
+    }
+    .gr-who {
+      display: inline-flex;
+      align-items: center;
+      justify-self: start;
+      gap: 0.2rem;
+      min-height: 2.75rem;
+      color: var(--accent);
+      font-size: 0.84rem;
+      font-weight: 700;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .gr-who app-icon {
+      width: 0.95rem;
+      height: 0.95rem;
+    }
+    .gr-who--inline {
+      display: inline;
+      min-height: 0;
+      font-size: inherit;
+    }
     .gr-stopped app-icon {
       width: 1rem;
       height: 1rem;
@@ -107,14 +137,16 @@ interface Segment {
           <span class="lf-stat__label">Last 24 h</span>
           <span class="lf-stat__value">{{ num(e.active_creators_1d) }}</span>
         </div>
-        <div class="lf-stat" data-growth-active="7d">
-          <span class="lf-stat__label">Last 7 days</span>
+        <a class="lf-stat" routerLink="/creators" [queryParams]="links.week" data-growth-active="7d" data-creators-link="active-7">
+          <span class="lf-stat__label">Last 7 days<app-icon name="chevron" /></span>
           <span class="lf-stat__value">{{ num(e.active_creators_7d) }}</span>
-        </div>
-        <div class="lf-stat" data-growth-active="30d">
-          <span class="lf-stat__label">Last 30 days</span>
+          <span class="sr-only">. See who was active in the last 7 days</span>
+        </a>
+        <a class="lf-stat" routerLink="/creators" [queryParams]="links.month" data-growth-active="30d" data-creators-link="active">
+          <span class="lf-stat__label">Last 30 days<app-icon name="chevron" /></span>
           <span class="lf-stat__value">{{ num(e.active_creators_30d) }}</span>
-        </div>
+          <span class="sr-only">. See who was active in the last 30 days</span>
+        </a>
       </div>
 
       @if (e.active_creators_30d > 0) {
@@ -130,10 +162,21 @@ interface Segment {
             <li [attr.data-growth-lifecycle]="s.key">
               <span [class]="'gr-sw gr-c-' + s.key" aria-hidden="true"></span>
               <span>{{ s.label }}<small>{{ s.hint }}</small></span>
-              <b>{{ num(s.count) }}<small>{{ share(s.count) }}</small></b>
+              @if (s.key === 'retained' && s.count > 0) {
+                <a class="lf-drill gr-legend__drill" routerLink="/creators" [queryParams]="links.kept" data-creators-link="retained"
+                  ><b>{{ num(s.count) }}<small>{{ share(s.count) }}</small></b><span class="sr-only">kept. Show them</span></a
+                >
+              } @else {
+                <b>{{ num(s.count) }}<small>{{ share(s.count) }}</small></b>
+              }
             </li>
           }
         </ul>
+        @if (e.new_creators + e.returning_creators > 0) {
+          <a class="gr-who" routerLink="/creators" [queryParams]="links.fresh" data-creators-link="new_or_back"
+            >See the {{ num(e.new_creators + e.returning_creators) }} new or back<app-icon name="chevron"
+          /></a>
+        }
       } @else {
         <p class="gr-empty"><app-icon name="info" /><span>No creator used a module or went live with the bot on in the last 30 days, so there is nothing to split yet.</span></p>
       }
@@ -149,6 +192,7 @@ interface Segment {
           <span>
             @if (e.inactive_creators) {
               {{ plural(e.inactive_creators, 'creator') }} stopped: active in the 30 days before, not in these 30.
+              <a class="gr-who gr-who--inline" routerLink="/creators" [queryParams]="links.stopped" data-creators-link="stopped">See who stopped</a>
             } @else {
               Nobody stopped: everyone active in the 30 days before is still active.
             }
@@ -193,6 +237,14 @@ export class GrowthActivityComponent {
   readonly fullCompare = collectionDay(60);
   readonly num = formatNumber;
   readonly plural = plural;
+  /** The 30-day numbers the creator list can reproduce; "new" and "came back" only together (rows know one period back). */
+  readonly links = {
+    week: creatorsParams({ days: 7, filter: 'active' }),
+    month: creatorsParams({ filter: 'active' }),
+    kept: creatorsParams({ filter: 'retained' }),
+    fresh: creatorsParams({ filter: 'new_or_back' }),
+    stopped: creatorsParams({ filter: 'stopped' }),
+  };
 
   readonly compare = computed(() => previousPeriod(this.eco().window));
 

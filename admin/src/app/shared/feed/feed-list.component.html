@@ -90,6 +90,11 @@
                       ><app-icon name="history" />Everything from {{ row.item.actor?.name || row.item.actor?.login }}</a
                     >
                   }
+                  @if (replaysQuery(row.item); as query) {
+                    <a class="lf-chip" routerLink="/replays" [queryParams]="query" data-feed-replays-link
+                      ><app-icon name="play" />{{ row.item.channel ? row.item.channel + "'s session replays" : 'Session replays' }}</a
+                    >
+                  }
                   @if (refLink(row.item); as link) {
                     <a class="lf-chip lf-chip--accent" [routerLink]="link.commands" [queryParams]="link.query" [queryParamsHandling]="link.merge ? 'merge' : null"
                       >{{ link.label }}<app-icon name="chevron"

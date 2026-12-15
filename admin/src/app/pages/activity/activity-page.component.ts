@@ -1,12 +1,33 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { FeedExplorerComponent } from '../../shared/feed/feed-explorer.component';
+import { IconComponent } from '../../shared/icon/icon.component';
 
-/** "What just happened?": everything the bot did and heard, for every channel, one streamer or one viewer. */
+/**
+ * "What just happened?": everything the bot did and heard, for every channel, one streamer or one viewer.
+ * Under the title: who the creators are (`/creators`) and where they may get stuck (`/replays`). Plain links,
+ * so this page makes no extra requests.
+ */
 @Component({
   selector: 'app-activity-page',
   templateUrl: './activity-page.component.html',
+  styles: [
+    `
+      .ap-links { display: flex; flex-wrap: wrap; gap: 0.15rem 1rem; }
+      .ap-link { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.75rem; color: var(--accent); font-size: 0.88rem; font-weight: 700; line-height: 1.3; }
+      .ap-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+      .ap-link app-icon { flex-shrink: 0; width: 1rem; height: 1rem; }
+    `,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FeedExplorerComponent],
+  imports: [FeedExplorerComponent, IconComponent, RouterLink],
 })
-export class ActivityPageComponent {}
+export class ActivityPageComponent {
+  private readonly route = inject(ActivatedRoute);
+
+  get replayFilter() {
+    const channelID = this.route.snapshot.queryParamMap.get('channel');
+    return channelID && /^[1-9]\d{0,19}$/.test(channelID) ? { platform: 'twitch', channelID } : null;
+  }
+}

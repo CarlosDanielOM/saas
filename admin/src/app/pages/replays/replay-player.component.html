@@ -1,0 +1,112 @@
+<section class="rp" data-replay-player [attr.data-session-id]="session().id" aria-label="Replay player">
+  <div class="rp-view" #view>
+    <p class="rp-where">
+      <b data-replay-page-label>{{ pageName() }}</b>
+      <span>{{ screen() }}</span>
+    </p>
+    <div class="rp-screen" [style.--ar]="aspect()" role="img" [attr.aria-label]="stageLabel()" data-replay-stage>
+      @for (box of boxes(); track $index) {
+        <div
+          class="rp-box"
+          [attr.data-role]="box.role"
+          [style.left.%]="box.left"
+          [style.top.%]="box.top"
+          [style.width.%]="box.width"
+          [style.height.%]="box.height"
+          [style.z-index]="box.z"
+          data-replay-box
+        >
+          @if (box.label) {
+            <span class="rp-box__label">{{ box.label }}</span>
+          }
+        </div>
+      }
+      @for (dot of ghosts(); track $index) {
+        <span class="rp-ghost" [style.left.%]="dot.x" [style.top.%]="dot.y" [style.opacity]="dot.fade * 0.5"></span>
+      }
+      @for (ring of repeatRings(); track $index) {
+        <span class="rp-repeat" [style.left.%]="ring.x" [style.top.%]="ring.y"></span>
+      }
+      @for (press of pressNow() ? [pressNow()!] : []; track press.key) {
+        <span class="rp-press" [class.is-still]="!playing()" [style.left.%]="press.x" [style.top.%]="press.y" data-replay-click></span>
+      }
+      @if (pointer(); as pointer) {
+        <span class="rp-pointer" [class.is-stale]="pointer.stale" [style.left.%]="pointer.x" [style.top.%]="pointer.y" data-replay-pointer></span>
+      }
+      @if (flag(); as flag) {
+        <span class="rp-flag rp-flag--{{ flag.tone }}">{{ flag.text }}</span>
+      }
+      @if (skipNote(); as note) {
+        <span class="rp-skipped">{{ note }}</span>
+      }
+      <span class="rp-scroll" data-replay-scroll [attr.data-scroll]="scroll()"><span [style.top.%]="scroll() * 0.8"></span></span>
+    </div>
+    <p class="rp-now" data-replay-now>{{ now() }}</p>
+  </div>
+
+  <div class="rp-timeline">
+    <div class="rp-bands" aria-hidden="true">
+      @for (band of bands(); track $index) {
+        <span class="rp-band" [class.is-odd]="band.odd" [style.left.%]="band.left" [style.width.%]="band.width" [title]="band.page"></span>
+      }
+      @for (tick of ticks(); track $index) {
+        <span class="rp-tick rp-tick--{{ tick.type }}" [style.left.%]="tick.left"></span>
+      }
+    </div>
+    <input
+      class="rp-range"
+      type="range"
+      min="0"
+      [max]="duration()"
+      step="1"
+      [value]="clockMs()"
+      [disabled]="still()"
+      [style.--pct]="pct()"
+      (input)="onSeek($event)"
+      (keydown)="onSeekKey($event)"
+      aria-label="Position in the recording"
+      [attr.aria-valuetext]="valueText()"
+      data-replay-seek
+    />
+  </div>
+
+  <div class="rp-controls">
+    <div class="rp-transport">
+      <button type="button" class="lf-btn lf-btn--icon" (click)="previous()" aria-label="Previous event" data-replay-prev>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 5l-10 7 10 7z" /></svg>
+      </button>
+      <button type="button" class="lf-btn lf-btn--primary rp-play" (click)="toggle()" [disabled]="!frames().length || still()" [attr.data-playing]="playing()" data-replay-play>
+        @if (playing()) {
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" /></svg>Pause
+        } @else {
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z" /></svg>Play
+        }
+      </button>
+      <button type="button" class="lf-btn lf-btn--icon" (click)="next()" aria-label="Next event" data-replay-next>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 5l10 7-10 7z" /></svg>
+      </button>
+      <span class="rp-time" data-replay-time>{{ timeText() }}</span>
+    </div>
+    <div class="rp-options">
+      <div class="lf-seg rp-speed" role="radiogroup" aria-label="Speed" data-replay-speed>
+        @for (option of speeds; track option) {
+          <label>
+            <input type="radio" name="rp-speed" [value]="option" [checked]="speed() === option" (change)="setSpeed(option)" [attr.aria-label]="option + ' times speed'" />
+            <span aria-hidden="true">{{ option }}×</span>
+          </label>
+        }
+      </div>
+      <button type="button" class="lf-chip rp-idle-btn" [attr.aria-pressed]="skipIdle()" (click)="toggleIdle()" data-replay-skip-idle>
+        <app-icon name="clock" />Skip quiet parts
+      </button>
+    </div>
+  </div>
+  <p class="sr-only" aria-live="polite">{{ announce() }}</p>
+
+  <app-replay-trail [trail]="trail()" [hotspots]="hotspots()" [current]="eventPos()" [playing]="playing()" (jump)="jump($event)" (watch)="watch($event)" />
+
+  <details class="lf-more rp-legend">
+    <summary>What the shapes mean<app-icon name="down" /></summary>
+    <div class="lf-more__body"><app-replay-legend /></div>
+  </details>
+</section>

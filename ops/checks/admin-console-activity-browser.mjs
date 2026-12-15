@@ -270,6 +270,7 @@ try {
   await page.goto(`${base}/activity?range=1h&kinds=command,teleport,alert&outcome=problems&channel=700000002`);
   await waitFeed((q) => q.kinds === 'command,alert' && q.outcome === 'problems' && q.channel === '700000002' && Math.abs(hoursBack(q.from) - 1) < 0.1, 'deep link request');
   await until(() => page.getByRole('radio', { name: '1 hour' }).isChecked(), 'range restored');
+  assert.equal(await page.locator('[data-activity-replays-link]').getAttribute('href'), '/replays?platform=twitch&channelID=700000002');
   await eventually(() => kindChip('alert').getAttribute('aria-pressed'), 'true', 'Chat alerts chip on');
   await until(async () => (await page.locator('h1').innerText()) === 'luna_plays only', 'channel name from the rows');
   await eventually(() => page.locator('[data-feed-problems]').getAttribute('aria-pressed'), 'true', 'Problems chip on');
@@ -290,8 +291,14 @@ try {
   await page.goto(`${base}/activity`);
   await rows.first().waitFor();
   assert.equal(await rows.count(), FIRST.length);
-  const scrollBefore = await page.evaluate(() => { window.scrollTo(0, 400); return window.scrollY; });
-  await page.locator('[data-feed-more]').click();
+  // Measure from the user's actual click position. A fixed pixel offset
+  // lets Playwright scroll the page again to reach the button on phones.
+  const moreButton = page.locator('[data-feed-more]');
+  await moreButton.evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}));
+  await moreButton.click({trial:true});
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+  assert.ok(scrollBefore > 0, 'load more starts on a scrolled feed');
+  await moreButton.click();
   await waitFeed((q) => q.cursor === 'p2', 'cursor request');
   assert.ok(Math.abs(hoursBack(lastFeed().from) - 24) < 0.2, 'load more keeps the range');
   await until(async () => (await rows.count()) === FIRST.length + PAGE2.length - 1, 'page 2 appended, duplicate dropped');

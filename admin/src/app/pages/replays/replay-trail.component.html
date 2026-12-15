@@ -1,0 +1,63 @@
+<section class="lf-tile lf-tile--flush rp-block" aria-labelledby="rp-hot-title" data-replay-hotspots [attr.data-count]="hotRows().length">
+  <div class="lf-tile__head rp-hot__head">
+    <h3 class="lf-h2" id="rp-hot-title"><app-icon [name]="summary().none ? 'ok' : 'alert'" />{{ summary().title }}</h3>
+    <p class="lf-note">{{ summary().text }}</p>
+  </div>
+  @if (hotRows().length) {
+    <ol class="rp-hot">
+      @for (row of hotRows(); track $index) {
+        <li>
+          <button type="button" class="rp-hot__btn" [attr.data-type]="row.spot.type" [attr.data-replay-hotspot]="row.spot.type" (click)="watch.emit(row.spot)">
+            <span class="rp-hot__icon"><app-icon [name]="row.icon" /></span>
+            <span class="rp-hot__main">
+              <span class="rp-hot__title">{{ row.spot.title }}</span>
+              <span class="rp-hot__detail">{{ row.spot.detail }}</span>
+            </span>
+            <span class="rp-hot__go">Watch <time>{{ row.time }}</time></span>
+          </button>
+        </li>
+      }
+    </ol>
+  }
+</section>
+
+<section class="lf-tile lf-tile--flush rp-block" aria-labelledby="rp-trail-title">
+  <div class="lf-tile__head">
+    <h3 class="lf-h2" id="rp-trail-title"><app-icon name="list" />What happened</h3>
+    <span class="lf-note">{{ trail().length }} {{ trail().length === 1 ? 'event' : 'events' }} · pointer moves left out</span>
+  </div>
+  @if (rows().length) {
+    <ol class="rp-trail" #list data-replay-trail>
+      @for (row of rows(); track row.event.index; let i = $index) {
+        @if (row.event.idleBefore; as idle) {
+          <li class="rp-quiet">{{ i === 0 ? 'Nothing recorded for the first ' + idleText(idle) : idleText(idle) + ' with nothing recorded' }}</li>
+        }
+        <li>
+          <button
+            type="button"
+            class="rp-ev"
+            [attr.data-tone]="row.event.tone"
+            [attr.data-kind]="row.event.kind"
+            [attr.data-hot]="row.event.hot"
+            [attr.aria-current]="i === current() ? 'step' : null"
+            (click)="jump.emit(row.event)"
+            data-replay-event
+          >
+            <time class="rp-ev__time">{{ row.time }}</time>
+            <span class="rp-ev__text">
+              {{ row.event.text }}
+              @if (row.event.hot; as hot) {
+                <span class="rp-ev__hot">{{ hotLabel[hot] }}</span>
+              }
+            </span>
+            @if (row.page) {
+              <span class="rp-ev__page">{{ row.page }}</span>
+            }
+          </button>
+        </li>
+      }
+    </ol>
+  } @else {
+    <p class="rp-none">Only pointer moves were recorded in this session.</p>
+  }
+</section>

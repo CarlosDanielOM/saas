@@ -148,6 +148,35 @@ export interface EngagementReport {
   metrics: Record<string, Record<string, number>>;
   repeat: { eligible: number; returned: number; rate: number | null };
   daily: EngagementDay[];
+  /** The creator's name, on a creator report only, when the API could resolve it safely. */
+  name?: string;
+}
+
+/* ---------- Creators: one named row per linked creator (owner only, private) ---------- */
+
+export type CreatorPlan = 'free' | 'premium' | 'pro' | 'unknown';
+export interface CreatorAccount { platform: EngagementPlatform; channelID: string; name: string }
+/**
+ * One creator over the window, every linked account together. `active`/`previous` follow the engagement and ecosystem
+ * rule (a successful module use in any scope, or a live stream seen with the bot on) for this and the equal window
+ * before. Stream counts and time follow engagement exactly. `modules` counts every attributed use (offline too),
+ * `live_modules` only stream-linked ones; both hold positive keys only. `cost_usd` is null when no cost was measured.
+ */
+export interface CreatorRow {
+  name: string; platform: EngagementPlatform; channelID: string; plan: CreatorPlan; accounts: CreatorAccount[];
+  active: boolean; previous: boolean; enabled_only: boolean; last_active_at: string | null;
+  streams: number; used: number; quiet_enabled: number; disabled: number; unknown: number;
+  seconds: number; longest_streak: number;
+  uses: number; modules: Record<string, number>; live_modules: Record<string, number>;
+  credits: number; cost_usd: number | null; missing_costs: number;
+}
+export interface CreatorsReport {
+  window: { days: number; from: string; to: string };
+  /** More creators matched than the 2,000 most recent the API returns. */
+  truncated: boolean;
+  /** Creators left out because no safe identity could be shown for them. */
+  unresolved: number;
+  creators: CreatorRow[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -176,4 +205,6 @@ export class GrowthApiService {
     return this.read<EngagementReport>(path, days);
   }
   health() { return this.read<HealthReport>('health'); }
+  /** Named creators for the owner; the period is always sent. Opened by the Creators page only, never by a report mount. */
+  creators(days: EngagementDays) { return this.read<CreatorsReport>('creators', days); }
 }

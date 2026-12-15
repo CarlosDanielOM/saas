@@ -111,6 +111,8 @@ export function readEngagement(raw: unknown): EngagementReport | null {
     metrics,
     repeat: { eligible: count(repeat?.['eligible']), returned: count(repeat?.['returned']), rate: ratio(repeat?.['rate']) },
     daily,
+    // A creator report names the routed account when the API could resolve it; the aggregate never has one.
+    ...(typeof data['name'] === 'string' && data['name'].trim() ? { name: data['name'].trim().slice(0, 100) } : {}),
   };
 }
 

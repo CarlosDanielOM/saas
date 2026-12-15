@@ -39,6 +39,34 @@
   font-family: var(--mono);
   font-size: 0.82em;
 }
+.eg-kicker {
+  margin-bottom: -0.2rem;
+}
+.eg-name {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.eg-facts__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2.75rem;
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.eg-kpi {
+  display: grid;
+  min-width: 0;
+}
+.eg-kpi__link .lf-stat__label app-icon {
+  margin-left: auto;
+  color: var(--accent);
+}
 .eg-source__all {
   display: inline-flex;
   align-items: center;

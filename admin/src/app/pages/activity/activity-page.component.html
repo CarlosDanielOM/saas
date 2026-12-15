@@ -1,5 +1,10 @@
 <div class="lf">
   <div class="lf-main">
-    <app-feed-explorer [pageHeader]="true" />
+    <app-feed-explorer [pageHeader]="true">
+      <nav feedHeadLinks class="ap-links" aria-label="Creators">
+        <a class="ap-link" routerLink="/creators" data-activity-creators-link><app-icon name="users" />Who's using Dima<app-icon name="chevron" /></a>
+        <a class="ap-link" routerLink="/replays" [queryParams]="replayFilter" data-activity-replays-link><app-icon name="play" />Session replays: where creators may get stuck<app-icon name="chevron" /></a>
+      </nav>
+    </app-feed-explorer>
   </div>
 </div>

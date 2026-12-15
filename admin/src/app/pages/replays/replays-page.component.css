@@ -1,0 +1,99 @@
+:host { display: block; min-width: 0; }
+.rs-titles { display: grid; flex: 1; gap: 0.3rem; min-width: 0; }
+.rs-creators { flex-shrink: 0; }
+.lf-head__chips { margin: 0; padding: 0; list-style: none; }
+.rs-remove, .lf-head__chips a.lf-chip { min-height: 2.75rem; }
+.rs-platform { padding: 0 0.35rem; border-radius: 999px; background: var(--tile); font-size: 0.68rem; }
+.rs-privacy, .rs-about, .rs-find { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--tile); }
+.rs-privacy__sum { display: inline-flex; align-items: center; gap: 0.45rem; min-width: 0; }
+.rs-privacy__sum app-icon { flex-shrink: 0; width: 1rem; height: 1rem; color: var(--ok); }
+.rs-privacy__body { display: grid; gap: 0.55rem; color: var(--muted); font-size: 0.88rem; }
+.rs-privacy__body b { color: var(--fg); }
+
+/* One column on phones: the list, or the open recording. */
+.rs-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+.rs-list-col, .rs-player-col { display: grid; gap: 0.85rem; min-width: 0; }
+.rs-layout.is-open .rs-list-col, .rs-layout:not(.is-open) .rs-player-col { display: none; }
+
+.rs-filters { display: grid; gap: 0.6rem; }
+.rs-filters button.lf-chip { min-height: 2.75rem; }
+.rs-filter-row { display: grid; gap: 0.6rem; }
+.rs-filter-row:empty { display: none; }
+.rs-select { display: grid; gap: 0.3rem; min-width: 0; }
+.rs-select select.lf-input { min-height: 2.75rem; font-size: 1rem; }
+.rs-dot { width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--warn); }
+
+.rs-rows { margin: 0; padding: 0; list-style: none; }
+.rs-day {
+  position: sticky;
+  top: var(--nav-h);
+  z-index: 1;
+  padding: 0.5rem 1rem 0.35rem;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--tile) 94%, transparent);
+  color: var(--kicker);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.rs-rows > .rs-day:first-child { border-top: 0; }
+.rs-row { display: flex; align-items: center; gap: 0.75rem; min-height: 2.75rem; padding: 0.75rem 1rem; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+.rs-row:hover { background: var(--tile-2); }
+.rs-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rs-row[aria-current='true'] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent-solid); }
+.rs-row[data-friction] app-avatar { box-shadow: 0 0 0 2px var(--warn); border-radius: 50%; }
+.rs-row__main { display: grid; flex: 1; gap: 0.2rem; min-width: 0; }
+.rs-row__title { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; min-width: 0; }
+.rs-row__name { overflow: hidden; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.rs-row__title time { flex-shrink: 0; color: var(--muted); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+.rs-row__path { color: var(--fg); font-size: 0.84rem; overflow-wrap: anywhere; }
+.rs-row__more { color: var(--muted); font-size: 0.78rem; }
+.rs-row__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.45rem; color: var(--muted); font-size: 0.78rem; }
+.rs-row__chev { color: var(--muted); width: 1.1rem; height: 1.1rem; }
+
+.rs-skel__row { display: flex; align-items: center; gap: 0.75rem; padding: 0.85rem 1rem; border-top: 1px solid var(--line); }
+.rs-skel__row:first-child { border-top: 0; }
+.rs-skel__lines { display: grid; flex: 1; gap: 0.4rem; }
+
+/* The open recording: its stage and controls come first. */
+.rs-player-head { display: flex; align-items: center; gap: 0.35rem; min-width: 0; margin-left: -0.6rem; scroll-margin-top: calc(var(--nav-h) + 0.25rem); }
+.rs-close { flex-shrink: 0; }
+.rs-id__text { display: grid; gap: 0.1rem; min-width: 0; }
+.rs-id__name { font-size: 1.15rem; font-weight: 800; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.rs-id__name:focus { outline: none; }
+.rs-id__name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 0.3rem; }
+.rs-id__meta { color: var(--muted); font-size: 0.82rem; }
+.rs-about__body { display: grid; gap: 0.75rem; }
+.rs-about .lf-head__chips .lf-chip { min-height: 2.75rem; }
+.rs-player-skel { display: grid; gap: 0.75rem; }
+.rs-pick { display: grid; gap: 0.75rem; }
+
+@media (min-width: 640px) {
+  .rs-filter-row { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+  .rs-row, .rs-day, .rs-skel__row { padding-inline: 1.25rem; }
+}
+/* Side by side: the list stays in view beside the player. */
+@media (min-width: 1024px) {
+  .rs-layout { grid-template-columns: minmax(19rem, 25rem) minmax(0, 1fr); }
+  .rs-layout.is-open .rs-list-col, .rs-layout:not(.is-open) .rs-player-col { display: grid; }
+  .rs-list-col {
+    position: sticky;
+    top: calc(var(--nav-h) + 0.75rem);
+    max-height: calc(100dvh - var(--nav-h) - 1.5rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 0.25rem;
+  }
+  .rs-day { top: 0; }
+  .rs-list-col .lf-strip { flex-wrap: wrap; overflow: visible; margin-inline: 0; padding-inline: 0; }
+  .rs-filter-row { grid-template-columns: minmax(0, 1fr); }
+}
+/* Phones: the title and the privacy line say enough. */
+@media (max-width: 639.98px) {
+  .rs-titles .lf-sub { display: none; }
+}
+/* Phones and tablets: while a recording is open, the header keeps only its title. */
+@media (max-width: 1023.98px) {
+  .rs-head.is-open .rs-extra, .rs-head.is-open .lf-head__chips { display: none; }
+}

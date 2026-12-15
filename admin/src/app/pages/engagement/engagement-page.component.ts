@@ -11,6 +11,8 @@ import { IconComponent } from '../../shared/icon/icon.component';
 import { ReportTabsComponent } from '../../shared/report-tabs/report-tabs.component';
 import { SkeletonComponent } from '../../shared/skeleton/skeleton.component';
 import { COLLECTION_START_LABEL, windowLabel } from '../growth/growth-model';
+import { type CreatorsQuery, creatorsParams } from '../creators/creators-links';
+import { AvatarComponent } from '../../shared/avatar/avatar.component';
 import {
   DEFAULT_DAYS,
   PERIODS,
@@ -53,6 +55,8 @@ interface Kpi {
   value: string;
   note: string;
   tone?: 'warn';
+  /** The creators behind this number, on the everyone view only. */
+  link?: { query: Record<string, string>; id: string; label: string };
 }
 
 /**
@@ -72,6 +76,7 @@ interface Kpi {
     RouterLink,
     ReportTabsComponent,
     IconComponent,
+    AvatarComponent,
     SkeletonComponent,
     EngStatusComponent,
     EngDailyComponent,
@@ -134,6 +139,14 @@ export class EngagementPageComponent {
     return scope.kind === 'creator' ? { ...scope, platformLabel: PLATFORM_LABEL[scope.platform] } : null;
   });
   readonly scopeName = computed(() => (this.scope().kind === 'all' ? 'all' : 'creator'));
+  /** The creator's name when the API resolved it for the shown report; never another creator's (load clears it). */
+  readonly creatorName = computed(() => (this.creator() ? (this.report()?.name ?? null) : null));
+  /** Drill-downs into the creator list exist on the everyone view only, for the shown period. */
+  readonly drillDays = computed<EngagementDays | null>(() => {
+    const r = this.report();
+    return this.scope().kind === 'all' && r ? parseDays(String(r.window.days)) : null;
+  });
+  readonly creatorsAll = computed(() => creatorsParams({ days: this.days() }));
   readonly title = computed(() => (this.scope().kind === 'all' ? 'Stream engagement' : 'Creator engagement'));
 
   /* ---------- Period ---------- */
@@ -240,10 +253,25 @@ export class EngagementPageComponent {
           value: formatNumber(r.active_creators),
           note: `${formatNumber(r.module_creators)} used a module · ${formatNumber(r.enabled_only_creators)} bot on only`,
         };
+    const drill = (query: CreatorsQuery, id: string, label: string, when: boolean) =>
+      !creator && when ? { query: creatorsParams({ days: parseDays(String(r.window.days)), ...query }), id, label } : undefined;
+    active.link = drill({ filter: 'active' }, 'active', `See the ${plural(r.active_creators, 'active creator')}`, r.active_creators > 0);
     return [
       active,
-      { key: 'streams', label: 'Streams', value: formatNumber(t.streams), note: `${plural(t.channels, 'channel')} · ${formatNumber(t.closed)} ended` },
-      { key: 'use_rate', label: 'Used Dima', value: rate(t.use_rate), note: t.streams ? `${formatNumber(t.used)} of ${plural(t.streams, 'stream')}` : 'No streams yet' },
+      {
+        key: 'streams',
+        label: 'Streams',
+        value: formatNumber(t.streams),
+        note: `${plural(t.creators, 'creator')} · ${plural(t.channels, 'channel')} · ${formatNumber(t.closed)} ended`,
+        link: drill({ filter: 'streamed' }, 'streamed', `See the ${plural(t.creators, 'creator')} seen live`, t.creators > 0),
+      },
+      {
+        key: 'use_rate',
+        label: 'Used Dima',
+        value: rate(t.use_rate),
+        note: t.streams ? `${formatNumber(t.used)} of ${plural(t.streams, 'stream')}` : 'No streams yet',
+        link: drill({ filter: 'used_live' }, 'state:used', 'See the creators who used Dima in a stream', t.used > 0),
+      },
       {
         key: 'coverage',
         label: 'Used or bot on',
@@ -269,6 +297,7 @@ export class EngagementPageComponent {
         label: 'Longest run',
         value: t.longest_streak ? plural(t.longest_streak, 'stream') : '—',
         note: creator ? 'Used streams in a row' : `${plural(t.repeated_creators, 'creator')} used 2+ streams`,
+        link: drill({ filter: 'streamed', sort: 'streak' }, 'streak', 'See creators by their longest run', t.longest_streak > 0),
       },
     ];
   });

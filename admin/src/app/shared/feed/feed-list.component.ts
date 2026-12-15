@@ -97,6 +97,14 @@ export class FeedListComponent {
     }
   }
 
+  /**
+   * A creator's own dashboard recordings, for account rows (sign-ups, sign-ins, approvals, bot on/off). Only a link:
+   * whether they opted in to session replay shows on the replays page.
+   */
+  replaysQuery(item: FeedItem): { platform: 'twitch'; channelID: string } | null {
+    return item.kind === 'account' && item.channelID ? { platform: 'twitch', channelID: item.channelID } : null;
+  }
+
   /** Everything the same person did, across channels. */
   actorQuery(item: FeedItem): Record<string, string> | null {
     if (item.actor?.id) return { actor: item.actor.id };

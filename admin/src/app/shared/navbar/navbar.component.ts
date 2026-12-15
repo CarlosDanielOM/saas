@@ -51,10 +51,13 @@ export class NavbarComponent {
     const path = this.currentPath();
     switch (route) {
       case '/dashboard':
-        // The Overview tab covers all four owner reports (Overview, Growth, Commercial, Insights) and Growth's engagement view.
-        return ['/dashboard', '/analytics', '/growth', '/engagement', '/commercial', '/insights'].some((report) => path === report || path.startsWith(`${report}/`));
+        // The Overview tab covers all four owner reports (Overview, Growth, Commercial, Insights) and Growth's engagement,
+        // creator list. Replays are reached from Activity.
+        return ['/dashboard', '/analytics', '/growth', '/engagement', '/creators', '/commercial', '/insights'].some(
+          (report) => path === report || path.startsWith(`${report}/`),
+        );
       case '/activity':
-        return path === '/activity';
+        return path === '/activity' || path === '/replays';
       case '/ai':
         return path === '/ai' || path.startsWith('/ai/') || path === '/moderation-review' || path === '/assistant-refusals';
       case '/users':

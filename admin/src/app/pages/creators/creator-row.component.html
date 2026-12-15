@@ -1,0 +1,171 @@
+@let r = row();
+<div class="cr" [class.is-open]="expanded()" data-creator-row [attr.data-creator-key]="r.key" [attr.data-creator-status]="r.status">
+  <button
+    type="button"
+    class="cr__head"
+    (click)="toggle.emit()"
+    [attr.aria-expanded]="expanded()"
+    [attr.aria-controls]="expanded() ? id() : null"
+    data-creator-toggle
+  >
+    <app-avatar [name]="r.name" [fetch]="expanded() && r.platform === 'twitch'" />
+    <span class="cr__main">
+      <span class="cr__title">
+        <span class="cr__name" data-creator-name>{{ r.name }}</span>
+        <span
+          class="lf-chip"
+          [class.lf-chip--muted]="r.plan === 'free' || r.plan === 'unknown'"
+          [class.lf-chip--gold]="r.plan === 'premium'"
+          [class.lf-chip--pro]="r.plan === 'pro'"
+          data-creator-plan
+          >{{ planLabel[r.plan] }}</span
+        >
+        <span [class]="'lf-chip lf-chip--' + status().tone" data-creator-status-chip>{{ status().label }}</span>
+      </span>
+      <span class="cr__meta">{{ platforms() }} · {{ summary() }}</span>
+    </span>
+    <span class="cr__end">
+      <span class="cr__last" [title]="last().long" data-creator-last>{{ last().short }}</span>
+      <app-icon name="down" class="cr__chev" />
+    </span>
+  </button>
+
+  @if (expanded()) {
+    <div class="cr__detail" [id]="id()" role="region" [attr.aria-label]="r.name + ', details'" data-creator-detail>
+      <div class="cr__links">
+        @if (workspace(); as w) {
+          <a class="lf-btn lf-btn--sm" [routerLink]="w.workspace" data-creator-workspace><app-icon name="settings" />Workspace</a>
+        }
+        <a class="lf-btn lf-btn--sm" [routerLink]="['/engagement', r.platform, r.channelID]" [queryParams]="daysParam()" data-creator-engagement
+          ><app-icon name="monitor" />Engagement</a
+        >
+        <a class="lf-btn lf-btn--sm" routerLink="/replays" [queryParams]="{ platform: r.platform, channelID: r.channelID }" data-creator-replays
+          ><app-icon name="play" />Replays</a
+        >
+      </div>
+
+      <ul class="cr__facts" [attr.aria-label]="'Numbers for the ' + period()">
+        <li data-creator-metric="uses"><span>Uses</span><b>{{ num(r.uses) }}</b><small>{{ liveUses() ? num(liveUses()) + ' during streams' : 'none during streams' }}</small></li>
+        <li data-creator-metric="streams"><span>Streams</span><b>{{ num(r.streams) }}</b><small>{{ r.streams ? coverage() + ' used or bot on' : 'none observed' }}</small></li>
+        <li data-creator-metric="time"><span>Stream time</span><b>{{ r.seconds ? seconds(r.seconds) : '—' }}</b><small>ended streams</small></li>
+        <li data-creator-metric="streak"><span>Longest run</span><b>{{ r.longest_streak ? num(r.longest_streak) : '—' }}</b><small>used streams in a row</small></li>
+        <li data-creator-metric="credits"><span>Credits</span><b>{{ money().credits }}</b><small>{{ money().value }}</small></li>
+        <li data-creator-metric="cost">
+          <span>Provider cost</span><b>{{ money().cost }}</b><small>{{ r.missing_costs ? plural(r.missing_costs, 'charge') + ' not priced' : r.cost_usd === null ? 'No cost data' : 'measured' }}</small>
+        </li>
+      </ul>
+
+      <section class="cr__part" [attr.aria-labelledby]="id() + '-activity'">
+        <h3 class="cr__h" [id]="id() + '-activity'">Activity</h3>
+        <dl class="lf-dl cr__dl" data-creator-activity>
+          <div>
+            <dt>{{ periodTitle() }}</dt>
+            <dd>{{ history().now }}</dd>
+          </div>
+          <div>
+            <dt>The {{ before() }}</dt>
+            <dd>{{ history().before }}</dd>
+          </div>
+          @if (history().change; as change) {
+            <div>
+              <dt>Change</dt>
+              <dd data-creator-change>{{ change }}</dd>
+            </div>
+          }
+          <div>
+            <dt>Last active</dt>
+            <dd>{{ r.last_active_at ? last().long : 'Not in either period' }}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="cr__part" [attr.aria-labelledby]="id() + '-streams'">
+        <h3 class="cr__h" [id]="id() + '-streams'">Streams</h3>
+        @if (r.streams) {
+          <span class="cr__mix" aria-hidden="true">
+            @for (s of states(); track s.key) {
+              @if (s.count > 0) {
+                <span [class]="'cr-c-' + s.key" [style.flex-grow]="s.count"></span>
+              }
+            }
+          </span>
+          <ul class="cr__legend" [attr.aria-label]="plural(r.streams, 'stream') + ' by bot status'" data-creator-states>
+            @for (s of states(); track s.key) {
+              <li [attr.data-creator-state]="s.key">
+                <span [class]="'cr__sw cr-c-' + s.key" aria-hidden="true"></span><span>{{ s.label }}</span><b>{{ num(s.count) }}</b>
+              </li>
+            }
+          </ul>
+          <p class="cr__note">
+            Used or bot on in {{ num(r.used + r.quiet_enabled) }} of {{ plural(r.streams, 'stream') }} ({{ coverage() }}). That's what was seen when streams
+            were checked, not bot uptime. Overlapping streams count once in stream time and runs.
+          </p>
+        } @else {
+          <p class="cr__note">No stream observed in the {{ period() }}. Uses outside a stream still count as activity.</p>
+        }
+      </section>
+
+      <section class="cr__part" [attr.aria-labelledby]="id() + '-modules'">
+        <h3 class="cr__h" [id]="id() + '-modules'">Modules</h3>
+        @if (modules().length || liveOnly().length) {
+          <ul class="lf-bars cr__bars">
+            @for (m of modules(); track m.key) {
+              <li class="lf-bars__row" [attr.data-creator-module]="m.key">
+                <span class="lf-bars__name">{{ m.label }}<small>{{ m.live ? num(m.live) + ' during streams' : 'not during a stream' }}</small></span>
+                <span class="lf-bars__value">{{ plural(m.uses, 'use') }}</span>
+                <span class="lf-bar" aria-hidden="true"><span [style.width.%]="m.width"></span></span>
+              </li>
+            }
+            @for (m of liveOnly(); track m.key) {
+              <li class="lf-bars__row" [attr.data-creator-module]="m.key">
+                <span class="lf-bars__name">{{ m.label }}<small>during streams</small></span>
+                <span class="lf-bars__value">{{ plural(m.uses, 'use') }}</span>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="cr__note">No feature use recorded in the {{ period() }}.</p>
+        }
+      </section>
+
+      @if (money().any) {
+        <section class="cr__part" [attr.aria-labelledby]="id() + '-money'">
+          <h3 class="cr__h" [id]="id() + '-money'">Credits and cost</h3>
+          <p class="cr__note" data-creator-money>
+            {{ money().credits }} used ({{ money().value }}).
+            @if (r.cost_usd !== null) {
+              Measured provider cost {{ money().cost }}.
+            } @else {
+              No provider cost was recorded.
+            }
+            @if (r.missing_costs) {
+              {{ plural(r.missing_costs, 'charge') }} {{ r.missing_costs === 1 ? 'has' : 'have' }} no recorded cost, so the real cost is higher.
+            }
+          </p>
+        </section>
+      }
+
+      <section class="cr__part" [attr.aria-labelledby]="id() + '-accounts'">
+        <h3 class="cr__h" [id]="id() + '-accounts'">{{ accounts().length === 1 ? 'Account' : plural(accounts().length, 'linked account') }}</h3>
+        <ul class="cr__accounts">
+          @for (a of accounts(); track a.key) {
+            <li [attr.data-creator-account]="a.key">
+              <span class="cr__acct">
+                <app-icon [name]="a.platform === 'twitch' ? 'twitch' : 'user'" />
+                <span
+                  ><b>{{ a.name }}</b> <small>{{ a.label }} · <span class="cr__mono">{{ a.channelID }}</span></small></span
+                >
+              </span>
+              @if (a.workspace && twitchAccounts() > 1) {
+                <a class="cr__acct-link" [routerLink]="a.workspace" [attr.aria-label]="'Workspace for ' + a.name">Workspace</a>
+              }
+            </li>
+          }
+        </ul>
+        @if (accounts().length > 1) {
+          <p class="cr__note">Every number above, Engagement and Replays cover all linked accounts together.</p>
+        }
+      </section>
+    </div>
+  }
+</div>

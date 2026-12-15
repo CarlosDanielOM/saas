@@ -83,6 +83,18 @@ export const routes: Routes = [
         title: 'Creator engagement | DimaBot Admin',
       },
       {
+        // Growth's named creator list: who's using Dima, with links to each creator's workspace, engagement and replays.
+        path: 'creators',
+        loadComponent: () => import('./pages/creators/creators-page.component').then((m) => m.CreatorsPageComponent),
+        title: 'Creators | DimaBot Admin',
+      },
+      {
+        // Owner-only dashboard interaction replays (opt-in by each creator); `?platform=&channelID=` narrows to one creator.
+        path: 'replays',
+        loadComponent: () => import('./pages/replays/replays-page.component').then((m) => m.ReplaysPageComponent),
+        title: 'Replays | DimaBot Admin',
+      },
+      {
         path: 'users',
         loadComponent: () =>
           import('./pages/users/users-page.component').then((m) => m.UsersPageComponent),

@@ -216,3 +216,21 @@
     padding-bottom: 1.55rem;
   }
 }
+
+/* Drill-downs into the creator list. */
+.ovg-who {
+  justify-self: start;
+  margin: 0.2rem 0 0 -0.5rem;
+}
+.ovg-chip-link {
+  min-height: 2.25rem;
+}
+.ovg-chip-link app-icon {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+.ovg-band {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}

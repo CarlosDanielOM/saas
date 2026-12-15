@@ -1,0 +1,327 @@
+<div class="lf" data-replays-page>
+  <div class="lf-main">
+    <header class="lf-head rs-head" [class.is-open]="!!filters().session">
+      <div class="lf-head__row">
+        <div class="rs-titles">
+          <h1 class="lf-title" data-replays-title>{{ heading().title }}</h1>
+          <p class="lf-sub rs-extra">{{ heading().sub }}</p>
+        </div>
+        <a class="lf-btn lf-btn--sm lf-btn--ghost rs-creators" routerLink="/creators" data-replays-creators-link><app-icon name="users" />Creators</a>
+      </div>
+      @if (creator(); as creator) {
+        <div class="lf-head__chips" role="group" aria-label="Active filters">
+          <button type="button" class="lf-chip lf-chip--accent rs-remove" (click)="clearCreator()" data-replays-active-creator>
+            <app-icon name="user" />{{ creatorName() ?? 'One creator' }}
+            @if (creatorInfo()?.platform === 'kick') {
+              <span class="rs-platform">Kick</span>
+            }
+            <app-icon name="x" /><span class="sr-only">Remove the creator filter</span>
+          </button>
+          @if (creatorInfo()?.twitch; as twitch) {
+            <a class="lf-chip" [routerLink]="['/channels', twitch, 'activity']" data-replays-channel-link>Channel activity<app-icon name="chevron" /></a>
+          }
+        </div>
+      }
+      <details class="lf-more rs-privacy rs-extra" data-replays-privacy>
+        <summary>
+          <span class="rs-privacy__sum"><app-icon name="shield" />Opt-in only · kept {{ retentionDays }} days · our servers only</span><app-icon name="down" />
+        </summary>
+        <div class="lf-more__body rs-privacy__body">
+          <p>
+            <b>Only creators who opted in.</b> Session replay is a separate switch in their Profile, off by default, and it also needs
+            product analytics on. It stays on until they switch it off. Switching either off deletes their recordings.
+          </p>
+          <p><b>Kept {{ retentionDays }} days</b>, then deleted. Only owner accounts of this console can watch them, under the creator's name.</p>
+          <p>
+            <b>Recorded:</b> which dashboard page, the kind and position of safe controls on screen (button, field, switch…), the pointer and
+            presses, scrolling, page changes, and when the page refused an input or showed an error.
+          </p>
+          <p>
+            <b>Never recorded:</b> text, typed values or choices, web addresses, chat, pictures and media, keystrokes. Nothing at all on
+            profile, settings, billing, sign-in, chat, editor, overlay or third-party widget pages, or while someone else manages the channel.
+          </p>
+          <p>
+            <b>Not recorded when</b> the browser asks not to be tracked (Do Not Track or Global Privacy Control), the creator opted out on that
+            browser, in demos, embedded views or automated browsers.
+          </p>
+          <p><b>First party:</b> stored on our own servers. No outside analytics service receives it.</p>
+          <p>
+            <b>Possible friction</b> (repeated presses, errors, refused inputs, quick returns to a page) is a sign to watch, not proof someone
+            was stuck. The shapes are a masked wireframe of the real layout, not a video.
+          </p>
+        </div>
+      </details>
+    </header>
+
+    <div class="rs-layout" [class.is-open]="!!filters().session">
+      <!-- Sessions -->
+      <div class="rs-list-col">
+        @if (answer(); as answer) {
+          <div class="lf-status lf-status--{{ answer.tone }}" data-replays-answer aria-live="polite">
+            <app-icon [name]="answer.icon" />
+            <div class="lf-status__body">
+              <p class="lf-status__title">{{ answer.title }}</p>
+            </div>
+          </div>
+        }
+
+        @if (!loading() && !error() && mine().length) {
+          <div class="rs-filters">
+            <div class="lf-strip" role="group" aria-label="Which sessions">
+              @for (chip of showChips(); track chip.key) {
+                <button type="button" class="lf-chip" [attr.aria-pressed]="chip.pressed" (click)="setShow(chip.key)" [attr.data-replays-show]="chip.key">
+                  {{ chip.label }}<span class="lf-chip__count">{{ chip.count }}</span>
+                </button>
+              }
+            </div>
+            <div class="rs-filter-row">
+              @if (pageOptions().length > 1 || filters().page) {
+                <label class="rs-select">
+                  <span class="sr-only">Page visited</span>
+                  <select class="lf-input" (change)="setPage($any($event.target).value)" data-replays-page-filter>
+                    <option value="" [selected]="!filters().page">Visited any page</option>
+                    @for (option of pageOptions(); track option.page) {
+                      <option [value]="option.page" [selected]="filters().page === option.page">Visited {{ option.label }} ({{ option.count }})</option>
+                    }
+                  </select>
+                </label>
+              }
+              @if (showSearch()) {
+                <label class="rs-select">
+                  <span class="sr-only">Creator name</span>
+                  <span class="lf-search">
+                    <app-icon name="search" />
+                    <input
+                      class="lf-input"
+                      type="search"
+                      autocomplete="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      placeholder="Creator name"
+                      [value]="search()"
+                      maxlength="50"
+                      (input)="setSearch($any($event.target).value)"
+                      data-replays-search
+                    />
+                  </span>
+                </label>
+              }
+            </div>
+            @if (!creator() && creators().length > 1) {
+              <div class="lf-strip rs-creators-strip" role="group" aria-label="Show one creator">
+                @for (entry of creatorChips(); track entry.key) {
+                  <button type="button" class="lf-chip" (click)="pickCreator(entry, entry.name)" [attr.data-replays-creator]="entry.key">
+                    {{ entry.name }}<span class="lf-chip__count">{{ entry.count }}</span>
+                    @if (entry.friction) {
+                      <span class="rs-dot" aria-hidden="true"></span><span class="sr-only">, {{ entry.friction }} with possible friction</span>
+                    }
+                  </button>
+                }
+              </div>
+            }
+          </div>
+        }
+
+        @if (truncated() && !loading() && !error()) {
+          <p class="lf-notice" role="status" data-replays-truncated>
+            <span><app-icon name="info" /> {{ truncatedText() }}</span>
+          </p>
+        }
+
+        @if (error(); as problem) {
+          <div class="lf-tile lf-empty" role="alert" data-replays-error [attr.data-reason]="problem.reason">
+            <app-icon name="alert" />
+            <strong>{{ problem.title }}</strong>
+            <p>{{ problem.message }}</p>
+            @if (problem.retry) {
+              <button type="button" class="lf-btn" (click)="retry()" data-replays-retry><app-icon name="refresh" />Retry</button>
+            }
+            @if (problem.all) {
+              <button type="button" class="lf-btn lf-btn--sm lf-btn--ghost" (click)="clearCreator()" data-replays-all>Show every creator</button>
+            }
+          </div>
+        } @else if (loading()) {
+          <section class="lf-tile lf-tile--flush rs-skel" aria-busy="true" aria-label="Loading sessions" data-replays-loading>
+            @for (row of [1, 2, 3, 4, 5]; track row) {
+              <div class="rs-skel__row">
+                <app-skeleton width="2.5rem" height="2.5rem" variant="circle" />
+                <div class="rs-skel__lines"><app-skeleton [width]="row % 2 ? '65%' : '50%'" height="0.95rem" /><app-skeleton width="80%" height="0.75rem" /></div>
+              </div>
+            }
+          </section>
+        } @else if (!mine().length) {
+          <div class="lf-tile lf-empty" data-replays-empty>
+            <app-icon name="play" />
+            @if (creator()) {
+              <strong>{{ creatorName() ?? 'This creator' }} has no recordings from the last {{ retentionDays }} days.</strong>
+              <p>
+                Either they haven't turned session replay on in their Profile, or they haven't used their dashboard since. This page can't
+                tell which. Recordings older than {{ retentionDays }} days are deleted.
+              </p>
+              <button type="button" class="lf-btn lf-btn--sm" (click)="clearCreator()">Show every creator</button>
+            } @else {
+              <strong>No recordings yet.</strong>
+              <p>
+                Creators appear here only after they switch on session replay in their Profile (off by default, needs product analytics on).
+                Recordings are deleted after {{ retentionDays }} days, or as soon as they switch either setting off.
+              </p>
+              <a class="lf-btn lf-btn--sm" routerLink="/creators">See who's using Dima</a>
+            }
+          </div>
+        } @else if (!visible().length) {
+          <div class="lf-tile lf-empty" data-replays-empty>
+            <app-icon name="filter" />
+            <strong>No sessions match these filters.</strong>
+            <button type="button" class="lf-btn lf-btn--sm" (click)="clearFilters()" data-replays-clear>Clear filters</button>
+          </div>
+        } @else {
+          <section class="lf-tile lf-tile--flush rs-list" aria-label="Sessions, newest first" data-replays-list>
+            <ol class="rs-rows">
+              @for (group of groups(); track group.key) {
+                <li class="rs-day"><span>{{ group.label }}</span></li>
+                @for (row of group.rows; track row.session.id) {
+                  <li>
+                    <a
+                      class="rs-row"
+                      [routerLink]="[]"
+                      [queryParams]="{ session: row.session.id }"
+                      queryParamsHandling="merge"
+                      [attr.aria-current]="filters().session === row.session.id ? 'true' : null"
+                      [attr.data-session]="row.session.id"
+                      [attr.data-friction]="row.friction ? '' : null"
+                      data-replays-row
+                    >
+                      <app-avatar [name]="row.session.name" [fetch]="false" />
+                      <span class="rs-row__main">
+                        <span class="rs-row__title">
+                          <span class="rs-row__name">{{ row.session.name }}</span>
+                          <time [attr.datetime]="row.session.started_at">{{ row.time }}</time>
+                        </span>
+                        <span class="rs-row__path">
+                          {{ row.path }}
+                          @if (row.more) {
+                            <span class="rs-row__more">+{{ row.more }} more</span>
+                          }
+                        </span>
+                        <span class="rs-row__meta">
+                          {{ row.meta }}
+                          @if (row.session.repeats) {
+                            <span class="lf-chip lf-chip--warn">Repeated presses{{ row.session.repeats > 1 ? ' ×' + row.session.repeats : '' }}</span>
+                          }
+                          @if (row.session.errors) {
+                            <span class="lf-chip lf-chip--warn">{{ row.session.errors }} {{ row.session.errors === 1 ? 'error or refusal' : 'errors or refusals' }}</span>
+                          }
+                        </span>
+                      </span>
+                      <app-icon class="rs-row__chev" name="chevron" />
+                    </a>
+                  </li>
+                }
+              }
+            </ol>
+          </section>
+        }
+
+        @if (!creator()) {
+          <details class="lf-more rs-find" data-replays-pick-creator>
+            <summary>Find a creator who isn't listed<app-icon name="down" /></summary>
+            <div class="lf-more__body"><app-channel-picker label="Twitch channel" (picked)="onPicked($event)" /></div>
+          </details>
+        }
+      </div>
+
+      <!-- Player -->
+      <div class="rs-player-col">
+        @if (filters().session) {
+          <header class="rs-player-head" #playerHead>
+            <button type="button" class="lf-btn lf-btn--icon lf-btn--ghost rs-close" (click)="close()" aria-label="Back to all sessions" data-replay-close>
+              <app-icon name="back" />
+            </button>
+            <div class="rs-id__text">
+              <h2 class="rs-id__name" tabindex="-1" #playerHeading>{{ open()?.name ?? 'Recording' }}</h2>
+              @if (openMeta(); as meta) {
+                <p class="rs-id__meta">{{ meta }}</p>
+              }
+            </div>
+          </header>
+
+          @if (mismatch()) {
+            <div class="lf-status lf-status--warn" role="alert" data-replay-mismatch>
+              <app-icon name="alert" />
+              <div class="lf-status__body">
+                <p class="lf-status__title">This recording isn't from {{ creatorName() ?? 'this creator' }}.</p>
+                <p class="lf-status__text">It belongs to another creator, so it isn't shown under this filter.</p>
+                <div class="lf-status__actions">
+                  <button type="button" class="lf-btn lf-btn--sm" (click)="showAmongAll()">Show it among all creators</button>
+                  <button type="button" class="lf-btn lf-btn--sm lf-btn--ghost" (click)="close()">Close</button>
+                </div>
+              </div>
+            </div>
+          } @else if (detailError() === 'gone') {
+            <div class="lf-tile lf-empty" role="alert" data-replay-gone>
+              <app-icon name="history" />
+              <strong>This recording is gone.</strong>
+              <p>Recordings are deleted after {{ retentionDays }} days, or as soon as the creator switches session replay or product analytics off.</p>
+              <button type="button" class="lf-btn lf-btn--sm" (click)="close()">All sessions</button>
+            </div>
+          } @else if (detailError() === 'failed') {
+            <div class="lf-tile lf-empty" role="alert" data-replay-error>
+              <app-icon name="alert" />
+              <strong>The recording didn't load.</strong>
+              <p>{{ detailMessage() }}</p>
+              <button type="button" class="lf-btn" (click)="loadDetail()" data-replay-retry><app-icon name="refresh" />Retry</button>
+            </div>
+          } @else if (detailLoading() && !playable()) {
+            <div class="lf-tile rs-player-skel" aria-busy="true" aria-label="Loading the recording" data-replay-loading>
+              <app-skeleton width="100%" height="14rem" />
+              <app-skeleton width="60%" height="1rem" />
+              <app-skeleton width="100%" height="2.75rem" />
+            </div>
+          } @else if (noFrames()) {
+            <div class="lf-tile lf-empty" data-replay-empty>
+              <app-icon name="info" />
+              <strong>This session has nothing to play.</strong>
+              <p>It was saved without any frames this page can draw.</p>
+            </div>
+          } @else {
+            @for (detail of playable() ? [playable()!] : []; track detail.id) {
+              <app-replay-player [session]="detail" />
+            }
+          }
+          @if (open(); as open) {
+            <details class="lf-more rs-about" data-replay-about>
+              <summary>About this recording<app-icon name="down" /></summary>
+              <div class="lf-more__body rs-about__body">
+                <dl class="lf-dl">
+                  <div><dt>Creator</dt><dd>{{ open.name }} <span class="lf-note">{{ platformLabel[open.platform] }}</span></dd></div>
+                  @if (openAccounts(); as accounts) {
+                    <div><dt>Linked accounts</dt><dd>{{ accounts }}</dd></div>
+                  }
+                  <div><dt>Pages</dt><dd>{{ openPages() }}</dd></div>
+                  <div><dt>Recorded</dt><dd>{{ openFacts() }}</dd></div>
+                </dl>
+                <div class="lf-head__chips">
+                  @if (!creator()) {
+                    <button type="button" class="lf-chip" (click)="sessionsOf(open)" data-replay-creator-sessions>All of {{ open.name }}'s sessions</button>
+                  }
+                  @if (openTwitch(); as twitch) {
+                    <a class="lf-chip" [routerLink]="['/channels', twitch]" data-replay-channel-link><app-icon name="user" />Channel<app-icon name="chevron" /></a>
+                  }
+                </div>
+              </div>
+            </details>
+          }
+        } @else {
+          <div class="lf-tile rs-pick">
+            <h2 class="lf-h2"><app-icon name="play" />Pick a session to watch it</h2>
+            <p class="lf-note">
+              Play it in real time or faster, step through each event, or jump straight to the moments that may show friction: repeated
+              presses, errors, refused inputs and quick returns to a page.
+            </p>
+            <app-replay-legend />
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+</div>

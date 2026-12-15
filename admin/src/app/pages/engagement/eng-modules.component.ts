@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
-import type { EngagementReport } from '../../services/growth-api.service';
+import type { EngagementDays, EngagementReport } from '../../services/growth-api.service';
 import { formatNumber, plural } from '../../shared/format';
 import { IconComponent } from '../../shared/icon/icon.component';
 import { MODULES, barWidth, moduleLabel, shareOf } from '../growth/growth-model';
 import { decimal } from './engagement-model';
+import { creatorsParams } from '../creators/creators-links';
 
 const ORDER = Object.keys(MODULES);
 const rank = (key: string): number => {
@@ -19,7 +21,7 @@ const rank = (key: string): number => {
 @Component({
   selector: 'app-eng-modules',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent],
+  imports: [IconComponent, RouterLink],
   styleUrls: ['./engagement-shared.css'],
   styles: `
     .lf-bars__row > .lf-bar {
@@ -42,7 +44,22 @@ const rank = (key: string): number => {
         <ul class="lf-bars" aria-label="Modules by streams they were used in">
           @for (row of rows(); track row.key) {
             <li class="lf-bars__row" [attr.data-eng-module]="row.key">
-              <span class="lf-bars__name">{{ row.label }}<small>{{ row.detail }}</small></span>
+              <span class="lf-bars__name"
+                >{{ row.label }}<small
+                  >{{ row.detail }}
+                  @if (row.link) {
+                    ·
+                    <a
+                      class="lf-drill"
+                      routerLink="/creators"
+                      [queryParams]="row.link"
+                      [attr.aria-label]="'See the ' + plural(row.creators, 'creator') + ' who used ' + row.label + ' while live'"
+                      [attr.data-creators-link]="'live-module:' + row.key"
+                      >{{ plural(row.creators, 'creator') }}</a
+                    >
+                  }
+                </small></span
+              >
               <span class="lf-bars__value">{{ plural(row.streams, 'stream') }}<small>{{ row.share }} of streams</small></span>
               <span class="lf-bar" aria-hidden="true"><span [style.width.%]="row.width"></span></span>
             </li>
@@ -61,6 +78,8 @@ const rank = (key: string): number => {
 export class EngModulesComponent {
   readonly report = input.required<EngagementReport>();
   readonly creator = input(false);
+  /** The period, on the everyone view: each module's creator count links to them. */
+  readonly drill = input<EngagementDays | null>(null);
 
   readonly plural = plural;
 
@@ -68,11 +87,15 @@ export class EngModulesComponent {
     const r = this.report();
     const streams = r.totals.streams;
     return Object.entries(r.modules).map(([key, m]) => {
+      const days = this.drill();
+      const link = days && !this.creator() && m.creators > 0 ? creatorsParams({ days, module: key, live: true }) : null;
       const parts = [plural(m.uses, 'use')];
       if (m.per_hour !== null) parts.push(`${decimal(m.per_hour)} per hour`);
-      if (!this.creator()) parts.push(plural(m.creators, 'creator'));
+      if (!this.creator() && !link) parts.push(plural(m.creators, 'creator'));
       return {
         key,
+        link,
+        creators: m.creators,
         label: moduleLabel(key),
         streams: m.streams,
         uses: m.uses,
