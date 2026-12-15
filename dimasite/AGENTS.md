@@ -2,6 +2,12 @@
 
 **This document supplements the root `saas/AGENTS.md`.** Read the root file first for monorepo rules, then return here for Angular-specific patterns, design system, and component guidelines.
 
+## Opt-in interaction replay
+
+Replay is separately enabled in the signed-in creator's Profile, defaults off, persists across sessions, and requires saved product analytics. Turning either setting off deletes recordings; retention is seven days. The browser uses authenticated API endpoints, never the private growth service. A missing or unavailable preference is off; stale preference writes reload on 409, and ingestion failures fail closed.
+
+Record only real, bounded schematic frames of allowlisted safe dashboard controls and interactions, never video or arbitrary text, URLs, attributes, HTML, keystrokes, field values, media, chat or tokens. Exclude profile/settings and private routes, billing, chat, user-generated content, editors' text, third-party widgets, auth, overlays and delegated management. Do not record with DNT/GPC, local opt-out, signed-out, demo, embedded or webdriver contexts. Sessions use random UUIDs and end on idle, hiding, logout, identity change or leaving safe routes. See `../dima-growth/README.md` and the `ops/checks/replay-site.mjs` check.
+
 ## TypeScript Best Practices
 
 - Use strict type checking.
@@ -238,11 +244,11 @@ The app uses Angular hybrid rendering (`outputMode: "static"`, no Node SSR serve
   `provideClientHydration(withEventReplay())`.
 - Build output in `dist/dimasite/browser/`:
   - `index.html` — **prerendered landing page** (static marketing content,
-    SEO meta, empty live board; no SSE telemetry baked in).
+    SEO meta and an empty live board).
   - `index.csr.html` — CSR shell that must be served for all non-prerendered
     routes (`/login`, `/:streamer/*`, mocks, status pages, unknown paths).
-- The landing live board (`SiteAnalyticsService`) connects to its SSE endpoint
-  **only in the browser** (`isPlatformBrowser` guard). Do not remove that guard.
+- The landing live board (`SiteAnalyticsService`) polls snapshots every ten seconds
+  **only in the browser** while visible. Keep the `isPlatformBrowser` guard.
 - Only add new prerendered routes for genuinely public, static, indexable
   marketing pages. Never prerender authenticated, mock, or live-data-driven
   content.
