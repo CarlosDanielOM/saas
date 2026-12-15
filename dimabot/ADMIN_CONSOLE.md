@@ -73,6 +73,8 @@ Replay is separately opted in on the creator's own profile and requires product 
 
 Step 4.5 adds the owner-only `/insights` tab and GET `/admin-site/growth/insights`, `/admin-site/growth/experiments` and `/admin-site/growth/health`, each under `Envelope.data`. Insights accepts `days=7|30|90|365` with a 30-day default. Experiments and health accept no query. The period applies only to Insights. Reports use aggregate first-party observations, expose coverage and unknowns, and contain no creator IDs. See [Insights definitions](../dima-growth/README.md#insights-and-experiments-45) and `ops/checks/admin-insights-browser.mjs`. The experiments report is read-only and no UI experiment is enabled.
 
+Step 5 adds owner-only GET `/admin-site/growth/creator-health?days=...` and `/admin-site/growth/creator-timeline/:platform/:channelID?days=...`, under `Envelope.data`, with `days=7|30|90|365` (default 30). The API resolves broadcaster identity server-side, replaces private creator refs with safe names and accounts in the list, and reports unresolved rows; the timeline may include the resolved name. Never expose growth refs or the read key to the browser. These are descriptive observations, including activity before an observed payment or cancellation, not predictions or proof of churn. Replay links require separate consent. See [Creator Health](../dima-growth/README.md#creator-health-step-5) and `ops/checks/enrollment-api.mjs` and `ops/checks/admin-creator-health-browser.mjs`.
+
 ### New endpoints
 
 All paths below have the `/admin-site` prefix and use GET unless stated otherwise.
