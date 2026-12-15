@@ -666,6 +666,80 @@
   padding-top: 0.25rem;
 }
 
+/* Interaction replay: its own choice under the growth form, saved as soon as it is switched. */
+.lf-data__replay {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 5.5rem;
+}
+
+.lf-data__replay .lf-data__optional .lf-label {
+  margin: 0;
+}
+
+.lf-data__details {
+  border-radius: 0.8rem;
+  background: var(--btn);
+}
+
+.lf-data__details summary {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+  padding: 0 0.85rem;
+  border-radius: 0.8rem;
+  font-size: 0.86rem;
+  font-weight: 750;
+  cursor: pointer;
+  list-style: none;
+}
+
+.lf-data__details summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Chevron: points down when closed, up when open. */
+.lf-data__details summary::after {
+  content: '';
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-left: auto;
+  margin-right: 0.15rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-0.15rem) rotate(45deg);
+  transition: transform 160ms ease;
+}
+
+.lf-data__details[open] > summary::after {
+  transform: translateY(0.15rem) rotate(-135deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lf-data__details summary::after {
+    transition: none;
+  }
+}
+
+.lf-data__details summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.lf-data__facts {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0 0.85rem 0.85rem 2rem;
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
 .lf-switch {
   position: relative;
   display: inline-flex;

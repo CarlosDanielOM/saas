@@ -4,6 +4,7 @@ import { provideClientHydration, withEventReplay } from '@angular/platform-brows
 import { provideRouter, TitleStrategy, withRouterConfig } from '@angular/router';
 
 import { authHeaderInterceptor } from './interceptors/auth-header.interceptor';
+import { replayErrorInterceptor } from './interceptors/replay-error.interceptor';
 import { routes } from './app.routes';
 import { LanguageService } from './services/language.service';
 import { LocalizedTitleStrategy } from './services/localized-title.strategy';
@@ -18,7 +19,7 @@ export const appConfig: ApplicationConfig = {
     provideAppInitializer(() => inject(SeoService).start()),
     provideAppInitializer(startPrimaryRouteLoading),
     provideClientHydration(withEventReplay()),
-    provideHttpClient(withInterceptors([authHeaderInterceptor])),
+    provideHttpClient(withInterceptors([authHeaderInterceptor, replayErrorInterceptor])),
     provideRouter(routes, withRouterConfig({ paramsInheritanceStrategy: 'always' }))
   ]
 };

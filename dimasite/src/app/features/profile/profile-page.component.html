@@ -219,8 +219,8 @@
                       </fieldset>
 
                       @if (dataPrefsTurningOff()) {
-                        <p class="lf-data__warn" role="note">
-                          {{ t('profile.data.turningOff', { names: dataPrefsLostNames() }) }}
+                        <p class="lf-data__warn" role="note" data-growth-warning>
+                          {{ t(replayOn() ? 'profile.data.turningOffReplay' : 'profile.data.turningOff', { names: dataPrefsLostNames() }) }}
                         </p>
                       }
                       @if (dataPrefsIssue() === 'conflict') {
@@ -263,6 +263,71 @@
                   <p class="lf-note" role="status">{{ t('profile.data.loading') }}</p>
                 }
               }
+
+              <div
+                #replayBlock
+                class="lf-data__replay"
+                id="replay-preference"
+                data-replay-section
+                [attr.aria-busy]="replayState().saving || replayState().status === 'loading'"
+              >
+                <div class="lf-data__optional">
+                  <p class="lf-label">{{ t('profile.data.replay.kicker') }}</p>
+                  <p class="lf-note">{{ t('profile.data.replay.hint') }}</p>
+                </div>
+                <div class="lf-data__row" [class.lf-data__row--locked]="replayLockReason() !== null">
+                  <span class="lf-data__copy">
+                    <strong id="replay-choice-name">{{ t('profile.data.replay.name') }}</strong>
+                    <span id="replay-choice-desc">
+                      {{ t('profile.data.replay.desc') }}
+                      @if (replayLockReason(); as reason) {
+                        <em class="lf-data__lock" data-replay-locked>
+                          {{ reason === 'privacy' ? t('profile.data.replay.privacySignal') : t('profile.data.replay.needsAnalytics') }}
+                        </em>
+                      }
+                    </span>
+                  </span>
+                  <label class="lf-switch">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      data-replay-choice
+                      [checked]="replayOn()"
+                      [disabled]="replaySwitchDisabled()"
+                      [attr.aria-disabled]="replaySwitchDisabled() || replayState().saving"
+                      aria-labelledby="replay-choice-name"
+                      aria-describedby="replay-choice-desc replay-choice-status"
+                      (change)="onReplayChoice($event)"
+                    />
+                    <span class="lf-switch__track"></span>
+                  </label>
+                </div>
+
+                <details class="lf-data__details">
+                  <summary>{{ t('profile.data.replay.detailsSummary') }}</summary>
+                  <ul class="lf-data__facts">
+                    <li>{{ t('profile.data.replay.factKept') }}</li>
+                    <li>{{ t('profile.data.replay.factNever') }}</li>
+                    <li>{{ t('profile.data.replay.factPages') }}</li>
+                    <li>{{ t('profile.data.replay.factWho') }}</li>
+                    <li>{{ t('profile.data.replay.factRetention') }}</li>
+                    <li>{{ t('profile.data.replay.factIndicator') }}</li>
+                  </ul>
+                </details>
+
+                <p class="lf-data__status" id="replay-choice-status" role="status" data-replay-status>{{ replayStatus() }}</p>
+
+                @if (replayState().status === 'error') {
+                  <div class="lf-data__state" role="alert" data-replay-error>
+                    <p class="lf-note lf-note--error">{{ t('profile.data.replay.loadError') }}</p>
+                    <button type="button" class="lf-btn lf-btn--compact" data-replay-retry (click)="loadReplay()">
+                      <app-lf-icon name="refresh" [size]="16"></app-lf-icon> {{ t('profile.data.retry') }}
+                    </button>
+                  </div>
+                } @else if (replayIssue(); as issue) {
+                  <p class="lf-field-error" role="alert" data-replay-error>{{ t('profile.data.replay.' + issue) }}</p>
+                }
+              </div>
 
               <p class="lf-note lf-data__scope">{{ t('profile.data.scope') }}</p>
             </section>

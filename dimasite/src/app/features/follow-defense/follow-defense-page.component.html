@@ -92,7 +92,7 @@
             } @else if (attackLogs().length === 0) {
               <div class="lf-empty-state"><strong>{{ t('followDefense.v2.noHistory') }}</strong><span>{{ t('followDefense.v2.noHistoryCopy') }}</span></div>
             } @else {
-              <ul class="lf-log">
+              <ul class="lf-log" data-replay-private>
                 @for (log of attackLogs(); track log.id) {
                   <li class="lf-log__row" [attr.data-mode]="log.triggeredMode">
                     <span class="lf-chip lf-chip--xs lf-log__mode">{{ modeLabel(log.triggeredMode) }}</span>

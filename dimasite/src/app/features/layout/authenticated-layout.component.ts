@@ -20,10 +20,12 @@ import { UpgradeModalComponent } from '../../shared/upgrade-modal/upgrade-modal.
 import { ThrottleClickDirective } from '../../shared/directives/throttle-click.directive';
 import { twitchAvatarUrl } from '../../shared/utils/twitch-avatar.util';
 import { forgetGrowthVisitor } from '../../services/growth-signals';
+import { ReplayRecorderService } from '../../services/replay/replay-recorder.service';
+import { ReplayIndicatorComponent } from '../../shared/replay-indicator/replay-indicator.component';
 
 @Component({
   selector: 'app-authenticated-layout',
-  imports: [RouterLink, RouterLinkActive, RouterOutlet, LucideAngularModule, ToastContainerComponent, UpgradeModalComponent, BrandLogoComponent, ThrottleClickDirective, AssistantRootComponent],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet, LucideAngularModule, ToastContainerComponent, UpgradeModalComponent, BrandLogoComponent, ThrottleClickDirective, AssistantRootComponent, ReplayIndicatorComponent],
   templateUrl: './authenticated-layout.component.html',
   styleUrl: './authenticated-layout.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -43,10 +45,13 @@ export class AuthenticatedLayoutComponent {
   private readonly upgradeService = inject(UpgradeService);
   private readonly pendingActionsQueue = inject(PendingActionsQueueService);
   private readonly botAccess = inject(BotAccessService);
+  /** Opt-in interaction replay: dormant unless the creator turned it on in Profile. */
+  private readonly replay = inject(ReplayRecorderService);
   /** Full-screen pages such as Overlay Studio hide the navbar while they are open. */
   readonly focus = inject(LayoutFocusService).active;
   private readonly profileMenu = viewChild<ElementRef<HTMLElement>>('profileMenu');
   private readonly mobileMenu = viewChild<ElementRef<HTMLElement>>('mobileMenu');
+  private readonly replayIndicator = viewChild(ReplayIndicatorComponent);
 
   private readonly queryParams = toSignal(
     this.route.queryParamMap.pipe(
@@ -323,6 +328,7 @@ export class AuthenticatedLayoutComponent {
   toggleProfileMenu(event: MouseEvent): void {
     event.stopPropagation();
     this.closeMobileMenu();
+    this.replayIndicator()?.close(false);
     this.isProfileMenuOpen.update((open) => !open);
   }
 
@@ -333,6 +339,7 @@ export class AuthenticatedLayoutComponent {
   toggleMobileMenu(event: MouseEvent): void {
     event.stopPropagation();
     this.closeProfileMenu();
+    this.replayIndicator()?.close(false);
     this.isMobileMenuOpen.update((open) => !open);
   }
 

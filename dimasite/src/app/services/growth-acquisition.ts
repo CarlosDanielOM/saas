@@ -187,7 +187,8 @@ function write(storage: () => Storage, key: string, value: string | null): void 
 const local = () => localStorage;
 const session = () => sessionStorage;
 
-function browserPrivacyOptOut(): boolean {
+/** Do Not Track or Global Privacy Control in this browser (true when it cannot be read). */
+export function browserPrivacyOptOut(): boolean {
   try {
     const nav = navigator as Navigator & { msDoNotTrack?: string; globalPrivacyControl?: boolean };
     const win = window as Window & { doNotTrack?: string };
@@ -202,11 +203,11 @@ function browserPrivacyOptOut(): boolean {
   }
 }
 
-function developmentContext(): boolean {
+export function developmentContext(): boolean {
   return ['localhost', '127.0.0.1', '::1', '[::1]', 'dima.local'].includes(window.location.hostname);
 }
 
-function automatedOrEmbedded(): boolean {
+export function automatedOrEmbedded(): boolean {
   try {
     return navigator.webdriver === true || window.top !== window.self;
   } catch {

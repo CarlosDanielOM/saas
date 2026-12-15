@@ -1,4 +1,6 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
+
+import { ReplayErrorSignal } from './replay/replay-error-signal';
 
 export type ToastTone = 'success' | 'error' | 'warning' | 'info';
 
@@ -22,6 +24,7 @@ interface ShowToastOptions {
 export class ToastService {
   private readonly items = signal<ToastItem[]>([]);
   private readonly timeoutHandles = new Map<string, number>();
+  private readonly replayErrors = inject(ReplayErrorSignal);
 
   readonly toasts = computed(() => this.items());
 
@@ -30,6 +33,8 @@ export class ToastService {
   }
 
   error(title: string, message: string, durationMs = 5200): string {
+    // Opt-in replay notes that an error was shown, never its words.
+    this.replayErrors.report();
     return this.show('error', { title, message, durationMs });
   }
 

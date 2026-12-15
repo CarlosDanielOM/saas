@@ -865,7 +865,22 @@
     "planPremium": "Premium",
     "planPro": "Pro",
     "upgrade": "Upgrade",
-    "upgradeToPro": "Upgrade to Pro"
+    "upgradeToPro": "Upgrade to Pro",
+    "replay": {
+      "label": "Recording",
+      "stoppedLabel": "Stopped",
+      "title": "Interaction replay is recording",
+      "stoppedHere": "Recording stopped in this tab",
+      "copy": "A sketch of where you click, tap and scroll on your dashboard. No text, values, chat or screen video.",
+      "stop": "Stop and delete recordings",
+      "stopping": "Stopping…",
+      "retry": "Try again",
+      "stopError": "Recording is stopped in this tab, but we couldn't turn replay off for your account.",
+      "stopNote": "This turns replay off for your account and deletes your recordings. You can turn it back on in Profile Settings.",
+      "settings": "Replay settings",
+      "stoppedTitle": "Replay turned off",
+      "stoppedCopy": "Your recordings were deleted. You can turn it back on in Profile Settings."
+    }
   },
   "modules": {
     "names": {
@@ -3046,7 +3061,8 @@
           "desc": "Suggest other products made by the team behind DomDimaBot."
         }
       },
-      "turningOff": "Saving with product statistics off also turns off: {{names}}. Your history isn't deleted; turning statistics back on brings back what we still keep.",
+      "turningOff": "Saving with product statistics off also turns off: {{names}}. Your statistics history isn't deleted; turning statistics back on brings back what we still keep.",
+      "turningOffReplay": "Saving with product statistics off also turns off: {{names}}. Your interaction replay recordings are deleted. The rest of your statistics history isn't deleted; turning statistics back on brings back what we still keep.",
       "conflict": "Your choices changed in another tab or device. We loaded the latest ones: check them and save again.",
       "saveError": "We couldn't save your choices. They're still here, so you can try again.",
       "unsaved": "Unsaved changes",
@@ -3054,7 +3070,29 @@
       "saved": "Choices saved",
       "save": "Save choices",
       "discard": "Undo changes",
-      "scope": "These choices only cover DomDimaBot's own product statistics. They don't change other measurement on this site, billing, credits or usage forecasts, and they never delete your history."
+      "replay": {
+        "kicker": "Interaction replay",
+        "hint": "Separate from the choices above and off until you turn it on. It saves as soon as you switch it.",
+        "name": "Record how I use my dashboard",
+        "desc": "A sketch of your own dashboard pages: which page, where you click or tap, scrolling and errors. Never what you type, your chat or your screen. The DomDimaBot team watches it next to your channel name to find confusing spots.",
+        "needsAnalytics": "Turn on and save product statistics first.",
+        "privacySignal": "Your browser asks sites not to track you (Do Not Track or Global Privacy Control), so replay can't be turned on here.",
+        "detailsSummary": "What's recorded and what isn't",
+        "factKept": "Kept: the page name, your screen size, where you click, tap or point, how far you scroll, outlines of the buttons, switches and fields on screen, and when something fails.",
+        "factNever": "Never: what you type or pick, text on the page, names, links, chat, messages, pictures, sounds or a video of your screen.",
+        "factPages": "Not recorded at all: Profile Settings, Settings, billing and credits, Overlay Studio, AI personality, memories, the Dima assistant, other people's channels, and browsers with Do Not Track or Global Privacy Control.",
+        "factWho": "Only the DomDimaBot team can watch it, next to your channel name.",
+        "factRetention": "Each recording is kept for 7 days. Turning replay or product statistics off deletes them.",
+        "factIndicator": "While it records, a Recording button shows in the top bar: tap it to stop.",
+        "loading": "Loading your replay choice…",
+        "on": "On: your own dashboard pages are recorded as sketches.",
+        "off": "Off: nothing is recorded.",
+        "loadError": "We couldn't load your replay choice, so nothing is recorded.",
+        "conflict": "Your replay choice changed in another tab or device. We loaded the latest one.",
+        "failed": "We couldn't turn replay on. Nothing is recorded; try again.",
+        "offFailed": "We couldn't save replay as off. Recording is stopped in this tab; try again."
+      },
+      "scope": "These choices only cover DomDimaBot's own product statistics and interaction replay. The DomDimaBot team sees this activity next to your channel name. They don't change other measurement on this site, billing, credits or usage forecasts. Turning statistics off doesn't delete their history; replay recordings are the exception and are deleted when replay or product statistics is turned off."
     },
     "shortcuts": {
       "title": "Looking for something?",

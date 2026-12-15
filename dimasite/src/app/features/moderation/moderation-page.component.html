@@ -771,7 +771,7 @@
             <h2 class="lf-h2" id="moderation-logs-title">{{ t('moderation.logs.title') }}</h2>
             <p class="lf-section__hint">{{ t('moderation.logs.subtitle') }}</p>
           </div>
-          <div class="lf-tile lf-feed">
+          <div class="lf-tile lf-feed" data-replay-private>
             @if (logsLoading() && logs().length === 0) {
               <div class="lf-empty">{{ t('common.loading') }}</div>
             } @else if (logs().length === 0) {
@@ -846,7 +846,7 @@
               <app-lf-icon name="refresh" [size]="16"></app-lf-icon>
             </button>
           </div>
-          <div class="lf-tile lf-feed">
+          <div class="lf-tile lf-feed" data-replay-private>
             @if (decisionsError()) {
               <p role="alert" class="lf-note lf-note--warn">{{ t('moderation.decisions.error') }}</p>
             } @else if (decisionsLoading()) {

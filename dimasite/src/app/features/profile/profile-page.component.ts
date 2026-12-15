@@ -19,6 +19,8 @@ import {
 } from '../../services/growth-preferences';
 
 import { LanguageService, SupportedLanguage } from '../../services/language.service';
+import { ReplayConsentService } from '../../services/replay/replay-consent.service';
+import { replayPrivacySignalOn } from '../../services/replay/replay-environment';
 import { SessionAuthService } from '../../services/session-auth.service';
 import { ThemePreference, ThemeService } from '../../services/theme.service';
 import { ToastService } from '../../services/toast.service';
@@ -37,6 +39,7 @@ export type DangerAction = 'reset' | 'delete';
 
 type DataPrefsLoad = 'idle' | 'loading' | 'ready' | 'error';
 type DataPrefsSaveIssue = 'conflict' | 'failed' | null;
+type ReplayIssue = 'conflict' | 'failed' | 'offFailed' | null;
 
 const SHORTCUTS: readonly ProfileShortcut[] = [
   { key: 'settings', icon: 'users', path: 'settings' },
@@ -66,11 +69,14 @@ export class ProfilePageComponent {
   private readonly accountApi = inject(AccountApiService);
   private readonly toast = inject(ToastService);
   private readonly dangerDialog = viewChild<ElementRef<HTMLElement>>('dangerDialog');
+  private readonly replayBlock = viewChild<ElementRef<HTMLElement>>('replayBlock');
+  private readonly replayConsent = inject(ReplayConsentService);
   private dangerTrigger: HTMLElement | null = null;
   private readonly growthApi = inject(GrowthPreferencesApiService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private dataOwner = '';
+  private replayOwner = '';
   private dataPrefsRequest: Subscription | null = null;
 
   readonly shortcuts = SHORTCUTS;
@@ -134,13 +140,49 @@ export class ProfilePageComponent {
   readonly dataPrefsTurningOff = computed(() => {
     const saved = this.dataPrefsSaved();
     const draft = this.dataPrefsDraft();
-    return !!saved && !!draft && saved.product_analytics && !draft.product_analytics && choicesLostWithoutAnalytics(saved).length > 0;
+    return (
+      !!saved &&
+      !!draft &&
+      saved.product_analytics &&
+      !draft.product_analytics &&
+      (choicesLostWithoutAnalytics(saved).length > 0 || this.replayOn())
+    );
   });
-  /** Names of the saved choices that turning product statistics off will switch off. */
+  /** Names of the saved choices (and replay) that turning product statistics off will switch off. */
   readonly dataPrefsLostNames = computed(() => {
     const saved = this.dataPrefsSaved();
-    return saved ? choicesLostWithoutAnalytics(saved).map((key) => this.t(`profile.data.choices.${key}.name`)).join(', ') : '';
+    if (!saved) return '';
+    const names = choicesLostWithoutAnalytics(saved).map((key) => this.t(`profile.data.choices.${key}.name`));
+    if (this.replayOn()) names.push(this.t('profile.data.replay.name'));
+    return names.join(', ');
   });
+
+  // ----- Interaction replay (its own choice and version; saves as soon as it is switched)
+  readonly replayState = this.replayConsent.state;
+  /** What the server last said; off while unknown. */
+  readonly replayOn = computed(() => this.replayState().pref?.enabled === true);
+  readonly replayIssue = signal<ReplayIssue>(null);
+  readonly replayPrivacySignal = signal(this.isBrowser && replayPrivacySignalOn());
+  /** Turning on needs saved product statistics and no Do Not Track / GPC. Turning off always works. */
+  readonly replayLockReason = computed<'analytics' | 'privacy' | null>(() => {
+    if (this.replayOn()) return null;
+    if (this.replayPrivacySignal()) return 'privacy';
+    return this.dataPrefsSaved()?.product_analytics ? null : 'analytics';
+  });
+  readonly replaySwitchDisabled = computed(() => {
+    const state = this.replayState();
+    if (state.status !== 'ready') return true;
+    return this.replayLockReason() !== null;
+  });
+  readonly replayStatus = computed(() => {
+    const state = this.replayState();
+    if (state.saving) return this.t('profile.data.saving');
+    if (state.status === 'idle' || state.status === 'loading') return this.t('profile.data.replay.loading');
+    if (state.status === 'error') return '';
+    return this.t(this.replayOn() ? 'profile.data.replay.on' : 'profile.data.replay.off');
+  });
+  private readonly routeFragment = toSignal(this.route.fragment, { initialValue: this.route.snapshot.fragment });
+  private replayScrolled = false;
   readonly dataPrefsSummary = computed(() => {
     const saved = this.dataPrefsSaved();
     if (!saved) return '';
@@ -222,6 +264,27 @@ export class ProfilePageComponent {
         queueMicrotask(() => this.loadDataPrefs());
       }
     });
+    // The replay choice is cached per account for the whole tab; this asks only if it is unknown.
+    effect(() => {
+      const owner = this.sessionAuth.session()?.twitchUser.id ?? '';
+      if (owner !== this.replayOwner) {
+        this.replayOwner = owner;
+        this.replayIssue.set(null);
+      }
+      const replay = this.replayState();
+      if (this.isBrowser && owner && this.isOwnAccountView() && (replay.status === 'idle' || replay.owner !== owner)) {
+        queueMicrotask(() => {
+          if (!this.destroyRef.destroyed && owner === this.replayConsent.currentOwner()) this.replayConsent.ensure(owner.trim());
+        });
+      }
+    });
+    // The navbar's "Replay settings" link lands here.
+    effect(() => {
+      const block = this.replayBlock();
+      if (!block || this.replayScrolled || this.routeFragment() !== 'replay-preference') return;
+      this.replayScrolled = true;
+      queueMicrotask(() => block.nativeElement.scrollIntoView({ block: 'start' }));
+    });
     this.destroyRef.onDestroy(() => this.dataPrefsRequest?.unsubscribe());
   }
 
@@ -277,11 +340,16 @@ export class ProfilePageComponent {
     this.dataPrefsSaving.set(true);
     this.dataPrefsIssue.set(null);
     this.dataPrefsJustSaved.set(false);
+    // Product statistics off also turns replay off on the server (and deletes its recordings):
+    // stop recording in every tab first, then reload the replay choice once it is saved.
+    const analyticsOff = !!this.dataPrefsSaved()?.product_analytics && !draft.product_analytics;
+    if (analyticsOff) this.replayConsent.stopLocally();
     try {
       const saved = await firstValueFrom(this.growthApi.put(draft));
       if (!stillOwner()) return;
       this.acceptDataPrefs(saved);
       this.dataPrefsJustSaved.set(true);
+      if (analyticsOff && !saved.product_analytics) this.replayConsent.serverChanged();
     } catch (error) {
       if (!stillOwner()) return;
       if (isGrowthConflict(error)) {
@@ -299,6 +367,26 @@ export class ProfilePageComponent {
     } finally {
       if (stillOwner()) this.dataPrefsSaving.set(false);
     }
+  }
+
+  loadReplay(): void {
+    this.replayIssue.set(null);
+    this.replayConsent.load();
+  }
+
+  async onReplayChoice(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const wanted = input.checked;
+    const state = this.replayState();
+    // Keep the control on what the server said until it answers.
+    input.checked = this.replayOn();
+    if (state.saving || state.status !== 'ready' || !this.isOwnAccountView() || wanted === this.replayOn()) return;
+    if (wanted && this.replayLockReason() !== null) return;
+    this.replayIssue.set(null);
+    const result = await this.replayConsent.setEnabled(wanted);
+    if (result === 'conflict') this.replayIssue.set('conflict');
+    else if (result === 'failed') this.replayIssue.set(wanted ? 'failed' : 'offFailed');
+    input.checked = this.replayOn();
   }
 
   private acceptDataPrefs(prefs: GrowthPreferences): void {

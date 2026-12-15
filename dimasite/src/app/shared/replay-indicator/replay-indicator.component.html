@@ -1,0 +1,56 @@
+@if (visible()) {
+  <button
+    #trigger
+    type="button"
+    class="replay-pill"
+    [class.replay-pill--stopped]="!recording()"
+    data-replay-indicator
+    aria-haspopup="dialog"
+    aria-controls="replay-controls"
+    [attr.aria-expanded]="open()"
+    (click)="toggle()"
+  >
+    <span class="replay-pill__dot" aria-hidden="true"></span>
+    <span class="replay-pill__label">{{ recording() ? t('navbar.replay.label') : t('navbar.replay.stoppedLabel') }}</span>
+  </button>
+
+  @if (open()) {
+    <section
+      #dialog
+      id="replay-controls"
+      class="replay-pop"
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby="replay-controls-title"
+      aria-describedby="replay-controls-copy"
+      tabindex="-1"
+      data-replay-popover
+      [attr.aria-busy]="busy()"
+    >
+      <h2 class="replay-pop__title" id="replay-controls-title">
+        {{ recording() ? t('navbar.replay.title') : t('navbar.replay.stoppedHere') }}
+      </h2>
+      <p class="replay-pop__copy" id="replay-controls-copy">{{ t('navbar.replay.copy') }}</p>
+
+      @if (failed()) {
+        <p class="replay-pop__error" role="alert" data-replay-stop-error>{{ t('navbar.replay.stopError') }}</p>
+      }
+
+      <div class="replay-pop__actions">
+        <button type="button" class="replay-pop__stop" data-replay-stop [disabled]="busy()" (click)="stop()">
+          {{ busy() ? t('navbar.replay.stopping') : failed() ? t('navbar.replay.retry') : t('navbar.replay.stop') }}
+        </button>
+        <a
+          class="replay-pop__link"
+          data-replay-settings
+          [routerLink]="settingsLink()"
+          fragment="replay-preference"
+          (click)="close(false)"
+        >
+          {{ t('navbar.replay.settings') }}
+        </a>
+      </div>
+      <p class="replay-pop__note">{{ t('navbar.replay.stopNote') }}</p>
+    </section>
+  }
+}

@@ -865,7 +865,22 @@
     "planPremium": "Premium",
     "planPro": "Pro",
     "upgrade": "Mejorar plan",
-    "upgradeToPro": "Mejorar a Pro"
+    "upgradeToPro": "Mejorar a Pro",
+    "replay": {
+      "label": "Grabando",
+      "stoppedLabel": "Detenida",
+      "title": "La repetición de uso está grabando",
+      "stoppedHere": "Grabación detenida en esta pestaña",
+      "copy": "Un esquema de dónde haces clic, tocas y te desplazas en tu panel. Sin texto, valores, chat ni video de tu pantalla.",
+      "stop": "Detener y borrar grabaciones",
+      "stopping": "Deteniendo…",
+      "retry": "Intentar de nuevo",
+      "stopError": "La grabación está detenida en esta pestaña, pero no pudimos desactivar la repetición en tu cuenta.",
+      "stopNote": "Esto desactiva la repetición en tu cuenta y borra tus grabaciones. Puedes volver a activarla en Configuración del perfil.",
+      "settings": "Configuración de la repetición",
+      "stoppedTitle": "Repetición desactivada",
+      "stoppedCopy": "Tus grabaciones se borraron. Puedes volver a activarla en Configuración del perfil."
+    }
   },
   "modules": {
     "names": {
@@ -3046,7 +3061,8 @@
           "desc": "Sugerirte otros productos hechos por el equipo detrás de DomDimaBot."
         }
       },
-      "turningOff": "Si guardas con las estadísticas del producto desactivadas, también se desactiva: {{names}}. Tu historial no se borra; si vuelves a activar las estadísticas, regresa lo que todavía conservamos.",
+      "turningOff": "Si guardas con las estadísticas del producto desactivadas, también se desactiva: {{names}}. Tu historial de estadísticas no se borra; si vuelves a activarlas, regresa lo que todavía conservamos.",
+      "turningOffReplay": "Si guardas con las estadísticas del producto desactivadas, también se desactiva: {{names}}. Tus grabaciones de la repetición de uso se borran. El resto de tu historial de estadísticas no se borra; si vuelves a activarlas, regresa lo que todavía conservamos.",
       "conflict": "Tus opciones cambiaron en otra pestaña o dispositivo. Cargamos las más recientes: revísalas y vuelve a guardar.",
       "saveError": "No pudimos guardar tus opciones. Siguen aquí para que lo intentes de nuevo.",
       "unsaved": "Cambios sin guardar",
@@ -3054,7 +3070,29 @@
       "saved": "Opciones guardadas",
       "save": "Guardar opciones",
       "discard": "Deshacer cambios",
-      "scope": "Estas opciones solo cubren las estadísticas propias del producto de DomDimaBot. No cambian otras mediciones de este sitio, la facturación, los créditos ni los pronósticos de uso, y nunca borran tu historial."
+      "replay": {
+        "kicker": "Repetición de uso",
+        "hint": "Es aparte de las opciones de arriba y está desactivada hasta que la actives. Se guarda en cuanto la cambias.",
+        "name": "Grabar cómo uso mi panel",
+        "desc": "Un esquema de las páginas de tu propio panel: qué página, dónde haces clic o tocas, el desplazamiento y los errores. Nunca lo que escribes, tu chat ni tu pantalla. El equipo de DomDimaBot lo ve junto al nombre de tu canal para encontrar lo que confunde.",
+        "needsAnalytics": "Primero activa y guarda las estadísticas del producto.",
+        "privacySignal": "Tu navegador pide a los sitios que no te rastreen (Do Not Track o Global Privacy Control), así que aquí no se puede activar la repetición.",
+        "detailsSummary": "Qué se graba y qué no",
+        "factKept": "Se guarda: el nombre de la página, el tamaño de tu pantalla, dónde haces clic, tocas o apuntas, cuánto te desplazas, el contorno de los botones, interruptores y campos en pantalla, y cuándo algo falla.",
+        "factNever": "Nunca: lo que escribes o eliges, el texto de la página, nombres, enlaces, chat, mensajes, imágenes, sonidos ni un video de tu pantalla.",
+        "factPages": "No se graba nada en: Configuración del perfil, Configuración, facturación y créditos, Overlay Studio, personalidad de la IA, recuerdos, el asistente Dima, canales de otras personas, ni en navegadores con Do Not Track o Global Privacy Control.",
+        "factWho": "Solo el equipo de DomDimaBot puede verla, junto al nombre de tu canal.",
+        "factRetention": "Cada grabación se guarda 7 días. Desactivar la repetición o las estadísticas del producto las borra.",
+        "factIndicator": "Mientras graba, verás un botón Grabando en la barra superior: tócalo para detenerla.",
+        "loading": "Cargando tu opción de repetición…",
+        "on": "Activada: las páginas de tu propio panel se graban como esquemas.",
+        "off": "Desactivada: no se graba nada.",
+        "loadError": "No pudimos cargar tu opción de repetición, así que no se graba nada.",
+        "conflict": "Tu opción de repetición cambió en otra pestaña o dispositivo. Cargamos la más reciente.",
+        "failed": "No pudimos activar la repetición. No se graba nada; inténtalo de nuevo.",
+        "offFailed": "No pudimos guardar la repetición como desactivada. La grabación está detenida en esta pestaña; inténtalo de nuevo."
+      },
+      "scope": "Estas opciones solo cubren las estadísticas propias del producto de DomDimaBot y la repetición de uso. El equipo de DomDimaBot ve esta actividad junto al nombre de tu canal. No cambian otras mediciones de este sitio, la facturación, los créditos ni los pronósticos de uso. Desactivar las estadísticas no borra su historial; la excepción son las grabaciones de la repetición de uso, que se borran al desactivar la repetición o las estadísticas del producto."
     },
     "shortcuts": {
       "title": "¿Buscas algo?",

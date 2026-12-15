@@ -58,6 +58,7 @@ await withBrowser(async browser => {
       api: ({ path, method, request, body }) => {
         if (path === '/auth/session') return { twitch, app };
         if (path.includes('/access')) return {allowed: true, role: 'owner', planTier: 'premium'};
+        if (path === '/growth/replay/preference' && method === 'GET') return reply(200,{enabled:false,version:0});
         if (path !== '/growth/preferences') return undefined;
         assert.equal(request.headers().authorization, 'Bearer fixture-only');
         if (method === 'PUT') {
@@ -75,7 +76,9 @@ await withBrowser(async browser => {
       const toggle = key => card.locator('[data-growth-choice="'+key+'"]');
       const save = card.locator('[data-growth-save]');
       await save.waitFor();
-      assert.equal(await card.getByRole('switch').count(), 5);
+      assert.equal(await card.locator('[data-growth-choice]').count(), 5);
+      assert.equal(await card.locator('[data-replay-choice]').count(),1);
+      assert.equal(await card.getByRole('switch').count(), 6);
       assert.ok(await save.isDisabled());
       const offers = toggle('same_product_offers');
       await offers.press('Space');
@@ -100,6 +103,7 @@ await withBrowser(async browser => {
       await save.click();
       await card.locator('[role=status] .lf-note--ok').waitFor();
       await page.waitForFunction(() => localStorage.getItem('dimasite.growth.optout.v1')==='1');
+      await card.locator('[data-replay-choice]:disabled').waitFor();
       assert.equal(writes[1].version, 1);
       assert.equal(writes[1].product_analytics, false);
       conflict = true;

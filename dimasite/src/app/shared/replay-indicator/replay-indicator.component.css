@@ -1,0 +1,169 @@
+/* Tokens come from the authenticated layout (light and html.dark); fallbacks keep it readable alone. */
+:host {
+  display: contents;
+}
+
+.replay-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 0.8rem;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  border-radius: 999px;
+  background: var(--live-soft, rgba(239, 68, 68, 0.12));
+  color: var(--fg, #14151a);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.replay-pill:hover {
+  border-color: var(--live, #ef4444);
+}
+
+.replay-pill:focus-visible {
+  outline: 2px solid var(--accent, #7c3aed);
+  outline-offset: 2px;
+}
+
+.replay-pill__dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--live, #ef4444);
+  box-shadow: 0 0 0 3px var(--live-soft, rgba(239, 68, 68, 0.12));
+  animation: replay-pulse 1.6s ease-in-out infinite;
+}
+
+.replay-pill--stopped {
+  border-color: var(--line, rgba(15, 17, 21, 0.08));
+  background: var(--tile, #ffffff);
+}
+
+.replay-pill--stopped .replay-pill__dot {
+  background: var(--muted, #667085);
+  box-shadow: none;
+  animation: none;
+}
+
+/* Anchored to the sticky navbar (the nearest positioned box): full width on phones. */
+.replay-pop {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0.75rem;
+  left: 0.75rem;
+  z-index: 130;
+  display: grid;
+  gap: 0.6rem;
+  padding: 1rem;
+  border: 1px solid var(--line, rgba(15, 17, 21, 0.08));
+  border-radius: 1.1rem;
+  background: var(--dropdown-bg, #ffffff);
+  color: var(--fg, #14151a);
+  box-shadow: var(--shadow, 0 14px 36px rgba(15, 15, 20, 0.1));
+  text-align: left;
+}
+
+.replay-pop:focus {
+  outline: none;
+}
+
+.replay-pop:focus-visible {
+  outline: 2px solid var(--accent, #7c3aed);
+  outline-offset: 2px;
+}
+
+.replay-pop__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.replay-pop__copy,
+.replay-pop__note {
+  margin: 0;
+  color: var(--muted, #667085);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.replay-pop__error {
+  margin: 0;
+  color: var(--danger, #b91c1c);
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.replay-pop__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+}
+
+.replay-pop__stop {
+  min-height: 2.75rem;
+  padding: 0 1.1rem;
+  border: 0;
+  border-radius: 999px;
+  background: #b91c1c;
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.replay-pop__stop:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.replay-pop__stop:focus-visible,
+.replay-pop__link:focus-visible {
+  outline: 2px solid var(--accent, #7c3aed);
+  outline-offset: 2px;
+}
+
+.replay-pop__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--fg, #14151a);
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (min-width: 640px) {
+  .replay-pop {
+    left: auto;
+    right: 1rem;
+    width: 22rem;
+  }
+}
+
+@keyframes replay-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .replay-pill__dot {
+    animation: none;
+  }
+}
