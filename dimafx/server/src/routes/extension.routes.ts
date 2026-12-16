@@ -36,7 +36,7 @@ router.get('/channels/:channelID/overlay-status', async (req: TwitchExtensionReq
   if (!ensureChannelMatches(req, res, channelID)) return;
   res.setHeader('Cache-Control', 'no-store');
   try {
-    return proxyResponse(res, await dimabotClient.get<{ connected: boolean }>(
+    return proxyResponse(res, await dimabotClient.get<{ connected: boolean; itemsRev?: string }>(
       `/extensions/dimafx/internal/channels/${encodeURIComponent(channelID)}/overlay-status`
     ));
   } catch {
@@ -92,6 +92,7 @@ router.get('/channels/:channelID/items', async (req: TwitchExtensionRequest, res
     const channelID = getParamValue(req.params.channelID);
     if (!ensureChannelMatches(req, res, channelID)) return;
 
+    res.setHeader('Cache-Control', 'no-store');
     const payload = await dimabotClient.get<unknown[]>(`/extensions/dimafx/internal/channels/${encodeURIComponent(channelID)}/items`);
     return proxyResponse(res, payload);
   } catch (error) {
@@ -199,7 +200,7 @@ router.post('/channels/:channelID/items/:itemID/use-credit', async (req: TwitchE
 
     const payload = await dimabotClient.post<Record<string, unknown>>(
       `/extensions/dimafx/internal/channels/${encodeURIComponent(channelID)}/items/${encodeURIComponent(itemID)}/use-credit`,
-      { ...extensionIdentityBody(req), action: req.body?.action, ttsText: req.body?.ttsText }
+      { ...extensionIdentityBody(req), action: req.body?.action, ttsText: req.body?.ttsText, expectedPrice: req.body?.expectedPrice }
     );
     return proxyResponse(res, payload);
   } catch (error) {

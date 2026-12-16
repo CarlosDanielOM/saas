@@ -30,8 +30,19 @@ const stub = http.createServer((req, res) => {
   req.on('data', (chunk) => (body += chunk));
   req.on('end', () => {
     received.push({ method: req.method, url: req.url, body: body ? JSON.parse(body) : null, serviceToken: req.headers['x-dimafx-service-token'] });
+    if (req.url.endsWith('/items')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: false, status: 200, data: [], meta: { itemsRev: 'sample-rev' } }));
+    }
+    if (req.url.includes('/limited/')) {
+      const status = req.url.endsWith('/use-credit') ? 409 : 429;
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: true, status, code: status === 409 ? 'PRICE_CHANGED' : 'COOLDOWN_ACTIVE',
+        meta: { cooldowns: [{ scope: 'tts', durationMs: 60000, remainingMs: 13400 }] } }));
+    }
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: false, status: 200, data: req.url.endsWith('/overlay-status') ? { connected: false } : { ok: true } }));
+    res.end(JSON.stringify({ error: false, status: 200, meta: { cooldowns: [{ scope: 'viewer', durationMs: 10000, remainingMs: 5200 }] },
+      data: req.url.endsWith('/overlay-status') ? { connected: false, itemsRev: 'sample-rev' } : { ok: true } }));
   });
 });
 await new Promise((resolve) => stub.listen(4099, '127.0.0.1', resolve));
@@ -66,8 +77,18 @@ try {
   const statusResponse = await fetch(`${root}/v1/channels/555777/overlay-status`, { headers: { Authorization: `Bearer ${validJwt()}` } });
   assert.equal(statusResponse.status, 200);
   assert.equal(statusResponse.headers.get('cache-control'), 'no-store');
-  assert.equal((await statusResponse.json()).data.connected, false);
+  assert.deepEqual((await statusResponse.json()).data, { connected: false, itemsRev: 'sample-rev' });
   assert.ok(received.some(r => r.url === '/extensions/dimafx/internal/channels/555777/overlay-status' && r.serviceToken === 'fixture-service-token'));
+  const catalog = await fetch(`${root}/v1/channels/555777/items`, { headers: { Authorization: `Bearer ${validJwt()}` } });
+  assert.equal(catalog.headers.get('cache-control'), 'no-store');
+  assert.equal((await catalog.json()).meta.itemsRev, 'sample-rev');
+  const limited = await post('/v1/channels/555777/items/limited/tts-check', validJwt(), { ttsText: 'test' });
+  assert.equal(limited.status, 429);
+  assert.equal(limited.code, 'COOLDOWN_ACTIVE');
+  assert.equal(limited.meta.cooldowns[0].remainingMs, 13400);
+  const stale = await post('/v1/channels/555777/items/limited/use-credit', validJwt(), { expectedPrice: 1 });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.code, 'PRICE_CHANGED');
   const statusMismatch = await fetch(`${root}/v1/channels/999000/overlay-status`, { headers: { Authorization: `Bearer ${validJwt()}` } });
   assert.equal(statusMismatch.status, 403);
 
@@ -89,9 +110,11 @@ try {
   assert.equal(proxied.body.bitsTransaction.inDevelopment, true);
 
   // Credit flow forwards TTS text too.
-  const credit = await post('/v1/channels/555777/items/item-1/use-credit', validJwt(), { action: 'use_now', ttsText: 'credit fixture' });
+  const credit = await post('/v1/channels/555777/items/item-1/use-credit', validJwt(), { action: 'use_now', ttsText: 'credit fixture', expectedPrice: 25 });
   assert.equal(credit.status, 200, JSON.stringify(credit));
   const proxiedCredit = received.find((r) => r.url === '/extensions/dimafx/internal/channels/555777/items/item-1/use-credit');
+  assert.equal(proxiedCredit?.body.expectedPrice, 25);
+  assert.equal(credit.meta.cooldowns[0].remainingMs, 5200);
   assert.equal(proxiedCredit?.body.ttsText, 'credit fixture', 'viewer TTS text forwarded on credit use');
 
   // Caller-supplied identity never overrides the verified Twitch JWT. The API
