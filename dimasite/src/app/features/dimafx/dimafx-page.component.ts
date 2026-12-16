@@ -1,5 +1,5 @@
 import { FEATURED_STANDARD_VOICES, standardVoiceName } from '../../models/tts-settings.model';
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit, OnDestroy, signal } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, Injector, OnInit, OnDestroy, signal, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -12,7 +12,7 @@ import { getRouteParam } from '../../shared/utils/route-param.util';
 import { MediaAsset } from '../triggers/triggers.model';
 import { TriggersService } from '../triggers/triggers.service';
 import { LazyVideoFrameDirective } from '../triggers/lazy-video-frame.directive';
-import { ChannelExtensionItem, DimafxCategory, DimafxTtsLanguage, DimafxTtsMode } from './dimafx.model';
+import { ChannelExtensionItem, DimafxCategory, DimafxQueue, DimafxQueueEntry, DimafxTtsLanguage, DimafxTtsMode } from './dimafx.model';
 import { DimafxService } from './dimafx.service';
 import { LfIconComponent } from '../../shared/lf-icon/lf-icon.component';
 
@@ -27,6 +27,24 @@ interface AssetOption {
 
 type ItemKind = 'media' | 'tts';
 type MediaFilter = 'all' | 'audio' | 'video' | 'image';
+type DialogName = 'editor' | 'delete' | 'preview';
+
+/**
+ * Twitch offers DimaFX 186 Bits amounts (5–100 in 5s, then 25s, 50s and 100s up to 10,000). The price list groups them
+ * by size so a streamer finds the right amount quickly; each group's label shows its real lowest and highest amount.
+ * Upper limits of the groups, after Free.
+ */
+const PRICE_BANDS: { key: 'small' | 'medium' | 'large' | 'top'; upTo: number }[] = [
+  { key: 'small', upTo: 100 },
+  { key: 'medium', upTo: 1000 },
+  { key: 'large', upTo: 5000 },
+  { key: 'top', upTo: Number.POSITIVE_INFINITY }
+];
+
+interface PriceGroup {
+  label: string;
+  prices: number[];
+}
 
 /** Item voices: '' = the channel's Standard voice, or the female / male Standard voice of the item language. */
 const STANDARD_VOICE_CHOICES = ['female', 'male'] as const;
@@ -57,6 +75,10 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   private readonly triggersService = inject(TriggersService);
   private readonly toastService = inject(ToastService);
   private readonly languageService = inject(LanguageService);
+  private readonly injector = inject(Injector);
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
+  /** The control that opened each dialog: keyboard focus goes back to it on close (WCAG 2.4.3). */
+  private readonly dialogOpeners = new Map<DialogName, HTMLElement | null>();
 
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -97,6 +119,16 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   readonly overlayUrl = signal('');
   readonly overlayCopied = signal(false);
   private overlayStatusTimer?: ReturnType<typeof setInterval>;
+  /** Live queue (Twitch rule 7.4: the streamer can remove viewer plays). Null until loaded or when not permitted. */
+  readonly queue = signal<DimafxQueue | null>(null);
+  readonly queueBusy = signal<string | null>(null);
+  readonly confirmClear = signal(false);
+  private confirmClearTimer?: ReturnType<typeof setTimeout>;
+  readonly queueCount = computed(() => (this.queue()?.queued.length ?? 0) + (this.queue()?.playing ? 1 : 0));
+  // Edit access resolves after the first load; show the queue as soon as it does instead of on the next poll.
+  private readonly queueOnAccess = effect(() => {
+    if (this.canEdit()) untracked(() => void this.refreshQueue());
+  });
   private destroyed = false;
   readonly testingItemId = signal<string | null>(null);
   readonly togglingItemId = signal<string | null>(null);
@@ -115,6 +147,42 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   readonly canDelete = computed(() => Boolean(this.channelID()) && this.mutationAccess().channelID === this.channelID() && this.mutationAccess().delete);
   readonly isEditing = computed(() => Boolean(this.selectedItemId()));
   readonly isTtsCategory = computed(() => this.kind() === 'tts');
+  /** The price the edited item has now; kept selectable even if Twitch no longer offers it, and not re-sent unless changed. */
+  private readonly savedBitsPrice = computed(() => this.editingItem()?.bitsPrice ?? null);
+  readonly bitsPriceGroups = computed<PriceGroup[]>(() => {
+    this.languageService.currentLanguage();
+    const allowed = [...new Set(this.allowedBitPrices())].sort((a, b) => a - b);
+    const groups: PriceGroup[] = [];
+    const saved = this.savedBitsPrice();
+    if (saved !== null && !allowed.includes(saved)) {
+      groups.push({ label: this.t('modules.dimafx.priceBands.current'), prices: [saved] });
+    }
+    if (allowed.includes(0)) groups.push({ label: this.t('modules.dimafx.priceBands.free'), prices: [0] });
+    let lower = 0;
+    for (const band of PRICE_BANDS) {
+      const prices = allowed.filter((price) => price > lower && price <= band.upTo);
+      lower = band.upTo;
+      if (!prices.length) continue;
+      const name = this.t(`modules.dimafx.priceBands.${band.key}`);
+      const from = this.formatNumber(prices[0]);
+      const to = this.formatNumber(prices[prices.length - 1]);
+      const steps = prices.slice(1).map((price, index) => price - prices[index]);
+      const step = steps.length && steps.every((value) => value === steps[0]) ? steps[0] : 0;
+      groups.push({
+        label: prices.length === 1
+          ? this.t('modules.dimafx.priceBands.single', { name, from })
+          : step
+            ? this.t('modules.dimafx.priceBands.range', { name, from, to, step: this.formatNumber(step) })
+            : this.t('modules.dimafx.priceBands.rangeMixed', { name, from, to }),
+        prices
+      });
+    }
+    return groups;
+  });
+  readonly priceNoLongerOffered = computed(() => {
+    const saved = this.savedBitsPrice();
+    return saved !== null && this.bitsPrice() === saved && !this.allowedBitPrices().includes(saved);
+  });
   readonly enabledCount = computed(() => this.items().filter((item) => item.isEnabled).length);
 
   readonly selectedAsset = computed(() => this.assetOptions().find((asset) => asset.id === this.selectedAssetID()) ?? null);
@@ -175,6 +243,7 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.destroyed = true;
     clearInterval(this.overlayStatusTimer);
+    clearTimeout(this.confirmClearTimer);
     this.stopAudio();
   }
 
@@ -188,6 +257,49 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
     if (this.editorOpen()) this.closeEditor();
   }
 
+  // ---- Keyboard focus (WCAG 2.4.3 / 2.1.2: dialogs) ------------------------
+
+  /** Moves keyboard and screen-reader focus into the dialog that just opened, remembering what opened it. */
+  private focusDialog(name: DialogName): void {
+    const active = document.activeElement;
+    this.dialogOpeners.set(name, active instanceof HTMLElement && active !== document.body ? active : null);
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-dialog="${name}"]`)?.focus({ preventScroll: true }), { injector: this.injector });
+  }
+
+  /** Focus goes back to the control that opened the dialog, or to the item list when that control is gone (a deleted row). */
+  private restoreFocus(name: DialogName): void {
+    const opener = this.dialogOpeners.get(name);
+    this.dialogOpeners.delete(name);
+    afterNextRender(() => {
+      if (opener?.isConnected && !(opener as HTMLButtonElement).disabled) opener.focus({ preventScroll: true });
+      else this.host.nativeElement.querySelector<HTMLElement>('#dimafx-items-title')?.focus({ preventScroll: true });
+    }, { injector: this.injector });
+  }
+
+  /** Tab and Shift+Tab cycle inside the open dialog. */
+  trapFocus(event: KeyboardEvent): void {
+    const dialog = event.currentTarget as HTMLElement | null;
+    if (event.key !== 'Tab' || !dialog) return;
+    const focusable = [...dialog.querySelectorAll<HTMLElement>(
+      'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]'
+    )].filter((element) => element.tabIndex >= 0 && !(element as HTMLButtonElement).disabled && element.getClientRects().length
+      && getComputedStyle(element).visibility !== 'hidden');
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (!first || !last) {
+      event.preventDefault();
+      return;
+    }
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || active === dialog)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
   // ---- Media previews -----------------------------------------------------
 
   /** Audio plays inline (tap again to stop); video and images open the preview dialog. */
@@ -197,6 +309,7 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
     if (media.mediaType !== 'audio') {
       this.stopAudio();
       this.activePreviewAsset.set({ label: media.label, mediaType: media.mediaType, playbackUrl: media.playbackUrl });
+      this.focusDialog('preview');
       return;
     }
     const wasPlaying = this.playingAssetId() === id;
@@ -221,7 +334,9 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   }
 
   closePreviewModal(): void {
+    if (!this.activePreviewAsset()) return;
     this.activePreviewAsset.set(null);
+    this.restoreFocus('preview');
   }
 
   private stopAudio(): void {
@@ -241,6 +356,81 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
       this.overlayConnected.set(status.connected);
       this.overlayUrl.set(status.overlayUrl);
     } catch { if (!this.destroyed) this.overlayConnected.set(null); }
+    await this.refreshQueue();
+  }
+
+  // ---- Live queue (skip / remove viewer plays) -----------------------------
+
+  async refreshQueue(): Promise<void> {
+    const channelID = this.channelID();
+    if (!channelID || !this.canEdit()) return;
+    try {
+      const queue = await firstValueFrom(this.dimafxService.getQueue(channelID));
+      if (!this.destroyed && channelID === this.channelID()) this.queue.set(queue);
+    } catch {
+      // Keep the last known queue; the next poll retries.
+    }
+  }
+
+  async skipEntry(entry: DimafxQueueEntry): Promise<void> {
+    const channelID = this.channelID();
+    if (!channelID || this.queueBusy()) return;
+    const fromQueue = this.focusInQueue();
+    this.queueBusy.set(entry.id);
+    try {
+      await firstValueFrom(this.dimafxService.skipQueueEntry(channelID, entry.id));
+      this.toastService.success(this.t('modules.dimafx.queue.toasts.skipped'), this.t('modules.dimafx.queue.toasts.skippedDesc', { name: entry.itemName }));
+    } catch (error) {
+      this.toastService.error(this.t('modules.dimafx.queue.toasts.failed'), error instanceof Error ? error.message : '');
+    } finally {
+      this.queueBusy.set(null);
+      await this.refreshQueue();
+      if (fromQueue) this.keepQueueFocus();
+    }
+  }
+
+  /** Clearing several plays asks once more ("Clear 3?"); a single skip acts immediately because speed matters live. */
+  async clearQueue(): Promise<void> {
+    const channelID = this.channelID();
+    if (!channelID || this.queueBusy()) return;
+    if (!this.confirmClear()) {
+      this.confirmClear.set(true);
+      clearTimeout(this.confirmClearTimer);
+      this.confirmClearTimer = setTimeout(() => this.confirmClear.set(false), 4000);
+      return;
+    }
+    this.confirmClear.set(false);
+    clearTimeout(this.confirmClearTimer);
+    const fromQueue = this.focusInQueue();
+    this.queueBusy.set('clear');
+    try {
+      const result = await firstValueFrom(this.dimafxService.clearQueue(channelID));
+      this.toastService.success(this.t('modules.dimafx.queue.toasts.cleared'), this.t('modules.dimafx.queue.toasts.clearedDesc', { count: result.removed }));
+    } catch (error) {
+      this.toastService.error(this.t('modules.dimafx.queue.toasts.failed'), error instanceof Error ? error.message : '');
+    } finally {
+      this.queueBusy.set(null);
+      await this.refreshQueue();
+      if (fromQueue) this.keepQueueFocus();
+    }
+  }
+
+  private focusInQueue(): boolean {
+    return Boolean(document.activeElement?.closest('.lf-queue'));
+  }
+
+  /** A skipped row (and its button) disappears: keyboard focus moves to the next queue button, or the queue title. */
+  private keepQueueFocus(): void {
+    afterNextRender(() => {
+      const tile = this.host.nativeElement.querySelector<HTMLElement>('.lf-queue');
+      if (!tile || tile.contains(document.activeElement)) return;
+      const next = tile.querySelector<HTMLElement>('.lf-queue__list button:not(:disabled)') ?? tile.querySelector<HTMLElement>('#dimafx-queue-title');
+      next?.focus({ preventScroll: true });
+    }, { injector: this.injector });
+  }
+
+  queueSourceLabel(entry: DimafxQueueEntry): string {
+    return this.t(`modules.dimafx.queue.sources.${entry.source}`);
   }
 
   async copyOverlayUrl(): Promise<void> {
@@ -274,6 +464,7 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
       }
       this.overlayConnected.set(overlayStatus?.connected ?? null);
       this.overlayUrl.set(overlayStatus?.overlayUrl ?? '');
+      void this.refreshQueue();
       this.assetOptions.set(this.buildAssetOptions(
         (library?.items ?? []).map((item) => item.asset).filter((asset): asset is MediaAsset => Boolean(asset)),
         publicAssets
@@ -336,13 +527,15 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
     this.mediaSearchQuery.set('');
     this.mediaFilter.set('all');
     this.editorOpen.set(true);
+    this.focusDialog('editor');
   }
 
   closeEditor(): void {
-    if (this.saving()) return;
+    if (this.saving() || !this.editorOpen()) return;
     this.stopAudio();
     this.editorOpen.set(false);
     this.selectedItemId.set(null);
+    this.restoreFocus('editor');
   }
 
   setKind(kind: ItemKind): void {
@@ -407,7 +600,10 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
       };
 
       if (this.selectedItemId()) {
-        const updated = await firstValueFrom(this.dimafxService.updateItem(this.channelID(), this.selectedItemId()!, payload));
+        // An unchanged price is not re-sent, so an item whose amount Twitch no longer offers still saves its other edits.
+        const { bitsPrice, ...rest } = payload;
+        const changes = bitsPrice === this.savedBitsPrice() ? rest : payload;
+        const updated = await firstValueFrom(this.dimafxService.updateItem(this.channelID(), this.selectedItemId()!, changes));
         this.items.update((items) => this.sortItems(items.map((item) => (item.id === updated.id ? updated : item))));
         this.toastService.success(this.t('modules.dimafx.toasts.updated'), updated.name);
       } else {
@@ -466,11 +662,15 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   }
 
   askDelete(item: ChannelExtensionItem): void {
-    if (this.canDelete()) this.pendingDelete.set(item);
+    if (!this.canDelete()) return;
+    this.pendingDelete.set(item);
+    this.focusDialog('delete');
   }
 
   closeDelete(): void {
-    if (!this.deleting()) this.pendingDelete.set(null);
+    if (this.deleting() || !this.pendingDelete()) return;
+    this.pendingDelete.set(null);
+    this.restoreFocus('delete');
   }
 
   async confirmDelete(refundSaved: boolean): Promise<void> {
@@ -486,6 +686,7 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
       );
       this.deleting.set(false);
       this.pendingDelete.set(null);
+      this.restoreFocus('delete');
     } catch (error) {
       const message = error instanceof Error ? error.message : this.t('modules.dimafx.toasts.deleteFailed');
       this.toastService.error(this.t('modules.dimafx.toasts.deleteFailedTitle'), message);
@@ -514,7 +715,12 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
     if (Number(price) === 0) {
       return this.t('modules.dimafx.bitsPriceFree');
     }
-    return this.t('modules.dimafx.bitsPriceBits', { price });
+    return this.t('modules.dimafx.bitsPriceBits', { price: this.formatNumber(price) });
+  }
+
+  /** 1,050 (both en and es-MX group thousands with a comma). */
+  private formatNumber(value: number): string {
+    return new Intl.NumberFormat(this.languageService.currentLanguage() === 'es' ? 'es-MX' : 'en-US').format(value);
   }
 
   categoryLabel(category: string): string {

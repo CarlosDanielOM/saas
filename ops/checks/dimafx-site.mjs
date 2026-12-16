@@ -3,7 +3,9 @@
  *
  * Covers both i18n bundles (new dashboard strings in EN/ES with the {{param}}
  * placeholder convention) and the compiled dimafx page chunk (overlay status
- * endpoint, test trigger endpoint, TTS form fields).
+ * endpoint, TTS form fields with the Standard voices, the live queue controls
+ * and the grouped Bits price list). The page's behavior is in
+ * ops/checks/dimafx-queue-browser.mjs.
  */
 import assert from 'node:assert/strict';
 
@@ -25,6 +27,14 @@ for (const [language, testLabel, voiceDefault] of [
     assert.ok(dimafx[key], `${language} missing modules.dimafx.${key}`);
   }
   assert.ok(dimafx.testQueuedDesc.includes('{{name}}') && dimafx.testQueuedDesc.includes('{{position}}'), `${language} testQueuedDesc placeholders`);
+  // Live queue (Twitch rule 7.4) and the grouped Bits price list.
+  for (const key of ['title', 'hint', 'empty', 'playing', 'skip', 'remove', 'clear']) assert.ok(dimafx.queue?.[key], `${language} missing modules.dimafx.queue.${key}`);
+  for (const source of ['bits', 'credits', 'saved', 'free', 'test']) assert.ok(dimafx.queue?.sources?.[source], `${language} missing queue source ${source}`);
+  for (const key of ['skipAria', 'removeAria']) assert.ok(dimafx.queue[key].includes('{{name}}'), `${language} queue.${key} names the item`);
+  for (const key of ['clearConfirm', 'clearConfirmHint']) assert.ok(dimafx.queue[key].includes('{{count}}'), `${language} queue.${key} says how many`);
+  for (const key of ['current', 'free', 'small', 'medium', 'large', 'top']) assert.ok(dimafx.priceBands?.[key], `${language} missing modules.dimafx.priceBands.${key}`);
+  for (const param of ['{{name}}', '{{from}}', '{{to}}', '{{step}}']) assert.ok(dimafx.priceBands.range.includes(param), `${language} priceBands.range has ${param}`);
+  assert.ok(dimafx.priceHint && dimafx.priceNoLongerOffered, `${language} price hints`);
 }
 
 // Find the compiled dimafx page chunk through the CSR shell's main bundle.
@@ -45,8 +55,9 @@ while (queue.length) {
   }
 }
 const bundle = bodies.join('\n');
-for (const marker of ['/overlay-status', 'ttsVoice', 'ttsLanguage', 'ttsModeCustom', 'modules.dimafx.ttsVoiceDefault', 'modules.tts.standard.']) {
+for (const marker of ['/overlay-status', 'ttsVoice', 'ttsLanguage', 'ttsModeCustom', 'modules.dimafx.ttsVoiceDefault', 'modules.tts.standard.',
+  '/queue/skip', '/queue/clear', 'modules.dimafx.queue.', 'modules.dimafx.priceBands.']) {
   assert.ok(bundle.includes(marker), `dimafx page bundle includes ${marker}`);
 }
 
-console.log('PASS DimaFX i18n strings (EN/ES) and compiled dashboard chunk (overlay status, test trigger, TTS form)');
+console.log('PASS DimaFX i18n strings (EN/ES) and compiled dashboard chunk (overlay status, TTS form with Standard voices, live queue, grouped Bits prices)');

@@ -55,6 +55,71 @@
       </section>
     }
 
+    @if (queue(); as q) {
+      <section class="lf-tile lf-queue" aria-labelledby="dimafx-queue-title">
+        <div class="lf-queue__head">
+          <div>
+            <h2 class="lf-h3" id="dimafx-queue-title" tabindex="-1">
+              {{ t('modules.dimafx.queue.title') }}
+              @if (queueCount()) { <span class="lf-count">{{ queueCount() }}</span> }
+            </h2>
+            <p class="lf-note">{{ t('modules.dimafx.queue.hint') }}</p>
+          </div>
+          @if (q.queued.length > 1) {
+            <button type="button" class="lf-btn lf-btn--compact" [class.lf-btn--danger]="confirmClear()" [disabled]="queueBusy() !== null" (click)="clearQueue()">
+              {{ confirmClear() ? t('modules.dimafx.queue.clearConfirm', { count: q.queued.length }) : t('modules.dimafx.queue.clear') }}
+            </button>
+          }
+        </div>
+        <!-- The two-tap clear says what the second tap does, for screen readers too. -->
+        <p class="lf-sr" role="status">{{ confirmClear() ? t('modules.dimafx.queue.clearConfirmHint', { count: q.queued.length }) : '' }}</p>
+        @if (!q.playing && !q.queued.length) {
+          <p class="lf-queue__empty">{{ t('modules.dimafx.queue.empty') }}</p>
+        } @else {
+          <ul class="lf-queue__list">
+            @if (q.playing; as entry) {
+              <li class="lf-queue__row lf-queue__row--playing">
+                <div class="lf-queue__main">
+                  <div class="lf-queue__line">
+                    <span class="lf-chip lf-chip--xs lf-chip--live"><span class="lf-dot" aria-hidden="true"></span>{{ t('modules.dimafx.queue.playing') }}</span>
+                    <span class="lf-queue__name">{{ entry.itemName }}</span>
+                    <span class="lf-chip lf-chip--xs lf-chip--muted">{{ queueSourceLabel(entry) }}</span>
+                  </div>
+                  @if (entry.viewerName || entry.text) {
+                    <p class="lf-queue__meta">
+                      @if (entry.viewerName) { <b>{{ t('modules.dimafx.queue.from', { name: entry.viewerName }) }}</b> }
+                      @if (entry.text) { <q>{{ entry.text }}</q> }
+                    </p>
+                  }
+                </div>
+                <button type="button" class="lf-btn lf-btn--compact lf-btn--danger" [disabled]="queueBusy() !== null" (click)="skipEntry(entry)"
+                  [attr.aria-label]="t('modules.dimafx.queue.skipAria', { name: entry.itemName })">{{ t('modules.dimafx.queue.skip') }}</button>
+              </li>
+            }
+            @for (entry of q.queued; track entry.id; let index = $index) {
+              <li class="lf-queue__row">
+                <div class="lf-queue__main">
+                  <div class="lf-queue__line">
+                    <span class="lf-chip lf-chip--xs">{{ index + 1 }}</span>
+                    <span class="lf-queue__name">{{ entry.itemName }}</span>
+                    <span class="lf-chip lf-chip--xs lf-chip--muted">{{ queueSourceLabel(entry) }}</span>
+                  </div>
+                  @if (entry.viewerName || entry.text) {
+                    <p class="lf-queue__meta">
+                      @if (entry.viewerName) { <b>{{ t('modules.dimafx.queue.from', { name: entry.viewerName }) }}</b> }
+                      @if (entry.text) { <q>{{ entry.text }}</q> }
+                    </p>
+                  }
+                </div>
+                <button type="button" class="lf-btn lf-btn--compact" [disabled]="queueBusy() !== null" (click)="skipEntry(entry)"
+                  [attr.aria-label]="t('modules.dimafx.queue.removeAria', { name: entry.itemName })">{{ t('modules.dimafx.queue.remove') }}</button>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    }
+
     @if (error()) {
       <section class="lf-banner lf-banner--error" role="alert">
         <p class="lf-banner__title">{{ error() }}</p>
@@ -65,7 +130,7 @@
     <section class="lf-tile lf-panel" aria-labelledby="dimafx-items-title">
       <div class="lf-panel__head">
         <div>
-          <h2 class="lf-h2" id="dimafx-items-title">{{ t('modules.dimafx.storefrontItems') }} <span class="lf-count">{{ items().length }}</span></h2>
+          <h2 class="lf-h2" id="dimafx-items-title" tabindex="-1">{{ t('modules.dimafx.storefrontItems') }} <span class="lf-count">{{ items().length }}</span></h2>
           <p class="lf-note">{{ t('modules.dimafx.listHint') }}</p>
         </div>
       </div>
@@ -145,7 +210,8 @@
 <!-- Create / edit dialog -->
 @if (editorOpen()) {
   <div class="lf-modal-overlay" (click)="closeEditor()">
-    <section class="lf-modal lf-modal--form" role="dialog" aria-modal="true" aria-labelledby="dimafx-editor-title" (click)="$event.stopPropagation()">
+    <section class="lf-modal lf-modal--form" role="dialog" aria-modal="true" aria-labelledby="dimafx-editor-title" data-dialog="editor" tabindex="-1"
+      (click)="$event.stopPropagation()" (keydown)="trapFocus($event)">
       <header class="lf-modal__head">
         <h2 class="lf-modal__title" id="dimafx-editor-title">{{ isEditing() ? t('modules.dimafx.editTitle') : t('modules.dimafx.createTitle') }}</h2>
         <button type="button" class="lf-modal__close" (click)="closeEditor()" [attr.aria-label]="t('common.close')">
@@ -293,14 +359,22 @@
               <input [value]="name()" (input)="setName($any($event.target).value)" maxlength="60"
                 [placeholder]="t('modules.dimafx.namePlaceholder')" [attr.aria-invalid]="submitAttempted() && formErrors().name" />
             </label>
-            <label class="lf-field">
-              <span class="lf-label">{{ t('modules.dimafx.bitsPriceLabel') }}</span>
-              <select class="lf-select" [value]="bitsPrice()" (change)="setBitsPrice(+$any($event.target).value)">
-                @for (price of allowedBitPrices(); track price) {
-                  <option [value]="price" [selected]="price === bitsPrice()">{{ formatBitsPrice(price) }}</option>
+            <!-- A div, not a wrapping label, so the hint is the field's description and not part of its name. -->
+            <div class="lf-field">
+              <label class="lf-label" for="dimafx-bits-price">{{ t('modules.dimafx.bitsPriceLabel') }}</label>
+              <!-- Twitch's Bits amounts, grouped by size (Free, then 5–100, up to 1,000, up to 5,000, up to 10,000). -->
+              <select class="lf-select" id="dimafx-bits-price" [value]="bitsPrice()" (change)="setBitsPrice(+$any($event.target).value)"
+                aria-describedby="dimafx-price-hint">
+                @for (group of bitsPriceGroups(); track group.label) {
+                  <optgroup [label]="group.label">
+                    @for (price of group.prices; track price) {
+                      <option [value]="price" [selected]="price === bitsPrice()">{{ formatBitsPrice(price) }}</option>
+                    }
+                  </optgroup>
                 }
               </select>
-            </label>
+              <span class="lf-note" id="dimafx-price-hint">{{ priceNoLongerOffered() ? t('modules.dimafx.priceNoLongerOffered') : t('modules.dimafx.priceHint') }}</span>
+            </div>
             <label class="lf-field lf-field--full">
               <span class="lf-label">{{ t('modules.dimafx.descriptionLabel') }}</span>
               <textarea rows="2" maxlength="200" [value]="description()" (input)="setDescription($any($event.target).value)"
@@ -367,7 +441,8 @@
 <!-- Delete: choose whether viewers' saved copies are refunded -->
 @if (pendingDelete(); as item) {
   <div class="lf-modal-overlay" (click)="closeDelete()">
-    <section class="lf-modal lf-modal--narrow" role="alertdialog" aria-modal="true" aria-labelledby="dimafx-delete-title" aria-describedby="dimafx-delete-desc" (click)="$event.stopPropagation()">
+    <section class="lf-modal lf-modal--narrow" role="alertdialog" aria-modal="true" aria-labelledby="dimafx-delete-title" aria-describedby="dimafx-delete-desc"
+      data-dialog="delete" tabindex="-1" (click)="$event.stopPropagation()" (keydown)="trapFocus($event)">
       <header class="lf-modal__head">
         <h2 class="lf-modal__title" id="dimafx-delete-title">{{ t('modules.dimafx.deleteTitle', { name: item.name }) }}</h2>
         <button type="button" class="lf-modal__close" (click)="closeDelete()" [attr.aria-label]="t('common.close')">
@@ -395,7 +470,8 @@
 <!-- Video / image preview -->
 @if (activePreviewAsset(); as previewAsset) {
   <div class="lf-preview-overlay" (click)="closePreviewModal()">
-    <section class="lf-preview-modal" role="dialog" aria-modal="true" aria-labelledby="dimafx-preview-title" (click)="$event.stopPropagation()">
+    <section class="lf-preview-modal" role="dialog" aria-modal="true" aria-labelledby="dimafx-preview-title" data-dialog="preview" tabindex="-1"
+      (click)="$event.stopPropagation()" (keydown)="trapFocus($event)">
       <button type="button" class="lf-modal__close lf-preview-modal__close" (click)="closePreviewModal()" [attr.aria-label]="t('common.close')">
         <app-lf-icon name="close"></app-lf-icon>
       </button>

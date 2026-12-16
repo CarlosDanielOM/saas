@@ -107,12 +107,24 @@ export const validStreamerGuard: CanActivateFn = (route, state) => {
     return router.createUrlTree(['/404']);
   }
 
+  // A Twitch channel ID, e.g. the DimaFX extension's config page linking /<channel ID>/modules/dimafx.
   if (/^\d+$/.test(streamer)) {
+    // A channel the signed-in user owns or manages opens under its login name, so every link on the page reads normally.
+    const login = sessionAuth.toRouteStreamer(streamer);
+    if (login && login !== streamer && !/^\d+$/.test(login)) {
+      return router.parseUrl(state.url.replace(/^\/[^/?#]+/, `/${encodeURIComponent(login)}`));
+    }
+    // Signed out: sign-in comes first (authenticatedGuard remembers this page), so a streamer who has no DomDimaBot
+    // account yet signs up and lands here instead of on a 404. Access is still checked by dashboardAccessGuard.
+    if (!sessionAuth.hasValidSession()) {
+      return true;
+    }
     return http
-      .get<ApiEnvelope<unknown>>(`${linksService.getApiUrl()}/users/${encodeURIComponent(streamer)}`)
+      // GET /users/:channelID answers { error, streamer }, not the usual { data } envelope.
+      .get<ApiEnvelope<unknown> & { streamer?: unknown }>(`${linksService.getApiUrl()}/users/${encodeURIComponent(streamer)}`)
       .pipe(
         map((response) =>
-          !response.error && response.data
+          !response.error && (response.streamer || response.data)
             ? true
             : router.createUrlTree(['/404'])
         ),
