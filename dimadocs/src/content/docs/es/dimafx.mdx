@@ -1,90 +1,88 @@
 ---
 title: Extensión de Twitch DimaFX
-description: Configura la tienda de tu extensión de Twitch DimaFX para que tus espectadores usen Bits en sonidos, videos, imágenes o mensajes TTS al momento o para después.
+description: Configura la tienda de la extensión de Twitch DimaFX para que los espectadores usen Bits, créditos o artículos gratis para reproducir sonidos, videos, imágenes o mensajes en el stream.
 sidebar:
   order: 8
 ---
 
-DimaFX pone una tienda interactiva directo dentro de tu extensión de Twitch. Tus espectadores pueden usar Bits para reproducir sonidos, videos, imágenes, GIF o mensajes de texto a voz en tu stream, ya sea al instante o guardándolos para después. Tú eliges qué artículos vender y a qué precio. El módulo DimaFX está disponible desde el plan Gratis y pueden editarlo el dueño del canal o cualquier administrador con permiso de edición de DimaFX.
+DimaFX es una tienda dentro de tu extensión de Twitch. Los espectadores pueden usar Bits, créditos del canal o artículos gratis para reproducir un sonido, video, imagen o GIF, o un mensaje de texto a voz en tu stream. Tú eliges los artículos y sus cantidades de Bits. Los espectadores pueden reproducir un artículo al momento o guardarlo para después. El módulo DimaFX está disponible en el plan Free. Necesitas permiso para editar DimaFX: ser el dueño del canal o un administrador con ese permiso.
 
-Las compras solo se reproducen mientras tengas abierta la **Fuente de navegador DimaFX para OBS**. Las fuentes de Triggers y de Overlay Studio no reproducen artículos de DimaFX.
+Las reproducciones solo funcionan mientras la **Fuente de navegador DimaFX para OBS** esté abierta. Las fuentes de Triggers y Overlay Studio no cuentan.
 
 ## Configura la tienda
 
 1. Abre **Módulos → DimaFX**.
-2. Selecciona **Agregar a la tienda** y llena los datos del artículo:
-   - **Archivo**: elige un archivo de tu biblioteca o de la biblioteca pública, y haz clic en ▶ para escucharlo o verlo antes.
+2. Selecciona **Nuevo artículo** y completa el artículo:
+   - **Archivo**: elige un archivo de tus medios o de la biblioteca pública. Presiona ▶ para revisarlo antes.
    - **Nombre** y **Descripción para los espectadores**.
-   - **Precio**: elige **Gratis**, o 5, 10, 25, 50 o 100 Bits (el servidor solo acepta esos precios).
-   - **Volumen** y, si es imagen o GIF, **Mostrar durante (segundos)**.
-   - **A la venta en la extensión**: actívalo para que aparezca disponible a tus espectadores.
-   - **Más opciones**: **Pestaña de la extensión** se asigna según el tipo de archivo, pero aquí la puedes cambiar. **Posición** define el orden en la tienda; los números más bajos van primero.
-3. Haz clic en **Agregar a la tienda** para guardarlo.
-4. En **Overlay de OBS**, selecciona **Copiar enlace de OBS** y agrégalo una vez en OBS como **Fuente de navegador**. Mantenla abierta mientras estés en vivo.
-5. En Twitch, agrega o activa la extensión DimaFX en tu canal y abre su configuración. Selecciona **Configurar DimaFX en DomDimaBot** e inicia sesión para volver a tu módulo DimaFX. Cuando los espectadores ya puedan comprar, el panel mostrará **En el stream**.
-6. Selecciona **Probar en stream** en cualquier artículo para verificar que salga bien en OBS: la prueba es gratis, no cobra Bits ni cuenta como venta.
+   - **Precio** (Cantidad de Bits): **Gratis**, o de 5 a 10,000 Bits: de 5 en 5 hasta 100, de 25 en 25 hasta 1,000, de 50 en 50 hasta 5,000 y de 100 en 100 hasta 10,000. Son las únicas cantidades disponibles.
+   - **Volumen** y, para imágenes y GIF, **Mostrar durante (segundos)**.
+   - **Visible en la extensión**: actívalo para que los espectadores puedan usar el artículo.
+   - **Más opciones**: **Pestaña de la extensión** se define según el tipo de archivo, pero puedes cambiarla aquí. **Posición** define el orden. Los números más bajos aparecen primero.
+3. Selecciona **Agregar a la extensión**.
+4. En **Overlay de OBS**, selecciona **Copiar enlace de OBS**. En OBS, añádelo una vez como **Fuente de navegador**. Mantenla abierta mientras transmites.
+5. En Twitch, agrega o activa la extensión DimaFX para tu canal y abre su configuración. Selecciona **Configurar DimaFX en DomDimaBot**; se abrirá en una pestaña nueva. Si ya iniciaste sesión en DomDimaBot, se abrirá **Módulos → DimaFX**. De lo contrario, inicia sesión, abre tu panel y luego ve a **Módulos → DimaFX**. Cuando la extensión esté lista, el panel muestra **En el stream**.
+6. Selecciona **Probar en stream** en un artículo para comprobar la fuente de OBS. La prueba reproduce el artículo gratis y no usa Bits ni créditos.
 
 [![Lista de tienda DimaFX con el overlay desconectado y artículos de audio y texto a voz de ejemplo.](/guides/alerts/dimafx-es.png)](/guides/alerts/dimafx-es.png)
 
 *Tienda DimaFX con artículos de ejemplo y un enlace de OBS no publicado. Datos de ejemplo de DemoStreamer.*
 
-Si después quieres ajustar un artículo, selecciona **Editar**. Su **Archivo** no se puede reemplazar; para usar otro archivo, crea un artículo nuevo.
+Selecciona **Editar** en un artículo para cambiarlo. El **Archivo** no se puede cambiar. Para usar otro archivo, crea un artículo nuevo.
 
 ### Artículos TTS
 
-Un artículo TTS lee un mensaje en voz alta en lugar de reproducir un archivo multimedia. En **Qué hace**, elige **Leer un mensaje** (una vez creado el artículo no se puede cambiar de tipo) y selecciona uno de estos dos modos:
+Un artículo TTS dice un mensaje en lugar de reproducir un archivo. En **Qué hace**, elige **Leer un mensaje**. No puedes cambiar el tipo de un artículo después de crearlo. El formulario te pide uno de dos modos:
 
-- **Mensaje fijo**: escribes el texto una sola vez y cada compra repite exactamente ese mensaje. Los mensajes fijos escritos por el streamer se pueden usar de forma anónima.
-- **El espectador escribe el mensaje**: cada espectador redacta su propio texto al comprar. Para eso debe compartir su ID de Twitch, así DimaFX vincula el texto con la transacción y la reproducción. Acepta hasta 280 caracteres, elimina enlaces automáticamente y se reproduce al instante (no se puede guardar para después).
+- **Mensaje fijo**: escribes el texto una vez y cada reproducción dice lo mismo.
+- **El espectador escribe el mensaje**: los espectadores comparten su ID de Twitch y escriben hasta 280 caracteres. Se eliminan los enlaces. Si la lista negra del canal está activada, revisa primero el mensaje. Después, GPT-6 Luna Decisions mediante OpenRouter lo modera automáticamente antes de usar Bits o créditos. Rechaza el odio, el acoso, los insultos (incluidos los escritos completos o con trucos fonéticos), el contenido sexual, las amenazas o la violencia, fomentar las autolesiones, la información personal, el spam, los enlaces o promociones y la suplantación de Twitch, del streamer o de mensajes del sistema. Un mensaje rechazado no se reproduce y se le avisa al espectador antes de usar Bits o créditos. Si el servicio de revisión no está disponible, se pausan los mensajes escritos por espectadores y no se cobra nada. El mensaje se reproduce al momento y no se puede guardar. Los mensajes fijos que elige el broadcaster se pueden usar sin compartir el ID del espectador.
+
+Cuando se reproduce un mensaje escrito por un espectador, el reproductor actual de DimaFX para OBS muestra en el stream el nombre para mostrar de Twitch y el mensaje. Después de esta actualización, actualiza una vez la fuente de navegador DimaFX en OBS (haz clic derecho y selecciona **Refresh**). Si solo hay un reproductor anterior conectado, el mensaje en cola espera hasta 30 segundos a que se conecte uno actualizado. Si aún no se puede reproducir, la cola avanza y el espectador recibe créditos del canal por la cantidad usada.
 
 Elige un **Idioma** (inglés o español) y una **Voz**. DimaFX usa Estándar: **Voz del canal (de Texto a voz)** (predeterminada) usa la voz Estándar del canal para el idioma del artículo; también puedes elegir **Femenina** o **Masculina**. Consulta [Texto a voz](/es/tts/). La voz no cuesta créditos al streamer; los espectadores pagan los artículos de pago con Bits o créditos DimaFX elegibles.
 
 ## Elimina un artículo
 
-Selecciona **Eliminar** en cualquier artículo y elige una de las dos opciones:
+Selecciona **Eliminar** en un artículo. Tienes dos opciones:
 
-- **Eliminar sin reembolso**: quita el artículo de inmediato. Las copias que tus espectadores tenían guardadas dejan de funcionar y no se devuelve nada.
-- **Eliminar y reembolsar copias guardadas**: convierte las copias guardadas en créditos DimaFX por el monto que pagó cada espectador, para que puedan gastarlos en otros artículos de tu canal. Esto no reembolsa Bits de Twitch.
+- **Eliminar sin reembolso**: se quita el artículo. Las copias guardadas por los espectadores ya no se pueden usar y no se emiten créditos.
+- **Eliminar y dar créditos por las copias guardadas**: las copias guardadas se convierten en créditos del canal por la cantidad de Bits o créditos que usó cada espectador. Los créditos se pueden usar en otros artículos de ese canal; Twitch no devuelve los Bits.
 
 ## Qué pueden hacer los espectadores
 
-Desde el panel de DimaFX en tu canal, tus espectadores pueden explorar, buscar, filtrar y previsualizar los artículos. Al abrir uno, eligen cómo comprarlo:
+Los espectadores abren el panel de DimaFX en tu canal. Si no iniciaron sesión, pueden explorar, buscar y filtrar la tienda, y previsualizar el contenido. La vista previa empieza sin sonido; el botón del altavoz lo activa y la opción se recuerda en ese dispositivo. Al iniciar una reproducción con Bits, Twitch pide iniciar sesión. Para usar artículos gratis se necesita una cuenta de Twitch con sesión iniciada.
 
-- **Usar ahora**: lo reproduce en el stream en ese momento.
-- **Guardar**: guarda una copia en su inventario de tu canal para activarla más adelante.
+Los espectadores pueden elegir **Usar ahora** o **Guardar** (agregar una copia a su inventario para este canal y reproducirla después). Bits solo están disponibles en canales donde Twitch habilitó Bits en Extensions (canales Affiliate o Partner que aceptaron participar) y el streamer no haya desactivado Bits para DimaFX. De lo contrario, el panel indica que Bits están desactivados; solo funcionan los artículos gratis y los créditos del canal.
 
-Pueden pagar con Bits (solo dentro de Twitch) o con créditos DimaFX acumulados en tu canal. Los artículos gratis se reproducen de inmediato sin usar Bits.
+El panel solo pide compartir el ID de Twitch cuando el espectador toca una función que lo necesita: artículos guardados, créditos, preferencias o escribir su propio mensaje de voz. Los espectadores pueden configurar estos accesos directos en la configuración del panel:
 
-Para guardar artículos, usar créditos, conservar sus preferencias de la tienda o enviar texto TTS personalizado, los espectadores deben compartir su ID de Twitch. Sin compartirlo, todavía pueden activar y reproducir artículos preseleccionados elegibles (como los mensajes TTS fijos), pero no pueden guardar copias, usar créditos ni escribir mensajes TTS propios. Cuando haga falta, el panel muestra el botón **Compartir ID de Twitch**.
+- **Usa**: **Créditos primero** (opción predeterminada) o **Bits primero**.
+- **Al tocarlo**: **Usar ahora** (opción predeterminada) o **Guardar para después**.
 
-En la configuración del panel pueden personalizar los accesos rápidos de compra:
-
-- **Pagar con**: **Créditos primero** (por defecto) o **Solo Bits**.
-- **Al comprar**: **Usar ahora** (por defecto) o **Guardar para después**.
-
-Estos accesos solo cambian el botón rápido de cada tarjeta; al abrir el detalle del artículo siempre se muestran todas las opciones.
+Estos accesos directos cambian la acción principal de cada tarjeta. La página del artículo siempre muestra todas las opciones disponibles.
 
 ### Créditos
 
-Los espectadores identificados reciben créditos DimaFX en dos casos: cuando una compra no logra reproducirse (por ejemplo, si la fuente está cerrada o falla la reproducción) o cuando eliminas un artículo y eliges reembolsar las copias guardadas. Los créditos son exclusivos de tu canal y sirven para comprar cualquier artículo de tu tienda.
+Los créditos se quedan en el canal donde se emitieron. No son Bits ni dinero, y no se pueden retirar en efectivo ni transferir. Si no se puede entregar una reproducción activada con Bits, la cuenta de Twitch que usó los Bits recibe créditos del canal por la misma cantidad de Bits. Esto aplica si el overlay está cerrado, la reproducción falla o no se puede confirmar, el artículo cambia o se elimina antes de reproducirse, la cola está llena, o se rechaza un mensaje escrito por un espectador después de que Twitch confirma los Bits. Twitch proporciona el ID de la cuenta que hizo la operación, así que el espectador podrá ver esos créditos después de compartir su ID de Twitch. Al eliminar un artículo con **Eliminar y dar créditos por las copias guardadas**, las copias guardadas también se convierten en créditos por la cantidad que usó cada espectador.
 
 ## Reproducción en el stream
 
-Los artículos salen **uno a la vez, en orden de compra**. Si varias compras llegan juntas, se forman en una cola de hasta 25 elementos; ante una desconexión breve del overlay, la cola retoma donde se quedó en cuanto vuelve la conexión.
+Los artículos se reproducen **uno a la vez, en orden de activación**. Pueden esperar hasta 25 reproducciones en la cola. Si el overlay se desconecta por un momento, la cola continúa al volver a conectarse. Cada transacción de Bits tiene un recibo firmado que verifica el servidor; cada transacción se puede usar una sola vez y los reenvíos devuelven el resultado original.
 
-Si la fuente de DimaFX no está conectada o la cola ya está llena, la compra se rechaza. Quienes compartieron su ID reciben el monto en créditos DimaFX, mientras que los espectadores anónimos no reciben créditos, así que vale la pena pedirles que compartan su ID de Twitch antes de comprar.
+La tarjeta **Reproduciendo ahora** del módulo DimaFX muestra el artículo que se reproduce y lo que espera, incluido el nombre y cómo se activó: Bits, Créditos, Guardado, Gratis o Prueba. En los mensajes escritos por espectadores, también muestra el nombre y el texto del espectador. Usa **Saltar** para el artículo en reproducción, **Quitar** para una reproducción en espera o **Vaciar la cola**; vaciar la cola pide confirmación (**¿Vaciar N?**) antes de continuar. Si quitas una reproducción, no se devuelven créditos al espectador.
 
-A veces Twitch envía la misma transacción más de una vez; DomDimaBot identifica el duplicado y no procesa la compra dos veces.
+Se permite una reproducción gratis por espectador cada 10 segundos por canal. Cada espectador puede guardar hasta 20 copias gratis por canal. Un espectador puede enviar hasta 10 mensajes para revisión por minuto.
 
 ## Solución de problemas
 
-- **La tienda está vacía:** Revisa que **A la venta en la extensión** esté activado en tus artículos y que sus archivos multimedia sigan existiendo.
-- **Los artículos no se reproducen:** Mantén abierta la **Fuente de navegador DimaFX para OBS**. Fíjate si el módulo marca **Overlay DimaFX conectado** u **Overlay DimaFX desconectado**, y usa **Probar en stream** para confirmar que salga bien.
-- **Un espectador no ve sus créditos, artículos guardados o preferencias:** Necesita compartir su ID de Twitch dentro de la extensión.
-- **No se puede comprar con Bits:** La extensión debe abrirse dentro de Twitch; las compras con Bits no funcionan fuera de la plataforma.
+- **La tienda está vacía:** Activa **Visible en la extensión** en cada artículo. Comprueba que su archivo siga disponible.
+- **Los artículos no se reproducen:** Mantén abierta la **Fuente de navegador DimaFX para OBS**. El módulo muestra **DimaFX overlay conectado** o **DimaFX overlay desconectado**. Usa **Probar en stream** para comprobar la reproducción.
+- **Un espectador no ve sus créditos, artículos guardados o preferencias:** Debe compartir su ID de Twitch en la extensión.
+- **Bits están desactivados:** Se necesita un canal Affiliate o Partner elegible con Bits en Extensions habilitado y Bits activados para DimaFX. Los artículos gratis y los créditos siguen disponibles.
+- **Un mensaje escrito por un espectador está en espera:** Actualiza la fuente de navegador DimaFX en OBS y mantenla abierta.
 
-Para subir o administrar tus archivos, entra a la [Biblioteca multimedia](/es/media-library/).
+Para administrar los archivos, usa la [Biblioteca multimedia](/es/media-library/).
 
 ## Información legal
 
-Consulta los [Términos de servicio de DimaFX](/es/legal/dimafx-terms/) y la [Política de privacidad de DimaFX](/es/legal/dimafx-privacy/). [English: terms](/legal/dimafx-terms/) · [privacy policy](/legal/dimafx-privacy/).
+Lee los [Términos de servicio de DimaFX](/es/legal/dimafx-terms/) y la [Política de privacidad de DimaFX](/es/legal/dimafx-privacy/). [English: terms](/legal/dimafx-terms/) · [privacy policy](/legal/dimafx-privacy/).

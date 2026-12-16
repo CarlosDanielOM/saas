@@ -49,10 +49,10 @@ for (const document of documents) {
   for (const expected of ['Carlos D. Ordonez', 'CDOM Labs', 'Arizona', 'support@domdimabot.com']) {
     assert.ok(text.includes(expected), `${document.path}: ${expected}`);
   }
-  // Terms: 2026-11-04. Privacy: 2026-11-24 (speech may reach OpenRouter/DeepInfra as the fallback).
+  // Terms and privacy: 2026-12-16 (speech may reach OpenRouter/DeepInfra as the fallback).
   const effective = document.kind === 'terms'
-    ? (document.language === 'en' ? 'Effective November 4, 2026' : 'Vigentes desde el 4 de noviembre de 2026')
-    : (document.language === 'en' ? 'Effective November 24, 2026' : 'Vigente desde el 24 de noviembre de 2026');
+    ? (document.language === 'en' ? 'Effective December 16, 2026' : 'Vigentes desde el 16 de diciembre de 2026')
+    : (document.language === 'en' ? 'Effective December 16, 2026' : 'Vigente desde el 16 de diciembre de 2026');
   assert.ok(text.includes(effective), `${document.path}: effective date`);
   assert.doesNotMatch(text, /\[(?:publication date|confirm|before publi|operator|fecha de publi)/i);
   assert.doesNotMatch(text, /\b(?:TODO|TBD)\b|implementation-gap/);
@@ -64,6 +64,11 @@ for (const document of documents) {
       ? ['can’t speak the line', 'Japanese or Chinese', 'the voice ID and the Twitch channel ID']
       : ['no puede leer la línea', 'japonesa o china', 'el ID de la voz y el ID del canal de Twitch']) assert.ok(text.includes(expected), `${document.path}: ${expected}`);
     assert.ok(!text.includes('Piper'), `${document.path}: no Piper`);
+    for (const expected of document.language === 'en'
+      ? ['transaction ID', 'product SKU', 'OpenAI', 'zero data retention', 'Twitch display name', 'queue card']
+      : ['ID de transacción', 'SKU del producto', 'OpenAI', 'retención cero', 'nombre para mostrar', 'tarjeta de la cola']) {
+      assert.ok(text.toLowerCase().includes(expected.toLowerCase()), `${document.path}: ${expected}`);
+    }
     assert.ok(text.includes(document.language === 'en'
       ? 'use or share it for advertising or marketing'
       : 'no la usamos ni compartimos para publicidad o marketing'), `${document.path}: no advertising or marketing use`);
@@ -110,7 +115,7 @@ if (process.env.SAAS_LEGAL_HTTP_ONLY !== '1') {
           const article = page.locator('.sl-markdown-content');
           assert.ok(await article.locator('h2').count() >= 7, `${document.path}: complete sections`);
           await page.addScriptTag({ path: process.env.AXE_PATH || '/opt/saas-browser-tools/node_modules/axe-core/axe.min.js' });
-          const violations = await page.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } })).violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target).slice(0, 3) })));
+          const violations = await page.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } })).violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target).slice(0, 3) })));
           assert.deepEqual(violations, [], `${document.path} ${width} ${theme}: accessibility`);
           if (shots && width !== 390) await page.screenshot({ path: `${shots}/${document.language}-${document.kind}-${width}-${theme}.png`, fullPage: true });
           // Follow the actual translation link, so a link to the other-language homepage fails.

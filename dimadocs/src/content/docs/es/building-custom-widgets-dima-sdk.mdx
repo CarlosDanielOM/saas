@@ -210,7 +210,7 @@ Detalle de campos para los cuatro eventos de funciones:
 - **`DimaPet`**: `DimaPet.kind` es `talk`, `ask` o `tts`; `phase` va de `speaking` a `done`; `mood` es `null` cuando los estados de ánimo están apagados; `result` vale `completed` o `stopped` únicamente en `done`.
 - **`DimaDuel`**: `DimaDuel.phase` va de `started` a `ended`; `challenger` y `opponent` son logins de Twitch; `mode` es `overlay` o `chat`; `winner` y `loser` quedan en `null` hasta `ended`; `endsAt` puede ser `null`.
 - **`DimaRoulette`**: `DimaRoulette.phase` va de `spinning` a `result`; `label` solo viene en `result`.
-- **`DimaDimafx`**: `item` es `{ id, name, type }`; `source` es `bits`, `credits`, `saved` o `test`; `bits` y `credits` son el monto pagado o `null`; `user` es `{ id, login, name }` solo si el espectador compartió su identidad con la extensión (si no, `null`); `message` contiene texto del espectador solo en artículos TTS personalizados (si no, `null`).
+- **`DimaDimafx`**: `item` es `{ id, name, type }`; `source` es `bits`, `credits`, `saved`, `free` o `test`; `bits` y `credits` son el monto pagado o `null`; `user` es `{ id, login, name }` solo si el espectador compartió su identidad con la extensión (si no, `null`); `message` contiene texto del espectador solo en artículos TTS personalizados (si no, `null`).
 
 ```js
 Dima.on('tts', event => {

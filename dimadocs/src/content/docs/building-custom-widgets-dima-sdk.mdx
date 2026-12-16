@@ -210,7 +210,7 @@ Field details for the four feature events:
 - **`DimaPet`**: `DimaPet.kind` is `talk`, `ask`, or `tts`; `phase` moves from `speaking` to `done`; `mood` is `null` when moods are off; `result` is `completed` or `stopped` on `done` only.
 - **`DimaDuel`**: `DimaDuel.phase` moves from `started` to `ended`; `challenger` and `opponent` are Twitch logins; `mode` is `overlay` or `chat`; `winner` and `loser` stay `null` until `ended`; `endsAt` may be `null`.
 - **`DimaRoulette`**: `DimaRoulette.phase` moves from `spinning` to `result`; `label` is populated on `result` only.
-- **`DimaDimafx`**: `item` is `{ id, name, type }`; `source` is `bits`, `credits`, `saved`, or `test`; `bits` and `credits` hold the paid amount or `null`; `user` is `{ id, login, name }` only when the viewer shared their identity with the extension (otherwise `null`); `message` holds viewer text only for custom TTS items (otherwise `null`).
+- **`DimaDimafx`**: `item` is `{ id, name, type }`; `source` is `bits`, `credits`, `saved`, `free`, or `test`; `bits` and `credits` hold the paid amount or `null`; `user` is `{ id, login, name }` only when the viewer shared their identity with the extension (otherwise `null`); `message` holds viewer text only for custom TTS items (otherwise `null`).
 
 ```js
 Dima.on('tts', event => {
