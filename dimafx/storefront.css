@@ -818,7 +818,7 @@ html.dark .fx-quote { background: rgba(0, 0, 0, 0.35); color: #fde68a; }
 .drawer-buy-btn.free { background: #15803d; box-shadow: 0 8px 22px rgba(21, 128, 61, 0.3); }
 .drawer-buy-btn.credits { background: var(--btn); border-color: var(--btn-border); color: var(--fg); min-height: 2.75rem; font-size: 0.84rem; }
 .drawer-buy-btn:disabled { background: var(--btn); color: var(--muted); box-shadow: none; border-color: var(--btn-border); }
-.dimafx-busy .drawer-buy-btn, .dimafx-busy .fx-price, .dimafx-busy .btn-use-item { opacity: 0.6; pointer-events: none; }
+.dimafx-busy .drawer-buy-btn, .dimafx-busy .fx-price, .dimafx-busy .btn-use-item { box-shadow: none; pointer-events: none; }
 
 .fx-hint { margin: 0; font-size: 0.74rem; color: var(--muted); text-align: center; }
 .fx-hint--warn { color: var(--warn); font-weight: 600; }

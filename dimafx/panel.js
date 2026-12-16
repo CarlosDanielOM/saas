@@ -28,6 +28,21 @@ let thumbObserver = null;
 let bitsEnabled = false;
 // SKU -> Bits amount from Twitch's catalog, when Twitch returns one (it doesn't in the legacy rig or very old apps).
 let bitsCatalog = null;
+// Where Twitch's catalog stands when getProducts exists: "loading" (no answer yet), "ready" (bitsCatalog holds it) or
+// "failed" (rejected, empty or no answer in time; retried). Without getProducts there is no catalog to wait for.
+let bitsCatalogState = "loading";
+let catalogSeq = 0;
+let catalogApplied = 0;
+let catalogWaiting = 0;
+let catalogAttempt = 0;
+let catalogRetryTimer = null;
+// A Bits checkout Twitch hasn't answered yet stops holding the panel after a while (see armCheckoutWatchdog).
+let checkoutWatchdog = null;
+// A Bits checkout whose checks finished after the tap's user activation ran out: the next tap opens Twitch's window.
+let bitsContinuation = null;
+let drawerVersion = 0;
+// Checkouts the panel stopped waiting for; a late answer from Twitch may still be for one of them.
+let releasedCheckouts = [];
 let viewerLoggedIn = true;
 let viewerOpaqueID = "";
 let panelVisible = true;
@@ -68,6 +83,16 @@ const ORPHAN_DELAY_MS = 60000;
 const NEW_ITEM_MS = 14 * 24 * 60 * 60 * 1000;
 const SEARCH_MIN_ITEMS = 8;
 const DEFAULT_CONFIG = { quickPurchasePriority: "credits_first", quickPurchaseAction: "use_now" };
+// getProducts can stay pending (or answer an empty list) when asked too early; after this it is asked again.
+const CATALOG_TIMEOUT_MS = 8000;
+const CATALOG_RETRY_MS = [3000, 10000, 30000];
+// Twitch answers useBits with onTransactionComplete or onTransactionCancelled. When neither comes, the panel stops
+// waiting after this long; a late answer still plays that checkout's own item, never another one.
+const CHECKOUT_QUIET_MS = 15000;
+// How long a finished preflight lets the next tap go straight to Twitch's Bits window.
+const CONTINUATION_MS = 30000;
+// How long a checkout the panel stopped waiting for can still be the one a Twitch answer belongs to.
+const RELEASED_MATCH_MS = 10 * 60000;
 
 // ---------- i18n (Twitch passes ?language=xx to extension views) ----------
 
@@ -179,6 +204,14 @@ const STRINGS = {
     "toast.pendingDesc": "{name}: your Bits went through. DimaFX keeps retrying while this panel is open, and again the next time you open it here.",
     "toast.bitsUnavailable": "Bits unavailable",
     "toast.bitsOnlyTwitch": "Bits only work inside Twitch.",
+    "bits.checking": "Checking Bits with Twitch…",
+    "bits.ready": "Bits are ready for this item.",
+    "bits.noWindow": "Twitch couldn't open the Bits window. Try again in a moment.",
+    "bits.tapAgain": "All set. Tap the Bits button again to open Twitch's Bits window.",
+    "toast.checkoutQuiet": "No answer from Twitch yet",
+    "toast.checkoutQuietDesc": "If Twitch's Bits window is open, finish there. If it never opened, no Bits were used.",
+    "toast.checkoutQuietMobile": "If Twitch's Bits window is open, finish there. If it never opened, no Bits were used. If this keeps happening, check for a Twitch app update.",
+    "error.receipt": "DimaFX couldn't verify Twitch's confirmation. If your Bits balance changed, contact Twitch Support.",
     "toast.messageRequired": "Message required",
     "toast.messageRequiredDesc": "Type the message to speak on stream first.",
     "toast.creditsFailed": "Couldn't use credits",
@@ -332,6 +365,14 @@ const STRINGS = {
     "toast.pendingDesc": "{name}: tus Bits sí se usaron. DimaFX lo sigue intentando mientras este panel esté abierto, y otra vez la próxima vez que lo abras aquí.",
     "toast.bitsUnavailable": "Bits no disponibles",
     "toast.bitsOnlyTwitch": "Los Bits solo funcionan dentro de Twitch.",
+    "bits.checking": "Revisando los Bits con Twitch…",
+    "bits.ready": "Los Bits ya están listos para este artículo.",
+    "bits.noWindow": "Twitch no pudo abrir la ventana de Bits. Inténtalo de nuevo en un momento.",
+    "bits.tapAgain": "Listo. Toca otra vez el botón de Bits para abrir la ventana de Bits de Twitch.",
+    "toast.checkoutQuiet": "Twitch todavía no responde",
+    "toast.checkoutQuietDesc": "Si la ventana de Bits de Twitch está abierta, termina ahí. Si nunca se abrió, no se usaron Bits.",
+    "toast.checkoutQuietMobile": "Si la ventana de Bits de Twitch está abierta, termina ahí. Si nunca se abrió, no se usaron Bits. Si sigue pasando, revisa si hay una actualización de Twitch.",
+    "error.receipt": "DimaFX no pudo verificar la confirmación de Twitch. Si cambió tu saldo de Bits, contacta a Soporte de Twitch.",
     "toast.messageRequired": "Falta el mensaje",
     "toast.messageRequiredDesc": "Escribe primero el mensaje que se dirá en el stream.",
     "toast.creditsFailed": "No se pudieron usar los créditos",
@@ -541,6 +582,7 @@ async function apiFetch(path, options = {}) {
     const error = new Error(payload.message || "DimaFX request failed");
     error.status = response.status;
     error.fromApi = true;
+    if (typeof payload.code === "string") error.code = payload.code;
     throw error;
   }
   return payload.data;
@@ -551,6 +593,9 @@ function friendlyError(error) {
   const network = error instanceof TypeError;
   if (!error?.fromApi && !network) return error?.message || t("error.retry");
   if (network || !error.status || error.status >= 500 || error.status === 401) return t("error.retry");
+  // The extension server couldn't verify Twitch's signed receipt (code INVALID_BITS_RECEIPT; older servers only say so
+  // in the message): the item itself is fine, so it isn't called unavailable.
+  if (error.code === "INVALID_BITS_RECEIPT" || (error.status === 400 && /bits receipt/i.test(error.message))) return t("error.receipt");
   if (error.status === 429) return t("error.slowDown");
   if (error.status === 402) return t("error.noCredits");
   if (error.status === 403) return t("error.identity");
@@ -591,27 +636,87 @@ function tokenUserID() {
 
 // ---------- Bits availability ----------
 
+// Twitch sends feature flags after the first onAuthorized, so the flag is read again there, on context updates and on
+// features.onChanged.
 function syncBitsFeature() {
   // Twitch requires monetized extensions to check this flag: false when the channel can't take Bits here.
   bitsEnabled = window.Twitch?.ext?.features?.isBitsEnabled === true;
 }
 
-function loadBitsCatalog(attempt = 0) {
-  const bits = window.Twitch?.ext?.bits;
-  if (typeof bits?.getProducts !== "function") return;
+function catalogSupported() {
+  return typeof window.Twitch?.ext?.bits?.getProducts === "function";
+}
+
+// Asks Twitch for its catalog while Bits are on. An answer that is empty, rejected or doesn't come in time is asked
+// again a few times (and on every new authorization); a catalog already known is kept until a newer one arrives.
+// `fresh` starts the retries over (new authorization, Bits turned on, panel shown again).
+function loadBitsCatalog({ fresh = false } = {}) {
+  if (!authToken || !catalogSupported() || !bitsEnabled) return;
+  if (fresh) catalogAttempt = 0;
+  if (catalogWaiting && !fresh) return;
+  clearTimeout(catalogRetryTimer);
+  catalogRetryTimer = null;
+  const seq = ++catalogSeq;
+  catalogWaiting = seq;
+  let settled = false;
+  const fail = () => {
+    if (settled) return;
+    settled = true;
+    if (catalogWaiting === seq) catalogWaiting = 0;
+    // Keep a catalog Twitch already gave; otherwise Bits checkout stays hidden rather than offer an unverified SKU.
+    if (bitsCatalogState === "ready" || catalogWaiting) return;
+    const changed = bitsCatalogState !== "failed";
+    bitsCatalogState = "failed";
+    bitsCatalog = new Map();
+    renderAll();
+    if (changed) announceBitsState();
+    if (catalogAttempt < CATALOG_RETRY_MS.length) {
+      catalogRetryTimer = setTimeout(() => { catalogRetryTimer = null; loadBitsCatalog(); }, CATALOG_RETRY_MS[catalogAttempt++]);
+    }
+  };
+  const timer = setTimeout(fail, CATALOG_TIMEOUT_MS);
   Promise.resolve()
-    .then(() => bits.getProducts())
+    .then(() => window.Twitch.ext.bits.getProducts())
     .then((list) => {
-      bitsCatalog = new Map((Array.isArray(list) ? list : []).filter((product) => typeof product?.sku === "string" && product.sku)
-        .map((product) => [product.sku, catalogEntry(product)]));
+      const entries = (Array.isArray(list) ? list : []).filter((product) => typeof product?.sku === "string" && product.sku)
+        .map((product) => [product.sku, catalogEntry(product)]);
+      clearTimeout(timer);
+      if (!entries.length) return fail();
+      settled = true;
+      if (catalogWaiting === seq) catalogWaiting = 0;
+      // A late answer still counts unless a newer one was already used.
+      if (seq < catalogApplied) return;
+      catalogApplied = seq;
+      const changed = bitsCatalogState !== "ready";
+      bitsCatalog = new Map(entries);
+      bitsCatalogState = "ready";
+      clearTimeout(catalogRetryTimer);
+      catalogRetryTimer = null;
       renderAll();
-    })
-    .catch(() => {
-      // Unknown catalog: hide Bits checkout rather than offer a SKU Twitch may not have (old mobile apps reject here too).
-      bitsCatalog = new Map();
-      renderAll();
-      if (attempt < 3) setTimeout(() => loadBitsCatalog(attempt + 1), 5000 * (attempt + 1));
+      if (changed) announceBitsState();
+    }, () => {
+      // Twitch rejects in contexts without Bits in Extensions (legacy rig, mobile apps before 6.4).
+      clearTimeout(timer);
+      fail();
     });
+}
+
+// Screen readers hear when the open sheet's Bits checkout appears or goes away after Twitch's catalog answers.
+function announceBitsState() {
+  const live = getEl("fx-bits-live");
+  if (!live) return;
+  const item = selectedItem;
+  const open = getEl("preview-drawer")?.classList.contains("open");
+  live.textContent = open && item && !isFreeItem(item) && bitsEnabled ? t(bitsReady(item) ? "bits.ready" : "sheet.bitsOff") : "";
+}
+
+// The Bits flag may have changed: draw it, and fetch the catalog when Bits just turned on.
+function refreshBitsAvailability({ onlyIfChanged = false } = {}) {
+  const was = bitsEnabled;
+  syncBitsFeature();
+  if (onlyIfChanged && was === bitsEnabled) return;
+  loadBitsCatalog({ fresh: bitsEnabled && !was });
+  renderAll();
 }
 
 // Twitch's getProducts documents cost.amount ("100") and inDevelopment ("true") as strings; some clients send a
@@ -628,12 +733,19 @@ function catalogEntry(product) {
 }
 
 // Bits work for an item only when the channel takes Bits and Twitch's catalog charges exactly the price shown.
+// Without getProducts (legacy rig, very old apps) Twitch's own confirmation shows the amount.
 function bitsReady(item) {
   if (!bitsEnabled || isFreeItem(item)) return false;
-  if (!bitsCatalog) return true;
+  if (!catalogSupported()) return true;
+  if (bitsCatalogState !== "ready") return false;
   const product = bitsCatalog.get(String(item.sku));
   // Twitch test (in-development) products may report 0 Bits; the SKU still names the tier.
   return Boolean(product) && (product.amount === item.priceValue || (product.inDevelopment && product.amount === 0));
+}
+
+// Twitch hasn't answered with its catalog yet: the item waits instead of looking switched off.
+function bitsChecking(item) {
+  return bitsEnabled && !isFreeItem(item) && catalogSupported() && bitsCatalogState === "loading";
 }
 
 // Products set to broadcast also reach other viewers' panels (initiator "other"); only this viewer's completions count.
@@ -658,6 +770,7 @@ async function refreshOverlayStatus() {
     } catch { /* Fail closed when connection status cannot be verified. */ }
     const changed = overlayConnected !== connected || !overlayChecked;
     overlayConnected = connected;
+    if (!connected) bitsContinuation = null;
     overlayChecked = true;
     if (changed) {
       renderStatus();
@@ -719,6 +832,10 @@ async function initializeDimaFx(auth) {
   // Fail closed until this token's server-verified identity response arrives.
   identityShared = false;
   inventory = null;
+  bitsContinuation = null;
+  // Twitch sends feature flags after the first authorization, and a catalog asked for too early can be empty or stale.
+  syncBitsFeature();
+  loadBitsCatalog({ fresh: true });
   renderAll();
   if (overlayStatusTimer) clearInterval(overlayStatusTimer);
   overlayStatusTimer = setInterval(() => {
@@ -743,6 +860,7 @@ async function loadStore() {
       apiFetch(`/channels/${encodeURIComponent(channelID)}/items`),
     ]);
     if (requestedVersion !== authorizationVersion) return;
+    if (identityShared !== Boolean(me.identityShared)) bitsContinuation = null;
     identityShared = Boolean(me.identityShared);
     inventory = me.inventory || null;
     products = (items || []).map(mapItem);
@@ -794,22 +912,28 @@ if (window.Twitch) {
   Twitch.ext.onAuthorized((auth) => initializeDimaFx(auth));
   Twitch.ext.onContext?.((context, changed) => {
     if (!changed || changed.includes("theme")) applyTheme(context?.theme);
+    // Some clients set the feature flags without calling features.onChanged.
+    refreshBitsAvailability({ onlyIfChanged: true });
   });
   Twitch.ext.onVisibilityChanged?.((isVisible) => {
     panelVisible = isVisible !== false;
-    if (panelVisible) void refreshOverlayStatus();
+    if (!panelVisible) return;
+    void refreshOverlayStatus();
+    if (bitsCatalogState === "failed") loadBitsCatalog({ fresh: true });
   });
   syncBitsFeature();
   Twitch.ext.features?.onChanged?.((changed) => {
-    if (!Array.isArray(changed) || changed.includes("isBitsEnabled")) {
-      syncBitsFeature();
-      renderAll();
-    }
+    if (!Array.isArray(changed) || changed.includes("isBitsEnabled")) refreshBitsAvailability();
   });
-  loadBitsCatalog();
   if (Twitch.ext.bits?.onTransactionComplete) {
     Twitch.ext.bits.onTransactionComplete((transaction) => {
       if (!initiatedByViewer(transaction)) return;
+      const sku = String(transaction?.product?.sku || "");
+      const sameTier = (checkout) => !sku || sku === String(checkout.item.sku);
+      const released = releasedCheckouts.filter((checkout) => Date.now() - checkout.releasedAt < RELEASED_MATCH_MS && sameTier(checkout));
+      // Each callback resolves at most one checkout. Retain the remaining ambiguity
+      // when two same-tier checkouts can both still have a completion in flight.
+      releasedCheckouts = releasedCheckouts.filter((checkout) => Date.now() - checkout.releasedAt < RELEASED_MATCH_MS);
       if (!pendingBitsPurchase || !matchesCheckout(transaction, pendingBitsPurchase.item)) {
         // Bits this viewer used elsewhere (another open copy of DimaFX): kept, never lost.
         keepUnmatchedReceipt(transaction);
@@ -817,13 +941,33 @@ if (window.Twitch) {
       }
       const pending = pendingBitsPurchase;
       pendingBitsPurchase = null;
-      completeBitsPurchase(pending.item, pending.action, transaction, pending.ttsText);
+      clearTimeout(checkoutWatchdog);
+      // After the panel stopped waiting for one checkout, a newer one for another item (or message) at the same Bits amount
+      // can't tell whose answer this is: it never plays the other one; the receipt, still tied to its signed buyer,
+      // goes out without an item (credits).
+      if (released.some((checkout) => String(checkout.item.id) !== String(pending.item.id) || checkout.action !== pending.action
+        || checkout.ttsText !== pending.ttsText)) {
+        keepUnmatchedReceipt(transaction, { sendNow: true });
+        if (!pending.released) endAction();
+        void resumePendingBitsPurchases();
+        return;
+      }
+      releasedCheckouts = releasedCheckouts.filter(entry => entry !== pending);
+      // A checkout the panel already stopped waiting for no longer holds it, and leaves whatever sheet is open alone.
+      completeBitsPurchase(pending.item, pending.action, transaction, pending.ttsText, { ownsAction: !pending.released });
     });
   }
   if (Twitch.ext.bits?.onTransactionCancelled) {
     Twitch.ext.bits.onTransactionCancelled(() => {
+      const pending = pendingBitsPurchase;
+      // Cancel has no identifier. An old dialog may have been dismissed while
+      // another opened. Retain the current match and let its timeout release it.
+      if (pending && !pending.released && releasedCheckouts.some(entry => Date.now() - entry.releasedAt < RELEASED_MATCH_MS)) return;
+      releasedCheckouts = releasedCheckouts.filter(entry => entry !== pending);
       pendingBitsPurchase = null;
-      endAction();
+      clearTimeout(checkoutWatchdog);
+      // Only the checkout still holding the panel releases it; a late cancel must not end another action.
+      if (pending && !pending.released) endAction();
     });
   }
 } else {
@@ -899,13 +1043,15 @@ function quickPlan(item) {
   if (!viewerLoggedIn && (isFreeItem(item) || isCustomTtsItem(item))) return { pay: "login", action };
   if (isFreeItem(item)) return { pay: "free", action };
   const creditsCover = identityShared && getBalance() >= item.priceValue;
-  if (creditsCover && (config.quickPurchasePriority === "credits_first" || !bitsReady(item))) return { pay: "credits", action };
+  const checking = bitsChecking(item);
+  if (creditsCover && (config.quickPurchasePriority === "credits_first" || (!bitsReady(item) && !checking))) return { pay: "credits", action };
+  if (checking) return { pay: "checking", action };
   if (!bitsReady(item)) return { pay: "off", action };
   return { pay: "bits", action };
 }
 
 function quickActionEnabled(item) {
-  return overlayConnected && !["login", "off"].includes(quickPlan(item).pay);
+  return overlayConnected && !["login", "off", "checking"].includes(quickPlan(item).pay);
 }
 
 function quickActionLabel(item) {
@@ -914,6 +1060,7 @@ function quickActionLabel(item) {
   if (!canUseViewerInput(item)) return escapeHtml(t("share.button"));
   if (!overlayConnected) return escapeHtml(t("tile.offline"));
   if (plan.pay === "off") return escapeHtml(t("tile.bitsOff"));
+  if (plan.pay === "checking") return escapeHtml(t("status.checkingShort"));
   const price = formatNumber(item.priceValue);
   if (confirmingCreditsFor === String(item.id)) return escapeHtml(t("tile.confirmCredits", { price }));
   if (plan.pay === "free") return `${PLAY_SVG}${escapeHtml(t(plan.action === "save" ? "tile.saveFree" : "tile.free"))}`;
@@ -931,6 +1078,7 @@ function quickActionAria(item) {
   if (plan.pay === "login") return `${item.name}: ${t("status.loggedOut")}`;
   if (!canUseViewerInput(item)) return `${t("share.button")}: ${item.name}`;
   if (plan.pay === "off") return `${item.name}: ${t("sheet.bitsOff")}`;
+  if (plan.pay === "checking") return `${item.name}: ${t("bits.checking")}`;
   const price = plan.pay === "free" ? t("price.free") : plan.pay === "credits" ? t("tile.credits", { price: formatNumber(item.priceValue) }) : t("price.bits", { price: formatNumber(item.priceValue) });
   const verb = plan.action === "save" ? t("sheet.save") : t("sheet.playNow");
   return `${verb}: ${item.name} · ${price}`;
@@ -1131,6 +1279,9 @@ function openDrawerById(itemId, trigger) {
 }
 
 function openDrawer(item, trigger = document.activeElement) {
+  drawerVersion++;
+  getEl("fx-bits-live").textContent = "";
+  if (bitsContinuation && String(bitsContinuation.item.id) !== String(item.id)) bitsContinuation = null;
   selectedItem = item;
   blockedTtsText = null;
   drawerReturnFocus = trigger instanceof HTMLElement ? trigger : null;
@@ -1169,6 +1320,18 @@ function openDrawer(item, trigger = document.activeElement) {
   drawer.querySelector(".fx-sheet__close")?.focus({ preventScroll: true });
 }
 
+// Re-rendering the sheet's buttons keeps keyboard focus on the same control (or the close button if it's gone),
+// so it never drops to the page body.
+function setDrawerActionsHtml(container, html) {
+  const focused = container.contains(document.activeElement) ? document.activeElement : null;
+  const key = focused && (focused.dataset.action ? `[data-action="${CSS.escape(focused.dataset.action)}"]`
+    : focused.name ? `input[name="${CSS.escape(focused.name)}"][value="${CSS.escape(focused.value)}"]` : null);
+  container.innerHTML = html;
+  if (!focused) return;
+  const target = key && container.querySelector(key);
+  (target && !target.disabled ? target : getEl("preview-drawer")?.querySelector(".fx-sheet__close"))?.focus({ preventScroll: true });
+}
+
 function renderDrawerActions() {
   const actionContainer = document.querySelector(".drawer-actions");
   if (!actionContainer || !selectedItem) return;
@@ -1176,11 +1339,11 @@ function renderDrawerActions() {
   const isFree = isFreeItem(item);
   const customTts = isCustomTtsItem(item);
   if (!viewerLoggedIn && (isFree || isCustomTtsItem(item))) {
-    actionContainer.innerHTML = `<p class="fx-hint">${escapeHtml(t("sheet.loginNeeded"))}</p>`;
+    setDrawerActionsHtml(actionContainer, `<p class="fx-hint">${escapeHtml(t("sheet.loginNeeded"))}</p>`);
     return;
   }
   if (!canUseViewerInput(item)) {
-    actionContainer.innerHTML = `<p class="fx-hint">${escapeHtml(t("custom.needsIdentity"))}</p><button type="button" class="fx-btn fx-btn--primary" data-action="share">${escapeHtml(t("share.button"))}</button>`;
+    setDrawerActionsHtml(actionContainer, `<p class="fx-hint">${escapeHtml(t("custom.needsIdentity"))}</p><button type="button" class="fx-btn fx-btn--primary" data-action="share">${escapeHtml(t("share.button"))}</button>`);
     return;
   }
   const ttsMissing = customTts && !getTtsInputText();
@@ -1206,7 +1369,8 @@ function renderDrawerActions() {
   } else {
     const bitsDisabled = ttsMissing || !overlayConnected;
     if (bitsReady(item)) {
-      html.push(`<button type="button" class="drawer-buy-btn bits sheet-btn-buy" ${bitsDisabled ? "disabled" : ""} data-action="buy-bits">${GEM_SVG}<span>${escapeHtml(t(saving ? "sheet.saveBits" : "sheet.buyBits", { price }))}</span></button>`);
+      const described = continuationFor(item, selectedAction) ? ' aria-describedby="fx-bits-continue"' : "";
+      html.push(`<button type="button" class="drawer-buy-btn bits sheet-btn-buy" ${bitsDisabled ? "disabled" : ""}${described} data-action="buy-bits">${GEM_SVG}<span>${escapeHtml(t(saving ? "sheet.saveBits" : "sheet.buyBits", { price }))}</span></button>`);
     }
     if (identityShared && balance >= item.priceValue) {
       const creditsOk = overlayConnected && !ttsMissing;
@@ -1216,12 +1380,16 @@ function renderDrawerActions() {
 
   if (!overlayConnected && overlayChecked) {
     html.push(`<p class="fx-hint fx-hint--warn">${escapeHtml(t("sheet.offline", { channel: channelLabel() }))}</p>`);
+  } else if (!isFree && bitsChecking(item) && !(identityShared && balance >= item.priceValue)) {
+    html.push(`<p class="fx-hint">${escapeHtml(t("bits.checking"))}</p>`);
   } else if (!isFree && !bitsReady(item) && !(identityShared && balance >= item.priceValue)) {
     html.push(`<p class="fx-hint fx-hint--warn">${escapeHtml(t("sheet.bitsOff"))}</p>`);
   } else if (ttsRefused) {
     html.push(`<p class="fx-hint fx-hint--warn" role="alert">${escapeHtml(t("tts.blocked"))}</p>`);
   } else if (ttsMissing) {
     html.push(`<p class="fx-hint">${escapeHtml(t("sheet.needText"))}</p>`);
+  } else if (continuationFor(item, selectedAction) && bitsReady(item)) {
+    html.push(`<p class="fx-hint" id="fx-bits-continue">${escapeHtml(t("bits.tapAgain"))}</p>`);
   } else {
     html.push(`<p class="fx-hint">${escapeHtml(saving ? t("sheet.willSave") : t("sheet.willPlay", { channel: channelLabel() }))}</p>`);
   }
@@ -1235,7 +1403,7 @@ function renderDrawerActions() {
     html.push(`<p class="fx-trust">${SHIELD_SVG}<span><button type="button" class="fx-link" data-action="share">${escapeHtml(t("sheet.shareLink"))}</button> ${escapeHtml(t("sheet.shareForMore"))}</span></p>`);
   }
 
-  actionContainer.innerHTML = html.join("");
+  setDrawerActionsHtml(actionContainer, html.join(""));
 }
 
 function setDrawerAction(action) {
@@ -1244,6 +1412,9 @@ function setDrawerAction(action) {
 }
 
 function closeDrawer() {
+  drawerVersion++;
+  getEl("fx-bits-live").textContent = "";
+  bitsContinuation = null;
   const drawer = getEl("preview-drawer");
   const wasOpen = drawer?.classList.contains("open");
   drawer?.classList.remove("open");
@@ -1344,6 +1515,7 @@ function restorePreviewVolume() {
 function setActionInFlight(next) {
   actionInFlight = next;
   document.body.classList.toggle("dimafx-busy", next);
+  for (const el of document.querySelectorAll(".drawer-actions, #media-grid")) el.setAttribute("aria-busy", String(next));
 }
 
 function beginAction() {
@@ -1509,7 +1681,7 @@ function applyOutcome(item, action, data, { via = "bits", ttsText, closeSheet = 
   if (data?.blocked && !credits && !restored) {
     // Refused before anything was used: the sheet stays open so the viewer can edit the message.
     const unavailable = data.reason === "unavailable";
-    if (!unavailable && ttsText) blockedTtsText = ttsText;
+    if (!unavailable && ttsText) { bitsContinuation = null; blockedTtsText = ttsText; }
     renderDrawerActions();
     return showToast(t("toast.blockedTitle"), t(unavailable ? "tts.unavailable" : "tts.blocked"), "error");
   }
@@ -1544,10 +1716,31 @@ async function checkViewerText(item, text) {
   if (result?.allowed === true) return;
   const blocked = result?.reason === "blocked" || result?.reason === "invalid";
   if (blocked) {
+    bitsContinuation = null;
     blockedTtsText = text;
     renderDrawerActions();
   }
   throw new Error(t(blocked ? "tts.blocked" : "tts.unavailable"));
+}
+
+// The checks before a checkout are network calls. Twitch's Bits window may need the tap's user activation, which can run
+// out while they finish; then the sheet asks for one more tap, and that tap opens the window with no wait in between.
+function continuationFor(item, action) {
+  const next = bitsContinuation;
+  if (!next || !item || String(next.item.id) !== String(item.id) || next.action !== action) return false;
+  if (Date.now() - next.at > CONTINUATION_MS || !overlayConnected || next.channelID !== channelID || next.version !== authorizationVersion) return false;
+  // The store can reload in between: the item must still name the same SKU and amount.
+  const current = products.find((candidate) => String(candidate.id) === String(item.id));
+  if (!current || current.sku !== next.item.sku || current.priceValue !== next.item.priceValue || item.sku !== next.item.sku) {
+    bitsContinuation = null;
+    return false;
+  }
+  // A custom message must be the exact text that was checked.
+  return !isCustomTtsItem(item) || (next.ttsText !== blockedTtsText && next.ttsText === getTtsInputText());
+}
+
+function activationLost() {
+  return navigator.userActivation ? !navigator.userActivation.isActive : false;
 }
 
 async function buyWithBits(item, action) {
@@ -1557,7 +1750,7 @@ async function buyWithBits(item, action) {
     return;
   }
   if (!bitsReady(item)) {
-    showToast(t("toast.bitsUnavailable"), t("sheet.bitsOff"), "info");
+    showToast(t("toast.bitsUnavailable"), t(bitsChecking(item) ? "bits.checking" : "sheet.bitsOff"), "info");
     return;
   }
   const ttsText = isCustomTtsItem(item) ? getTtsInputText() : undefined;
@@ -1566,17 +1759,85 @@ async function buyWithBits(item, action) {
     return;
   }
   if (!beginAction()) return;
+  const version = authorizationVersion;
+  const drawer = drawerVersion;
+  const trigger = document.activeElement;
+  if (continuationFor(item, action)) {
+    // Checked moments ago: straight to Twitch while this tap still counts.
+    bitsContinuation = null;
+    try {
+      startCheckout(item, action, ttsText);
+    } catch (error) {
+      endAction();
+      showToast(t("toast.bitsUnavailable"), friendlyError(error), "error");
+    }
+    return;
+  }
+  bitsContinuation = null;
   try {
     await requireOverlayConnected();
     requireViewerInputIdentity(item);
     await checkViewerText(item, ttsText);
-    pendingBitsPurchase = { item, action, ttsText };
-    Twitch.ext.bits.useBits(item.sku);
+    if (version !== authorizationVersion || drawer !== drawerVersion || !bitsReady(item) || !overlayConnected ||
+        (isCustomTtsItem(item) && (!canUseViewerInput(item) || ttsText !== getTtsInputText()))) {
+      endAction();
+      return;
+    }
+    // A native mobile host may require useBits in the tap itself, even if the
+    // WebView still reports transient activation after an asynchronous check.
+    if (activationLost() || new URLSearchParams(location.search).get("platform") === "mobile") {
+      const offer = { item, action, ttsText, channelID, version, at: Date.now() };
+      bitsContinuation = offer;
+      endAction();
+      if (String(selectedItem?.id) !== String(item.id) || !getEl("preview-drawer")?.classList.contains("open")) openDrawer(item, trigger);
+      setDrawerAction(action);
+      setTimeout(() => {
+        if (bitsContinuation === offer) { bitsContinuation = null; renderDrawerActions(); }
+      }, CONTINUATION_MS);
+      document.querySelector('.drawer-actions [data-action="buy-bits"]')?.focus({ preventScroll: true });
+      return;
+    }
+    startCheckout(item, action, ttsText);
   } catch (error) {
-    pendingBitsPurchase = null;
     endAction();
     showToast(t("toast.bitsUnavailable"), friendlyError(error), "error");
   }
+}
+
+// Opens Twitch's Bits window. Only the viewer's own tap gets here: nothing calls useBits again on its own.
+function startCheckout(item, action, ttsText) {
+  const checkout = { item, action, ttsText, released: false };
+  pendingBitsPurchase = checkout;
+  try {
+    Twitch.ext.bits.useBits(item.sku);
+  } catch {
+    pendingBitsPurchase = null;
+    throw new Error(t("bits.noWindow"));
+  }
+  armCheckoutWatchdog(checkout);
+  renderDrawerActions();
+}
+
+// Some Twitch clients never open the Bits window and never answer. The panel then stops waiting and says what to do,
+// once per checkout. The checkout stays matched, so if Twitch answers later its receipt is still sent for this item.
+function armCheckoutWatchdog(checkout) {
+  clearTimeout(checkoutWatchdog);
+  const check = () => {
+    checkoutWatchdog = null;
+    if (pendingBitsPurchase !== checkout || checkout.released) return;
+    // Twitch's window can cover the panel (phones): keep waiting while the panel is hidden.
+    if (document.hidden || !panelVisible) {
+      checkoutWatchdog = setTimeout(check, CHECKOUT_QUIET_MS);
+      return;
+    }
+    checkout.released = true;
+    checkout.releasedAt = Date.now();
+    releasedCheckouts = [...releasedCheckouts.filter((other) => Date.now() - other.releasedAt < RELEASED_MATCH_MS), checkout];
+    endAction();
+    const mobile = document.body.classList.contains("fx--mobile") || new URLSearchParams(window.location.search).get("platform") === "mobile";
+    showToast(t("toast.checkoutQuiet"), t(mobile ? "toast.checkoutQuietMobile" : "toast.checkoutQuietDesc"), "info");
+  };
+  checkoutWatchdog = setTimeout(check, CHECKOUT_QUIET_MS);
 }
 
 async function triggerFreeItem(item, action = "use_now") {
@@ -1651,9 +1912,16 @@ function forgetPendingBits(key) {
 }
 
 // Twitch's signed receipt names the account that used the Bits (data.userId).
+// Read the way the extension server reads it: data as an object or a JSON string, userId or userID, numeric IDs as text.
 function receiptBuyer(receipt) {
-  const id = jwtPayload(receipt)?.data?.userId;
-  return typeof id === "string" ? id : "";
+  let data = jwtPayload(receipt)?.data;
+  if (typeof data === "string") {
+    try { data = JSON.parse(data); } catch { return ""; }
+  }
+  if (!data || typeof data !== "object") return "";
+  const id = data.userId ?? data.userID;
+  if (typeof id === "number") return Number.isSafeInteger(id) && id > 0 ? String(id) : "";
+  return typeof id === "string" && id.trim() ? id : "";
 }
 
 // Whether this panel's current Twitch session may send the entry. With a shared ID it must be the buyer's (the server
@@ -1761,20 +2029,20 @@ async function sendDuePendingBits() {
 
 // A completion for this viewer that this panel didn't start: another open copy of DimaFX did. That copy sends it with
 // its item; if none has after a minute, it is sent without one and the server turns the Bits into credits.
-function keepUnmatchedReceipt(transaction) {
+function keepUnmatchedReceipt(transaction, { sendNow = false } = {}) {
   const transactionReceipt = typeof transaction?.transactionReceipt === "string" ? transaction.transactionReceipt : undefined;
   const transactionID = String(transaction?.transactionID || transaction?.transactionId || "");
   const entry = {
     channelID, viewer: viewerOpaqueID, buyer: receiptBuyer(transactionReceipt), session: PAGE_SESSION,
     itemID: "unmatched", name: String(transaction?.product?.displayName || t("pending.unknownName")), action: "use_now",
-    at: Date.now(), notBefore: Date.now() + ORPHAN_DELAY_MS,
+    at: Date.now(), notBefore: sendNow ? 0 : Date.now() + ORPHAN_DELAY_MS,
     body: { sku: String(transaction?.product?.sku || ""), transactionID, transactionReceipt, action: "use_now" },
   };
   const key = pendingKey(entry);
   const list = readPendingBits();
   if (!key || list.some((other) => pendingKey(other) === key)) return;
   writePendingBits([...list, entry]);
-  schedulePendingRetry(ORPHAN_DELAY_MS + 500);
+  if (!sendNow) schedulePendingRetry(ORPHAN_DELAY_MS + 500);
 }
 
 async function waitForIdentity() {
@@ -1785,7 +2053,7 @@ async function waitForIdentity() {
   } while (ready !== identityReady);
 }
 
-async function completeBitsPurchase(item, action, transaction, pendingTtsText) {
+async function completeBitsPurchase(item, action, transaction, pendingTtsText, { ownsAction = true } = {}) {
   // Twitch can refresh the token mid-checkout; wait for that check rather than dropping a paid message.
   await waitForIdentity();
   // Bits are already used at this point, so the receipt is always stored and sent. Without a shared ID the
@@ -1801,7 +2069,7 @@ async function completeBitsPurchase(item, action, transaction, pendingTtsText) {
   };
   const key = pendingKey(entry);
   if (!key) {
-    endAction();
+    if (ownsAction) endAction();
     showToast(t("toast.purchaseIssue"), t("error.retry"), "error");
     return;
   }
@@ -1812,7 +2080,7 @@ async function completeBitsPurchase(item, action, transaction, pendingTtsText) {
     forgetPendingBits(key);
     if (data?.inventory) inventory = data.inventory;
     await refreshMe().catch(() => undefined);
-    applyOutcome(item, action, data, { via: "bits", ttsText });
+    applyOutcome(item, action, data, { via: "bits", ttsText, closeSheet: ownsAction });
   } catch (error) {
     if (!isFinalApiError(error)) {
       showToast(t("toast.pendingTitle"), t("toast.pendingDesc", { name: item.name }), "info");
@@ -1824,7 +2092,7 @@ async function completeBitsPurchase(item, action, transaction, pendingTtsText) {
     await refreshMe().catch(() => undefined);
   } finally {
     pendingInFlight.delete(key);
-    endAction();
+    if (ownsAction) endAction();
   }
 }
 
@@ -1890,6 +2158,7 @@ async function refreshMe() {
   const nextShared = Boolean(me.identityShared);
   const nextInventory = me.inventory || null;
   if (nextShared === identityShared && JSON.stringify(nextInventory) === JSON.stringify(inventory)) return;
+  if (nextShared !== identityShared) bitsContinuation = null;
   identityShared = nextShared;
   inventory = nextInventory;
   updateBalanceBadge();

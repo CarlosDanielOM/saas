@@ -64,7 +64,7 @@ async function openStore({ file, viewport, query = '', theme = 'dark', shared = 
       const override = state.reply?.[url.pathname.split('/').pop()];
       if (override) {
         const status = override.status || 200;
-        return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status >= 400 ? { error: true, status, message: 'Fixture failure' } : { error: false, status, data: override.data }) });
+        return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status >= 400 ? { error: true, status, message: 'Fixture failure', ...(override.code ? { code: override.code } : {}) } : { error: false, status, data: override.data }) });
       }
       let data = {};
       if (url.pathname.endsWith('/overlay-status')) data = { connected: state.connected };
@@ -412,6 +412,196 @@ try {
     await page.waitForFunction(() => window.catalogCalls >= 1 && bitsCatalog instanceof Map);
     assert.equal(await page.locator('.fx-tile[data-id="item-1"] .price-btn').isDisabled(), true, 'unknown catalog hides Bits');
     assert.match(await page.locator('.fx-tile[data-id="item-1"] .price-btn').innerText(), /Bits off/);
+    assert.deepEqual(errors, [], `client errors: ${errors}`);
+    await context.close();
+  }
+
+  // Twitch sends feature flags after the first onAuthorized (no onChanged here), and getProducts can stay pending or
+  // answer an empty list when asked early: the tile says it is checking, then retries until the real catalog arrives;
+  // a late empty answer or a failed refresh never drops a catalog already known. The open sheet announces the change.
+  {
+    const { context, page, errors, setConnected } = await openStore({ file: 'panel.html', viewport: { width: 318, height: 500 }, items: fixtureItems.slice(0, 1), balance: 0, bits: false,
+      setup: () => {
+        window.catalogCalls = [];
+        Object.defineProperty(window, 'Twitch', { configurable: true, set(value) {
+          const onAuthorized = value.ext.onAuthorized;
+          value.ext.onAuthorized = (fn) => onAuthorized((auth) => { value.ext.features.isBitsEnabled = true; fn(auth); });
+          value.ext.bits.getProducts = () => new Promise((resolve, reject) => window.catalogCalls.push({ resolve, reject }));
+          Object.defineProperty(window, 'Twitch', { value, configurable: true, writable: true });
+        } });
+      } });
+    const tile = page.locator('.fx-tile[data-id="item-1"] .price-btn');
+    await setConnected(true);
+    assert.equal(await page.evaluate(() => bitsEnabled), true, 'flag read in onAuthorized without onChanged');
+    assert.equal(await page.evaluate(() => window.catalogCalls.length), 1, 'catalog asked after authorization');
+    assert.match(await tile.innerText(), /Checking/, 'pending catalog shows checking, not Bits off');
+    assert.equal(await tile.isDisabled(), true, 'no checkout before Twitch confirms the SKU');
+    assert.match(await tile.getAttribute('aria-label'), /Checking Bits with Twitch/);
+    await page.evaluate(() => openDrawerById('item-1'));
+    assert.equal(await page.locator('.drawer-buy-btn.bits').count(), 0, 'sheet waits for the catalog too');
+    assert.match(await page.locator('.drawer-actions').innerText(), /Checking Bits with Twitch/);
+    // No answer: after the timeout it counts as failed and is asked again on its own.
+    await page.waitForFunction(() => bitsCatalogState === 'failed', null, { timeout: 12000 });
+    assert.match(await tile.innerText(), /Bits off/);
+    await page.waitForFunction(() => window.catalogCalls.length === 2, null, { timeout: 6000 });
+    await page.evaluate(() => window.catalogCalls[1].resolve([]));
+    await page.waitForFunction(() => bitsCatalogState === 'failed' && !catalogWaiting);
+    // Showing the panel again asks at once; the real catalog turns Bits checkout on and is announced.
+    await page.evaluate(() => window.setVisible(true));
+    await page.waitForFunction(() => window.catalogCalls.length === 3);
+    await page.evaluate(() => window.catalogCalls[2].resolve([{ sku: 'bits5', cost: { amount: '5', type: 'bits' }, inDevelopment: 'false' }]));
+    await page.waitForFunction(() => bitsCatalogState === 'ready');
+    assert.equal(await page.locator('.drawer-buy-btn.bits').isEnabled(), true, 'catalog answer enables the sheet checkout');
+    assert.equal(await page.locator('#fx-bits-live').innerText(), 'Bits are ready for this item.', 'catalog change announced');
+    await page.evaluate(() => closeDrawer());
+    assert.match(await tile.innerText(), /5 Bits/);
+    assert.equal(await tile.isEnabled(), true);
+    // The first, late call answers empty; a token refresh's call is rejected: the known catalog stays.
+    await page.evaluate(() => window.catalogCalls[0].resolve([]));
+    await page.evaluate(() => window.authorize({ token: 'refreshed', channelId: '999983', userId: 'U-fixture-viewer' }));
+    await page.waitForFunction(() => window.catalogCalls.length === 4);
+    await page.evaluate(() => window.catalogCalls[3].reject(new Error('later')));
+    await page.waitForTimeout(50);
+    assert.equal(await page.evaluate(() => bitsCatalogState), 'ready', 'late empty or failed answers keep the catalog');
+    assert.equal(await tile.isEnabled(), true);
+    assert.deepEqual(errors, [], `client errors: ${errors}`);
+    assert.deepEqual(await page.evaluate(() => window.cspViolations), [], 'Twitch CSP violations');
+    await context.close();
+  }
+
+  // Twitch ignores useBits (no complete, no cancel): the panel stops waiting once, keeps keyboard focus, never says to
+  // try again, and never calls useBits by itself. A late answer plays only its own checkout's item; with another
+  // same-tier item (or message) waiting, the receipt goes out without an item, still tied to its signed buyer.
+  {
+    const items = [fixtureItems[0], { ...fixtureItems[0], id: 'item-twin', name: 'Twin audio' }];
+    const { context, page, state, errors, setConnected } = await openStore({ file: 'mobile.html', viewport: { width: 390, height: 844 }, items, token: viewerToken('777'), userId: 'U-777' });
+    await setConnected(true);
+    await page.evaluate(() => openDrawerById('item-1'));
+    await page.locator('.drawer-buy-btn.bits').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.bitsCalls === 1);
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.action), 'buy-bits', 'focus stays on the Bits button');
+    assert.equal(await page.evaluate(() => actionInFlight), true);
+    await page.waitForFunction(() => !actionInFlight, null, { timeout: 20000 });
+    const quiet = `${await page.locator('.toast-title').innerText()} | ${await page.locator('#toast-desc').innerText()}`;
+    assert.match(quiet, /No answer from Twitch yet \| If Twitch's Bits window is open, finish there\. If it never opened, no Bits were used\. If this keeps happening, check for a Twitch app update\./);
+    assert.doesNotMatch(quiet, /try again|tap again/i, 'unknown outcome never invites another try');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.action), 'buy-bits', 'focus not lost to the body');
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => window.bitsCalls), 1, 'no automatic useBits retry');
+    // Late answer for the same checkout: its own item plays, the open sheet is left alone.
+    await page.evaluate(() => window.completeTransaction(window.paidTx('late-tx', '777')));
+    for (let i = 0; i < 100 && !state.requests.some(r => r.path.endsWith('/items/item-1/purchase')); i++) await page.waitForTimeout(20);
+    assert.equal(JSON.parse(state.requests.find(r => r.path.endsWith('/items/item-1/purchase')).body).transactionID, 'late-tx', 'late answer plays its own item');
+    assert.equal(await page.locator('#preview-drawer').evaluate(el => el.classList.contains('open')), true, 'late answer leaves the sheet open');
+    // Another item at the same Bits amount after a released checkout: whose answer it is can't be told, so no play.
+    await page.evaluate(() => { releasedCheckouts = [{ item: products[0], action: 'use_now', releasedAt: Date.now() }]; openDrawerById('item-twin'); });
+    await page.locator('.drawer-buy-btn.bits').click();
+    await page.waitForFunction(() => window.bitsCalls === 2);
+    await page.evaluate(() => window.cancelTransaction());
+    assert.equal(await page.evaluate(() => pendingBitsPurchase?.item.id), 'item-twin', 'a late cancel cannot discard the newer checkout');
+    await page.evaluate(() => window.completeTransaction(window.paidTx('ambiguous-tx', '777')));
+    await page.waitForFunction(() => !actionInFlight);
+    for (let i = 0; i < 100 && !state.requests.some(r => r.path.endsWith('/items/unmatched/purchase')); i++) await page.waitForTimeout(20);
+    assert.equal(state.requests.filter(r => r.path.endsWith('/items/item-twin/purchase')).length, 0, 'never plays the other same-tier item');
+    assert.equal(JSON.parse(state.requests.find(r => r.path.endsWith('/items/unmatched/purchase')).body).transactionID, 'ambiguous-tx', 'sent without an item at once');
+    // Same item, different custom message: also ambiguous.
+    const ambiguous = await page.evaluate(() => {
+      const voice = { ...products[0], category: 'tts', tts: { mode: 'custom' } };
+      releasedCheckouts = [{ item: voice, action: 'use_now', ttsText: 'first', releasedAt: Date.now() }];
+      pendingBitsPurchase = { item: voice, action: 'use_now', ttsText: 'second' };
+      window.completeTransaction(window.paidTx('message-tx', '777'));
+      return readPendingBits().find(entry => entry.body.transactionID === 'message-tx');
+    });
+    assert.equal(ambiguous?.itemID, 'unmatched', 'a late answer never plays a different message');
+    assert.equal(ambiguous?.buyer, '777', 'signed buyer kept');
+    assert.deepEqual(errors, [], `client errors: ${errors}`);
+    assert.deepEqual(await page.evaluate(() => window.cspViolations), [], 'Twitch CSP violations');
+    await context.close();
+  }
+
+  // The tap's user activation ran out during the checks: no useBits without it; the sheet asks for one more tap, which
+  // opens Twitch's window with no checks in between. The offer ends on close, other item, SKU change, offline overlay,
+  // identity change and new authorization.
+  {
+    const { context, page, state, errors, setConnected } = await openStore({ file: 'mobile.html', viewport: { width: 390, height: 844 }, items: fixtureItems.slice(0, 1) });
+    await setConnected(true);
+    const lose = () => page.evaluate(() => Object.defineProperty(navigator, 'userActivation', { value: { isActive: false }, configurable: true }));
+    const regain = () => page.evaluate(() => { delete navigator.userActivation; });
+    const offer = async () => { await lose(); await page.evaluate(() => buyWithBits(products[0], 'use_now')); await regain(); };
+    await offer();
+    assert.equal(await page.evaluate(() => window.bitsCalls), 0, 'no useBits without a live tap');
+    await page.locator('#preview-drawer.open').waitFor();
+    assert.match(await page.locator('.drawer-actions').innerText(), /Tap the Bits button again/);
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.action), 'buy-bits', 'focus on the Bits button');
+    assert.equal(await page.locator('.drawer-buy-btn.bits').getAttribute('aria-describedby'), 'fx-bits-continue');
+    await axe(page, 'bits continuation');
+    const checksBefore = state.requests.filter(r => r.path.endsWith('/overlay-status')).length;
+    await page.locator('.drawer-buy-btn.bits').click();
+    assert.equal(await page.evaluate(() => window.bitsCalls), 1, 'the fresh tap opens Twitch at once');
+    assert.ok(state.requests.filter(r => r.path.endsWith('/overlay-status')).length - checksBefore <= 1, 'no second preflight');
+    assert.equal(await page.evaluate(() => bitsContinuation), null, 'offer used once');
+    await page.evaluate(() => window.cancelTransaction());
+    await page.waitForFunction(() => !actionInFlight);
+    for (const [label, end] of [
+      ['close', () => page.evaluate(() => closeDrawer())],
+      ['other item', () => page.evaluate(() => openDrawer({ ...products[0], id: 'other' }))],
+      ['SKU change', () => page.evaluate(() => { products[0] = { ...products[0], sku: 'bits10', priceValue: 10 }; })],
+      ['offline overlay', async () => { await setConnected(false); assert.equal(await page.evaluate(() => bitsContinuation), null, 'offline clears the offer'); }],
+    ]) {
+      await page.evaluate(() => { products[0] = { ...products[0], sku: 'bits5', priceValue: 5 }; });
+      await setConnected(true);
+      await offer();
+      assert.equal(await page.evaluate(() => continuationFor(products[0], 'use_now')), true, `${label}: offer made`);
+      await end();
+      assert.equal(await page.evaluate(() => continuationFor(products[0], 'use_now')), false, `${label}: offer ended`);
+    }
+    await page.evaluate(() => { products[0] = { ...products[0], sku: 'bits5', priceValue: 5 }; });
+    await setConnected(true);
+    await offer();
+    await page.evaluate(() => window.authorize({ token: 'other', channelId: '999983', userId: 'U-fixture-viewer' }));
+    assert.equal(await page.evaluate(() => bitsContinuation), null, 'new authorization ends the offer');
+    await setConnected(true);
+    await offer();
+    state.shared = false;
+    await page.evaluate(() => refreshMe());
+    assert.equal(await page.evaluate(() => bitsContinuation), null, 'identity change ends the offer');
+    assert.equal(await page.evaluate(() => window.bitsCalls), 1, 'no automatic useBits');
+    assert.deepEqual(errors, [], `client errors: ${errors}`);
+    assert.deepEqual(await page.evaluate(() => window.cspViolations), [], 'Twitch CSP violations');
+    await context.close();
+  }
+
+  // Mobile WebViews must receive useBits directly from the second tap, even on a fast connection.
+  {
+    const { context, page, setConnected } = await openStore({ file: 'mobile.html', query: '?platform=mobile', viewport: { width: 390, height: 844 }, items: fixtureItems.slice(0, 1) });
+    await setConnected(true);
+    await page.locator('.price-btn').click();
+    await page.locator('#fx-bits-continue').waitFor();
+    assert.equal(await page.evaluate(() => window.bitsCalls), 0);
+    await page.locator('.drawer-buy-btn.bits').click();
+    assert.equal(await page.evaluate(() => window.bitsCalls), 1);
+    await context.close();
+  }
+
+  // The server can't verify Twitch's receipt (HTTP 400, code INVALID_BITS_RECEIPT): said as such, never "unavailable".
+  // The payer is read from the receipt the way the server reads it.
+  {
+    const { context, page, state, errors, setConnected } = await openStore({ file: 'panel.html', viewport: { width: 318, height: 500 }, items: fixtureItems.slice(0, 1) });
+    await setConnected(true);
+    state.reply = { purchase: { status: 400, code: 'INVALID_BITS_RECEIPT' } };
+    await page.locator('.fx-tile[data-id="item-1"] .price-btn').click();
+    await page.waitForFunction(() => window.bitsCalls === 1);
+    await page.evaluate(() => window.completeTransaction(window.tx('bad-receipt')));
+    await page.waitForFunction(() => !actionInFlight);
+    const desc = await page.locator('#toast-desc').innerText();
+    assert.match(desc, /DimaFX couldn't verify Twitch's confirmation\. If your Bits balance changed, contact Twitch Support\./);
+    assert.doesNotMatch(desc, /isn't available/, 'not called unavailable');
+    const buyers = await page.evaluate((receipts) => receipts.map(receiptBuyer), [
+      jwt({ data: JSON.stringify({ userID: 123 }) }), jwt({ data: { userId: '456' } }), jwt({ data: { userID: -5 } }),
+      jwt({ data: { userId: 1.5 } }), jwt({ data: '{bad' }), jwt({ data: { userId: '  ' } }),
+    ]);
+    assert.deepEqual(buyers, ['123', '456', '', '', '', ''], 'receipt buyer read like the server');
     assert.deepEqual(errors, [], `client errors: ${errors}`);
     await context.close();
   }
@@ -851,5 +1041,5 @@ try {
     await context.close();
   }
   assert.deepEqual(escapedRequests, [], 'no request reached domdimabot.com');
-  console.log('PASS: hosted API address (dimafx.domdimabot.com/v1, loopback /api only), Twitch product string fields, credits/saved make-good + unclear-answer + localized outcomes, pending receipts bound to their account (shared ID, logged-out to login, other open copies, blocked storage, final answers shown), modal sheet inert + focus return, WCAG 2.2 axe tags, viewer-text moderation before checkout (Bits + credits, blocked/outage/after-pay), preview sound off by default + remembered speaker toggle, keyboard-safe sheet, draft kept across token refresh, make-good toast, Twitch CSP on every view, isBitsEnabled off/on, Twitch catalog SKU/cost match, receipt + transactionID passthrough, other-viewer transactions ignored, retry/resume of paid completions, logged-out viewers, config view (CSP, es-MX, off-site link), Bits wording in en/es, panel/mobile offline gating, checkout preflight race, online purchase, filters, credits double-tap, custom voice message, saved redeem, identity/Spanish, no-ID custom blocking and opt-in/revocation, fixed voice, empty store, axe + overflow at 318/320/390 in dark and light, and the OBS player (with and without media-sources.js) deduplicating during playback/completion/reload and acknowledging broken media');
+  console.log('PASS: late Bits flag + pending/empty/stale catalog (checking, retries, kept catalog, announced), ignored useBits watchdog (once, focus kept, no retry advice, own-item late answer, same-tier/message ambiguity to credits), lost-activation continuation (one fresh tap, ends on close/item/SKU/offline/identity/auth), INVALID_BITS_RECEIPT wording, receipt buyer parsing like the server, hosted API address (dimafx.domdimabot.com/v1, loopback /api only), Twitch product string fields, credits/saved make-good + unclear-answer + localized outcomes, pending receipts bound to their account (shared ID, logged-out to login, other open copies, blocked storage, final answers shown), modal sheet inert + focus return, WCAG 2.2 axe tags, viewer-text moderation before checkout (Bits + credits, blocked/outage/after-pay), preview sound off by default + remembered speaker toggle, keyboard-safe sheet, draft kept across token refresh, make-good toast, Twitch CSP on every view, isBitsEnabled off/on, Twitch catalog SKU/cost match, receipt + transactionID passthrough, other-viewer transactions ignored, retry/resume of paid completions, logged-out viewers, config view (CSP, es-MX, off-site link), Bits wording in en/es, panel/mobile offline gating, checkout preflight race, online purchase, filters, credits double-tap, custom voice message, saved redeem, identity/Spanish, no-ID custom blocking and opt-in/revocation, fixed voice, empty store, axe + overflow at 318/320/390 in dark and light, and the OBS player (with and without media-sources.js) deduplicating during playback/completion/reload and acknowledging broken media');
 } finally { await browser.close(); }
