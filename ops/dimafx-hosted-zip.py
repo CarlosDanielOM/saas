@@ -17,7 +17,7 @@ from pathlib import Path
 
 FILES = ["panel.html", "mobile.html", "config.html", "panel.js", "config.js", "storefront.css", "assets/logo-mark-white.png"]
 HELPER = "https://extension-files.twitch.tv/helper/v1/twitch-ext.min.js"
-# The extension backend every hosted view calls. It must also be in the console's "Allowlist for URL Fetching Domains".
+# Only the origin belongs in the console. The client adds the API path.
 HOSTED_API = "https://dimafx.domdimabot.com/v1"
 # Absolute origins the packaged files may name: the API above, Google Fonts (allowed by Twitch's CSP for styles and
 # fonts) and domdimabot.com, which the config view opens in a new tab (navigation, not a fetch).
@@ -114,7 +114,10 @@ def main() -> int:
     digest = hashlib.sha256(out.read_bytes()).hexdigest()
     print(f"{out} {out.stat().st_size} bytes sha256={digest}")
     print("Files: " + ", ".join(FILES))
-    print(f"API: {HOSTED_API} (must be in the console's URL fetching allowlist)")
+    origin = HOSTED_API.removesuffix("/v1")
+    print(f"Testing Base URI: {origin}/")
+    print(f"Allowlist for URL Fetching Domains: {origin}")
+    print(f"The client calls {HOSTED_API} automatically.")
     return 0
 
 
