@@ -33,12 +33,14 @@ export function registerDimafxOverlay(io: Server): void {
   namespace.on('connection', socket => {
     const channelID = socket.nsp.name.split('/')[3];
     socket.data.dimafxReady = false;
-    socket.on('dimafx-ready', () => { socket.data.dimafxReady = true; void poll(); });
+    // `captions: true`: this page shows the viewer's name with viewer text (pages loaded before that never say so).
+    socket.on('dimafx-ready', (data?: { captions?: unknown }) => { socket.data.dimafxReady = true; socket.data.dimafxCaptions = data?.captions === true; void poll(); });
     // How the page played each item's file (media_optimize/copy_reports.ts); channel from the signed namespace.
     socket.on(MEDIA_PLAYED_EVENT, createCopyReporter({ page: 'dimafx', channelID, socketKey: socket.id }));
-    socket.on('dimafx-ended', (data: { triggerID?: unknown }) => {
+    // `status: 'failed'` makes the purchase good; no status (older pages) or any other status counts as played.
+    socket.on('dimafx-ended', (data: { triggerID?: unknown; status?: unknown }) => {
       if (!socket.data.dimafxReady || typeof data?.triggerID !== 'string') return;
-      void dimafxQueueHandler.handleTriggerEnded(channelID, data.triggerID).catch(error => console.error('DimaFX completion persistence failed', error));
+      void dimafxQueueHandler.handleTriggerEnded(channelID, data.triggerID, data.status === 'failed' ? 'failed' : undefined).catch(error => console.error('DimaFX completion persistence failed', error));
     });
     let recovering = false;
     const poll = async () => {

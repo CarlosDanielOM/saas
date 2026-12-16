@@ -186,6 +186,10 @@ await db.collection('chat_sound_channels').insertMany([
   { _id: other, revision: 0, settings: { enabled: true }, tokenHash: null }
 ]);
 
+const extraFx = ['dimafxqueuegates', 'dimafxfreepaces', 'dimafxmoderationcaches', 'dimafxrequestlimits', 'dimafxtransactionclaims'];
+for (const name of extraFx) {
+  await db.collection(name).insertMany([owner, other].map(channelID => ({ _id: channelID, channelID, createdAt: new Date() })));
+}
 const counts = async channelID => ({
   items: await db.collection('channelextensionitems').countDocuments({ channelID }),
   wallets: await db.collection('userextensioninventories').countDocuments({ channelID }),
@@ -209,6 +213,11 @@ assert.equal(body.data.commandVariablesDeleted, 6);
 assert.deepEqual(await variableCounts(other), { ast: 6, legacy: 1 }, 'other channel keeps all variables');
 console.log('PASS account deletion removed current and legacy variable records only in the deleted channel');
 assert.equal(body.data.polarSubscriptionsRevoked, 0, 'no Polar subscriptions for this account');
+assert.equal(body.data.dimafxClaimsDeleted, 1);
+for (const name of extraFx) {
+  assert.equal(await db.collection(name).countDocuments({ _id: owner }), 0, name);
+  assert.equal(await db.collection(name).countDocuments({ _id: other }), 1, name);
+}
 assert.equal(body.data.dimafxItemsDeleted, 2);
 assert.equal(body.data.dimafxWalletsDeleted, 2);
 assert.equal(body.data.dimafxTransactionsDeleted, 3);

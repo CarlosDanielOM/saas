@@ -1,21 +1,24 @@
 /**
  * DimaFX server deadlines include the OBS player's startup (capability check + /media/:id/sources lookup), so a slow
- * start doesn't make the server move on while the item is still showing.
+ * start doesn't make the server move on while the item is still showing. A missed deadline is uncertain delivery: the
+ * dispatch rejects (the queue makes the purchase good) and the players are told to stop.
  */
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 
 process.env.SECRET_KEY ??= 'a'.repeat(32);
 mock.module('../functions/users/get_user_by_id.users.js', { namedExports: { getTwitchUserById: async () => ({ error: true, message: '', data: null }) } });
-mock.module('../schemas/dimafx_playback.schema.js', { namedExports: { DimafxPlaybackSchema: {
-    updateOne: async () => ({ matchedCount: 1, modifiedCount: 1 })
+mock.module('../schemas/dimafx_playback.schema.js', { namedExports: { DimafxQueueGateSchema: {}, DimafxFreePaceSchema: {}, DimafxModerationCacheSchema: {}, DimafxRequestLimitSchema: {}, DimafxPlaybackSchema: {
+    updateOne: async () => ({ matchedCount: 1, modifiedCount: 1 }),
+    // The job is still playing (not removed by the broadcaster) whenever the dispatch looks.
+    findOne: () => ({ lean: async () => ({ state: 'playing' }) }),
 } } });
 const { DimafxQueueHandler, SOURCES_PLAYER_STARTUP_MS, PLAIN_PLAYER_STARTUP_MS, playerStartupMs } = await import('./dimafx_queue.handler.js');
 const { START_BUDGET_MS } = await import('../media_optimize/player_budget.js');
 
 interface Internals {
     dispatch(channelID: string, item: Record<string, unknown>): Promise<void>;
-    readySockets(channelID: string): Array<{ emit(event: string, body: Record<string, unknown>): void }>;
+    readySockets(channelID: string, requireCaptions?: boolean): Array<{ id: string; emit(event: string, body: Record<string, unknown>): void }>;
     publishWidget(channelID: string, item: unknown): void;
     dispatchedTriggerIds: Map<string, string>;
 }
@@ -29,12 +32,16 @@ function harness() {
     const internals = handler as unknown as Internals;
     const plays: Array<{ at: number; triggerID: string }> = [];
     const clock = { now: 0 };
-    internals.readySockets = () => [{ emit: (_event, body) => { plays.push({ at: clock.now, triggerID: String(body.triggerID) }); } }];
+    const stops: Array<{ at: number; triggerID: string }> = [];
+    internals.readySockets = () => [{ id: 'fixture-socket', emit: (event, body) => {
+        (event === 'dimafx-play' ? plays : stops).push({ at: clock.now, triggerID: String(body.triggerID) });
+    } }];
     internals.publishWidget = () => {};
-    return { handler, internals, plays, clock };
+    return { handler, internals, plays, stops, clock };
 }
 
 const flush = async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+const TIMED_OUT = /acknowledgement timed out/;
 
 test('the startup allowance covers the player\'s whole start budget (shared constant) plus a margin', () => {
     assert.equal(START_BUDGET_MS, 8_000);
@@ -57,16 +64,18 @@ test('a plain item (audio or another link) keeps the 2.5 s allowance', async (t)
     mock.method(console, 'log', () => {});
     for (const extra of [{ category: 'audio', mediaType: 'audio/mpeg', durationMs: 3_000 },
         { category: 'video', mediaType: 'video/mp4', durationMs: 3_000, mediaUrl: 'https://s3.invalid/c/clip.mp4' }]) {
-        const { internals } = harness();
-        let done = false;
-        void internals.dispatch('42', item('fx-7', extra)).then(() => { done = true; });
+        const { internals, stops } = harness();
+        let failure: Error | null = null;
+        void internals.dispatch('42', item('fx-7', extra)).then(() => assert.fail('a missing ack is never a success'), (error: Error) => { failure = error; });
         await flush();
         t.mock.timers.tick(3_000 + 750 + PLAIN_PLAYER_STARTUP_MS - 1);
         await flush();
-        assert.equal(done, false, `${extra.mediaType}: still waiting`);
+        assert.equal(failure, null, `${extra.mediaType}: still waiting`);
+        assert.equal(stops.length, 0);
         t.mock.timers.tick(1);
         await flush();
-        assert.equal(done, true, `${extra.mediaType}: 3 s + 0.75 s grace + 2.5 s`);
+        assert.match(String(failure), TIMED_OUT, `${extra.mediaType}: 3 s + 0.75 s grace + 2.5 s`);
+        assert.deepEqual(stops.map(stop => stop.triggerID), ['fx-7'], 'the players are told to stop the uncertain item');
     }
 });
 
@@ -74,7 +83,7 @@ test('two purchases in a row with a slow player start: the second plays only aft
     t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
     mock.method(console, 'log', () => {});
     const { handler, internals, plays, clock } = harness();
-    const ended: Array<{ at: number; triggerID: string }> = [];
+    const ended: Array<{ at: number; triggerID: string; timedOut: boolean }> = [];
     const advance = async (ms: number) => {
         for (let step = 0; step < ms; step += 100) { clock.now += 100; t.mock.timers.tick(100); await flush(); }
     };
@@ -83,8 +92,8 @@ test('two purchases in a row with a slow player start: the second plays only aft
     const run = (async () => {
         for (const triggerID of ['fx-1', 'fx-2']) {
             internals.dispatchedTriggerIds.set('42', triggerID);
-            await internals.dispatch('42', item(triggerID));
-            ended.push({ at: clock.now, triggerID });
+            const timedOut = await internals.dispatch('42', item(triggerID)).then(() => false, (error: Error) => TIMED_OUT.test(error.message));
+            ended.push({ at: clock.now, triggerID, timedOut });
         }
     })();
     await flush();
@@ -98,7 +107,7 @@ test('two purchases in a row with a slow player start: the second plays only aft
     await advance(100);
     await handler.handleTriggerEnded('42', 'fx-1');
     await flush();
-    assert.deepEqual(ended, [{ at: 12_900, triggerID: 'fx-1' }], 'the ack releases the queue early');
+    assert.deepEqual(ended, [{ at: 12_900, triggerID: 'fx-1', timedOut: false }], 'the ack releases the queue early');
     assert.deepEqual(plays.filter((play) => play.triggerID === 'fx-2'), [{ at: 12_900, triggerID: 'fx-2' }]);
 
     // The second player never acks: the server moves on 14.25 s after its dispatch.
@@ -106,20 +115,20 @@ test('two purchases in a row with a slow player start: the second plays only aft
     assert.equal(ended.length, 1);
     await advance(100);
     await run;
-    assert.deepEqual(ended[1], { at: 12_900 + 14_300, triggerID: 'fx-2' });
+    assert.deepEqual(ended[1], { at: 12_900 + 14_300, triggerID: 'fx-2', timedOut: true });
 });
 
 test('video deadlines keep the allowance after clamping (durations over 120 s)', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
     mock.method(console, 'log', () => {});
     const { internals } = harness();
-    let done = false;
-    void internals.dispatch('42', item('fx-9', { category: 'video', mediaType: 'video/mp4', durationMs: 600_000 })).then(() => { done = true; });
+    let settled = false;
+    void internals.dispatch('42', item('fx-9', { category: 'video', mediaType: 'video/mp4', durationMs: 600_000 })).catch(() => {}).finally(() => { settled = true; });
     await flush();
     t.mock.timers.tick(120_000 + SOURCES_PLAYER_STARTUP_MS - 1);
     await flush();
-    assert.equal(done, false);
+    assert.equal(settled, false);
     t.mock.timers.tick(1);
     await flush();
-    assert.equal(done, true);
+    assert.equal(settled, true);
 });
