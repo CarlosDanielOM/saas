@@ -17,12 +17,13 @@ services:
       context: ./server
     container_name: dimafx-server
     restart: unless-stopped
+    # Keep both credentials outside the directory served by the dimafx web container.
+    env_file:
+      - ../.env.dimafx.local
     environment:
       PORT: 8080
       DIMABOT_INTERNAL_API_URL: ${DIMABOT_INTERNAL_API_URL:-http://dima-server:3000}
       DIMABOT_PUBLIC_API_URL: ${DIMABOT_PUBLIC_API_URL:-https://api.domdimabot.com}
-      DIMAFX_SERVICE_TOKEN: ${DIMAFX_SERVICE_TOKEN}
-      TWITCH_EXTENSION_SECRET: ${TWITCH_EXTENSION_SECRET}
       DIMAFX_ALLOW_UNVERIFIED_TWITCH_JWT: ${DIMAFX_ALLOW_UNVERIFIED_TWITCH_JWT:-false}
     expose:
       - "8080"
