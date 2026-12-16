@@ -17,7 +17,9 @@ services:
       context: ./server
     container_name: dimafx-server
     restart: unless-stopped
-    # Keep both credentials outside the directory served by the dimafx web container.
+    # Keep credentials outside the directory served by the dimafx web container.
+    # Only for Hosted Test: DIMAFX_ALLOW_DEVELOPMENT_PRODUCTS=true in the private env file.
+    # Remove before public release. Live receipts always require Twitch Helix confirmation.
     env_file:
       - ../.env.dimafx.local
     environment:
