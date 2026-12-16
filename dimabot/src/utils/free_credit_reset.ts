@@ -44,13 +44,15 @@ export function decideFreeCreditReset(input: {
   if (previousPeriodStart === null) return { action: 'initialize', externalId };
 
   if (previousPeriodStart > periodStart.getTime()) return { action: 'skip' };
-  if (previousPeriodStart === periodStart.getTime()) {
-    if (input.previous?.status !== 'pending') return { action: 'skip' };
+  // Finish an interrupted claim with its original key before considering a
+  // later anniversary. The next scan can then process the current period.
+  if (input.previous?.status === 'pending') {
     const pendingCredits = Math.max(0, Math.floor(Number(input.previous.credits) || 0));
     return pendingCredits > 0
-      ? { action: 'grant', credits: pendingCredits, externalId: input.previous.externalId || externalId }
-      : { action: 'complete_zero', externalId: input.previous.externalId || externalId };
+      ? { action: 'grant', credits: pendingCredits, externalId: input.previous.externalId }
+      : { action: 'complete_zero', externalId: input.previous.externalId };
   }
+  if (previousPeriodStart === periodStart.getTime()) return { action: 'skip' };
 
   const maximum = Math.max(0, Math.floor(Number(input.maximumResetCredits) || 0));
   const used = Math.max(0, Math.floor(Number(input.usedCredits) || 0));

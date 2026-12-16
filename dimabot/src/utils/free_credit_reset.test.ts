@@ -89,3 +89,10 @@ test('skips completed current periods and non-free periods', () => {
     maximumResetCredits: 25_000,
   }), { action: 'skip' });
 });
+
+test('a later anniversary cannot replace an unconfirmed reset', () => {
+  const prior = previous({ status: 'pending', credits: 1312 });
+  assert.deepEqual(decideFreeCreditReset({
+    userId: 'user', period, previous: prior, maximumResetCredits: 25000, usedCredits: 25000,
+  }), { action: 'grant', credits: 1312, externalId: prior.externalId });
+});

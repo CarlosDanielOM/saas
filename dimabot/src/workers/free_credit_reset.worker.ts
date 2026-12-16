@@ -14,6 +14,7 @@ const LOCK_TTL_SECONDS = Math.max(60, Number(process.env.FREE_CREDIT_RESET_LOCK_
 const RUN_ON_START = process.env.FREE_CREDIT_RESET_RUN_ON_START !== 'false';
 const ENABLED = process.env.FREE_CREDIT_RESET_ENABLED !== 'false';
 const RUN_ONCE = process.argv.includes('--once');
+const METER_SETTLE_MS = 2 * 60_000;
 const DRY_RUN = process.argv.includes('--dry-run');
 
 const RELEASE_LOCK_SCRIPT = `
@@ -62,7 +63,8 @@ async function bootstrap(): Promise<void> {
 
     const [
         { default: UsersSchema },
-        { AI_CREDIT_LIMITS, getAiCredits },
+        { AI_CREDIT_LIMITS },
+        { readFreeResetUsage },
         { resolveFreeCreditPeriod },
         { decideFreeCreditReset },
         { grantPolarAiCredits },
@@ -73,6 +75,7 @@ async function bootstrap(): Promise<void> {
     ] = await Promise.all([
         import('../schemas/users.schema.js'),
         import('../utils/billing.js'),
+        import('../utils/free_credit_reset_usage.js'),
         import('../utils/ai_usage_receipts.js'),
         import('../utils/free_credit_reset.js'),
         import('../utils/polarsh.js'),
@@ -183,29 +186,26 @@ async function bootstrap(): Promise<void> {
                             continue;
                         }
 
-                        const previousStart = user.free_credit_reset?.periodStart
-                            ? new Date(user.free_credit_reset.periodStart).getTime()
-                            : Number.NaN;
-                        const isPendingRetry = previousStart === period.start.getTime()
-                            && user.free_credit_reset?.status === 'pending';
-
-                        if (!isPendingRetry) {
-                            const credits = await getAiCredits(user, twitchAccount.id);
-                            if (!credits.available) {
-                                counters.failed += 1;
-                                await logError({
-                                    worker: 'free_credit_reset',
-                                    message: 'Credit usage unavailable; reset deferred',
-                                    userId,
-                                    channelID: twitchAccount.id
-                                }, { destination: 'both' });
+                        if (user.free_credit_reset?.status !== 'pending') {
+                            // Polar updates meters asynchronously after event ingestion.
+                            // Leave a just-closed period for the next scan.
+                            if (+now - +period.start < METER_SETTLE_MS) {
+                                counters.skipped += 1;
                                 continue;
                             }
+                            // Resolve from the original anchor even after a missed
+                            // run or a short calendar month (e.g. Jan 31 → Feb 28).
+                            const prior = resolveFreeCreditPeriod(new Date(user.created_at), new Date(period.start.getTime() - 1));
+                            if (!prior || +prior.end !== +period.start) throw new Error('Cannot resolve previous Free credit period');
+                            const usedCredits = await readFreeResetUsage({
+                                customerId: user.polar_sh_customer_id, userId, start: prior.start, end: period.start
+                            });
+                            if (shutdownRequested || lockLost) break;
                             decision = decideFreeCreditReset({
                                 userId,
                                 period: periodInput,
                                 previous: user.free_credit_reset,
-                                usedCredits: credits.used,
+                                usedCredits,
                                 maximumResetCredits: AI_CREDIT_LIMITS.free
                             });
 
@@ -216,7 +216,9 @@ async function bootstrap(): Promise<void> {
                             const claimed = await UsersSchema.updateOne({
                                 _id: user._id,
                                 plan_tier: 'free',
-                                'free_credit_reset.periodStart': { $lt: period.start }
+                                polar_sh_customer_id: user.polar_sh_customer_id,
+                                'free_credit_reset.periodStart': { $lt: period.start },
+                                'free_credit_reset.status': { $ne: 'pending' }
                             }, {
                                 $set: {
                                     free_credit_reset: {
@@ -261,6 +263,7 @@ async function bootstrap(): Promise<void> {
                         const stillEligible = await UsersSchema.exists({
                             _id: user._id,
                             plan_tier: 'free',
+                            polar_sh_customer_id: user.polar_sh_customer_id,
                             'free_credit_reset.externalId': decision.externalId,
                             'free_credit_reset.status': 'pending'
                         });
