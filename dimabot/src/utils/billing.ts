@@ -153,14 +153,22 @@ export interface AiCreditsData {
   updatedAt: string;
   available: boolean;
   status: AiCreditStatus;
+  hasCreditPack?: true;
 }
 
 export interface PolarAiCreditsMeterLike {
+    includesPlanCredits?: boolean;
     meter_id?: string;
     consumed_units?: number | string | null;
     credited_units?: number | string | null;
     balance?: number | string | null;
     limit?: number | string | null;
+}
+
+// Some older Free accounts have a real Polar subscription. Its monthly
+// allowance is already in credited_units, just like Premium and Pro.
+export function includesPolarPlanCredits(subscriptions?: Array<{ product_id?: string; productId?: string }>): boolean {
+    return subscriptions?.some(s => Object.values(PRODUCT_IDS).some(id => id === (s.product_id ?? s.productId))) ?? true;
 }
 
 function toFiniteNumber(value: unknown, fallback = 0): number {
@@ -204,15 +212,21 @@ export function buildAiCreditsDataFromMeter(
 
     const roundedUsed = Math.max(0, Math.round(used));
     const remainingFromPolar = Number.isFinite(balanceValue) ? Math.max(0, Math.round(balanceValue)) : 0;
+    // On ordinary Free accounts the meter carries only the packs. A purchase
+    // must increase the previous signed balance by exactly the pack amount.
+    // Negative consumption (e.g. activation grants) already increases the
+    // Polar balance, so keep that floor without adding the allowance twice.
+    const freePack = planTier === 'free' && !meter?.includesPlanCredits && creditedUnits > 0;
     const limit = Math.max(
         0,
-        Math.round(Math.max(planLimit, polarLimit, creditedUnits, remainingFromPolar))
+        Math.round(Math.max(freePack ? planLimit + creditedUnits : planLimit, polarLimit, creditedUnits, remainingFromPolar))
     );
     const remaining = balanceValue > 0 ? Math.max(limit - roundedUsed, remainingFromPolar) : limit - roundedUsed;
 
     return {
         version: AI_CREDITS_CACHE_SCHEMA_VERSION,
         used: roundedUsed,
+        ...(planTier === 'free' && creditedUnits > (meter?.includesPlanCredits ? planLimit : 0) ? { hasCreditPack: true as const } : {}),
         limit,
         balance: remaining,
         meterId: AI_CREDITS_METER_ID,
@@ -1326,7 +1340,10 @@ interface AiCreditReadDependencies {
     getCache: typeof getDragonflyClient;
     getCurrentPlan(id: string, customerId: string): Promise<Pick<IUsers,
         'plan_tier' | 'polar_sh_customer_id' | 'polar_plan_event_at' | 'polar_plan_event_key'> | null>;
-    getState(customerId: string, signal?: AbortSignal): Promise<{ active_meters?: Array<{ meter_id?: string }> }>;
+    getState(customerId: string, signal?: AbortSignal): Promise<{
+        active_meters?: PolarAiCreditsMeterLike[];
+        active_subscriptions?: Array<{ product_id?: string }>;
+    }>;
 }
 
 const aiCreditReadDependencies: AiCreditReadDependencies = {
@@ -1372,6 +1389,7 @@ export async function getAiCredits(
                 const payload: AiCreditsData = {
                     version: AI_CREDITS_CACHE_SCHEMA_VERSION,
                     used: parsed.used,
+                    ...(parsed.hasCreditPack ? { hasCreditPack: true as const } : {}),
                     limit: parsed.limit,
                     balance: typeof parsed.balance === 'number' ? parsed.balance : Math.max(0, parsed.limit - parsed.used),
                     meterId: parsed.meterId || AI_CREDITS_METER_ID,
@@ -1408,8 +1426,10 @@ export async function getAiCredits(
         }
         const state = await deps.getState(currentUser.polar_sh_customer_id, options.signal);
         const activeMeters = Array.isArray(state?.active_meters) ? state.active_meters : [];
-        const aiMeter = activeMeters.find((m: any) => m?.meter_id === AI_CREDITS_METER_ID);
-        const payload = buildAiCreditsDataFromMeter(aiMeter, currentUser.plan_tier);
+        const aiMeter = activeMeters.find(m => m?.meter_id === AI_CREDITS_METER_ID);
+        const payload = buildAiCreditsDataFromMeter(aiMeter && {
+            ...aiMeter, includesPlanCredits: includesPolarPlanCredits(state.active_subscriptions)
+        }, currentUser.plan_tier);
         if (options.requireVerified && !aiMeter) {
             payload.available = false;
             payload.status = 'unavailable';

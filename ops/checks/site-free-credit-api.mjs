@@ -87,6 +87,37 @@ assert.equal(exhausted.data.creditDisplay.credits.status, 'exhausted');
 assert.deepEqual(await getAiCredits(user, id, { requireVerified: true }), raw);
 assert.equal(await isAiCreditsExhausted(id, redis), false, 'enforcement still uses the existing math');
 assert.deepEqual(JSON.parse(await redis.get(`twitch:${id}:ai:credits`)), raw, 'reporting never writes its estimate into billing cache');
+
+// Use the compiled webhook path and real cache. A rolling pack and past
+// overage cannot be reconstructed from current month receipts.
+const { applyPolarCreditsDomainEvent } = await import('/app/dist/domain_events/polar_billing_events.js');
+const project = async (sequence, credited_units, activeSubscriptions = []) => {
+  const occurredAt = new Date(now + sequence);
+  const meters = [{ meter_id: raw.meterId, consumed_units: 26312, credited_units, balance: credited_units - 26312 }];
+  await applyPolarCreditsDomainEvent({
+    source: 'polar-webhook', type: 'billing.customer.state.changed', ownerUserId: String(user._id),
+    occurredAt, eventKey: 'fixture-pack-' + sequence, payload: { customerId, meters, activeSubscriptions }
+  });
+};
+await project(1, 0);
+assert.equal(await isAiCreditsExhausted(id, redis), true);
+await project(2, 40000);
+assert.equal(await isAiCreditsExhausted(id, redis), false);
+const freePlan = [{ productId: 'fccf0669-adab-447d-89c8-d77d8b83bea5', status: 'active' }];
+await project(1, 25000, freePlan); // stale delivery cannot replace the pack
+for (const path of ['/billing/ai-credits', '/billing/ai-usage/summary']) {
+  const response = await get(path);
+  assert.equal(response.status, 200);
+  const display = response.data.display ?? response.data.creditDisplay;
+  assert.equal(display.estimated, false);
+  assert.equal(display.credits.balance, 38688);
+  assert.equal(display.credits.limit, 65000);
+}
+await project(3, 65000, freePlan);
+assert.equal((await get('/billing/ai-credits')).data.balance, 38688);
+await project(4, 25000, freePlan);
+assert.equal((await get('/billing/ai-credits')).data.balance, -1312);
+assert.equal(await isAiCreditsExhausted(id, redis), true);
 for (const [tier, channelID, used, limit] of [['premium', '999992', 43945, 200000], ['pro', '999993', 176862, 800000]]) {
   await Users.create({ name: `fixture-${tier}`, plan_tier: tier, polar_sh_customer_id: customerId,
     accounts: account(channelID), created_at: new Date(now - 2 * day) });

@@ -156,7 +156,10 @@ assert.equal(calls().find(c => c.chat).channel, '222'); assert.match(calls().fin
 assert.equal((await Users.findById(buyer._id)).plan_tier, 'free');
 assert.equal((await Users.findById(recipient._id)).plan_tier, 'free');
 assert.equal((await Users.findById(recipient._id)).token_balance, 0);
-assert.equal(JSON.parse(await redis.get('twitch:222:ai:credits')).balance, 40000);
+const recipientCredits = JSON.parse(await redis.get('twitch:222:ai:credits'));
+assert.equal(recipientCredits.hasCreditPack, true);
+assert.equal(recipientCredits.limit, 65000);
+assert.equal(recipientCredits.balance, 65000, '40k gift adds to the recipient’s 25k Free allowance');
 assert.equal(await redis.exists('twitch:222:ai:exhaust'), 0);
 // Duplicate paid events and recursive free order.paid cannot generate another gift.
 await acceptCreditGiftPaidOrder(paidId);

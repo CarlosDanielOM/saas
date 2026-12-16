@@ -889,3 +889,30 @@ for (const [name, handler, type] of [
         f.assertNoEffects();
     });
 }
+
+for (const subscribed of [true, false]) {
+    test(`Free pack webhook counts monthly benefit once (Polar subscription: ${subscribed})`, async t => {
+        const f = fixture(t, ['twitch-owner']);
+        const activeSubscriptions = subscribed ? [{ id: 'legacy', productId: PRODUCT_IDS.FREE, status: 'active' }] : [];
+        const credited_units = subscribed ? 65000 : 40000;
+        const pack = { meter_id: AI_CREDITS_METER_ID, credited_units, consumed_units: 26312, balance: credited_units - 26312 };
+        f.state.updated!.polar_credit_snapshot!.meters = [{ ...pack, includesPlanCredits: subscribed }];
+        await applyPolarCreditsDomainEvent(event('billing.customer.state.changed', { activeSubscriptions, meters: [pack] }), f.deps);
+        assert.deepEqual(f.update.mock.calls[0].arguments[1]?.$set?.polar_credit_snapshot?.meters,
+            [{ ...pack, includesPlanCredits: subscribed }]);
+        const credits = JSON.parse(f.fakeRedis.eval.mock.calls[0].arguments[1].arguments[1]);
+        assert.equal(credits.balance, 38688);
+        assert.equal(credits.hasCreditPack, true);
+    });
+}
+
+test('late event cannot republish a pre-upgrade Free pack snapshot without subscription context', async t => {
+    const f = fixture(t, ['twitch-owner']);
+    f.state.latest = f.state.updated!;
+    f.state.updated = null;
+    f.state.latest.polar_credit_snapshot!.meters = [{
+        meter_id: AI_CREDITS_METER_ID, credited_units: 40000, consumed_units: 26312, balance: 13688
+    }];
+    await applyPolarCreditsDomainEvent(event('billing.customer.state.changed'), f.deps);
+    assert.equal(f.fakeRedis.eval.mock.callCount(), 0);
+});

@@ -252,3 +252,20 @@ test('Lua fence guards precede every cache/flag write; cached reads compare the 
     assert.ok(WRITE_PLAN_ACCOUNT_SCRIPT.indexOf('fence >') < WRITE_PLAN_ACCOUNT_SCRIPT.indexOf("redis.call('HSET'"));
     assert.ok(CHECK_PLAN_ACCOUNTS_SCRIPT.indexOf('fence >') < CHECK_PLAN_ACCOUNTS_SCRIPT.indexOf("redis.call('SET'"));
 });
+
+test('Free pack reads keep the allowance through a cache hit and clear both exhaustion flags', async t => {
+    const f = fixture(t);
+    const getState = t.mock.fn(async () => ({ active_subscriptions: [], active_meters: [
+        { ...meter, consumed_units: 40000, credited_units: 40000, balance: 0 }
+    ] }));
+    f.values.set(`twitch:${id}:ai:exhaust`, 'true');
+    f.values.set(`${id}:ai:exhaust`, 'true');
+    for (let i = 0; i < 2; i++) {
+        const credits = await getAiCredits(user('free'), id, { requireVerified: true }, { ...f.deps, getState });
+        assert.equal(credits.hasCreditPack, true);
+        assert.equal(credits.balance, 25000);
+        assert.equal(credits.status, 'available');
+    }
+    assert.equal(getState.mock.callCount(), 1);
+    assert.ok(!f.values.has(`twitch:${id}:ai:exhaust`) && !f.values.has(`${id}:ai:exhaust`));
+});

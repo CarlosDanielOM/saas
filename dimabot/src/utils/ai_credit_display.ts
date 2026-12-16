@@ -17,8 +17,11 @@ interface DisplayCycle {
     ledger: { status: string } | null;
 }
 
-/** A UI estimate only. The raw billing snapshot, cache and enforcement are never changed. */
+/** A window of receipts cannot reconstruct a rolling pack or prior overage. */
 export function buildFreeAiCreditDisplay(credits: AiCreditsData, cycle: DisplayCycle) {
+    if (credits.hasCreditPack) return { estimated: false, credits,
+        pacing: buildAiUsagePacing({ credits, billingPeriod: cycle.billingPeriod,
+            history: cycle.history, historyComplete: cycle.ledger?.status === 'ready' }) };
     if (cycle.ledger?.status !== 'ready') return { estimated: true, credits: null, pacing: null };
     const limit = Math.max(credits.limit, cycle.summary.grantedCredits);
     const used = Math.max(0, cycle.summary.totalSpentCredits + (cycle.summary.adjustmentDebitedCredits ?? 0));
@@ -48,6 +51,7 @@ export async function getFreeAiCreditDisplay(
         return buildFreeAiCreditDisplay(credits, { billingPeriod: period.billingPeriod,
             summary: dashboard.summary, history: dashboard.history, ledger });
     } catch {
+        if (credits.hasCreditPack) return { estimated: false, credits, pacing: null };
         // A reporting failure must not remove the existing raw billing response.
         console.warn('Free credit display is temporarily unavailable');
         return { estimated: true, credits: null, pacing: null };

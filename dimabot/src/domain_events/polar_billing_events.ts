@@ -5,7 +5,7 @@ import UsersSchema, { type IUsers } from '../schemas/users.schema.js';
 import { PRODUCT_IDS } from '../utils/referral.js';
 import { applyPaidOrderReward } from '../utils/paid_order_reward.js';
 import { getDragonflyClient } from '../utils/databases/dragonfly.database.js';
-import { AI_CREDITS_METER_ID, AI_CREDITS_CACHE_TTL_SECONDS, buildAiCreditsDataFromMeter, creditPackBillingContextCacheKey } from '../utils/billing.js';
+import { AI_CREDITS_METER_ID, AI_CREDITS_CACHE_TTL_SECONDS, buildAiCreditsDataFromMeter, creditPackBillingContextCacheKey, includesPolarPlanCredits } from '../utils/billing.js';
 import { adjustAiUsageRetention } from '../utils/ai_usage_ledger.js';
 import { getPolarShClient } from '../utils/polarsh.js';
 import { Types } from 'mongoose';
@@ -200,7 +200,11 @@ export async function applyPolarCreditsDomainEvent(
     if (!Array.isArray(payload.meters)) throw new Error('Polar credit snapshot is missing meters');
     const deps = { ...dependencies, ...injected };
     const owner = await deps.getOwner(event);
-    const snapshot = { occurredAt: event.occurredAt, eventKey: event.eventKey, meters: payload.meters };
+    // Keep the subscription context with its meter. An out-of-order delivery
+    // below may project a newer snapshot with different entitlements.
+    const meters = payload.meters.map(m => m.meter_id === AI_CREDITS_METER_ID && (m.credited_units ?? 0) > 0
+        ? { ...m, includesPlanCredits: includesPolarPlanCredits(payload.activeSubscriptions) } : m);
+    const snapshot = { occurredAt: event.occurredAt, eventKey: event.eventKey, meters };
     const updated = await UsersSchema.findOneAndUpdate({
         _id: owner._id,
         $or: [
@@ -215,6 +219,10 @@ export async function applyPolarCreditsDomainEvent(
     const current = updated.polar_credit_snapshot;
     const creditsMeter = current.meters.find((meter) => meter.meter_id === AI_CREDITS_METER_ID);
     const legacyMeter = current.meters.find((meter) => meter.meter_id === LEGACY_USAGE_METER_ID);
+    // A stale delivery can encounter a pre-upgrade snapshot with no plan
+    // evidence. Leave the live read intact instead of reintroducing a shortfall.
+    if (updated.plan_tier === 'free' && (creditsMeter?.credited_units ?? 0) > 0
+        && creditsMeter?.includesPlanCredits === undefined) return;
     const credits = creditsMeter ? buildAiCreditsDataFromMeter(creditsMeter, updated.plan_tier, current.occurredAt.toISOString()) : undefined;
     const balance = credits?.balance ?? legacyMeter?.balance;
     const exhaustion = balance === undefined ? '' : balance <= 0 ? '1' : '0';

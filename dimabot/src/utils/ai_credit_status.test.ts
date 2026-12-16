@@ -102,3 +102,13 @@ test('accepted usage atomically updates the snapshot and persistent exhaustion f
     assert.match(script, /redis\.call\('SET', KEYS\[2\], 'true'\)/);
     assert.match(script, /redis\.call\('SET', KEYS\[3\], 'true'\)/);
 });
+
+test('buying a pack adds its full value to the existing signed Free balance', () => {
+    for (const consumed_units of [26312, 0, 25000, 64000, 65000, 65002, -5000, -36121.09657]) {
+        const before = buildAiCreditsDataFromMeter({ consumed_units, credited_units: 0, balance: -consumed_units }, 'free');
+        const after = buildAiCreditsDataFromMeter({ consumed_units, credited_units: 40000, balance: 40000 - consumed_units }, 'free');
+        assert.equal(after.balance, before.balance + 40000, String(consumed_units));
+        assert.equal(after.used, before.used);
+        assert.equal(after.status, after.balance > 0 ? 'available' : 'exhausted');
+    }
+});

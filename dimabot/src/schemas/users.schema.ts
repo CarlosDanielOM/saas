@@ -38,7 +38,7 @@ export interface IUsers {
     polar_credit_snapshot?: {
         occurredAt: Date;
         eventKey: string;
-        meters: Array<{ meter_id: string; consumed_units?: number; credited_units?: number; balance?: number }>;
+        meters: Array<{ meter_id: string; consumed_units?: number; credited_units?: number; balance?: number; includesPlanCredits?: boolean }>;
     };
     plan_tier: 'free' | 'premium' | 'pro';
     plan_tier_until: Date | null;
