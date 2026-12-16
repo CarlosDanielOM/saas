@@ -79,6 +79,11 @@ async function openStore({ file, viewport, query = '', theme = 'dark', shared = 
       else if (url.pathname.endsWith('/purchase') && state.purchaseStatus !== 200) {
         return route.fulfill({ status: state.purchaseStatus, contentType: 'application/json', body: JSON.stringify(withMeta({ error: true, status: state.purchaseStatus, message: 'Fixture failure' })) });
       } else if (url.pathname.endsWith('/purchase') || url.pathname.endsWith('/use-credit') || url.pathname.endsWith('/redeem')) data = (url.pathname.endsWith('/purchase') && state.purchaseData) || { queued: true };
+      // A paid answer held while the account changes; it still carries the pause it was issued with.
+      if (endpoint === 'purchase' && state.holdNextPurchase) {
+        state.holdNextPurchase = false;
+        await new Promise(resolve => { state.releasePurchase = resolve; });
+      }
       if (url.pathname.endsWith('/me') && state.holdNextMe) {
         state.holdNextMe = false;
         await new Promise(resolve => { state.releaseMe = resolve; });
@@ -356,6 +361,180 @@ try {
     }
     assert.deepEqual(errors, [], `client errors: ${errors}`);
     assert.deepEqual(await page.evaluate(() => window.cspViolations), [], 'Twitch CSP violations');
+    await context.close();
+  }
+
+  // Twitch re-authorizes the same viewer around a Bits checkout: no shimmer and no redraw (the same tile nodes), and the
+  // filter, scroll, focus, typed message and running checkout stay while the new token's /me is read; actions wait for
+  // it. The paid answer's meta.cooldowns pause this viewer. A revocation for the same viewer clears private data; another
+  // account starts from a cleared, fail-closed state (shimmer, no identity, no draft) and never gets another viewer's
+  // pause, even from an answer that arrives after the switch; a reload gets the pause back from /me, for its viewer only.
+  {
+    const items = [...fixtureItems, ...Array.from({ length: 10 }, (_, i) => ({ ...fixtureItems[0], id: `extra-${i}`, name: `Extra ${i}` }))];
+    const { context, page, state, errors, setConnected } = await openStore({ file: 'panel.html', viewport: { width: 318, height: 500 }, items, balance: 0, itemsRev: 'r1' });
+    const pause = (scope, remainingMs) => ({ cooldowns: [{ scope, durationMs: remainingMs, remainingMs }] });
+    const authorize = (token, userId) => page.evaluate(({ token, userId }) => { window.authorize({ token, channelId: '999983', userId }); }, { token, userId });
+    const settled = () => page.evaluate(async () => { await waitForIdentity(); });
+    const held = async (name) => {
+      for (let i = 0; !state[name] && i < 150; i++) await page.waitForTimeout(10);
+      assert.equal(typeof state[name], 'function', `${name}: request held`);
+      return () => { state[name](); state[name] = null; };
+    };
+    const cooling = (id) => page.locator(`.fx-tile[data-id="${id}"] .price-btn.is-cooling`).count();
+    await setConnected(true);
+    await page.evaluate(() => {
+      window.shimmerSeen = false;
+      const loader = document.getElementById('skeleton-loader');
+      new MutationObserver(() => { if (loader.classList.contains('active')) window.shimmerSeen = true; }).observe(loader, { attributes: true });
+    });
+    await page.locator('.fx-filter', { hasText: 'Sounds' }).click();
+    const scrollTop = await page.evaluate(() => { const view = document.getElementById('media-grid').closest('.fx-view'); view.scrollTop = 160; return view.scrollTop; });
+    assert.ok(scrollTop > 0, 'the store scrolls');
+    await page.evaluate(() => openDrawerById('item-2'));
+    await page.locator('#tts-text-input').fill('checkout draft');
+    await page.locator('.drawer-buy-btn.bits').click();
+    await page.waitForFunction(() => window.bitsCalls === 1);
+    await page.evaluate(() => { window.probeTile = document.querySelector('.fx-tile[data-id="item-1"]'); window.probeFocus = document.activeElement; });
+    const snapshot = () => page.evaluate(() => ({
+      shimmer: window.shimmerSeen,
+      sameTile: document.querySelector('.fx-tile[data-id="item-1"]') === window.probeTile,
+      sameFocus: document.activeElement === window.probeFocus,
+      scrollTop: document.getElementById('media-grid').closest('.fx-view').scrollTop,
+      filter: document.querySelector('.fx-filter[aria-pressed="true"]')?.dataset.kind,
+      draft: document.getElementById('tts-text-input').value,
+      draftShown: !document.getElementById('tts-input-wrap').hidden,
+      open: document.getElementById('preview-drawer').classList.contains('open'),
+      checkout: pendingBitsPurchase?.item.id || null,
+    }));
+    const expected = { shimmer: false, sameTile: true, sameFocus: true, scrollTop, filter: 'audio', draft: 'checkout draft', draftShown: true, open: true, checkout: 'item-2' };
+    const meFrom = state.requests.filter(r => r.path.endsWith('/me')).length;
+    state.holdNextMe = true;
+    await authorize('refreshed-checkout', 'U-fixture-viewer');
+    const releaseMe = await held('releaseMe');
+    assert.deepEqual(await snapshot(), expected, 'same-viewer reauth: nothing moves while /me is read again');
+    // The opaque ID survives a revocation, so identity is cleared (fail closed) while the page still shows it.
+    assert.deepEqual(await page.evaluate(() => ({ shared: identityShared, inventory, pending: identityPending })), { shared: false, inventory: null, pending: true }, 'identity fails closed while /me is pending');
+    await page.evaluate(() => { window.gate = 'waiting'; requireOverlayConnected().then(() => { window.gate = 'done'; }, () => { window.gate = 'failed'; }); });
+    await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => window.gate), 'waiting', "actions wait for the new token's identity");
+    releaseMe();
+    await page.waitForFunction(() => window.gate === 'done');
+    await settled();
+    assert.deepEqual(await snapshot(), expected, 'same-viewer reauth: nothing moves after /me answers');
+    assert.equal(await page.evaluate(() => identityShared && inventory !== null), true, 'verified identity is back');
+    assert.equal(state.requests.filter(r => r.path.endsWith('/me'))[meFrom]?.auth, 'Bearer refreshed-checkout', '/me read again with the new token');
+    // The paid answer carries the viewer's pause (the server's standard meta.cooldowns).
+    state.meta.purchase = pause('viewer', 9000);
+    await page.evaluate(() => window.completeTransaction(window.tx('reauth-tx')));
+    await page.waitForFunction(() => !actionInFlight);
+    delete state.meta.purchase;
+    const paid = state.requests.find(r => r.path.endsWith('/items/item-2/purchase'));
+    assert.equal(paid.auth, 'Bearer refreshed-checkout', 'paid completion uses the new token');
+    assert.equal(JSON.parse(paid.body).ttsText, 'checkout draft', 'paid message kept through the reauth');
+    await page.locator('.fx-tile[data-id="item-1"] .price-btn.is-cooling').waitFor();
+    // Something drawn from the cleared state while /me is pending is drawn again from the same answer.
+    state.holdNextMe = true;
+    await authorize('redraw', 'U-fixture-viewer');
+    const releaseRedraw = await held('releaseMe');
+    await page.evaluate(() => renderInventory());
+    assert.equal(await page.locator('#inventory-list [data-action="share"]').count(), 1, 'a redraw while pending shows the cleared state');
+    releaseRedraw();
+    await settled();
+    assert.equal(await page.locator('#inventory-list [data-action="share"]').count(), 0, 'verified identity drawn again');
+    // Revoked for the same viewer: private data goes, still without a shimmer.
+    state.shared = false;
+    await authorize('revoked-same', 'U-fixture-viewer');
+    await settled();
+    assert.equal(await page.evaluate(() => identityShared || inventory !== null), false, 'revocation clears identity and inventory');
+    assert.equal(await page.locator('#inventory-list [data-action="share"]').count(), 1, 'saved tab asks to share again');
+    assert.equal(await page.evaluate(() => window.shimmerSeen), false, 'revocation needs no shimmer');
+    assert.equal(await cooling('item-1'), 1, "the viewer's own pause stays");
+    // Another account: cleared at once, shimmer while it loads, no draft carried over, no pause of the first viewer.
+    state.shared = true;
+    await page.evaluate(() => refreshMe());
+    await page.evaluate(() => openDrawerById('item-2'));
+    await page.locator('#tts-text-input').fill('private draft');
+    state.holdNextMe = true;
+    await authorize('other', 'U-other-viewer');
+    const releaseOther = await held('releaseMe');
+    assert.deepEqual(await page.evaluate(() => ({ shared: identityShared, inventory, draft: document.getElementById('tts-text-input').value, stash: draftStash, shimmer: document.getElementById('skeleton-loader').classList.contains('active') })),
+      { shared: false, inventory: null, draft: '', stash: null, shimmer: true }, 'account switch fails closed before /me answers');
+    releaseOther();
+    await settled();
+    assert.equal(await page.evaluate(() => identityShared), true);
+    assert.equal(await page.locator('#tts-text-input').inputValue(), '', "another account never gets the typed message");
+    assert.equal(await cooling('item-1'), 0, "another account is not paused by the first viewer's paid answer");
+    // A paid answer that arrives after the switch keeps the pause with the account it was issued for.
+    await page.evaluate(() => openDrawerById('item-1'));
+    await page.locator('.drawer-buy-btn.bits').click();
+    await page.waitForFunction(() => window.bitsCalls === 2);
+    state.meta.purchase = pause('viewer', 9000);
+    state.holdNextPurchase = true;
+    await page.evaluate(() => window.completeTransaction(window.tx('switch-tx')));
+    const releasePurchase = await held('releasePurchase');
+    await authorize('third', 'U-third-viewer');
+    await settled();
+    releasePurchase();
+    await page.waitForFunction(() => !actionInFlight);
+    delete state.meta.purchase;
+    await page.waitForTimeout(50);
+    assert.equal(await cooling('item-1'), 0, 'a late paid answer never pauses the account that switched in');
+    await authorize('other', 'U-other-viewer');
+    await settled();
+    await page.locator('.fx-tile[data-id="item-1"] .price-btn.is-cooling').waitFor();
+    // A reload with no saved pause gets it back from /me, for that viewer only.
+    await page.evaluate(() => sessionStorage.clear());
+    state.meta.me = pause('viewer', 8000);
+    await page.reload();
+    await page.waitForFunction(() => typeof window.authorize === 'function');
+    await authorize('fixture', 'U-fixture-viewer');
+    await page.locator('.fx-tile[data-id="item-1"] .price-btn.is-cooling').waitFor();
+    delete state.meta.me;
+    await authorize('other', 'U-other-viewer');
+    await settled();
+    await page.locator('.fx-tile[data-id="item-1"] .price-btn').waitFor();
+    assert.equal(await cooling('item-1'), 0, "a reloaded pause belongs to its viewer");
+    await authorize('fixture', 'U-fixture-viewer');
+    await settled();
+    await page.locator('.fx-tile[data-id="item-1"] .price-btn.is-cooling').waitFor();
+    assert.deepEqual(errors, [], `client errors: ${errors}`);
+    assert.deepEqual(await page.evaluate(() => window.cspViolations), [], 'Twitch CSP violations');
+    await context.close();
+  }
+
+  // The account can revoke ID sharing without changing its opaque ID. A pending
+  // Save must not open a charge, and two pending clicks cannot confirm credits.
+  {
+    const { context, page, state, errors, setConnected } = await openStore({
+      file: 'mobile.html', viewport: { width: 390, height: 844 }, items: fixtureItems,
+      config: { quickPurchasePriority: 'credits_first', quickPurchaseAction: 'use_now' },
+    });
+    await setConnected(true);
+    const holdAuth = async (token) => {
+      state.holdNextMe = true;
+      await page.evaluate(token => { window.authorize({ token, channelId: '999983', userId: 'U-fixture-viewer' }); }, token);
+      for (let i = 0; !state.releaseMe && i < 100; i++) await page.waitForTimeout(10);
+      assert.equal(typeof state.releaseMe, 'function');
+      return async () => {
+        state.releaseMe(); state.releaseMe = null;
+        await page.evaluate(() => waitForIdentity());
+      };
+    };
+    const finish = await holdAuth('fresh');
+    await page.evaluate(() => { window.taps = Promise.all([quickPurchase('item-1'), quickPurchase('item-1')]); });
+    await finish();
+    await page.evaluate(() => window.taps);
+    assert.equal(await page.evaluate(() => confirmingCreditsFor), 'item-1');
+    assert.equal(state.requests.some(r => r.path.endsWith('/use-credit')), false);
+    await page.evaluate(() => { openDrawerById('item-1'); setDrawerAction('save'); });
+    state.shared = false;
+    const revoke = await holdAuth('revoked');
+    await page.locator('.drawer-buy-btn.bits').click();
+    await revoke();
+    await page.waitForFunction(() => !actionInFlight);
+    assert.equal(await page.locator('.drawer-buy-btn.bits').isDisabled(), true);
+    assert.equal(await page.evaluate(() => window.bitsCalls), 0);
+    assert.deepEqual(errors, []);
     await context.close();
   }
 
@@ -1405,5 +1584,5 @@ try {
     await context.close();
   }
   assert.deepEqual(escapedRequests, [], 'no request reached domdimabot.com');
-  console.log('PASS: server cooldowns (viewer/channel/tts, exact seconds + fill, aria-disabled focus kept, taps and direct calls ignored, never shortened, reload, per account, timed vs untimed 429, QUEUE_FULL/FREE_SAVED_LIMIT, reduced motion, last passed voice message), item refresh via itemsRev (once per revision, no shimmer, focus/filter/draft/checkout kept, amount change cancels credits confirm + shown/announced in sheet, removal closes sheet + /me, failure retry, dedupe, stale auth, PRICE_CHANGED + expectedPrice), one-tap mobile Bits with waiting/cancel/onError/silent feedback, late Bits flag + pending/empty/stale catalog (checking, retries, kept catalog, announced), ignored useBits watchdog (once, focus kept, no retry advice, own-item late answer, same-tier/message ambiguity to credits), lost-activation continuation (one fresh tap, ends on close/item/SKU/offline/identity/auth), INVALID_BITS_RECEIPT wording, receipt buyer parsing like the server, hosted API address (dimafx.domdimabot.com/v1, loopback /api only), Twitch product string fields, credits/saved make-good + unclear-answer + localized outcomes, pending receipts bound to their account (shared ID, logged-out to login, other open copies, blocked storage, final answers shown), modal sheet inert + focus return, WCAG 2.2 axe tags, viewer-text moderation before checkout (Bits + credits, blocked/outage/after-pay), preview sound off by default + remembered speaker toggle, keyboard-safe sheet, draft kept across token refresh, make-good toast, Twitch CSP on every view, isBitsEnabled off/on, Twitch catalog SKU/cost match, receipt + transactionID passthrough, other-viewer transactions ignored, retry/resume of paid completions, logged-out viewers, config view (CSP, es-MX, off-site link), Bits wording in en/es, panel/mobile offline gating, checkout preflight race, online purchase, filters, credits double-tap, custom voice message, saved redeem, identity/Spanish, no-ID custom blocking and opt-in/revocation, fixed voice, empty store, axe + overflow at 318/320/390 in dark and light, and the OBS player (with and without media-sources.js) deduplicating during playback/completion/reload and acknowledging broken media');
+  console.log('PASS: same-viewer reauth during Bits checkout (no shimmer or redraw, filter/scroll/focus/draft/checkout kept, actions wait for the new /me, same-viewer revocation clears identity, account switch fails closed with no draft carried), paid meta.cooldowns from the Bits answer, /me after reload and per-account isolation incl. late answers, server cooldowns (viewer/channel/tts, exact seconds + fill, aria-disabled focus kept, taps and direct calls ignored, never shortened, reload, per account, timed vs untimed 429, QUEUE_FULL/FREE_SAVED_LIMIT, reduced motion, last passed voice message), item refresh via itemsRev (once per revision, no shimmer, focus/filter/draft/checkout kept, amount change cancels credits confirm + shown/announced in sheet, removal closes sheet + /me, failure retry, dedupe, stale auth, PRICE_CHANGED + expectedPrice), one-tap mobile Bits with waiting/cancel/onError/silent feedback, late Bits flag + pending/empty/stale catalog (checking, retries, kept catalog, announced), ignored useBits watchdog (once, focus kept, no retry advice, own-item late answer, same-tier/message ambiguity to credits), lost-activation continuation (one fresh tap, ends on close/item/SKU/offline/identity/auth), INVALID_BITS_RECEIPT wording, receipt buyer parsing like the server, hosted API address (dimafx.domdimabot.com/v1, loopback /api only), Twitch product string fields, credits/saved make-good + unclear-answer + localized outcomes, pending receipts bound to their account (shared ID, logged-out to login, other open copies, blocked storage, final answers shown), modal sheet inert + focus return, WCAG 2.2 axe tags, viewer-text moderation before checkout (Bits + credits, blocked/outage/after-pay), preview sound off by default + remembered speaker toggle, keyboard-safe sheet, draft kept across token refresh, make-good toast, Twitch CSP on every view, isBitsEnabled off/on, Twitch catalog SKU/cost match, receipt + transactionID passthrough, other-viewer transactions ignored, retry/resume of paid completions, logged-out viewers, config view (CSP, es-MX, off-site link), Bits wording in en/es, panel/mobile offline gating, checkout preflight race, online purchase, filters, credits double-tap, custom voice message, saved redeem, identity/Spanish, no-ID custom blocking and opt-in/revocation, fixed voice, empty store, axe + overflow at 318/320/390 in dark and light, and the OBS player (with and without media-sources.js) deduplicating during playback/completion/reload and acknowledging broken media');
 } finally { await browser.close(); }

@@ -58,8 +58,17 @@ const pendingInFlight = new Set();
 const PAGE_SESSION = Math.random().toString(36).slice(2);
 // The current authorization's /me + items load; paid completions wait for it instead of failing mid-refresh.
 let identityReady = Promise.resolve();
-// A custom-voice draft hidden while identity is re-checked comes back when the same sheet can show it again.
+// A custom-voice draft hidden while identity is re-checked comes back when the same sheet can show it again, for the
+// same channel and viewer only.
 let draftStash = null;
+// "channel|viewer" whose store load finished; a new authorization for the same pair refreshes in place (reloadStore).
+let storeLoadedFor = null;
+// Same-viewer re-authorization: identity is cleared (fail closed: Twitch keeps the opaque ID when a viewer revokes the
+// ID share) while the page keeps drawing what it drew before (identityShown) until this token's /me answers.
+// identityRedrawn: something was drawn from the cleared state meanwhile, so the answer must be drawn too.
+let identityPending = false;
+let identityShown = null;
+let identityRedrawn = false;
 let walletTicks = 0;
 let lastAudibleVolume = 60;
 // The exact text the moderation check refused, so the sheet can say why until the viewer edits it.
@@ -593,8 +602,9 @@ function requireViewerInputIdentity(item) {
   if (!canUseViewerInput(item)) throw new Error(t("custom.needsIdentity"));
 }
 
+// While a re-authorization's /me is pending, the tap goes on: requireViewerInputIdentity decides after waitForIdentity.
 function checkViewerInputIdentity(item) {
-  if (canUseViewerInput(item)) return true;
+  if (identityPending || canUseViewerInput(item)) return true;
   showToast(t("toast.identity"), t("custom.needsIdentity"), "info");
   return false;
 }
@@ -643,7 +653,7 @@ function mapItem(item) {
 // Every answer, success or error (429 included), may carry top-level meta.cooldowns. Those pauses belong to the channel
 // and viewer the request was made for, even if Twitch switches them before the answer arrives.
 async function apiRequest(path, options = {}) {
-  const context = { channelID, viewer: viewerOpaqueID };
+  const context = { channelID, viewer: viewerOpaqueID, version: authorizationVersion };
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
@@ -666,6 +676,8 @@ async function apiRequest(path, options = {}) {
     if (error.code === "PRICE_CHANGED") requestItemsRefresh();
     throw error;
   }
+  // Finish acknowledged receipts, but never let a late response replace a newer session's wallet.
+  if (context.version !== authorizationVersion && payload.data?.inventory) delete payload.data.inventory;
   return { data: payload.data, meta };
 }
 
@@ -1156,10 +1168,13 @@ function loadBitsCatalog({ fresh = false } = {}) {
       if (seq < catalogApplied) return;
       catalogApplied = seq;
       const changed = bitsCatalogState !== "ready";
+      // The same catalog again (every new authorization asks) changes nothing on screen.
+      const same = !changed && JSON.stringify([...bitsCatalog]) === JSON.stringify(entries);
       bitsCatalog = new Map(entries);
       bitsCatalogState = "ready";
       clearTimeout(catalogRetryTimer);
       catalogRetryTimer = null;
+      if (same) return;
       renderAll();
       if (changed) announceBitsState();
     }, () => {
@@ -1258,7 +1273,9 @@ async function refreshOverlayStatus() {
 
 async function requireOverlayConnected() {
   const version = authorizationVersion;
-  if (!await refreshOverlayStatus()) throw new Error(t("error.offline"));
+  // A re-authorization keeps the page as it was until /me answers; actions wait for that server-verified identity.
+  const [connected] = await Promise.all([refreshOverlayStatus(), waitForIdentity()]);
+  if (!connected) throw new Error(t("error.offline"));
   // A changed revision discovered by this very tap must settle before the old
   // amount can reach Twitch. If the read failed, keep browsing but stop checkout.
   if (itemsRefreshing) await itemsRefreshing;
@@ -1301,24 +1318,56 @@ async function initializeDimaFx(auth) {
   authorizationVersion++;
   const previousViewer = viewerOpaqueID;
   const previousChannel = channelID;
+  const nextViewer = String(auth.userId || "");
+  // Twitch re-authorizes every few minutes and around a Bits checkout, usually for the same channel and viewer (Twitch's
+  // opaque ID from onAuthorized; the token's payload is never trusted for this). Once that viewer's store has loaded,
+  // the page stays as it is, with no shimmer: items, filter, scroll, focus, typed message and a running checkout.
+  // Identity is cleared all the same (a viewer who revokes the ID share keeps the opaque ID) and only redrawn if this
+  // token's /me answer differs from what the page shows. Anything else (first load, another account, logging in or
+  // out, another channel, a load that never finished) starts over from a cleared, fail-closed state, drawn at once.
+  const sameViewer = Boolean(nextViewer) && previousChannel === auth.channelId && previousViewer === nextViewer
+    && storeLoadedFor === `${auth.channelId}|${nextViewer}`;
+  if (previousViewer !== nextViewer || previousChannel !== auth.channelId) {
+    confirmingCreditsFor = null;
+    clearTimeout(confirmTimer);
+    // A message typed for another account or channel is dropped, never carried over.
+    draftStash = null;
+    const input = getEl("tts-text-input");
+    if (input) input.value = "";
+  }
   authToken = auth.token;
   channelID = auth.channelId;
   // Twitch's opaque ID starts with "A" for logged-out viewers and "U" for logged-in ones.
-  viewerOpaqueID = String(auth.userId || "");
+  viewerOpaqueID = nextViewer;
   viewerLoggedIn = !viewerOpaqueID.startsWith("A");
   if (previousViewer.startsWith("A") && viewerLoggedIn && viewerOpaqueID && previousChannel === channelID) adoptAnonymousReceipts(previousViewer);
+  bitsContinuation = null;
+  const bitsWere = bitsEnabled;
+  // Twitch sends feature flags after the first authorization, and a catalog asked for too early can be empty or stale.
+  syncBitsFeature();
+  loadBitsCatalog({ fresh: true });
+  const shown = { shared: identityShared, inventory };
   // Authorization can change while a sheet or Twitch checkout is open.
   // Fail closed until this token's server-verified identity response arrives.
   identityShared = false;
   inventory = null;
-  bitsContinuation = null;
-  // This authorization's own load sets the revision of the list it reads.
-  itemsRev = null;
-  itemsRevSeen = null;
-  // Twitch sends feature flags after the first authorization, and a catalog asked for too early can be empty or stale.
-  syncBitsFeature();
-  loadBitsCatalog({ fresh: true });
-  renderAll();
+  if (!sameViewer) {
+    storeLoadedFor = null;
+    identityPending = false;
+    identityShown = null;
+    // This authorization's own load sets the revision of the list it reads.
+    itemsRev = null;
+    itemsRevSeen = null;
+    renderAll();
+  } else {
+    // A second re-authorization before /me answers keeps the identity the page still shows.
+    if (!identityPending) {
+      identityShown = shown;
+      identityRedrawn = false;
+    }
+    identityPending = true;
+    if (bitsWere !== bitsEnabled) renderAll();
+  }
   if (overlayStatusTimer) clearInterval(overlayStatusTimer);
   overlayStatusTimer = setInterval(() => {
     if (!panelVisible || document.hidden) return;
@@ -1327,7 +1376,7 @@ async function initializeDimaFx(auth) {
     if (identityShared && ++walletTicks % 12 === 0) void refreshMe().catch(() => undefined);
   }, 5000);
   void refreshOverlayStatus();
-  identityReady = loadStore();
+  identityReady = sameViewer ? reloadStore() : loadStore();
   await identityReady;
   void resumePendingBitsPurchases();
 }
@@ -1342,12 +1391,11 @@ async function loadStore() {
       apiRequest(`/channels/${encodeURIComponent(channelID)}/items`),
     ]);
     if (requestedVersion !== authorizationVersion) return;
-    if (identityShared !== Boolean(me.identityShared)) bitsContinuation = null;
-    identityShared = Boolean(me.identityShared);
-    inventory = me.inventory || null;
+    setIdentity(me);
     itemsRev = typeof items.meta.itemsRev === "string" ? items.meta.itemsRev : null;
     applyItems(Array.isArray(items.data) ? items.data : []);
     loadFailed = false;
+    storeLoadedFor = `${channelID}|${viewerOpaqueID}`;
   } catch (error) {
     if (requestedVersion !== authorizationVersion) return;
     loadFailed = products.length === 0;
@@ -1358,6 +1406,34 @@ async function loadStore() {
       renderAll();
     }
   }
+}
+
+// The same viewer's new token: /me and the list are read again with no shimmer. The identity drawn before the
+// re-authorization is redrawn only if the verified answer differs (or the cleared state was drawn meanwhile); a failed
+// /me keeps identity cleared (fail closed). A failed list read keeps the list on screen, like the overlay check's refresh.
+async function reloadStore() {
+  const requestedVersion = authorizationVersion;
+  const [me, items] = await Promise.allSettled([
+    apiFetch("/me"),
+    apiRequest(`/channels/${encodeURIComponent(channelID)}/items`, { cache: "no-store" }),
+  ]);
+  if (requestedVersion !== authorizationVersion) return;
+  const shown = identityShown;
+  const redrawn = identityRedrawn;
+  identityPending = false;
+  identityShown = null;
+  setIdentity(me.status === "fulfilled" ? me.value : null);
+  if (me.status === "rejected") showToast(t("toast.unavailable"), friendlyError(me.reason), "error");
+  const drawn = !redrawn && shown && shown.shared === identityShared && JSON.stringify(shown.inventory) === JSON.stringify(inventory);
+  if (!drawn) renderIdentity();
+  if (items.status === "fulfilled" && Array.isArray(items.value.data)) {
+    itemsRev = typeof items.value.meta.itemsRev === "string" ? items.value.meta.itemsRev : null;
+    applyItems(items.value.data);
+  }
+}
+
+function noteIdentityDrawn() {
+  if (identityPending) identityRedrawn = true;
 }
 
 function renderAll() {
@@ -1585,6 +1661,7 @@ function quickActionAria(item) {
 }
 
 function renderLibrary() {
+  noteIdentityDrawn();
   const grid = getEl("media-grid");
   const emptyState = getEl("empty-state");
   if (!grid) return;
@@ -1705,6 +1782,7 @@ function requestIdShare() {
 }
 
 function renderInventory() {
+  noteIdentityDrawn();
   const list = getEl("inventory-list");
   const badge = getEl("fx-saved-count");
   if (!list) return;
@@ -1779,6 +1857,7 @@ function onTtsTextInput() {
 }
 
 function syncTtsInput(reset = true) {
+  noteIdentityDrawn();
   const wrap = getEl("tts-input-wrap");
   if (!wrap) return;
   const show = identityShared && isCustomTtsItem(selectedItem);
@@ -1786,8 +1865,10 @@ function syncTtsInput(reset = true) {
   const input = getEl("tts-text-input");
   if (input) {
     const itemID = String(selectedItem?.id || "");
-    if (!show && !reset && input.value) draftStash = { itemID, text: input.value };
+    if (!show && !reset && input.value) draftStash = { itemID, channelID, viewer: viewerOpaqueID, text: input.value };
     if (reset) draftStash = null;
+    // Another account or channel never gets this viewer's typed message.
+    if (draftStash && (draftStash.channelID !== channelID || draftStash.viewer !== viewerOpaqueID)) draftStash = null;
     input.disabled = !show;
     if (!show || reset) input.value = "";
     if (show && !input.value && draftStash?.itemID === itemID) {
@@ -1865,6 +1946,7 @@ function setDrawerActionsHtml(container, html) {
 }
 
 function renderDrawerActions() {
+  noteIdentityDrawn();
   const actionContainer = document.querySelector(".drawer-actions");
   if (!actionContainer || !selectedItem) return;
   const item = selectedItem;
@@ -1910,7 +1992,7 @@ function renderDrawerActions() {
     const disabled = (saving && saveDisabled) || ttsMissing || !overlayConnected;
     html.push(buyButton("free", "buy-free", disabled, PLAY_SVG, t(saving ? "sheet.saveFree" : "sheet.playFree")));
   } else {
-    const bitsDisabled = ttsMissing || !overlayConnected;
+    const bitsDisabled = (saving && saveDisabled) || ttsMissing || !overlayConnected;
     if (bitsReady(item)) {
       const described = showContinue ? ' aria-describedby="fx-bits-continue"' : "";
       html.push(buyButton("bits", "buy-bits", bitsDisabled, GEM_SVG, t(saving ? "sheet.saveBits" : "sheet.buyBits", { price }), described));
@@ -2196,7 +2278,18 @@ function resetPlayer() {
 
 // ---------- Purchases ----------
 
-function quickPurchase(itemId) {
+let waitingForTile = false;
+async function quickPurchase(itemId) {
+  // Only resume a single tap if the same offer is still displayed to the same viewer.
+  // A changed wallet, action or amount replaces the tile and needs a fresh tap.
+  if (waitingForTile || actionInFlight) return;
+  if (identityPending) {
+    const version = authorizationVersion;
+    const tile = document.querySelector(`.fx-tile[data-id="${CSS.escape(String(itemId))}"] .price-btn`);
+    waitingForTile = true;
+    try { await waitForIdentity(); } finally { waitingForTile = false; }
+    if (version !== authorizationVersion || !tile?.isConnected || tile.disabled || actionInFlight) return;
+  }
   const item = products.find((candidate) => String(candidate.id) === String(itemId));
   if (!item) return;
   if (cooldownFor(item, { tile: true })) return renderPlayButtons();
@@ -2389,6 +2482,7 @@ async function buyWithBits(item, action) {
 
 // Opens Twitch's Bits window. Only the viewer's own tap gets here: nothing calls useBits again on its own.
 function startCheckout(item, action, ttsText) {
+  if (action === "save" && !identityShared) throw new Error(t("error.identity"));
   const checkout = { item, action, ttsText, released: false, fromSheet: drawerShows(item) };
   checkoutNotice = null;
   pendingBitsPurchase = checkout;
@@ -2468,6 +2562,7 @@ async function triggerFreeItem(item, action = "use_now") {
   try {
     await requireOverlayConnected();
     requireViewerInputIdentity(item);
+    if (safeAction === "save" && !identityShared) throw new Error(t("error.identity"));
     await preflightViewerText(item, ttsText);
     requireSameOffer(item);
     const data = await apiFetch(`/channels/${encodeURIComponent(channelID)}/items/${encodeURIComponent(item.id)}/purchase`, {
@@ -2722,6 +2817,7 @@ async function buyWithCredits(item, action) {
   try {
     await requireOverlayConnected();
     requireViewerInputIdentity(item);
+    if (safeAction === "save" && !identityShared) throw new Error(t("error.identity"));
     await preflightViewerText(item, ttsText);
     requireSameOffer(item);
     sent = true;
@@ -2772,12 +2868,27 @@ async function refreshMe() {
   const requestedVersion = authorizationVersion;
   const me = await apiFetch("/me");
   if (requestedVersion !== authorizationVersion) return;
-  const nextShared = Boolean(me.identityShared);
-  const nextInventory = me.inventory || null;
-  if (nextShared === identityShared && JSON.stringify(nextInventory) === JSON.stringify(inventory)) return;
+  applyIdentity(me);
+}
+
+// Server-verified identity from /me (null: none verified). Inventory, balance and preferences are kept only while the
+// viewer shares their ID. Returns whether anything changed.
+function setIdentity(me) {
+  const nextShared = Boolean(me?.identityShared);
+  const nextInventory = nextShared ? me.inventory || null : null;
+  if (nextShared === identityShared && JSON.stringify(nextInventory) === JSON.stringify(inventory)) return false;
   if (nextShared !== identityShared) bitsContinuation = null;
   identityShared = nextShared;
   inventory = nextInventory;
+  return true;
+}
+
+// The same, redrawing only when something changed, so focus, scroll and the typed message stay.
+function applyIdentity(me) {
+  if (setIdentity(me)) renderIdentity();
+}
+
+function renderIdentity() {
   updateBalanceBadge();
   renderLibrary();
   renderInventory();
@@ -2787,6 +2898,7 @@ async function refreshMe() {
 }
 
 function updateBalanceBadge() {
+  noteIdentityDrawn();
   const balance = getEl("header-balance");
   const chip = getEl("fx-balance");
   if (balance) balance.textContent = formatNumber(getBalance());
@@ -2799,6 +2911,7 @@ function updateBalanceBadge() {
 // ---------- Preferences ----------
 
 function renderUserConfigControls() {
+  noteIdentityDrawn();
   const card = getEl("fx-quick-settings");
   if (!card) return;
   const config = getConfig();
@@ -2831,12 +2944,16 @@ function readSegment(name) {
 }
 
 async function saveUserConfig() {
+  const version = authorizationVersion;
+  if (identityPending) await waitForIdentity();
+  if (version !== authorizationVersion) return;
   if (!identityShared) return showToast(t("toast.identity"), t("toast.identityDesc"), "info");
   try {
     const updated = await apiFetch(`/channels/${encodeURIComponent(channelID)}/me/config`, {
       method: "PATCH",
       body: JSON.stringify({ quickPurchasePriority: readSegment("quick-priority"), quickPurchaseAction: readSegment("quick-action") }),
     });
+    if (version !== authorizationVersion) return;
     inventory = updated;
     renderLibrary();
     showToast(t("toast.prefsSaved"), t("toast.prefsSavedDesc"), "success");
