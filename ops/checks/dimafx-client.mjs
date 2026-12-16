@@ -30,9 +30,11 @@ async function axe(page, label) {
 async function noOverflow(page, label) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `no viewport overflow: ${label}`);
 }
-async function openStore({ file, viewport, query = '', theme = 'dark', shared = true, config = { quickPurchasePriority: 'bits_first', quickPurchaseAction: 'use_now' }, balance = 10, items, owned = [], bits = true, catalog = null, userId = 'U-fixture-viewer', token = 'fixture', setup = null, setupArg }) {
-  const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
-  const state = { connected: false, shared, requests: [], purchaseStatus: 200 };
+async function openStore({ file, viewport, query = '', theme = 'dark', shared = true, config = { quickPurchasePriority: 'bits_first', quickPurchaseAction: 'use_now' }, balance = 10, items, owned = [], bits = true, catalog = null, userId = 'U-fixture-viewer', token = 'fixture', setup = null, setupArg, itemsRev = null, reducedMotion = null }) {
+  const context = await browser.newContext({ viewport, serviceWorkers: 'block', ...(reducedMotion ? { reducedMotion } : {}) });
+  // state.meta[endpoint] adds top-level meta (cooldowns) to that endpoint's answers; state.itemsRev is the item list
+  // revision (overlay-status data.itemsRev, /items meta.itemsRev); state.items can change while the page is open.
+  const state = { connected: false, shared, requests: [], purchaseStatus: 200, meta: {}, items, itemsRev };
   const inventory = { balance, items: owned, config };
   if (setup) await context.addInitScript(setup, setupArg);
   await context.addInitScript(({ theme, bits, catalog }) => {
@@ -60,25 +62,33 @@ async function openStore({ file, viewport, query = '', theme = 'dark', shared = 
     const url = new URL(route.request().url());
     if (url.pathname.startsWith('/api/v1/')) {
       state.requests.push({ path: url.pathname, method: route.request().method(), body: route.request().postData(), auth: route.request().headers().authorization });
-      // state.reply['use-credit'] = { status, data } answers one endpoint the way a test needs.
-      const override = state.reply?.[url.pathname.split('/').pop()];
+      // state.reply['use-credit'] = { status, data, code, meta } answers one endpoint the way a test needs.
+      const endpoint = url.pathname.split('/').pop();
+      const meta = { ...(state.meta[endpoint] || {}), ...(endpoint === 'items' && state.itemsRev ? { itemsRev: state.itemsRev } : {}) };
+      const withMeta = (body, extra = meta) => (Object.keys(extra).length ? { ...body, meta: extra } : body);
+      const override = state.reply?.[endpoint];
       if (override) {
         const status = override.status || 200;
-        return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status >= 400 ? { error: true, status, message: 'Fixture failure', ...(override.code ? { code: override.code } : {}) } : { error: false, status, data: override.data }) });
+        return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(withMeta(status >= 400 ? { error: true, status, message: 'Fixture failure', ...(override.code ? { code: override.code } : {}) } : { error: false, status, data: override.data }, override.meta || meta)) });
       }
       let data = {};
-      if (url.pathname.endsWith('/overlay-status')) data = { connected: state.connected };
+      if (url.pathname.endsWith('/overlay-status')) data = { connected: state.connected, ...(state.itemsRev ? { itemsRev: state.itemsRev } : {}) };
       else if (url.pathname.endsWith('/tts-check')) data = state.ttsVerdict || { allowed: true };
       else if (url.pathname.endsWith('/me')) data = state.shared ? { identityShared: true, inventory } : { identityShared: false, inventory: null };
-      else if (url.pathname.endsWith('/items')) data = items;
+      else if (url.pathname.endsWith('/items')) data = state.items;
       else if (url.pathname.endsWith('/purchase') && state.purchaseStatus !== 200) {
-        return route.fulfill({ status: state.purchaseStatus, contentType: 'application/json', body: JSON.stringify({ error: true, status: state.purchaseStatus, message: 'Fixture failure' }) });
+        return route.fulfill({ status: state.purchaseStatus, contentType: 'application/json', body: JSON.stringify(withMeta({ error: true, status: state.purchaseStatus, message: 'Fixture failure' })) });
       } else if (url.pathname.endsWith('/purchase') || url.pathname.endsWith('/use-credit') || url.pathname.endsWith('/redeem')) data = (url.pathname.endsWith('/purchase') && state.purchaseData) || { queued: true };
       if (url.pathname.endsWith('/me') && state.holdNextMe) {
         state.holdNextMe = false;
         await new Promise(resolve => { state.releaseMe = resolve; });
       }
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: false, data }) });
+      // Held with the list and revision it read, like a slow server.
+      if (endpoint === 'items' && state.holdNextItems) {
+        state.holdNextItems = false;
+        await new Promise(resolve => { state.releaseItems = resolve; });
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(withMeta({ error: false, data })) });
     }
     if (url.origin === new URL(base).origin && !url.pathname.startsWith('/assets/')) {
       const response = await route.fetch();
@@ -482,9 +492,12 @@ try {
     await page.waitForFunction(() => window.bitsCalls === 1);
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.action), 'buy-bits', 'focus stays on the Bits button');
     assert.equal(await page.evaluate(() => actionInFlight), true);
+    assert.match(await page.locator('.drawer-actions').innerText(), /Waiting for Twitch…/, 'handoff told under the button');
     await page.waitForFunction(() => !actionInFlight, null, { timeout: 20000 });
-    const quiet = `${await page.locator('.toast-title').innerText()} | ${await page.locator('#toast-desc').innerText()}`;
-    assert.match(quiet, /No answer from Twitch yet \| If Twitch's Bits window is open, finish there\. If it never opened, no Bits were used\. If this keeps happening, check for a Twitch app update\./);
+    // Started from the sheet: told under that item's button, with no promise that nothing was used.
+    const quiet = await page.locator('.drawer-actions').innerText();
+    assert.match(quiet, /No answer from Twitch yet\. If Twitch's Bits window is open, finish there\. If Twitch confirms later, your item still goes through\. If this keeps happening, check for a Twitch app update\./);
+    assert.doesNotMatch(quiet, /no Bits were used/i, 'a silent timeout promises nothing about Bits');
     assert.doesNotMatch(quiet, /try again|tap again/i, 'unknown outcome never invites another try');
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.action), 'buy-bits', 'focus not lost to the body');
     await page.waitForTimeout(500);
@@ -572,15 +585,49 @@ try {
     await context.close();
   }
 
-  // Mobile WebViews must receive useBits directly from the second tap, even on a fast connection.
+  // Twitch's mobile apps (platform=mobile) open the Bits window from the first tap while it still counts; a tap whose
+  // activation ran out still gets the tap-again offer (above). An instant cancel, a Twitch helper error and a silent
+  // Twitch are told for that item only: under the sheet button, and in a toast for a tile tap. No automatic useBits.
   {
-    const { context, page, setConnected } = await openStore({ file: 'mobile.html', query: '?platform=mobile', viewport: { width: 390, height: 844 }, items: fixtureItems.slice(0, 1) });
+    const { context, page, state, errors, setConnected } = await openStore({ file: 'mobile.html', query: '?platform=mobile', viewport: { width: 390, height: 844 }, items: fixtureItems.slice(0, 1),
+      setup: () => {
+        Object.defineProperty(window, 'Twitch', { configurable: true, set(value) {
+          value.ext.onError = (fn) => { window.twitchError = fn; };
+          Object.defineProperty(window, 'Twitch', { value, configurable: true, writable: true });
+        } });
+      } });
     await setConnected(true);
     await page.locator('.price-btn').click();
-    await page.locator('#fx-bits-continue').waitFor();
-    assert.equal(await page.evaluate(() => window.bitsCalls), 0);
+    await page.waitForFunction(() => window.bitsCalls === 1);
+    assert.equal(await page.locator('#fx-bits-continue').count(), 0, 'no mandatory second tap');
+    // Tile tap, instant cancel: a toast says so.
+    await page.evaluate(() => window.cancelTransaction());
+    assert.match(await page.locator('#toast-desc').innerText(), /Twitch cancelled the request\. If no window appeared, try the panel on desktop\./);
+    assert.equal(await page.evaluate(() => actionInFlight), false);
+    // Sheet tap: waiting, then a Twitch helper error, told under the button without Twitch's own text.
+    await page.evaluate(() => openDrawerById('item-1'));
     await page.locator('.drawer-buy-btn.bits').click();
-    assert.equal(await page.evaluate(() => window.bitsCalls), 1);
+    await page.waitForFunction(() => window.bitsCalls === 2);
+    assert.match(await page.locator('.drawer-actions').innerText(), /Waiting for Twitch…/);
+    assert.equal(await page.evaluate(() => typeof window.twitchError), 'function', 'panel listens to Twitch.ext.onError');
+    await page.evaluate(() => window.twitchError(new Error('raw helper failure 0xdead')));
+    const told = await page.locator('.drawer-actions').innerText();
+    assert.match(told, /Twitch reported a problem with the Bits window/, 'helper error told under the button');
+    assert.doesNotMatch(told, /0xdead|raw helper/, 'raw error text never shown');
+    assert.equal(await page.evaluate(() => actionInFlight), false, 'the panel stops waiting');
+    // A late answer for that checkout still plays its item.
+    await page.evaluate(() => window.completeTransaction(window.tx('after-error')));
+    for (let i = 0; i < 100 && !state.requests.some(r => r.path.endsWith('/items/item-1/purchase')); i++) await page.waitForTimeout(20);
+    assert.equal(JSON.parse(state.requests.find(r => r.path.endsWith('/items/item-1/purchase')).body).transactionID, 'after-error', 'late receipt kept');
+    // A silent Twitch while the panel is reported hidden: still told, and useBits is never called again.
+    await page.waitForFunction(() => !actionInFlight);
+    await page.evaluate(() => { closeDrawer(); window.setVisible(false); });
+    await page.locator('.price-btn').click();
+    await page.waitForFunction(() => window.bitsCalls === 3);
+    await page.waitForFunction(() => !actionInFlight, null, { timeout: 20000 });
+    assert.match(await page.locator('#toast-desc').innerText(), /If Twitch confirms later, your item still goes through/, 'tile flow: toast on silence');
+    assert.equal(await page.evaluate(() => window.bitsCalls), 3, 'no automatic useBits');
+    assert.deepEqual(errors, [], `client errors: ${errors}`);
     await context.close();
   }
 
@@ -835,7 +882,7 @@ try {
   // Credits and saved copies the server gives back are told as such, never as "On its way!"; unclear answers don't
   // invite a second try; outcomes are localized.
   for (const lang of ['en', 'es']) {
-    const { context, page, state, errors, setConnected } = await openStore({ file: 'panel.html', viewport: { width: 318, height: 500 }, query: `?language=${lang}`, items: fixtureItems, balance: 50,
+    const { context, page, state, errors, setConnected } = await openStore({ file: 'panel.html', viewport: { width: 318, height: 500 }, query: `?language=${lang}`, items: fixtureItems.map(item => item.id === 'item-2' ? { ...item, bitsPrice: 0, sku: 'free' } : item), balance: 50,
       config: { quickPurchasePriority: 'credits_first', quickPurchaseAction: 'use_now' }, owned: [{ channelExtensionItemID: 'item-1', quantity: 2 }] });
     await setConnected(true);
     const toast = async () => `${await page.locator('.toast-title').innerText()} | ${await page.locator('#toast-desc').innerText()}`;
@@ -868,7 +915,7 @@ try {
     state.reply = { purchase: { data: { blocked: true, reason: 'unavailable' } } };
     await page.evaluate(() => openDrawerById('item-2'));
     await page.locator('#tts-text-input').fill('hello');
-    await page.evaluate(() => triggerFreeItem({ ...products.find(item => item.id === 'item-2'), priceValue: 0 }));
+    await page.evaluate(() => triggerFreeItem(products.find(item => item.id === 'item-2')));
     await page.waitForFunction(() => !actionInFlight);
     assert.match(await toast(), lang === 'en' ? /Voice messages are paused/ : /están en pausa/, `${lang}: checker outage`);
     assert.equal(await page.evaluate(() => blockedTtsText), null, `${lang}: outage doesn't mark the text as refused`);
@@ -961,6 +1008,323 @@ try {
     await context.close();
   }
 
+  // Server pauses (meta.cooldowns on any answer, 429 included): every play button turns gray with the exact seconds
+  // left and a fill, stays focusable (aria-disabled) but ignores taps and direct calls, keeps focus through re-renders,
+  // only ever grows, survives a reload of the tab, belongs to its channel/account, and works again once full. Untimed
+  // 429s and capacity answers (QUEUE_FULL, FREE_SAVED_LIMIT) get no made-up countdown. Credits send the amount seen.
+  for (const [file, viewport, theme, query] of [['panel.html', { width: 318, height: 500 }, 'dark', ''], ['mobile.html', { width: 390, height: 844 }, 'light', '?language=es']]) {
+    const es = query.includes('es');
+    const label = `${file} ${theme} ${es ? 'es' : 'en'} cooldown`;
+    const { context, page, state, errors, setConnected } = await openStore({ file, viewport, theme, query, items: fixtureItems, balance: 50,
+      config: { quickPurchasePriority: 'credits_first', quickPurchaseAction: 'use_now' }, owned: [{ channelExtensionItemID: 'item-1', quantity: 1 }] });
+    await setConnected(true);
+    const tile = page.locator('.fx-tile[data-id="item-1"] .price-btn');
+    const pause = (scope, remainingMs, durationMs = remainingMs) => ({ cooldowns: [{ scope, durationMs, remainingMs }] });
+    const posts = () => state.requests.filter(r => r.method === 'POST' && !r.path.endsWith('/tts-check')).length;
+    const left = () => page.evaluate(() => Math.round((playCooldown()?.end ?? performance.now()) - performance.now()));
+    const cleared = (timeout) => page.waitForFunction(() => !document.querySelector('.is-cooling'), null, { timeout });
+    // A free play answers with a viewer pause: the whole panel waits; the tapped tile keeps keyboard focus.
+    state.meta.purchase = pause('viewer', 8000);
+    await page.locator('.fx-tile[data-id="item-3"] .price-btn').focus();
+    await page.keyboard.press('Enter');
+    await page.locator('.fx-tile[data-id="item-3"] .price-btn.is-cooling').waitFor();
+    delete state.meta.purchase;
+    assert.equal(await tile.getAttribute('aria-disabled'), 'true', `${label}: other tiles wait too`);
+    assert.match(await tile.innerText(), es ? /^Espera [78] s$/ : /^Wait [78]s$/, `${label}: exact seconds on the tile`);
+    assert.match(await tile.getAttribute('aria-label'), es ? /^Espera [78] segundos\. / : /^Wait [78] seconds\. /, `${label}: screen-reader name`);
+    assert.equal(await page.evaluate(() => document.activeElement?.closest('.fx-tile')?.dataset.id), 'item-3', `${label}: focus kept`);
+    const fill = await tile.evaluate(el => ({ from: Number(el.style.getPropertyValue('--cd-from')), anim: getComputedStyle(el, '::before').animationName }));
+    assert.ok(fill.from >= 0 && fill.from < 0.5, `${label}: fill starts where the pause stands`);
+    assert.equal(fill.anim, 'fx-cd-fill', `${label}: fill animates`);
+    await page.waitForFunction(() => /Wait|Espera/.test(document.getElementById('fx-page-live').textContent));
+    // Taps and direct calls do nothing while paused.
+    const before = posts();
+    await page.evaluate(async () => {
+      document.querySelector('.fx-tile[data-id="item-1"] .price-btn').click();
+      await buyWithCredits(products[0], 'use_now');
+      await triggerFreeItem(products[2]);
+      await buyWithBits(products[0], 'use_now');
+      await redeemSaved('item-1');
+    });
+    assert.equal(posts(), before, `${label}: nothing sent while paused`);
+    assert.equal(await page.evaluate(() => window.bitsCalls), 0, `${label}: no Twitch window while paused`);
+    // Sheet and Saved tab wait too.
+    await page.evaluate(() => openDrawerById('item-1'));
+    await page.locator('#preview-drawer.open').waitFor();
+    for (const selector of ['.drawer-buy-btn.bits', '.drawer-buy-btn.credits']) {
+      assert.equal(await page.locator(selector).getAttribute('aria-disabled'), 'true', `${label}: ${selector} waits`);
+      assert.match(await page.locator(`${selector} .fx-cd__n`).innerText(), /^\d+ ?s$/, `${label}: ${selector} seconds`);
+    }
+    assert.match(await page.locator('.drawer-actions').innerText(), es ? /Pausa corta antes de tu siguiente reproducción/ : /Short pause before your next play/);
+    await noOverflow(page, `${label} sheet`);
+    await axe(page, `${label} sheet`);
+    await page.evaluate(() => closeDrawer());
+    await page.locator('.nav-tab').nth(1).click();
+    assert.equal(await page.locator('.btn-use-item').getAttribute('aria-disabled'), 'true', `${label}: saved play waits`);
+    await axe(page, `${label} saved`);
+    await page.locator('.nav-tab').first().click();
+    // A shorter answer never ends a pause early; a longer channel pause wins and shows its own seconds.
+    const was = await left();
+    state.meta.me = pause('viewer', 200, 3000);
+    await page.evaluate(() => refreshMe());
+    assert.ok(await left() > was - 600, `${label}: never ended early`);
+    state.meta.me = pause('channel', was + 1500);
+    await page.evaluate(() => refreshMe());
+    delete state.meta.me;
+    assert.ok(await left() > was + 800, `${label}: the longer pause counts`);
+    await page.waitForFunction(() => {
+      const shown = Number(document.querySelector('.fx-tile[data-id="item-1"] .price-btn').textContent.match(/\d+/)?.[0]);
+      return Math.abs(shown - Math.ceil((playCooldown().end - performance.now()) / 1000)) <= 1 && playCooldown().scope === 'channel';
+    });
+    // A reload of the tab within the pause keeps it.
+    await page.reload();
+    await page.waitForFunction(() => typeof window.authorize === 'function');
+    await page.evaluate(() => window.authorize({ token: 'fixture', channelId: '999983', userId: 'U-fixture-viewer' }));
+    await page.locator('.price-btn').first().waitFor();
+    await page.waitForFunction(() => overlayChecked && overlayConnected);
+    assert.equal(await tile.getAttribute('aria-disabled'), 'true', `${label}: pause survives a reload`);
+    await page.screenshot({ path: `/tmp/dimafx-cooldown-${file}-${theme}.png` });
+    await cleared(12000);
+    assert.equal(await tile.getAttribute('aria-disabled'), null, `${label}: works again when full`);
+    assert.equal(await tile.isEnabled(), true);
+    // A timed 429: the countdown and "wait until it fills"; trying again by hand after it gets a new countdown.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      state.reply = { 'use-credit': { status: 429, meta: pause('viewer', 1200) } };
+      await page.evaluate(() => buyWithCredits(products[0], 'use_now'));
+      assert.match(await page.locator('#toast-desc').innerText(), es ? /Espera a que se llene el botón/ : /Wait until the button fills up/, `${label}: timed 429 ${attempt}`);
+      await page.locator('.fx-tile[data-id="item-1"] .price-btn.is-cooling').waitFor();
+      await cleared(4000);
+      await page.waitForFunction(() => /You can play|Ya puedes/.test(document.getElementById('fx-page-live').textContent));
+    }
+    // Untimed 429s and capacity limits: their own words, no countdown.
+    for (const [code, text] of [[null, es ? /Demasiados intentos/ : /Too many tries/], ['QUEUE_FULL', es ? /fila del stream está llena/ : /queue is full/], ['FREE_SAVED_LIMIT', es ? /Ya guardaste todos los artículos gratis/ : /saved as many free items/]]) {
+      state.reply = { 'use-credit': { status: 429, ...(code ? { code } : {}) } };
+      await page.evaluate(() => buyWithCredits(products[0], 'use_now'));
+      assert.match(await page.locator('#toast-desc').innerText(), text, `${label}: ${code || 'untimed 429'}`);
+      await page.waitForTimeout(50);
+      assert.equal(await page.locator('.is-cooling').count(), 0, `${label}: ${code || 'untimed 429'} has no countdown`);
+    }
+    state.reply = null;
+    await page.evaluate(() => buyWithCredits(products[0], 'use_now'));
+    assert.equal(JSON.parse(state.requests.filter(r => r.path.endsWith('/use-credit')).pop().body).expectedPrice, 5, `${label}: credits send the amount seen`);
+    // A viewer pause belongs to its account; a channel pause to everyone on the channel.
+    state.meta.me = pause('viewer', 4000);
+    await page.evaluate(() => refreshMe());
+    delete state.meta.me;
+    await page.locator('.fx-tile[data-id="item-1"] .price-btn.is-cooling').waitFor();
+    await page.evaluate(() => window.authorize({ token: 'other', channelId: '999983', userId: 'U-other-viewer' }));
+    await cleared(2000);
+    assert.equal(await tile.getAttribute('aria-disabled'), null, `${label}: another account is not paused`);
+    await page.evaluate(() => window.authorize({ token: 'fixture', channelId: '999983', userId: 'U-fixture-viewer' }));
+    await page.locator('.fx-tile[data-id="item-1"] .price-btn.is-cooling').waitFor();
+    assert.deepEqual(errors, [], `client errors: ${errors}`);
+    assert.deepEqual(await page.evaluate(() => window.cspViolations), [], 'Twitch CSP violations');
+    await context.close();
+  }
+
+  // A "tts" pause only stops the check of a new custom voice message. The message that just passed opens Twitch's
+  // window (its own answer's pause never blocks it) and can be used again during the pause with no second check;
+  // another message waits with a countdown; other items and the voice tile keep working.
+  {
+    const { context, page, state, errors, setConnected } = await openStore({ file: 'panel.html', viewport: { width: 318, height: 500 }, items: fixtureItems, balance: 0 });
+    await setConnected(true);
+    const checks = () => state.requests.filter(r => r.path.endsWith('/tts-check')).length;
+    const bitsBtn = page.locator('.drawer-buy-btn.bits');
+    await page.evaluate(() => openDrawerById('item-2'));
+    await page.locator('#tts-text-input').fill('hello chat');
+    state.meta['tts-check'] = { cooldowns: [{ scope: 'tts', durationMs: 3000, remainingMs: 3000 }] };
+    await bitsBtn.click();
+    await page.waitForFunction(() => window.bitsCalls === 1);
+    delete state.meta['tts-check'];
+    await page.evaluate(() => window.cancelTransaction());
+    await page.waitForFunction(() => !actionInFlight);
+    assert.equal(await bitsBtn.getAttribute('aria-disabled'), null, 'the passed message still works');
+    await page.locator('#tts-text-input').fill('another message');
+    assert.equal(await bitsBtn.getAttribute('aria-disabled'), 'true', 'a new message waits');
+    assert.match(await page.locator('.drawer-buy-btn.bits .fx-cd__n').innerText(), /^\ds$/);
+    assert.match(await page.locator('.drawer-actions').innerText(), /another voice message/);
+    await page.locator('#tts-text-input').fill('hello chat');
+    await bitsBtn.click();
+    await page.waitForFunction(() => window.bitsCalls === 2);
+    assert.equal(checks(), 1, 'the passed message is not checked again during the pause');
+    await page.evaluate(() => window.cancelTransaction());
+    await page.waitForFunction(() => !actionInFlight);
+    await page.evaluate(() => closeDrawer());
+    assert.equal(await page.locator('.fx-tile[data-id="item-1"] .price-btn').getAttribute('aria-disabled'), null, 'other items unaffected');
+    assert.equal(await page.locator('.fx-tile[data-id="item-2"] .price-btn').getAttribute('aria-disabled'), null, 'the voice tile still opens the sheet');
+    await page.evaluate(() => openDrawerById('item-2'));
+    await page.locator('#tts-text-input').fill('another message');
+    await page.waitForFunction(() => !document.querySelector('.drawer-buy-btn.bits.is-cooling'), null, { timeout: 5000 });
+    await bitsBtn.click();
+    await page.waitForFunction(() => window.bitsCalls === 3);
+    assert.equal(checks(), 2, 'after the pause a new message is checked');
+    assert.deepEqual(errors, [], `client errors: ${errors}`);
+    await context.close();
+  }
+
+  // Reduced motion: the fill does not animate, it steps with the seconds.
+  {
+    const { context, page, state, errors, setConnected } = await openStore({ file: 'mobile.html', viewport: { width: 320, height: 640 }, theme: 'light', items: fixtureItems, reducedMotion: 'reduce' });
+    await setConnected(true);
+    state.meta.me = { cooldowns: [{ scope: 'channel', durationMs: 4000, remainingMs: 3000 }] };
+    await page.evaluate(() => refreshMe());
+    const tile = page.locator('.fx-tile[data-id="item-1"] .price-btn.is-cooling');
+    await tile.waitFor();
+    const read = () => tile.evaluate(el => ({ anim: getComputedStyle(el, '::before').animationName, p: Number(el.style.getPropertyValue('--cd-p')) }));
+    const first = await read();
+    assert.equal(first.anim, 'none', 'no fill animation with reduced motion');
+    assert.ok(first.p >= 0.2 && first.p < 0.6, `fill starts a quarter in (${first.p})`);
+    await page.waitForTimeout(1100);
+    assert.ok((await read()).p > first.p, 'fill steps forward');
+    await noOverflow(page, 'reduced motion cooldown');
+    await axe(page, 'reduced motion cooldown');
+    assert.deepEqual(errors, [], `client errors: ${errors}`);
+    await context.close();
+  }
+
+  // Item changes reach an open panel through the 5-second overlay check (itemsRev): read once per new revision, no
+  // shimmer; filters, focus, typed message and a running checkout stay; a changed amount cancels a waiting credits
+  // confirmation and is shown and announced in the open sheet; a removed item's sheet closes with focus kept on the
+  // page and /me read again; a failed read keeps the list and retries; reads are deduped; a late answer for an older
+  // authorization is dropped; PRICE_CHANGED on credits says so and reads the list again.
+  {
+    const { context, page, state, errors, setConnected } = await openStore({ file: 'panel.html', viewport: { width: 318, height: 500 }, items: fixtureItems.map(item => ({ ...item })), balance: 50,
+      config: { quickPurchasePriority: 'credits_first', quickPurchaseAction: 'use_now' }, itemsRev: 'r1' });
+    const reads = () => state.requests.filter(r => r.path.endsWith('/items')).length;
+    const until = async (test) => { for (let i = 0; i < 150 && !test(); i++) await page.waitForTimeout(20); assert.ok(test()); };
+    const change = async (rev, update) => { state.items = update(state.items); state.itemsRev = rev; await setConnected(true); };
+    await setConnected(true);
+    assert.equal(reads(), 1, 'same revision is not read again');
+    // Credits confirmation on the tile, then the amount changes.
+    const tile = page.locator('.fx-tile[data-id="item-1"] .price-btn');
+    await tile.click();
+    assert.match(await tile.innerText(), /Use 5\?/);
+    await change('r2', items => items.map(item => (item.id === 'item-1' ? { ...item, bitsPrice: 10, sku: 'bits10' } : item)));
+    await page.waitForFunction(() => products.find(item => item.id === 'item-1').priceValue === 10);
+    assert.equal(reads(), 2, 'new revision read once');
+    assert.match(await tile.innerText(), /10 credits/, 'stale confirmation cancelled');
+    assert.equal(await page.evaluate(() => document.activeElement?.closest('.fx-tile')?.dataset.id), 'item-1', 'focus kept on the tile');
+    assert.equal(await page.locator('#skeleton-loader.active').count(), 0, 'no shimmer');
+    // Open sheet with a typed message and a filter: the new amount is shown and announced, nothing else moves.
+    await page.locator('.fx-filter', { hasText: 'Voice' }).click();
+    await page.evaluate(() => openDrawerById('item-2'));
+    await page.locator('#tts-text-input').fill('my draft');
+    await change('r3', items => items.map(item => (item.id === 'item-2' ? { ...item, bitsPrice: 25, sku: 'bits25' } : item)));
+    await page.waitForFunction(() => selectedItem.priceValue === 25);
+    assert.equal(await page.locator('#tts-text-input').inputValue(), 'my draft', 'typed message kept');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'tts-text-input', 'focus kept in the message box');
+    assert.match(await page.locator('#drawer-subtitle').innerText(), /25 Bits/);
+    assert.match(await page.locator('.drawer-buy-btn.bits').innerText(), /25 Bits/);
+    assert.match(await page.locator('.drawer-actions').innerText(), /The amount changed\. Check it before you play\./);
+    await page.waitForFunction(() => /now 25 Bits/.test(document.getElementById('fx-bits-live').textContent));
+    assert.equal(await page.locator('.fx-filter[aria-pressed="true"]').innerText().then(text => text.startsWith('Voice')), true, 'filter kept');
+    await axe(page, 'amount changed sheet');
+    // A running Bits checkout keeps the item it started with.
+    await page.locator('.drawer-buy-btn.bits').click();
+    await page.waitForFunction(() => window.bitsCalls === 1);
+    await change('r4', items => items.map(item => (item.id === 'item-2' ? { ...item, bitsPrice: 30, sku: 'bits30' } : item)));
+    await page.waitForFunction(() => products.find(item => item.id === 'item-2').priceValue === 30);
+    assert.equal(await page.evaluate(() => pendingBitsPurchase?.item.sku), 'bits25', 'running checkout kept');
+    await page.evaluate(() => window.completeTransaction(window.tx('refresh-tx')));
+    await page.waitForFunction(() => !actionInFlight);
+    const paid = JSON.parse(state.requests.find(r => r.path.endsWith('/items/item-2/purchase')).body);
+    assert.equal(paid.sku, 'bits25', 'checkout sends its own SKU');
+    assert.equal(paid.ttsText, 'my draft');
+    // Removed while its sheet is open: the sheet closes, focus stays on the page, /me is read again.
+    await page.locator('.fx-filter', { hasText: 'All' }).click();
+    await page.locator('.fx-tile[data-id="item-1"] .fx-tile__open').click();
+    await page.locator('#preview-drawer.open').waitFor();
+    const meReads = state.requests.filter(r => r.path.endsWith('/me')).length;
+    await change('r5', items => items.filter(item => item.id !== 'item-1'));
+    await page.waitForFunction(() => !document.querySelector('#preview-drawer').classList.contains('open'));
+    assert.match(await page.locator('#toast-desc').innerText(), /Fixture audio isn't available anymore\./);
+    assert.equal(await page.evaluate(() => Boolean(document.activeElement && document.querySelector('.fx-app').contains(document.activeElement))), true, 'focus falls back inside the page');
+    await until(() => state.requests.filter(r => r.path.endsWith('/me')).length > meReads);
+    assert.equal(await page.locator('.fx-tile[data-id="item-1"]').count(), 0);
+    await page.evaluate(() => buyWithCredits({ id: 'item-1', name: 'Fixture audio', priceValue: 5, sku: 'bits5', category: 'audio' }, 'use_now'));
+    assert.equal(state.requests.filter(r => r.path.endsWith('/item-1/use-credit')).length, 0, 'a removed item cannot act');
+    // A failed read keeps the list; the next check tries again.
+    const count = await page.locator('.fx-tile').count();
+    state.reply = { items: { status: 500 } };
+    const failedFrom = reads();
+    await change('r6', items => [...items, { ...fixtureItems[0], id: 'item-new', name: 'New one' }]);
+    await until(() => reads() > failedFrom);
+    await page.waitForTimeout(50);
+    assert.equal(await page.locator('.fx-tile').count(), count, 'old list kept on failure');
+    state.reply = null;
+    await setConnected(true);
+    await page.waitForFunction(() => products.some(item => item.id === 'item-new'));
+    // Several reports of one new revision read it once.
+    const dedupeFrom = reads();
+    state.itemsRev = 'r7';
+    state.items = state.items.map(item => (item.id === 'item-new' ? { ...item, name: 'Newer one' } : item));
+    await page.evaluate(() => Promise.all([noteItemsRev('r7'), noteItemsRev('r7'), refreshItems()]));
+    assert.equal(reads(), dedupeFrom + 1, 'one read per revision');
+    // A late answer for an older authorization never replaces the list that authorization's own load read.
+    state.holdNextItems = true;
+    const kept = state.items;
+    state.items = [...kept, { ...fixtureItems[0], id: 'stale-only', name: 'Stale' }];
+    state.itemsRev = 'r8';
+    await page.evaluate(() => { window.staleRead = noteItemsRev('r8'); });
+    await until(() => typeof state.releaseItems === 'function');
+    state.items = kept;
+    await page.evaluate(() => window.authorize({ token: 'refreshed', channelId: '999983', userId: 'U-fixture-viewer' }));
+    state.releaseItems();
+    await page.evaluate(() => window.staleRead);
+    assert.equal(await page.evaluate(() => products.some(item => item.id === 'stale-only')), false, 'stale answer dropped');
+    // The server refuses credits at a changed amount: said so, and the list is read again.
+    state.reply = { 'use-credit': { status: 409, code: 'PRICE_CHANGED' } };
+    const priceFrom = reads();
+    await page.evaluate(() => buyWithCredits(products.find(item => item.id === 'item-new'), 'use_now'));
+    assert.match(await page.locator('#toast-desc').innerText(), /The amount changed\. Check it again\./);
+    await until(() => reads() > priceFrom);
+    assert.equal(JSON.parse(state.requests.filter(r => r.path.endsWith('/use-credit')).pop().body).expectedPrice, 5);
+    state.reply = null;
+    assert.deepEqual(errors, [], `client errors: ${errors}`);
+    assert.deepEqual(await page.evaluate(() => window.cspViolations), [], 'Twitch CSP violations');
+    await context.close();
+  }
+
+  // The tap can be the first time we learn the dashboard changed the amount.
+  // Never send the old SKU, even if the new list is slow or can't be read yet.
+  {
+    const { context, page, state, errors, setConnected } = await openStore({
+      file: 'mobile.html', query: '?platform=mobile', viewport: { width: 360, height: 600 },
+      items: fixtureItems.slice(0, 1), itemsRev: 'r1', balance: 0,
+    });
+    await setConnected(true);
+    state.items = [{ ...fixtureItems[0], bitsPrice: 25, sku: 'bits25' }];
+    state.itemsRev = 'r2';
+    state.holdNextItems = true;
+    await page.locator('.price-btn').click();
+    for (let i = 0; i < 100 && !state.releaseItems; i++) await page.waitForTimeout(20);
+    assert.ok(state.releaseItems, 'tap fetched a changed catalog');
+    assert.equal(await page.evaluate(() => window.bitsCalls), 0);
+    state.releaseItems();
+    await page.waitForFunction(() => !actionInFlight && products[0].sku === 'bits25');
+    assert.equal(await page.evaluate(() => window.bitsCalls), 0, 'old amount never sent');
+    assert.match(await page.locator('#toast-desc').innerText(), /amount changed/i);
+    state.itemsRev = 'r3';
+    state.reply = { items: { status: 503 } };
+    await page.locator('.price-btn').click();
+    await page.waitForFunction(() => !actionInFlight);
+    assert.equal(await page.evaluate(() => window.bitsCalls), 0, 'failed refresh cannot start stale checkout');
+    state.reply = null;
+    await page.locator('.price-btn').click();
+    await page.waitForFunction(() => window.lastSku === 'bits25');
+    await page.locator('.card-title').click();
+    await page.evaluate(() => window.cancelTransaction());
+    assert.match(await page.locator('.drawer-actions').innerText(), /Twitch cancelled/);
+    await page.locator('.drawer-buy-btn.bits').click();
+    await page.waitForFunction(() => window.bitsCalls === 2);
+    state.reply = { purchase: { status: 400, code: 'INVALID_BITS_RECEIPT' } };
+    await page.evaluate(() => window.completeTransaction(window.tx('invalid')));
+    await page.waitForFunction(() => !actionInFlight);
+    assert.doesNotMatch(await page.locator('.drawer-actions').innerText(), /Waiting for Twitch/);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
   // The sheet is modal for keyboards: the page behind it is inert, and closing returns focus to the tile.
   for (const theme of ['dark', 'light']) {
     const { context, page, errors, setConnected } = await openStore({ file: 'mobile.html', viewport: { width: 390, height: 844 }, theme, items: fixtureItems });
@@ -1041,5 +1405,5 @@ try {
     await context.close();
   }
   assert.deepEqual(escapedRequests, [], 'no request reached domdimabot.com');
-  console.log('PASS: late Bits flag + pending/empty/stale catalog (checking, retries, kept catalog, announced), ignored useBits watchdog (once, focus kept, no retry advice, own-item late answer, same-tier/message ambiguity to credits), lost-activation continuation (one fresh tap, ends on close/item/SKU/offline/identity/auth), INVALID_BITS_RECEIPT wording, receipt buyer parsing like the server, hosted API address (dimafx.domdimabot.com/v1, loopback /api only), Twitch product string fields, credits/saved make-good + unclear-answer + localized outcomes, pending receipts bound to their account (shared ID, logged-out to login, other open copies, blocked storage, final answers shown), modal sheet inert + focus return, WCAG 2.2 axe tags, viewer-text moderation before checkout (Bits + credits, blocked/outage/after-pay), preview sound off by default + remembered speaker toggle, keyboard-safe sheet, draft kept across token refresh, make-good toast, Twitch CSP on every view, isBitsEnabled off/on, Twitch catalog SKU/cost match, receipt + transactionID passthrough, other-viewer transactions ignored, retry/resume of paid completions, logged-out viewers, config view (CSP, es-MX, off-site link), Bits wording in en/es, panel/mobile offline gating, checkout preflight race, online purchase, filters, credits double-tap, custom voice message, saved redeem, identity/Spanish, no-ID custom blocking and opt-in/revocation, fixed voice, empty store, axe + overflow at 318/320/390 in dark and light, and the OBS player (with and without media-sources.js) deduplicating during playback/completion/reload and acknowledging broken media');
+  console.log('PASS: server cooldowns (viewer/channel/tts, exact seconds + fill, aria-disabled focus kept, taps and direct calls ignored, never shortened, reload, per account, timed vs untimed 429, QUEUE_FULL/FREE_SAVED_LIMIT, reduced motion, last passed voice message), item refresh via itemsRev (once per revision, no shimmer, focus/filter/draft/checkout kept, amount change cancels credits confirm + shown/announced in sheet, removal closes sheet + /me, failure retry, dedupe, stale auth, PRICE_CHANGED + expectedPrice), one-tap mobile Bits with waiting/cancel/onError/silent feedback, late Bits flag + pending/empty/stale catalog (checking, retries, kept catalog, announced), ignored useBits watchdog (once, focus kept, no retry advice, own-item late answer, same-tier/message ambiguity to credits), lost-activation continuation (one fresh tap, ends on close/item/SKU/offline/identity/auth), INVALID_BITS_RECEIPT wording, receipt buyer parsing like the server, hosted API address (dimafx.domdimabot.com/v1, loopback /api only), Twitch product string fields, credits/saved make-good + unclear-answer + localized outcomes, pending receipts bound to their account (shared ID, logged-out to login, other open copies, blocked storage, final answers shown), modal sheet inert + focus return, WCAG 2.2 axe tags, viewer-text moderation before checkout (Bits + credits, blocked/outage/after-pay), preview sound off by default + remembered speaker toggle, keyboard-safe sheet, draft kept across token refresh, make-good toast, Twitch CSP on every view, isBitsEnabled off/on, Twitch catalog SKU/cost match, receipt + transactionID passthrough, other-viewer transactions ignored, retry/resume of paid completions, logged-out viewers, config view (CSP, es-MX, off-site link), Bits wording in en/es, panel/mobile offline gating, checkout preflight race, online purchase, filters, credits double-tap, custom voice message, saved redeem, identity/Spanish, no-ID custom blocking and opt-in/revocation, fixed voice, empty store, axe + overflow at 318/320/390 in dark and light, and the OBS player (with and without media-sources.js) deduplicating during playback/completion/reload and acknowledging broken media');
 } finally { await browser.close(); }

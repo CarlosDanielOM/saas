@@ -908,6 +908,47 @@ html.dark .fx-quote { background: rgba(0, 0, 0, 0.35); color: #fde68a; }
   .fx-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
+/* Server pause (cooldown): the play button is gray, shows the exact seconds left and fills left to right; it works
+   again once full. --cd-from/--cd-ms come from panel.js at render; with reduced motion the fill steps with --cd-p. */
+.fx-price.is-cooling, .drawer-buy-btn.is-cooling, .btn-use-item.is-cooling {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--btn);
+  color: var(--muted);
+  border-color: var(--btn-border);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.fx-price.is-cooling:hover, .fx-price.is-cooling:active { filter: none; transform: none; }
+.is-cooling::before, .is-cooling::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 100%;
+  z-index: -1;
+  pointer-events: none;
+  transform-origin: left center;
+  transform: scaleX(var(--cd-p, 0));
+  animation: fx-cd-fill var(--cd-ms, 0ms) linear forwards;
+}
+.is-cooling::before { top: 0; bottom: 0; background: color-mix(in srgb, var(--muted) 10%, var(--btn)); }
+.is-cooling::after { bottom: 0; height: 3px; background: color-mix(in srgb, var(--muted) 60%, transparent); }
+@keyframes fx-cd-fill { from { transform: scaleX(var(--cd-from, 0)); } to { transform: scaleX(1); } }
+.drawer-buy-btn.is-cooling .fx-gem, .is-cooling .fx-gem { color: inherit; }
+.fx-cd__n { font-variant-numeric: tabular-nums; }
+.drawer-buy-btn .fx-cd__n {
+  margin-left: 0.2rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 14%, transparent);
+  color: var(--fg);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.drawer-buy-btn.is-cooling { flex-wrap: wrap; padding: 0.35rem 0.75rem; }
+.fx-hint--wait { color: var(--fg); font-weight: 700; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

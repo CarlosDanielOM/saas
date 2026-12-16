@@ -65,6 +65,25 @@ let lastAudibleVolume = 60;
 // The exact text the moderation check refused, so the sheet can say why until the viewer edits it.
 let blockedTtsText = null;
 const PREVIEW_VOLUME_KEY = "dimafx-preview-volume";
+// Server pauses (meta.cooldowns): "scope|channel|viewer" -> { start, end } on the monotonic clock (performance.now()).
+const cooldowns = new Map();
+let cooldownTicker = null;
+let cooldownRender = null;
+const cooldownAnnounced = { play: false, tts: false };
+// The custom voice message that last passed the server check, for this channel and viewer.
+let lastPreflight = null;
+// Item list revision: the one shown, and the newest the overlay check reported.
+let itemsRev = null;
+let itemsRevSeen = null;
+let itemsRefreshing = null;
+let itemsRefreshForced = false;
+// The sheet (drawerVersion) whose item's amount changed while it was open.
+let amountNotice = -1;
+// How the last Bits checkout ended without a play (cancelled, Twitch error, no answer), for that item's sheet only.
+let checkoutNotice = null;
+const COOLDOWN_KEY = "dimafx-cooldowns";
+const COOLDOWN_SCOPES = ["viewer", "channel", "tts"];
+const COOLDOWN_MAX_MS = 6 * 3600000;
 
 // Twitch serves hosted extension files from <client-id>.ext-twitch.tv, which has no API, so every view calls the
 // extension backend (dimafx-server, routes under /v1) by its public address. Only a loopback copy (local test,
@@ -209,8 +228,13 @@ const STRINGS = {
     "bits.noWindow": "Twitch couldn't open the Bits window. Try again in a moment.",
     "bits.tapAgain": "All set. Tap the Bits button again to open Twitch's Bits window.",
     "toast.checkoutQuiet": "No answer from Twitch yet",
-    "toast.checkoutQuietDesc": "If Twitch's Bits window is open, finish there. If it never opened, no Bits were used.",
-    "toast.checkoutQuietMobile": "If Twitch's Bits window is open, finish there. If it never opened, no Bits were used. If this keeps happening, check for a Twitch app update.",
+    "toast.checkoutQuietDesc": "If Twitch's Bits window is open, finish there. If Twitch confirms later, your item still goes through.",
+    "toast.checkoutQuietMobile": "If Twitch's Bits window is open, finish there. If Twitch confirms later, your item still goes through. If this keeps happening, check for a Twitch app update.",
+    "checkout.waiting": "Waiting for Twitch…",
+    "checkout.cancelled": "Twitch cancelled the request. If no window appeared, try the panel on desktop.",
+    "checkout.cancelledTitle": "Bits request cancelled",
+    "checkout.error": "Twitch reported a problem with the Bits window. If Twitch confirms later, your item still goes through.",
+    "checkout.errorTitle": "Twitch problem",
     "error.receipt": "DimaFX couldn't verify Twitch's confirmation. If your Bits balance changed, contact Twitch Support.",
     "toast.messageRequired": "Message required",
     "toast.messageRequiredDesc": "Type the message to speak on stream first.",
@@ -257,6 +281,27 @@ const STRINGS = {
     "error.slowDown": "Too many tries. Wait a moment and try again.",
     "toast.blockedTitle": "Message not played",
     "toast.blockedCredits": "{name}: your message couldn't be played on stream, so you got {credits} credits back.",
+    "cooldown.wait": "Wait {seconds}s",
+    "cooldown.secs": "{seconds}s",
+    "cooldown.waitLong": "Wait {time}",
+    "time.second": "1 second",
+    "time.seconds": "{count} seconds",
+    "cooldown.channel": "Short pause between plays on {channel}'s stream.",
+    "cooldown.viewer": "Short pause before your next play.",
+    "cooldown.tts": "Short pause before you can send another voice message.",
+    "cooldown.startPlay": "Wait {time} before playing anything else.",
+    "cooldown.startTts": "Wait {time} before sending another voice message.",
+    "cooldown.endPlay": "You can play items again.",
+    "cooldown.endTts": "You can send a voice message again.",
+    "error.cooldown": "Wait until the button fills up, then try again.",
+    "error.priceChanged": "The amount changed. Check it again.",
+    "error.queueFull": "The stream's queue is full right now. Try again in a moment.",
+    "error.savedLimit": "You've saved as many free items as you can. Play one from your Saved tab first.",
+    "sheet.amountChanged": "The amount for this item changed. It's now {amount}. Check it before you play.",
+    "sheet.amountChangedShort": "The amount changed. Check it before you play.",
+    "toast.amountChanged": "Amount changed",
+    "toast.goneTitle": "Not available",
+    "store.itemGone": "{name} isn't available anymore.",
   },
   es: {
     "status.checkingShort": "Revisando…",
@@ -370,8 +415,13 @@ const STRINGS = {
     "bits.noWindow": "Twitch no pudo abrir la ventana de Bits. Inténtalo de nuevo en un momento.",
     "bits.tapAgain": "Listo. Toca otra vez el botón de Bits para abrir la ventana de Bits de Twitch.",
     "toast.checkoutQuiet": "Twitch todavía no responde",
-    "toast.checkoutQuietDesc": "Si la ventana de Bits de Twitch está abierta, termina ahí. Si nunca se abrió, no se usaron Bits.",
-    "toast.checkoutQuietMobile": "Si la ventana de Bits de Twitch está abierta, termina ahí. Si nunca se abrió, no se usaron Bits. Si sigue pasando, revisa si hay una actualización de Twitch.",
+    "toast.checkoutQuietDesc": "Si la ventana de Bits de Twitch está abierta, termina ahí. Si Twitch lo confirma después, tu artículo se manda igual.",
+    "toast.checkoutQuietMobile": "Si la ventana de Bits de Twitch está abierta, termina ahí. Si Twitch lo confirma después, tu artículo se manda igual. Si sigue pasando, revisa si hay una actualización de Twitch.",
+    "checkout.waiting": "Esperando a Twitch…",
+    "checkout.cancelled": "Twitch canceló la solicitud. Si no se abrió la ventana, prueba el panel en tu computadora.",
+    "checkout.cancelledTitle": "Solicitud de Bits cancelada",
+    "checkout.error": "Twitch reportó un problema con la ventana de Bits. Si Twitch lo confirma después, tu artículo se manda igual.",
+    "checkout.errorTitle": "Problema con Twitch",
     "error.receipt": "DimaFX no pudo verificar la confirmación de Twitch. Si cambió tu saldo de Bits, contacta a Soporte de Twitch.",
     "toast.messageRequired": "Falta el mensaje",
     "toast.messageRequiredDesc": "Escribe primero el mensaje que se dirá en el stream.",
@@ -418,6 +468,27 @@ const STRINGS = {
     "error.slowDown": "Demasiados intentos. Espera un momento e inténtalo de nuevo.",
     "toast.blockedTitle": "Mensaje no reproducido",
     "toast.blockedCredits": "{name}: tu mensaje no se pudo reproducir en el stream, así que recuperaste {credits} créditos.",
+    "cooldown.wait": "Espera {seconds} s",
+    "cooldown.secs": "{seconds} s",
+    "cooldown.waitLong": "Espera {time}",
+    "time.second": "1 segundo",
+    "time.seconds": "{count} segundos",
+    "cooldown.channel": "Pausa corta entre reproducciones en el stream de {channel}.",
+    "cooldown.viewer": "Pausa corta antes de tu siguiente reproducción.",
+    "cooldown.tts": "Pausa corta antes de que puedas enviar otro mensaje de voz.",
+    "cooldown.startPlay": "Espera {time} antes de reproducir otra cosa.",
+    "cooldown.startTts": "Espera {time} antes de enviar otro mensaje de voz.",
+    "cooldown.endPlay": "Ya puedes reproducir artículos otra vez.",
+    "cooldown.endTts": "Ya puedes enviar otro mensaje de voz.",
+    "error.cooldown": "Espera a que se llene el botón y vuelve a intentarlo.",
+    "error.priceChanged": "La cantidad cambió. Revísala otra vez.",
+    "error.queueFull": "La fila del stream está llena ahorita. Inténtalo de nuevo en un momento.",
+    "error.savedLimit": "Ya guardaste todos los artículos gratis que puedes. Reproduce uno de tu pestaña Guardados primero.",
+    "sheet.amountChanged": "La cantidad de este artículo cambió. Ahora es {amount}. Revísala antes de reproducirlo.",
+    "sheet.amountChangedShort": "La cantidad cambió. Revísala antes de reproducirlo.",
+    "toast.amountChanged": "La cantidad cambió",
+    "toast.goneTitle": "No disponible",
+    "store.itemGone": "{name} ya no está disponible.",
   },
 };
 
@@ -475,6 +546,7 @@ function formatDuration(ms) {
 
 const GEM_SVG = '<svg class="fx-gem" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 9l8 13 8-13-8-7Z"></path></svg>';
 const PLAY_SVG = '<svg class="fx-gem" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z"></path></svg>';
+const CLOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg>';
 const SHIELD_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"></path><path d="m9 12 2 2 4-4"></path></svg>';
 const TYPE_ICONS = {
   video: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="m16 10 5-3v10l-5-3"></path></svg>',
@@ -568,7 +640,10 @@ function mapItem(item) {
   };
 }
 
-async function apiFetch(path, options = {}) {
+// Every answer, success or error (429 included), may carry top-level meta.cooldowns. Those pauses belong to the channel
+// and viewer the request was made for, even if Twitch switches them before the answer arrives.
+async function apiRequest(path, options = {}) {
+  const context = { channelID, viewer: viewerOpaqueID };
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
@@ -577,26 +652,41 @@ async function apiFetch(path, options = {}) {
       ...(options.headers || {}),
     },
   });
-  const payload = await response.json().catch(() => ({ error: true, message: "Invalid API response" }));
+  let payload = await response.json().catch(() => null);
+  if (!payload || typeof payload !== "object") payload = { error: true, message: "Invalid API response" };
+  const meta = payload.meta && typeof payload.meta === "object" ? payload.meta : {};
+  const paused = noteCooldowns(meta.cooldowns, context);
   if (!response.ok || payload.error) {
     const error = new Error(payload.message || "DimaFX request failed");
     error.status = response.status;
     error.fromApi = true;
+    error.cooldown = paused;
     if (typeof payload.code === "string") error.code = payload.code;
+    // The item changed on the server since this panel drew it: read the list again.
+    if (error.code === "PRICE_CHANGED") requestItemsRefresh();
     throw error;
   }
-  return payload.data;
+  return { data: payload.data, meta };
+}
+
+async function apiFetch(path, options = {}) {
+  return (await apiRequest(path, options)).data;
 }
 
 // Server messages are English and technical, so viewers get a localized reason instead.
 function friendlyError(error) {
   const network = error instanceof TypeError;
   if (!error?.fromApi && !network) return error?.message || t("error.retry");
+  // Limits the server names: no countdown is made up for them.
+  if (error.code === "PRICE_CHANGED") return t("error.priceChanged");
+  if (error.code === "QUEUE_FULL") return t("error.queueFull");
+  if (error.code === "FREE_SAVED_LIMIT") return t("error.savedLimit");
   if (network || !error.status || error.status >= 500 || error.status === 401) return t("error.retry");
   // The extension server couldn't verify Twitch's signed receipt (code INVALID_BITS_RECEIPT; older servers only say so
   // in the message): the item itself is fine, so it isn't called unavailable.
   if (error.code === "INVALID_BITS_RECEIPT" || (error.status === 400 && /bits receipt/i.test(error.message))) return t("error.receipt");
-  if (error.status === 429) return t("error.slowDown");
+  // A timed 429 shows its countdown on the buttons; an untimed one only says to slow down.
+  if (error.status === 429) return t(error.cooldown ? "error.cooldown" : "error.slowDown");
   if (error.status === 402) return t("error.noCredits");
   if (error.status === 403) return t("error.identity");
   if (error.status === 409 && /disconnected|offline/i.test(error.message)) return t("error.offline");
@@ -632,6 +722,384 @@ function jwtPayload(token) {
 function tokenUserID() {
   const id = jwtPayload(authToken)?.user_id;
   return typeof id === "string" ? id : "";
+}
+
+// ---------- Cooldowns ----------
+// The server names its pauses in meta.cooldowns: { scope, durationMs, remainingMs }. "channel" (everyone on the channel)
+// and "viewer" (this account) pause every play button in the panel; "tts" pauses only the check of a new custom voice
+// message, never the message that last passed it. New answers only make a pause longer, never end one early; an absent
+// or empty list says nothing. Deadlines run on the monotonic clock; sessionStorage keeps them through a reload of the
+// tab, under the channel and viewer they belong to. Paused buttons are aria-disabled so they keep keyboard focus.
+
+function cooldownKey(scope, channel, viewer) {
+  return `${scope}|${channel || ""}|${scope === "channel" ? "" : viewer || ""}`;
+}
+
+// Returns whether the answer named any pause still running.
+function noteCooldowns(list, context) {
+  if (!Array.isArray(list) || !list.length || !context.channelID) return false;
+  const now = performance.now();
+  const before = { play: playCooldown(), tts: activeCooldown("tts") };
+  let named = false;
+  let changed = false;
+  for (const raw of list) {
+    const scope = raw?.scope;
+    const remaining = Number(raw?.remainingMs);
+    if (!COOLDOWN_SCOPES.includes(scope) || !Number.isFinite(remaining) || remaining <= 0) continue;
+    if (scope !== "channel" && !context.viewer) continue;
+    named = true;
+    const left = Math.min(remaining, COOLDOWN_MAX_MS);
+    const duration = Number(raw.durationMs);
+    const span = Math.min(Math.max(Number.isFinite(duration) ? duration : 0, left), COOLDOWN_MAX_MS);
+    const end = now + left;
+    const key = cooldownKey(scope, context.channelID, context.viewer);
+    const current = cooldowns.get(key);
+    if (current && current.end >= end) continue;
+    // The same pause told again a little later (network delay) moves the deadline without redrawing.
+    if (!(current && current.end > now && end - current.end < 500)) changed = true;
+    cooldowns.set(key, { start: end - span, end });
+  }
+  saveCooldowns();
+  if (changed) {
+    if (playCooldown()) { confirmingCreditsFor = null; clearTimeout(confirmTimer); }
+    // Drawn after the caller's own code: a message that just passed the check is known before its button is drawn.
+    // Several answers in a row draw once, announced against the state before the first of them.
+    if (cooldownRender) return named;
+    cooldownRender = setTimeout(() => {
+      cooldownRender = null;
+      renderPlayButtons();
+      announceCooldownStart(before);
+    });
+  }
+  return named;
+}
+
+function activeCooldown(scope) {
+  if (!channelID) return null;
+  const entry = cooldowns.get(cooldownKey(scope, channelID, viewerOpaqueID));
+  return entry && entry.end > performance.now() ? { ...entry, scope } : null;
+}
+
+function latestCooldown(scopes) {
+  return scopes.map(activeCooldown).filter(Boolean).sort((a, b) => b.end - a.end)[0] || null;
+}
+
+function playCooldown() {
+  return latestCooldown(["channel", "viewer"]);
+}
+
+// Tiles only open the sheet for custom voice items, so the message check's pause applies in the sheet.
+function cooldownScopesFor(item, { tile = false } = {}) {
+  const scopes = ["channel", "viewer"];
+  if (!tile && item && isCustomTtsItem(item) && !preflightCovers(item, getTtsInputText())) scopes.push("tts");
+  return scopes;
+}
+
+function cooldownFor(item, options) {
+  return latestCooldown(cooldownScopesFor(item, options));
+}
+
+function preflightCovers(item, text) {
+  const last = lastPreflight;
+  return Boolean(last && last.version === authorizationVersion && performance.now() - last.at < 60_000
+    && item && text && last.itemID === String(item.id) && last.text === text && last.channelID === channelID
+    && last.viewer === viewerOpaqueID && blockedTtsText !== text);
+}
+
+function cooldownSeconds(entry, now = performance.now()) {
+  return Math.max(1, Math.ceil((entry.end - now) / 1000));
+}
+
+function cooldownProgress(entry, now = performance.now()) {
+  const span = entry.end - entry.start;
+  return span > 0 ? Math.min(1, Math.max(0, (now - entry.start) / span)) : 1;
+}
+
+function secondsText(count) {
+  return t(count === 1 ? "time.second" : "time.seconds", { count: formatNumber(count) });
+}
+
+// Tiles and saved rows replace their label ("wait"); sheet buttons keep it and add the seconds ("secs").
+function cooldownName(label, format, seconds) {
+  const wait = t("cooldown.waitLong", { time: secondsText(seconds) });
+  return format === "wait" ? `${wait}. ${label}` : `${label}. ${wait}.`;
+}
+
+function cooldownText(entry, format) {
+  return t(format === "wait" ? "cooldown.wait" : "cooldown.secs", { seconds: cooldownSeconds(entry) });
+}
+
+// --cd-from starts the fill animation where the pause stands now; --cd-p is the stepped fill for reduced motion.
+function cooldownAttrs(entry, scopes, label, format) {
+  const now = performance.now();
+  const seconds = cooldownSeconds(entry, now);
+  const progress = cooldownProgress(entry, now).toFixed(4);
+  return ` aria-disabled="true" aria-label="${escapeHtml(cooldownName(label, format, seconds))}" data-cd="${scopes.join(" ")}"`
+    + ` data-cd-scope="${entry.scope}" data-cd-label="${escapeHtml(label)}" data-cd-format="${format}" data-cd-shown="${seconds}"`
+    + ` style="--cd-from:${progress};--cd-p:${progress};--cd-ms:${Math.max(0, Math.round(entry.end - now))}ms"`;
+}
+
+function renderPlayButtons() {
+  renderLibrary();
+  renderInventory();
+  renderDrawerActions();
+  ensureCooldownTicker();
+}
+
+function ensureCooldownTicker() {
+  if (cooldownTicker || !latestCooldown(COOLDOWN_SCOPES)) return;
+  cooldownTicker = setInterval(tickCooldowns, 250);
+}
+
+// Updates the seconds and fill in place (no redraw, so focus and thumbnails stay); redraws only when a pause ends.
+function tickCooldowns() {
+  const now = performance.now();
+  let redraw = false;
+  for (const el of document.querySelectorAll("[data-cd]")) {
+    const entry = latestCooldown(el.dataset.cd.split(" "));
+    if (!entry || entry.scope !== el.dataset.cdScope) {
+      redraw = true;
+      continue;
+    }
+    el.style.setProperty("--cd-p", cooldownProgress(entry, now).toFixed(4));
+    const seconds = String(cooldownSeconds(entry, now));
+    if (el.dataset.cdShown !== seconds) {
+      el.dataset.cdShown = seconds;
+      const label = el.querySelector(".fx-cd__n");
+      if (label) label.textContent = cooldownText(entry, el.dataset.cdFormat);
+    }
+    // A focused button keeps its name so screen readers don't repeat it every second; it catches up once focus leaves.
+    const name = cooldownName(el.dataset.cdLabel, el.dataset.cdFormat, Number(seconds));
+    if (el !== document.activeElement && el.getAttribute("aria-label") !== name) el.setAttribute("aria-label", name);
+  }
+  if (redraw) renderPlayButtons();
+  announceCooldownEnds();
+  if (!latestCooldown(COOLDOWN_SCOPES)) {
+    clearInterval(cooldownTicker);
+    cooldownTicker = null;
+    saveCooldowns();
+  }
+}
+
+function drawerShows(item) {
+  return Boolean(item && selectedItem && getEl("preview-drawer")?.classList.contains("open") && String(selectedItem.id) === String(item.id));
+}
+
+function announceCooldownStart(before) {
+  const play = playCooldown();
+  if (play && (!before.play || play.end - before.play.end > 1000)) {
+    cooldownAnnounced.play = true;
+    announcePause(t("cooldown.startPlay", { time: secondsText(cooldownSeconds(play)) }));
+    return;
+  }
+  const tts = activeCooldown("tts");
+  if (tts && (!before.tts || tts.end - before.tts.end > 1000) && drawerShows(selectedItem) && cooldownFor(selectedItem)?.scope === "tts") {
+    cooldownAnnounced.tts = true;
+    announcePause(t("cooldown.startTts", { time: secondsText(cooldownSeconds(tts)) }));
+  }
+}
+
+function announceCooldownEnds() {
+  if (cooldownAnnounced.play && !playCooldown()) {
+    cooldownAnnounced.play = false;
+    announcePause(t("cooldown.endPlay"));
+  }
+  if (cooldownAnnounced.tts && !activeCooldown("tts")) {
+    cooldownAnnounced.tts = false;
+    if (!cooldownAnnounced.play) announcePause(t("cooldown.endTts"));
+  }
+}
+
+// Cooldowns survive the sheet closing after a successful play. Announce them
+// in the region that is visible at delivery time, independently of checkout hints.
+let pauseTimer;
+function announcePause(text) {
+  clearTimeout(pauseTimer);
+  const channel = channelID, viewer = viewerOpaqueID;
+  pauseTimer = setTimeout(() => {
+    if (channel !== channelID || viewer !== viewerOpaqueID) return;
+    const region = getEl(getEl("preview-drawer")?.classList.contains("open") ? "fx-bits-live" : "fx-page-live");
+    if (region) region.textContent = text;
+  }, 150);
+}
+
+// Polite screen-reader message: in the sheet while it is open (the page behind is inert), else on the page.
+let announcementTimer;
+function announce(text) {
+  clearTimeout(announcementTimer);
+  const region = getEl(getEl("preview-drawer")?.classList.contains("open") ? "fx-bits-live" : "fx-page-live");
+  if (!region) return;
+  region.textContent = "";
+  announcementTimer = setTimeout(() => { region.textContent = text; }, 150);
+}
+
+function saveCooldowns() {
+  const now = performance.now();
+  const wall = Date.now();
+  const list = [];
+  for (const [key, entry] of cooldowns) {
+    if (entry.end <= now) cooldowns.delete(key);
+    else list.push({ key, end: Math.round(wall + entry.end - now), span: Math.round(entry.end - entry.start) });
+  }
+  try {
+    if (list.length) sessionStorage.setItem(COOLDOWN_KEY, JSON.stringify(list));
+    else sessionStorage.removeItem(COOLDOWN_KEY);
+  } catch { /* storage blocked: pauses last while the page is open */ }
+}
+
+function restoreCooldowns() {
+  let list;
+  try { list = JSON.parse(sessionStorage.getItem(COOLDOWN_KEY) || "[]"); } catch { return; }
+  if (!Array.isArray(list)) return;
+  const now = performance.now();
+  const wall = Date.now();
+  for (const saved of list) {
+    const span = Number(saved?.span);
+    const left = Number(saved?.end) - wall;
+    if (typeof saved?.key !== "string" || !COOLDOWN_SCOPES.includes(saved.key.split("|")[0]) || !(span > 0) || !(left > 0)) continue;
+    // A wall clock moved back can't make a pause longer than the server said.
+    const end = now + Math.min(left, span, COOLDOWN_MAX_MS);
+    cooldowns.set(saved.key, { start: end - span, end });
+  }
+}
+
+// ---------- Item refresh ----------
+// The 5-second overlay check reports the item list's revision (itemsRev); the list is read again only when it changes.
+// /items answers with the revision its read started from, so a change during the read is read once more.
+
+function noteItemsRev(rev) {
+  if (typeof rev !== "string" || !rev) return null;
+  itemsRevSeen = rev;
+  return rev !== itemsRev ? refreshItems() : null;
+}
+
+function requestItemsRefresh() {
+  itemsRefreshForced = true;
+  void refreshItems();
+}
+
+function refreshItems() {
+  if (itemsRefreshing) return itemsRefreshing;
+  itemsRefreshing = (async () => {
+    await waitForIdentity();
+    for (let pass = 0; pass < 2 && authToken && channelID && (itemsRefreshForced || (itemsRevSeen !== null && itemsRevSeen !== itemsRev)); pass++) {
+      itemsRefreshForced = false;
+      const version = authorizationVersion;
+      const wanted = itemsRevSeen;
+      let result;
+      try {
+        result = await apiRequest(`/channels/${encodeURIComponent(channelID)}/items`, { cache: "no-store" });
+      } catch {
+        return; // The list on screen stays; the next overlay check asks again.
+      }
+      // An answer for an older Twitch authorization is dropped: that authorization's own load replaced the list.
+      if (version !== authorizationVersion || !Array.isArray(result.data)) return;
+      itemsRev = typeof result.meta.itemsRev === "string" ? result.meta.itemsRev : wanted;
+      if (applyItems(result.data).removed) void refreshMe().catch(() => undefined);
+    }
+  })().finally(() => { itemsRefreshing = null; });
+  return itemsRefreshing;
+}
+
+function amountLabel(item) {
+  return isFreeItem(item) ? t("price.free") : t("price.bits", { price: formatNumber(item.priceValue) });
+}
+
+// A new list keeps what the viewer is doing: filters, search, scroll, focus, the typed message and any Bits checkout.
+// An item whose amount changed loses a waiting credits confirmation and its tap-again offer, and its open sheet shows
+// and announces the new amount; a removed item's sheet closes.
+function applyItems(raw) {
+  const next = raw.map(mapItem);
+  if (JSON.stringify(next) === JSON.stringify(products)) return { removed: false };
+  const previous = new Map(products.map((item) => [String(item.id), item]));
+  products = next;
+  channelName = products.find((item) => item.channelName)?.channelName || channelName;
+  loadFailed = false;
+  const byId = new Map(products.map((item) => [String(item.id), item]));
+  const amountChanged = (before) => {
+    const now = byId.get(String(before.id));
+    return !now || now.priceValue !== before.priceValue || now.sku !== before.sku;
+  };
+  if (confirmingCreditsFor && previous.has(confirmingCreditsFor) && amountChanged(previous.get(confirmingCreditsFor))) {
+    confirmingCreditsFor = null;
+    clearTimeout(confirmTimer);
+  }
+  const removed = [...previous.keys()].some((id) => !byId.has(id));
+  if (drawerShows(selectedItem)) {
+    const fresh = byId.get(String(selectedItem.id));
+    if (!fresh) {
+      const name = selectedItem.name;
+      closeDrawer();
+      showToast(t("toast.goneTitle"), t("store.itemGone", { name }), "info");
+    } else {
+      const changed = amountChanged(selectedItem);
+      selectedItem = fresh;
+      renderDrawerHeader(fresh);
+      if (changed) {
+        bitsContinuation = null;
+        amountNotice = drawerVersion;
+        announce(t("sheet.amountChanged", { amount: amountLabel(fresh) }));
+      }
+    }
+  }
+  renderStatus();
+  renderFilters();
+  renderLibrary();
+  renderInventory();
+  syncTtsInput(false);
+  renderDrawerActions();
+  return { removed };
+}
+
+// The item as the store lists it now: a removed or changed item can't act on what the viewer saw before.
+function liveOffer(item) {
+  const live = item ? products.find((candidate) => String(candidate.id) === String(item.id)) : null;
+  if (!live) {
+    showToast(t("toast.goneTitle"), t("error.unavailable"), "info");
+    return null;
+  }
+  if (live.priceValue !== item.priceValue || live.sku !== item.sku) {
+    showToast(t("toast.amountChanged"), t("error.priceChanged"), "info");
+    renderPlayButtons();
+    return null;
+  }
+  return live;
+}
+
+function sameOffer(item) {
+  return products.some((candidate) => String(candidate.id) === String(item.id) && candidate.sku === item.sku && candidate.priceValue === item.priceValue);
+}
+
+// After the checks, right before the request: a pause, new amount or removal that arrived meanwhile stops it.
+function requireSameOffer(item) {
+  if (itemsRevSeen && itemsRevSeen !== itemsRev) throw new Error(t("error.retry"));
+  if (playCooldown()) throw new Error(t("error.cooldown"));
+  if (!sameOffer(item)) throw new Error(t(products.some((candidate) => String(candidate.id) === String(item.id)) ? "error.priceChanged" : "error.unavailable"));
+}
+
+// Re-rendered lists keep keyboard focus on the same control, or the nearest one left, never the page body.
+function focusFirst(...candidates) {
+  for (const el of candidates) {
+    if (!el) continue;
+    el.focus({ preventScroll: true });
+    if (document.activeElement === el) return true;
+  }
+  return false;
+}
+
+function captureListFocus(container, rowSelector) {
+  const el = document.activeElement;
+  if (!el || el === container || !container.contains(el)) return null;
+  return { action: el.dataset.action, id: el.dataset.id, index: [...container.querySelectorAll(rowSelector)].indexOf(el.closest(rowSelector)) };
+}
+
+function restoreListFocus(container, key, rowSelector, fallbackSelector) {
+  if (!key || container.contains(document.activeElement)) return;
+  const byId = (selector) => (key.id != null ? container.querySelector(`${selector}[data-id="${CSS.escape(String(key.id))}"]`) : null);
+  const fallbacks = container.querySelectorAll(`${rowSelector} ${fallbackSelector}`);
+  focusFirst(key.action ? byId(`[data-action="${CSS.escape(key.action)}"]`) : null, byId(fallbackSelector),
+    fallbacks[Math.min(Math.max(key.index, 0), fallbacks.length - 1)], container.querySelector("button:not([disabled])"),
+    document.querySelector(".nav-tab.active"));
 }
 
 // ---------- Bits availability ----------
@@ -763,11 +1231,16 @@ async function refreshOverlayStatus() {
   if (!authToken || !channelID) return false;
   if (overlayStatusRequest) return overlayStatusRequest;
   overlayStatusRequest = (async () => {
+    const version = authorizationVersion;
     let connected = false;
+    let rev = null;
     try {
       const status = await apiFetch(`/channels/${encodeURIComponent(channelID)}/overlay-status`, { cache: "no-store" });
       connected = status?.connected === true;
+      rev = status?.itemsRev;
     } catch { /* Fail closed when connection status cannot be verified. */ }
+    if (version !== authorizationVersion) return false;
+    void noteItemsRev(rev);
     const changed = overlayConnected !== connected || !overlayChecked;
     overlayConnected = connected;
     if (!connected) bitsContinuation = null;
@@ -784,7 +1257,13 @@ async function refreshOverlayStatus() {
 }
 
 async function requireOverlayConnected() {
+  const version = authorizationVersion;
   if (!await refreshOverlayStatus()) throw new Error(t("error.offline"));
+  // A changed revision discovered by this very tap must settle before the old
+  // amount can reach Twitch. If the read failed, keep browsing but stop checkout.
+  if (itemsRefreshing) await itemsRefreshing;
+  if (version !== authorizationVersion || (itemsRevSeen && itemsRevSeen !== itemsRev)) throw new Error(t("error.retry"));
+  if (!overlayConnected) throw new Error(t("error.offline"));
 }
 
 function renderStatus() {
@@ -833,6 +1312,9 @@ async function initializeDimaFx(auth) {
   identityShared = false;
   inventory = null;
   bitsContinuation = null;
+  // This authorization's own load sets the revision of the list it reads.
+  itemsRev = null;
+  itemsRevSeen = null;
   // Twitch sends feature flags after the first authorization, and a catalog asked for too early can be empty or stale.
   syncBitsFeature();
   loadBitsCatalog({ fresh: true });
@@ -857,14 +1339,14 @@ async function loadStore() {
   try {
     const [me, items] = await Promise.all([
       apiFetch("/me"),
-      apiFetch(`/channels/${encodeURIComponent(channelID)}/items`),
+      apiRequest(`/channels/${encodeURIComponent(channelID)}/items`),
     ]);
     if (requestedVersion !== authorizationVersion) return;
     if (identityShared !== Boolean(me.identityShared)) bitsContinuation = null;
     identityShared = Boolean(me.identityShared);
     inventory = me.inventory || null;
-    products = (items || []).map(mapItem);
-    channelName = products.find((item) => item.channelName)?.channelName || channelName;
+    itemsRev = typeof items.meta.itemsRev === "string" ? items.meta.itemsRev : null;
+    applyItems(Array.isArray(items.data) ? items.data : []);
     loadFailed = false;
   } catch (error) {
     if (requestedVersion !== authorizationVersion) return;
@@ -887,6 +1369,7 @@ function renderAll() {
   renderUserConfigControls();
   syncTtsInput(false);
   renderDrawerActions();
+  ensureCooldownTicker();
 }
 
 function applyTheme(theme) {
@@ -896,6 +1379,7 @@ function applyTheme(theme) {
 applyStaticStrings();
 applyTheme(new URLSearchParams(window.location.search).get("theme") || "dark");
 restorePreviewVolume();
+restoreCooldowns();
 
 function syncKeyboardInset() {
   const viewport = window.visualViewport;
@@ -942,6 +1426,12 @@ if (window.Twitch) {
       const pending = pendingBitsPurchase;
       pendingBitsPurchase = null;
       clearTimeout(checkoutWatchdog);
+      if (checkoutNotice?.itemID === String(pending.item.id)) checkoutNotice = null;
+      if (drawerShows(pending.item)) {
+        clearTimeout(announcementTimer);
+        getEl("fx-bits-live").textContent = "";
+        renderDrawerActions();
+      }
       // After the panel stopped waiting for one checkout, a newer one for another item (or message) at the same Bits amount
       // can't tell whose answer this is: it never plays the other one; the receipt, still tied to its signed buyer,
       // goes out without an item (credits).
@@ -968,8 +1458,16 @@ if (window.Twitch) {
       clearTimeout(checkoutWatchdog);
       // Only the checkout still holding the panel releases it; a late cancel must not end another action.
       if (pending && !pending.released) endAction();
+      // Some Twitch apps cancel at once without showing their window: said under that item's button.
+      if (pending) tellCheckout(pending, "cancelled");
     });
   }
+  // A Twitch helper error while a checkout waits ends the wait (the checkout stays matched for a late answer). The
+  // error itself is never shown: it is technical and may not even be about Bits.
+  Twitch.ext.onError?.(() => {
+    const pending = pendingBitsPurchase;
+    if (pending && !pending.released) releaseCheckout(pending, "error");
+  });
 } else {
   window.addEventListener("DOMContentLoaded", () => {
     showToast(t("toast.preview"), t("toast.previewDesc"), "info");
@@ -1008,6 +1506,7 @@ function renderFilters() {
   const kinds = ["video", "gif", "audio", "tts"].filter((kind) => counts[kind]);
   if (!kinds.includes(currentFilter)) currentFilter = "all";
   // A single type needs no filter row.
+  const focusedKind = container.contains(document.activeElement) ? document.activeElement.dataset.kind : null;
   if (kinds.length < 2) {
     container.innerHTML = "";
   } else {
@@ -1015,6 +1514,7 @@ function renderFilters() {
       `<button type="button" class="fx-filter" aria-pressed="${currentFilter === kind}" data-action="filter" data-kind="${kind}">${escapeHtml(label)} <small>${count}</small></button>`;
     container.innerHTML = chip("all", t("filter.all"), products.length) + kinds.map((kind) => chip(kind, t(`filter.${kind}`), counts[kind])).join("");
   }
+  if (focusedKind) focusFirst(container.querySelector(`[data-kind="${CSS.escape(focusedKind)}"]`), container.querySelector(".fx-filter"), getEl("search-bar"), document.querySelector(".nav-tab.active"));
   const search = getEl("fx-search");
   if (search) search.hidden = products.length <= SEARCH_MIN_ITEMS;
 }
@@ -1107,6 +1607,9 @@ function renderLibrary() {
   }
 
   const now = Date.now();
+  const focus = captureListFocus(grid, ".fx-tile");
+  const view = grid.closest(".fx-view");
+  const scrollTop = view?.scrollTop;
   grid.innerHTML = filtered.map((item) => {
     const owned = identityShared ? getInventoryQuantity(item.id) : 0;
     const isNew = item.createdAt && now - item.createdAt < NEW_ITEM_MS;
@@ -1122,12 +1625,22 @@ function renderLibrary() {
           ${thumbHtml(item).replace("</div>", `${tags}</div>`)}
           <span class="fx-tile__name card-title">${escapeHtml(item.name)}</span>
         </button>
-        <div class="fx-tile__buy">
-          <button type="button" class="fx-price price-btn ${quickActionClass(item)}" ${quickActionEnabled(item) ? "" : "disabled"} aria-label="${escapeHtml(quickActionAria(item))}" data-action="quick" data-id="${id}">${quickActionLabel(item)}</button>
-        </div>
+        <div class="fx-tile__buy">${quickButtonHtml(item, id)}</div>
       </article>`;
   }).join("");
   observeThumbs(grid);
+  if (view && view.scrollTop !== scrollTop) view.scrollTop = scrollTop;
+  restoreListFocus(grid, focus, ".fx-tile", ".fx-tile__open");
+}
+
+// A paused tile turns gray with the seconds left; only a button that would work right now waits (an offline, logged-out
+// or Bits-off tile keeps saying why), and the share button isn't a play.
+function quickButtonHtml(item, id) {
+  const cooldown = quickActionEnabled(item) && canUseViewerInput(item) ? cooldownFor(item, { tile: true }) : null;
+  if (cooldown) {
+    return `<button type="button" class="fx-price price-btn is-cooling"${cooldownAttrs(cooldown, cooldownScopesFor(item, { tile: true }), quickActionAria(item), "wait")} data-action="quick" data-id="${id}">${CLOCK_SVG}<span class="fx-cd__n">${escapeHtml(cooldownText(cooldown, "wait"))}</span></button>`;
+  }
+  return `<button type="button" class="fx-price price-btn ${quickActionClass(item)}" ${quickActionEnabled(item) ? "" : "disabled"} aria-label="${escapeHtml(quickActionAria(item))}" data-action="quick" data-id="${id}">${quickActionLabel(item)}</button>`;
 }
 
 function loadVideoFrame(video) {
@@ -1196,6 +1709,7 @@ function renderInventory() {
   const badge = getEl("fx-saved-count");
   if (!list) return;
 
+  const focus = captureListFocus(list, ".inventory-card");
   const savedItems = identityShared ? products.filter((item) => getInventoryQuantity(item.id) > 0) : [];
   const savedTotal = savedItems.reduce((total, item) => total + getInventoryQuantity(item.id), 0);
   if (badge) {
@@ -1214,6 +1728,7 @@ function renderInventory() {
         <div class="fx-label">${escapeHtml(t("status.loggedOut"))}</div>
         <p class="fx-note" style="margin:0">${escapeHtml(t("share.desc"))}</p>
       </div>`;
+    restoreListFocus(list, focus, ".inventory-card", ".btn-use-item");
     return;
   }
   if (savedItems.length === 0) {
@@ -1223,9 +1738,18 @@ function renderInventory() {
         <div class="fx-empty__desc">${escapeHtml(t("saved.emptyDesc"))}</div>
         <button type="button" class="fx-btn fx-btn--sm" data-action="tab" data-target="store">${escapeHtml(t("saved.browse"))}</button>
       </div>`;
+    restoreListFocus(list, focus, ".inventory-card", ".btn-use-item");
     return;
   }
 
+  const cooldown = overlayConnected ? playCooldown() : null;
+  const playButton = (item) => {
+    const label = t("saved.playAria", { name: item.name });
+    const id = escapeHtml(item.id);
+    return cooldown
+      ? `<button type="button" class="fx-btn fx-btn--primary fx-btn--sm btn-use-item is-cooling"${cooldownAttrs(cooldown, ["channel", "viewer"], label, "wait")} data-action="redeem" data-id="${id}">${CLOCK_SVG}<span class="fx-cd__n">${escapeHtml(cooldownText(cooldown, "wait"))}</span></button>`
+      : `<button type="button" class="fx-btn fx-btn--primary fx-btn--sm btn-use-item" ${overlayConnected ? "" : "disabled"} aria-label="${escapeHtml(label)}" data-action="redeem" data-id="${id}">${PLAY_SVG}${escapeHtml(t("saved.play"))}</button>`;
+  };
   list.innerHTML = savedItems.map((item) => `
     <div class="fx-row inventory-card">
       ${thumbHtml(item, { compact: true })}
@@ -1233,9 +1757,10 @@ function renderInventory() {
         <div class="fx-row__name">${escapeHtml(item.name)}</div>
         <div class="fx-row__meta">${escapeHtml(item.categoryLabel)} · ${escapeHtml(t(getInventoryQuantity(item.id) === 1 ? "saved.countOne" : "saved.count", { count: getInventoryQuantity(item.id) }))}</div>
       </div>
-      <button type="button" class="fx-btn fx-btn--primary fx-btn--sm btn-use-item" ${overlayConnected ? "" : "disabled"} aria-label="${escapeHtml(t("saved.playAria", { name: item.name }))}" data-action="redeem" data-id="${escapeHtml(item.id)}">${PLAY_SVG}${escapeHtml(t("saved.play"))}</button>
+      ${playButton(item)}
     </div>`).join("");
   list.querySelectorAll("video[data-src]").forEach(loadVideoFrame);
+  restoreListFocus(list, focus, ".inventory-card", ".btn-use-item");
 }
 
 // ---------- Detail sheet ----------
@@ -1280,6 +1805,7 @@ function openDrawerById(itemId, trigger) {
 
 function openDrawer(item, trigger = document.activeElement) {
   drawerVersion++;
+  clearTimeout(announcementTimer);
   getEl("fx-bits-live").textContent = "";
   if (bitsContinuation && String(bitsContinuation.item.id) !== String(item.id)) bitsContinuation = null;
   selectedItem = item;
@@ -1289,8 +1815,25 @@ function openDrawer(item, trigger = document.activeElement) {
   // Custom-text TTS items cannot be saved: the text only exists at purchase time.
   const wantsSave = getConfig().quickPurchaseAction === "save" && identityShared;
   selectedAction = wantsSave && !isCustomTtsItem(item) ? "save" : "use_now";
+  checkoutNotice = null;
   resetPlayer();
   syncDrawerPreview();
+  renderDrawerHeader(item);
+  syncTtsInput();
+  renderDrawerActions();
+  const drawer = getEl("preview-drawer");
+  drawer.hidden = false;
+  // Force layout so the slide-in transition runs after un-hiding.
+  void drawer.offsetHeight;
+  drawer.classList.add("open");
+  getEl("drawer-backdrop")?.classList.add("open");
+  // A modal sheet: keyboard and screen-reader focus can't wander behind it.
+  document.querySelector(".fx-app")?.setAttribute("inert", "");
+  drawer.querySelector(".fx-sheet__close")?.focus({ preventScroll: true });
+}
+
+// Title, amount and description; redrawn in place when the item list changes while the sheet is open.
+function renderDrawerHeader(item) {
   getEl("drawer-title").textContent = item.name;
   const meta = [
     `<span class="fx-chip fx-chip--accent">${TYPE_ICONS[getPreviewKind(item)] || ""}${escapeHtml(item.categoryLabel)}</span>`,
@@ -1307,17 +1850,6 @@ function openDrawer(item, trigger = document.activeElement) {
     descEl.innerHTML = `${escapeHtml(item.description)}${fixed ? `<q>${escapeHtml(t("sheet.fixedTts"))} “${escapeHtml(item.tts.text)}”</q>` : ""}`;
     descEl.hidden = !item.description && !fixed;
   }
-  syncTtsInput();
-  renderDrawerActions();
-  const drawer = getEl("preview-drawer");
-  drawer.hidden = false;
-  // Force layout so the slide-in transition runs after un-hiding.
-  void drawer.offsetHeight;
-  drawer.classList.add("open");
-  getEl("drawer-backdrop")?.classList.add("open");
-  // A modal sheet: keyboard and screen-reader focus can't wander behind it.
-  document.querySelector(".fx-app")?.setAttribute("inert", "");
-  drawer.querySelector(".fx-sheet__close")?.focus({ preventScroll: true });
 }
 
 // Re-rendering the sheet's buttons keeps keyboard focus on the same control (or the close button if it's gone),
@@ -1363,32 +1895,51 @@ function renderDrawerActions() {
       </div>`);
   }
 
+  // A pause from the server turns each button that would work right now gray with the seconds left; buttons that are
+  // off for another reason stay as they are.
+  const cooldown = cooldownFor(item);
+  const scopes = cooldownScopesFor(item);
+  const waiting = pendingBitsPurchase && !pendingBitsPurchase.released && String(pendingBitsPurchase.item.id) === String(item.id);
+  const notice = checkoutNotice?.itemID === String(item.id) ? checkoutNotice : null;
+  const showContinue = overlayConnected && !cooldown && !ttsMissing && !ttsRefused && !waiting && !notice
+    && amountNotice !== drawerVersion && bitsReady(item) && continuationFor(item, selectedAction);
+  const buyButton = (kind, action, disabled, icon, label, extra = "") => cooldown && !disabled
+    ? `<button type="button" class="drawer-buy-btn ${kind} sheet-btn-buy is-cooling"${cooldownAttrs(cooldown, scopes, label, "secs")} data-action="${action}">${icon}<span>${escapeHtml(label)}</span><span class="fx-cd__n">${escapeHtml(cooldownText(cooldown, "secs"))}</span></button>`
+    : `<button type="button" class="drawer-buy-btn ${kind} sheet-btn-buy" ${disabled ? "disabled" : ""}${extra} data-action="${action}">${icon}<span>${escapeHtml(label)}</span></button>`;
   if (isFree) {
     const disabled = (saving && saveDisabled) || ttsMissing || !overlayConnected;
-    html.push(`<button type="button" class="drawer-buy-btn free sheet-btn-buy" ${disabled ? "disabled" : ""} data-action="buy-free">${PLAY_SVG}<span>${escapeHtml(t(saving ? "sheet.saveFree" : "sheet.playFree"))}</span></button>`);
+    html.push(buyButton("free", "buy-free", disabled, PLAY_SVG, t(saving ? "sheet.saveFree" : "sheet.playFree")));
   } else {
     const bitsDisabled = ttsMissing || !overlayConnected;
     if (bitsReady(item)) {
-      const described = continuationFor(item, selectedAction) ? ' aria-describedby="fx-bits-continue"' : "";
-      html.push(`<button type="button" class="drawer-buy-btn bits sheet-btn-buy" ${bitsDisabled ? "disabled" : ""}${described} data-action="buy-bits">${GEM_SVG}<span>${escapeHtml(t(saving ? "sheet.saveBits" : "sheet.buyBits", { price }))}</span></button>`);
+      const described = showContinue ? ' aria-describedby="fx-bits-continue"' : "";
+      html.push(buyButton("bits", "buy-bits", bitsDisabled, GEM_SVG, t(saving ? "sheet.saveBits" : "sheet.buyBits", { price }), described));
     }
     if (identityShared && balance >= item.priceValue) {
       const creditsOk = overlayConnected && !ttsMissing;
-      html.push(`<button type="button" class="drawer-buy-btn credits sheet-btn-buy" ${creditsOk ? "" : "disabled"} data-action="buy-credits"><span>${escapeHtml(t("sheet.buyCredits", { price, balance: formatNumber(balance) }))}</span></button>`);
+      html.push(buyButton("credits", "buy-credits", !creditsOk, "", t("sheet.buyCredits", { price, balance: formatNumber(balance) })));
     }
   }
 
   if (!overlayConnected && overlayChecked) {
     html.push(`<p class="fx-hint fx-hint--warn">${escapeHtml(t("sheet.offline", { channel: channelLabel() }))}</p>`);
+  } else if (waiting) {
+    html.push(`<p class="fx-hint fx-hint--wait">${escapeHtml(t("checkout.waiting"))}</p>`);
+  } else if (notice) {
+    html.push(`<p class="fx-hint${notice.kind === "cancelled" ? "" : " fx-hint--warn"}">${escapeHtml(notice.text)}</p>`);
   } else if (!isFree && bitsChecking(item) && !(identityShared && balance >= item.priceValue)) {
     html.push(`<p class="fx-hint">${escapeHtml(t("bits.checking"))}</p>`);
   } else if (!isFree && !bitsReady(item) && !(identityShared && balance >= item.priceValue)) {
     html.push(`<p class="fx-hint fx-hint--warn">${escapeHtml(t("sheet.bitsOff"))}</p>`);
   } else if (ttsRefused) {
     html.push(`<p class="fx-hint fx-hint--warn" role="alert">${escapeHtml(t("tts.blocked"))}</p>`);
+  } else if (amountNotice === drawerVersion) {
+    html.push(`<p class="fx-hint fx-hint--warn">${escapeHtml(t("sheet.amountChangedShort"))}</p>`);
   } else if (ttsMissing) {
     html.push(`<p class="fx-hint">${escapeHtml(t("sheet.needText"))}</p>`);
-  } else if (continuationFor(item, selectedAction) && bitsReady(item)) {
+  } else if (cooldown) {
+    html.push(`<p class="fx-hint">${escapeHtml(t(`cooldown.${cooldown.scope}`, { channel: channelLabel() }))}</p>`);
+  } else if (showContinue) {
     html.push(`<p class="fx-hint" id="fx-bits-continue">${escapeHtml(t("bits.tapAgain"))}</p>`);
   } else {
     html.push(`<p class="fx-hint">${escapeHtml(saving ? t("sheet.willSave") : t("sheet.willPlay", { channel: channelLabel() }))}</p>`);
@@ -1413,8 +1964,10 @@ function setDrawerAction(action) {
 
 function closeDrawer() {
   drawerVersion++;
+  clearTimeout(announcementTimer);
   getEl("fx-bits-live").textContent = "";
   bitsContinuation = null;
+  checkoutNotice = null;
   const drawer = getEl("preview-drawer");
   const wasOpen = drawer?.classList.contains("open");
   drawer?.classList.remove("open");
@@ -1426,9 +1979,12 @@ function closeDrawer() {
   if (wasOpen) {
     setTimeout(() => { if (!drawer.classList.contains("open")) drawer.hidden = true; }, 260);
     // The grid may have re-rendered while the sheet was open: return to the same control on the same tile.
+    const id = CSS.escape(String(drawerReturnTarget?.id ?? ""));
     const target = drawerReturnFocus?.isConnected ? drawerReturnFocus
-      : drawerReturnTarget && document.querySelector(`.fx-app [data-action="${CSS.escape(drawerReturnTarget.action)}"][data-id="${CSS.escape(String(drawerReturnTarget.id ?? ""))}"]`);
-    target?.focus({ preventScroll: true });
+      : drawerReturnTarget && document.querySelector(`.fx-app [data-action="${CSS.escape(drawerReturnTarget.action)}"][data-id="${id}"]`);
+    // The item may be gone (removed while the sheet was open) or its button off: the tile, then any tile, then the tab.
+    focusFirst(target, drawerReturnTarget && document.querySelector(`.fx-app .fx-tile__open[data-id="${id}"]`),
+      document.querySelector(".fx-app .app-screen.active .fx-tile__open"), document.querySelector(".nav-tab.active"));
   }
   drawerReturnFocus = null;
   drawerReturnTarget = null;
@@ -1520,6 +2076,8 @@ function setActionInFlight(next) {
 
 function beginAction() {
   if (actionInFlight) return false;
+  amountNotice = -1;
+  checkoutNotice = null;
   setActionInFlight(true);
   return true;
 }
@@ -1641,6 +2199,7 @@ function resetPlayer() {
 function quickPurchase(itemId) {
   const item = products.find((candidate) => String(candidate.id) === String(itemId));
   if (!item) return;
+  if (cooldownFor(item, { tile: true })) return renderPlayButtons();
   // Custom-text TTS needs the sheet's message input — quick-buy can't collect it.
   if (isCustomTtsItem(item)) {
     openDrawer(item);
@@ -1709,24 +2268,41 @@ function showSuccess(item, action) {
 // Viewer-typed voice messages are checked before any Bits or credits are used, so a refused message costs nothing.
 async function checkViewerText(item, text) {
   if (!isCustomTtsItem(item)) return;
+  const checked = { itemID: String(item.id), text, channelID, viewer: viewerOpaqueID, version: authorizationVersion, at: performance.now() };
   const result = await apiFetch(`/channels/${encodeURIComponent(channelID)}/items/${encodeURIComponent(item.id)}/tts-check`, {
     method: "POST",
     body: JSON.stringify({ ttsText: text }),
   });
-  if (result?.allowed === true) return;
+  if (result?.allowed === true) {
+    lastPreflight = checked;
+    return;
+  }
   const blocked = result?.reason === "blocked" || result?.reason === "invalid";
   if (blocked) {
     bitsContinuation = null;
     blockedTtsText = text;
+    if (lastPreflight?.text === text) lastPreflight = null;
     renderDrawerActions();
   }
   throw new Error(t(blocked ? "tts.blocked" : "tts.unavailable"));
+}
+
+// While the server pauses message checks ("tts" cooldown), the message that last passed is used without a new check
+// (the server checked it moments ago); any other message waits for the pause to end.
+async function preflightViewerText(item, text) {
+  if (!isCustomTtsItem(item)) return;
+  if (activeCooldown("tts")) {
+    if (preflightCovers(item, text)) return;
+    throw new Error(t("error.cooldown"));
+  }
+  await checkViewerText(item, text);
 }
 
 // The checks before a checkout are network calls. Twitch's Bits window may need the tap's user activation, which can run
 // out while they finish; then the sheet asks for one more tap, and that tap opens the window with no wait in between.
 function continuationFor(item, action) {
   const next = bitsContinuation;
+  if (itemsRefreshing || (itemsRevSeen && itemsRevSeen !== itemsRev)) return false;
   if (!next || !item || String(next.item.id) !== String(item.id) || next.action !== action) return false;
   if (Date.now() - next.at > CONTINUATION_MS || !overlayConnected || next.channelID !== channelID || next.version !== authorizationVersion) return false;
   // The store can reload in between: the item must still name the same SKU and amount.
@@ -1745,6 +2321,9 @@ function activationLost() {
 
 async function buyWithBits(item, action) {
   if (!checkViewerInputIdentity(item)) return;
+  item = liveOffer(item);
+  if (!item) return;
+  if (cooldownFor(item)) return renderPlayButtons();
   if (!window.Twitch?.ext?.bits?.useBits) {
     showToast(t("toast.bitsUnavailable"), t("toast.bitsOnlyTwitch"), "info");
     return;
@@ -1759,6 +2338,7 @@ async function buyWithBits(item, action) {
     return;
   }
   if (!beginAction()) return;
+  checkoutNotice = null;
   const version = authorizationVersion;
   const drawer = drawerVersion;
   const trigger = document.activeElement;
@@ -1777,15 +2357,18 @@ async function buyWithBits(item, action) {
   try {
     await requireOverlayConnected();
     requireViewerInputIdentity(item);
-    await checkViewerText(item, ttsText);
+    requireSameOffer(item);
+    await preflightViewerText(item, ttsText);
+    if (itemsRefreshing) await itemsRefreshing;
+    requireSameOffer(item);
+    // A pause, a new amount or a removed item that arrived during the checks stops here, before Twitch's window.
     if (version !== authorizationVersion || drawer !== drawerVersion || !bitsReady(item) || !overlayConnected ||
         (isCustomTtsItem(item) && (!canUseViewerInput(item) || ttsText !== getTtsInputText()))) {
       endAction();
       return;
     }
-    // A native mobile host may require useBits in the tap itself, even if the
-    // WebView still reports transient activation after an asynchronous check.
-    if (activationLost() || new URLSearchParams(location.search).get("platform") === "mobile") {
+    // Ask for another tap only if transient activation expired during the network checks.
+    if (activationLost()) {
       const offer = { item, action, ttsText, channelID, version, at: Date.now() };
       bitsContinuation = offer;
       endAction();
@@ -1806,7 +2389,8 @@ async function buyWithBits(item, action) {
 
 // Opens Twitch's Bits window. Only the viewer's own tap gets here: nothing calls useBits again on its own.
 function startCheckout(item, action, ttsText) {
-  const checkout = { item, action, ttsText, released: false };
+  const checkout = { item, action, ttsText, released: false, fromSheet: drawerShows(item) };
+  checkoutNotice = null;
   pendingBitsPurchase = checkout;
   try {
     Twitch.ext.bits.useBits(item.sku);
@@ -1814,30 +2398,52 @@ function startCheckout(item, action, ttsText) {
     pendingBitsPurchase = null;
     throw new Error(t("bits.noWindow"));
   }
+  // Twitch may already have cancelled inside useBits.
+  if (pendingBitsPurchase !== checkout || checkout.released) return;
   armCheckoutWatchdog(checkout);
   renderDrawerActions();
+  if (checkout.fromSheet) announce(t("checkout.waiting"));
 }
 
-// Some Twitch clients never open the Bits window and never answer. The panel then stops waiting and says what to do,
-// once per checkout. The checkout stays matched, so if Twitch answers later its receipt is still sent for this item.
+// Some Twitch clients never open the Bits window and never answer. The panel then stops waiting and says so under
+// that item's button (and in a toast when the tap came from a tile), once per checkout, even while Twitch reports the
+// panel hidden. It never calls useBits again. The checkout stays matched, so a late answer still plays this item.
 function armCheckoutWatchdog(checkout) {
   clearTimeout(checkoutWatchdog);
-  const check = () => {
+  checkoutWatchdog = setTimeout(() => {
     checkoutWatchdog = null;
-    if (pendingBitsPurchase !== checkout || checkout.released) return;
-    // Twitch's window can cover the panel (phones): keep waiting while the panel is hidden.
-    if (document.hidden || !panelVisible) {
-      checkoutWatchdog = setTimeout(check, CHECKOUT_QUIET_MS);
-      return;
-    }
-    checkout.released = true;
-    checkout.releasedAt = Date.now();
-    releasedCheckouts = [...releasedCheckouts.filter((other) => Date.now() - other.releasedAt < RELEASED_MATCH_MS), checkout];
-    endAction();
-    const mobile = document.body.classList.contains("fx--mobile") || new URLSearchParams(window.location.search).get("platform") === "mobile";
-    showToast(t("toast.checkoutQuiet"), t(mobile ? "toast.checkoutQuietMobile" : "toast.checkoutQuietDesc"), "info");
-  };
-  checkoutWatchdog = setTimeout(check, CHECKOUT_QUIET_MS);
+    if (pendingBitsPurchase === checkout && !checkout.released) releaseCheckout(checkout, "quiet");
+  }, CHECKOUT_QUIET_MS);
+}
+
+function releaseCheckout(checkout, kind) {
+  clearTimeout(checkoutWatchdog);
+  checkoutWatchdog = null;
+  checkout.released = true;
+  checkout.releasedAt = Date.now();
+  releasedCheckouts = [...releasedCheckouts.filter((other) => Date.now() - other.releasedAt < RELEASED_MATCH_MS), checkout];
+  endAction();
+  tellCheckout(checkout, kind);
+}
+
+function mobileView() {
+  return document.body.classList.contains("fx--mobile") || new URLSearchParams(window.location.search).get("platform") === "mobile";
+}
+
+// How a checkout ended without a play, for that item only: under its sheet button while that sheet shows it, otherwise
+// (a tile tap, or the sheet was closed) in a toast.
+function tellCheckout(checkout, kind) {
+  const quietKey = mobileView() ? "toast.checkoutQuietMobile" : "toast.checkoutQuietDesc";
+  const title = t(kind === "cancelled" ? "checkout.cancelledTitle" : kind === "error" ? "checkout.errorTitle" : "toast.checkoutQuiet");
+  const desc = t(kind === "cancelled" ? "checkout.cancelled" : kind === "error" ? "checkout.error" : quietKey);
+  const text = kind === "quiet" ? `${title}. ${desc}` : desc;
+  checkoutNotice = { itemID: String(checkout.item.id), kind, text };
+  if (drawerShows(checkout.item)) {
+    renderDrawerActions();
+    announce(text);
+  } else {
+    showToast(title, desc, "info");
+  }
 }
 
 async function triggerFreeItem(item, action = "use_now") {
@@ -1846,6 +2452,9 @@ async function triggerFreeItem(item, action = "use_now") {
     return;
   }
   if (!checkViewerInputIdentity(item)) return;
+  item = liveOffer(item);
+  if (!item) return;
+  if (cooldownFor(item)) return renderPlayButtons();
   // Free items are fulfilled server-side without ever touching the Twitch Bits API,
   // because Twitch rejects 0-cost SKUs in Twitch.ext.bits.useBits.
   const ttsText = isCustomTtsItem(item) ? getTtsInputText() : undefined;
@@ -1859,7 +2468,8 @@ async function triggerFreeItem(item, action = "use_now") {
   try {
     await requireOverlayConnected();
     requireViewerInputIdentity(item);
-    await checkViewerText(item, ttsText);
+    await preflightViewerText(item, ttsText);
+    requireSameOffer(item);
     const data = await apiFetch(`/channels/${encodeURIComponent(channelID)}/items/${encodeURIComponent(item.id)}/purchase`, {
       method: "POST",
       body: JSON.stringify({ sku: item.sku, transactionID, action: safeAction, ttsText }),
@@ -2098,6 +2708,9 @@ async function completeBitsPurchase(item, action, transaction, pendingTtsText, {
 
 async function buyWithCredits(item, action) {
   if (!checkViewerInputIdentity(item)) return;
+  item = liveOffer(item);
+  if (!item) return;
+  if (cooldownFor(item)) return renderPlayButtons();
   const ttsText = isCustomTtsItem(item) ? getTtsInputText() : undefined;
   if (isCustomTtsItem(item) && !ttsText) {
     showToast(t("toast.messageRequired"), t("toast.messageRequiredDesc"), "info");
@@ -2109,11 +2722,13 @@ async function buyWithCredits(item, action) {
   try {
     await requireOverlayConnected();
     requireViewerInputIdentity(item);
-    await checkViewerText(item, ttsText);
+    await preflightViewerText(item, ttsText);
+    requireSameOffer(item);
     sent = true;
+    // The amount the viewer saw: the server refuses (409 PRICE_CHANGED) instead of using a different one.
     const data = await apiFetch(`/channels/${encodeURIComponent(channelID)}/items/${encodeURIComponent(item.id)}/use-credit`, {
       method: "POST",
-      body: JSON.stringify({ action: safeAction, ttsText }),
+      body: JSON.stringify({ action: safeAction, ttsText, expectedPrice: item.priceValue }),
     });
     if (data?.inventory) inventory = data.inventory;
     await refreshMe().catch(() => undefined);
@@ -2132,11 +2747,13 @@ async function buyWithCredits(item, action) {
 async function redeemSaved(itemId) {
   const item = products.find((candidate) => String(candidate.id) === String(itemId));
   if (!item || !checkViewerInputIdentity(item)) return;
+  if (playCooldown()) return renderPlayButtons();
   if (!beginAction()) return;
   let sent = false;
   try {
     await requireOverlayConnected();
     requireViewerInputIdentity(item);
+    if (playCooldown()) throw new Error(t("error.cooldown"));
     sent = true;
     const data = await apiFetch(`/channels/${encodeURIComponent(channelID)}/items/${encodeURIComponent(item.id)}/redeem`, { method: "POST", body: "{}" });
     if (data?.inventory) inventory = data.inventory;
@@ -2261,7 +2878,8 @@ document.addEventListener("click", (event) => {
   const tab = event.target.closest?.(".nav-tab[data-tab]");
   if (tab) return switchTab(tab.dataset.tab, tab);
   const el = event.target.closest?.("[data-action]");
-  if (!el || el.disabled) return;
+  // A paused play button (aria-disabled) keeps focus but does nothing until its bar is full.
+  if (!el || el.disabled || el.getAttribute("aria-disabled") === "true") return;
   const id = el.dataset.id;
   switch (el.dataset.action) {
     case "open": return openDrawerById(id, el);
@@ -2285,13 +2903,14 @@ document.addEventListener("click", (event) => {
 document.addEventListener("change", (event) => {
   const input = event.target;
   if (!(input instanceof HTMLInputElement) || input.type !== "radio") return;
-  if (input.name === "fx-action") setDrawerAction(input.value);
+  if (input.name === "fx-action") { checkoutNotice = null; setDrawerAction(input.value); }
   else if (input.name === "quick-priority" || input.name === "quick-action") void saveUserConfig();
 });
 
 getEl("search-bar")?.addEventListener("input", (event) => handleSearch(event.target.value));
 getEl("preview-volume")?.addEventListener("input", (event) => onPreviewVolumeInput(event.target));
-getEl("tts-text-input")?.addEventListener("input", onTtsTextInput);
+// A new message or action makes the last checkout's outcome old news.
+getEl("tts-text-input")?.addEventListener("input", () => { checkoutNotice = null; onTtsTextInput(); });
 getEl("tts-text-input")?.addEventListener("focus", (event) => {
   // Give the keyboard time to open, then keep the message box in view.
   setTimeout(() => event.target.scrollIntoView({ block: "center", behavior: "smooth" }), 300);
