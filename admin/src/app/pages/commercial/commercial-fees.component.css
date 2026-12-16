@@ -1,0 +1,84 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+h2[id] {
+  scroll-margin-top: calc(var(--nav-h) + 6.5rem);
+}
+.cmf .lf-tile__head .lf-chip {
+  white-space: nowrap;
+}
+.cmf-pad {
+  padding: 0 1rem 0.75rem;
+}
+.cmf-h3 {
+  padding: 0.85rem 1rem 0.35rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* The two estimate figures: big tabular numbers, the fee in the plain colour, the gross after fees in gold. */
+.cmf-est {
+  margin-bottom: 0.35rem;
+}
+.cmf-est dt small {
+  font-size: 0.78rem;
+}
+.cmf-est dd,
+.cmf-terms [data-cm-fees-term='transaction'] dd,
+.cmf-terms [data-cm-fees-term='subscription'] dd {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.cmf-est dd {
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.cmf-est > div:last-child dd {
+  color: var(--gold);
+}
+.cmf-est > div:last-child dd.cmf-neg {
+  color: var(--danger);
+}
+.cmf-pad > .lf-note {
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.cmf-withheld {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+.cmf-withheld app-icon {
+  flex: none;
+  margin-top: 0.1rem;
+  color: var(--warn);
+}
+.cmf-withheld b {
+  color: var(--fg);
+  font-weight: 700;
+}
+
+.cmf-terms {
+  padding-bottom: 0.5rem;
+}
+.cmf-terms dd {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 640px) {
+  .cmf-pad,
+  .cmf-h3 {
+    padding-inline: 1.25rem;
+  }
+}

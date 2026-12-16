@@ -114,12 +114,14 @@
             <app-commercial-features [features]="r.features" [costs]="r.costs" [days]="r.window.days" />
           </div>
           <div class="lf-col">
+            <app-commercial-fees [report]="r" />
             <app-commercial-credits [credits]="r.credits" [packUsd]="r.revenue.pack_usd" [unknownAmounts]="r.revenue.unknown_amounts" />
             <app-commercial-segments [segments]="r.segments" [days]="r.window.days" />
             <ng-container [ngTemplateOutlet]="about" />
           </div>
         </div>
       } @else {
+        <app-commercial-fees [report]="r" />
         <ng-container [ngTemplateOutlet]="about" />
       }
     } @else if (failed()) {
@@ -129,6 +131,7 @@
         <span>{{ errorText() }}</span>
         <button type="button" class="lf-btn lf-btn--sm" (click)="load()" data-cm-retry>Try again</button>
       </div>
+      <app-commercial-fees />
     } @else {
       <div class="lf-status" aria-busy="true" data-cm-loading>
         <app-skeleton variant="circle" width="1.35rem" height="1.35rem" />
@@ -182,6 +185,11 @@
       <li>
         Creator groups overlap. Free groups count only creators whose latest known plan is Free; creators with no known plan are left out. Every
         number is an aggregate; no creator is named.
+      </li>
+      <li>
+        The report uses the Early Member rates recorded on December 16, 2026. They do not update automatically from Polar.
+        The estimate applies those rates to recorded gross billed USD and rounds the total fee once to the nearest cent.
+        Both estimates are hidden if any payment amount is unknown.
       </li>
       <li>Days are UTC calendar days.</li>
     </ul>

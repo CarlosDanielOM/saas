@@ -11,6 +11,7 @@ import { ReportTabsComponent } from '../../shared/report-tabs/report-tabs.compon
 import { SkeletonComponent } from '../../shared/skeleton/skeleton.component';
 import { CommercialCreditsComponent } from './commercial-credits.component';
 import { CommercialFeaturesComponent } from './commercial-features.component';
+import { CommercialFeesComponent } from './commercial-fees.component';
 import {
   DEFAULT_DAYS,
   WINDOWS,
@@ -55,6 +56,7 @@ const JUMPS = [
   { target: 'cm-trend-h', label: 'Over time' },
   { target: 'cm-subs-h', label: 'Plans' },
   { target: 'cm-features-h', label: 'Costs' },
+  { target: 'cm-fees-h', label: 'Fees' },
   { target: 'cm-credits-h', label: 'Credits' },
   { target: 'cm-segments-h', label: 'Groups' },
   { target: 'cm-about-h', label: 'About' },
@@ -64,8 +66,8 @@ const JUMPS = [
  * Commercial (`/commercial?days=7|30|90|365`): is DomDimaBot earning, from whom, and what do features cost?
  * Answers first in plain words, then money, plans, credits, feature contribution and creator groups.
  * Everything comes from the commercial events on record: dollars are gross billed (taxes included, before
- * refunds), nothing is estimated, unknown amounts and costs stay unknown (never $0, never a ceiling), and
- * the window lives in the URL.
+ * refunds), unknown amounts and costs stay unknown (never $0, never a ceiling), and the window lives in the URL.
+ * The one estimate is the Polar fee tile, labelled as such and withheld when an amount is unknown.
  */
 @Component({
   selector: 'app-commercial-page',
@@ -81,6 +83,7 @@ const JUMPS = [
     CommercialSubscriptionsComponent,
     CommercialCreditsComponent,
     CommercialFeaturesComponent,
+    CommercialFeesComponent,
     CommercialSegmentsComponent,
   ],
 })

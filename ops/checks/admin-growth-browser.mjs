@@ -16,6 +16,15 @@ await withBrowser(async browser => {
         observations.push({path,days:query.get('days'),auth:request.headers().authorization});
         if(state==='fail')return reply(503,{error:true,message:'Fixture outage'});
         const data=reportData(path,query);
+        if(data && state==='unknown' && path.endsWith('commercial')){
+          return {...data,revenue:{...data.revenue,unknown_amounts:1}};
+        }
+        if(data && state==='pack' && path.endsWith('commercial')){
+          // A $0.20 pack incurs a $0.408 fee before rounding. No subscription surcharge.
+          return {...data,subscriptions:{...data.subscriptions,payments:0},
+            revenue:{...data.revenue,total_usd:0.20,subscription_usd:0,pack_usd:0.20},
+            credits:{...data.credits,pack_orders:1}};
+        }
         if(data && state==='empty' && path.endsWith('commercial')){
           return {...data,events:0,first_event_at:null,daily:[],features:[]};
         }
@@ -26,6 +35,12 @@ await withBrowser(async browser => {
     await context.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//,r=>r.fulfill({contentType:'text/css',body:''}));
     page.setDefaultTimeout(7500);
     const see=selector=>page.locator(selector).first().waitFor({state:'visible'});
+    async function checkFees(fee,after) {
+      await see('[data-cm-fees-fee]');
+      assert.equal(await page.locator('[data-cm-fees-fee]').innerText(),fee);
+      assert.equal(await page.locator('[data-cm-fees-after]').innerText(),after);
+      assert.match(await page.locator('[data-cm-fees-basis]').innerText(),/gross.*taxes.*refunds/is);
+    }
     async function checkLayout(name) {
       assert.equal(await page.locator('main').count(),1,label);
       assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('dark')),theme==='dark');
@@ -69,7 +84,19 @@ await withBrowser(async browser => {
       assert.match(await page.locator('[data-cm-mrr]').innerText(),/219\.5/);
       assert.match(await page.locator('[data-cm-feature="commands"]').innerText(),/Activity only/);
       assert.doesNotMatch(await page.locator('[data-cm-feature="commands"]').innerText(),/incomplete/);
+      assert.match(await page.locator('[data-cm-fees-plan]').innerText(),/Early Member.*Free/i);
+      const terms=await page.locator('[data-cm-fees-terms]').innerText();
+      assert.match(terms,/4\.00% \+ \$0\.40/);
+      assert.match(terms,/\+0\.50%/);
+      assert.match(terms,/All features to sell.*Standard Support/i);
+      // 11 subscriptions ($198) and 8 packs ($80). Charge the fixed fee 19 times, not once per payer.
+      await checkFees('$19.71','$258.29');
       await checkLayout('commercial');
+      if(width<960) {
+        await page.locator('[data-cm-jump-to="cm-fees-h"]').focus();
+        await page.keyboard.press('Enter');
+        await see('#cm-fees-h:focus');
+      }
       if(width===320) {
         for(const button of await page.locator('.cm-jump button, .cmt-metrics button').all()) {
           await button.focus();
@@ -86,22 +113,43 @@ await withBrowser(async browser => {
       await page.locator('[data-cm-days="90"]').locator('..').click();
       await page.waitForURL(/days=90/);
       await see('[data-cm-partial]');
+      await checkFees('$55.91','$732.09');
       assert.ok(observations.some(r=>r.path.endsWith('/commercial')&&r.days==='90'));
       await page.goBack();
       await page.locator('[data-cm-partial]').waitFor({state:'hidden'});
       await see('[data-cm-refresh][aria-busy="false"]');
       await see('[data-cm-mrr]');
+      await checkFees('$19.71','$258.29');
       if(width===390) {
+        state='pack';
+        await page.locator('[data-cm-refresh]').click();
+        await see('[data-cm-fees-after].cmf-neg');
+        await checkFees('$0.41','-$0.21');
+        assert.doesNotMatch(await page.locator('[data-cm-fees-basis]').innerText(),/subscription/i);
+        state='unknown';
+        await page.locator('[data-cm-refresh]').click();
+        await see('[data-cm-fees-withheld]');
+        await see('[data-cm-fees-terms]');
+        assert.equal(await page.locator('[data-cm-fees-fee],[data-cm-fees-after]').count(),0);
+        await noOverflow(page,label+' unknown payment amount');
+        await axe(page,{include:['[data-cm-fees]'],label:label+' withheld'});
         state='fail';
         await page.locator('[data-cm-refresh]').click();
         await see('[data-cm-stale]');
         await see('[data-cm-mrr]');
         await page.reload();
         await see('[data-cm-error]');
+        await see('[data-cm-fees-terms]');
+        await see('[data-cm-fees-estimate][data-state="no-report"]');
+        assert.equal(await page.locator('[data-cm-fees-fee],[data-cm-fees-after]').count(),0);
+        await noOverflow(page,label+' error');
         state='empty';
         await page.locator('[data-cm-retry]').click();
         await see('[data-cm-answer]');
         assert.equal(await page.locator('[data-cm-mrr]').count(),0);
+        await see('[data-cm-fees-terms]');
+        await see('[data-cm-fees-empty]');
+        assert.equal(await page.locator('[data-cm-fees-fee],[data-cm-fees-after]').count(),0);
         await noOverflow(page,label+' empty');
         await shot(page,'empty-'+theme,{fullPage:true});
         await axe(page,{label:label+' empty'});

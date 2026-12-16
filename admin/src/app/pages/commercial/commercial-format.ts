@@ -251,3 +251,48 @@ export function bucketDaily(report: CommercialReport): Bucket[] {
     };
   });
 }
+
+// ---------- Polar fees (estimate) ----------
+
+/**
+ * The Polar plan this business is on: Early Member, shown in the Polar dashboard on 2026-12-16. Fixed terms, not
+ * read from Polar. Update them here if the plan changes.
+ */
+export const POLAR_TERMS = {
+  plan: 'Early Member',
+  price: 'Free',
+  /** Percent of every transaction, in basis points (4.00%). */
+  transactionBps: 400,
+  /** Flat fee per transaction, in cents ($0.40). */
+  transactionCents: 40,
+  /** Extra percent on subscription payments, in basis points (0.50%). */
+  subscriptionBps: 50,
+  includes: ['All features to sell', 'Standard Support'],
+} as const;
+
+export type PolarFeeEstimate =
+  | { state: 'shown'; orders: number; feeUsd: number; afterUsd: number }
+  | { state: 'withheld'; reason: string };
+
+/**
+ * Estimated Polar fee for the window: 4% + $0.40 per paid order (subscriptions and credit packs) plus 0.5% of
+ * subscription payments, on gross billed USD (taxes included, before refunds). The report's amounts are whole cents,
+ * so the fee is worked out exactly in cents and rounded to the cent once, at the end. It is an estimate, not
+ * Polar's payout: Polar's own fee base, refunds, disputes and payout fees can differ. Withheld when any paid
+ * order has no known amount, because a fee with a missing amount would be too low.
+ */
+export function polarFeeEstimate(report: CommercialReport): PolarFeeEstimate {
+  const { revenue } = report;
+  const orders = (report.subscriptions.payments ?? 0) + (report.credits.pack_orders ?? 0);
+  if (revenue.unknown_amounts > 0) {
+    return { state: 'withheld', reason: `${countText(revenue.unknown_amounts, 'paid order')} in this window ${revenue.unknown_amounts === 1 ? 'has' : 'have'} no known amount.` };
+  }
+  if (revenue.total_usd > 0 && orders === 0) return { state: 'withheld', reason: 'The paid order count is missing for this window.' };
+  const grossCents = Math.round(revenue.total_usd * 100);
+  const subCents = Math.round(revenue.subscription_usd * 100);
+  // Integer math in 1/10,000 of a cent: bps × cents, plus the flat cents scaled by 10,000.
+  const t = POLAR_TERMS;
+  const scaled = t.transactionBps * grossCents + t.transactionCents * 10_000 * orders + t.subscriptionBps * subCents;
+  const feeCents = Math.round(scaled / 10_000);
+  return { state: 'shown', orders, feeUsd: feeCents / 100, afterUsd: (grossCents - feeCents) / 100 };
+}
