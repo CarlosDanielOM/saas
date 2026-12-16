@@ -30,7 +30,8 @@ import {
     type DimafxPurchaseAction
 } from '../services/dimafx.service.js';
 import { dimafxQueueHandler, type DimafxQueueSource, type DimafxWidgetFacts } from '../../handlers/dimafx_queue.handler.js';
-import { makeGoodDimafx, saveDimafxPurchaseOnce, admitFreeDimafx, saveFreeDimafx } from '../services/dimafx-fulfillment.service.js';
+import { DimafxPlaybackSchema } from '../../schemas/dimafx_playback.schema.js';
+import { DIMAFX_VIEWER_COOLDOWN_MS, makeGoodDimafx, saveDimafxPurchaseOnce, admitFreeDimafx, saveFreeDimafx } from '../services/dimafx-fulfillment.service.js';
 import { moderateDimafxViewerText, admitDimafxTtsCheck, type DimafxTextDecision } from '../../utils/moderation/dimafx_tts.js';
 import { refundDeletedDimafxItem } from '../services/dimafx-deletion.service.js';
 import { createDimafxSpend, recoverDimafxSpend } from '../services/dimafx-spend.service.js';
@@ -527,6 +528,21 @@ function cooldownMeta(viewer?: Admission, tts?: Admission) {
     return cooldowns.length ? { meta: { cooldowns } } : {};
 }
 
+// A confirmed Bits receipt must always be fulfilled, including during another
+// countdown. Report a viewer pause only after a successful play or save. The
+// original ledger timestamp keeps retries and reauthorization on one deadline.
+function bitsCooldown(createdAt?: Date) {
+    if (!createdAt) return {};
+    return cooldownMeta({ allowed: true, durationMs: DIMAFX_VIEWER_COOLDOWN_MS, until: createdAt.getTime() + DIMAFX_VIEWER_COOLDOWN_MS });
+}
+
+async function respondToBitsReceipt(res: Response, ledger: IExtensionWalletTransaction) {
+    const result = await recoverBitsPurchase(ledger);
+    const data = result.body.data as { madeGood?: unknown } | undefined;
+    const cooldown = result.status === 200 && data && !data.madeGood ? bitsCooldown(ledger.createdAt) : {};
+    return res.status(result.status).json({ ...result.body, ...cooldown });
+}
+
 function cooldownResponse(res: Response, viewer?: Admission, tts?: Admission) {
     return res.status(429).json({ error: true, status: 429, code: 'COOLDOWN_ACTIVE',
         message: tts ? 'At most ten TTS checks per minute' : 'Wait ten seconds between free DimaFX items',
@@ -580,8 +596,20 @@ router.post('/internal/channels/:channelID/viewers/:userID/init', internalServic
             return res.status(400).json({ error: true, message: 'Missing user ID', status: 400 });
         }
 
-        const inventory = await getOrCreateInventory(channelID, userID, displayName);
-        return res.status(200).json({ error: false, message: 'Inventory initialized', status: 200, data: mapInventory(inventory) });
+        // Restore the remaining pause even if Twitch rebuilt the iframe without
+        // session storage. The existing channel/user/createdAt index bounds this read.
+        const [inventory, recent] = await Promise.all([
+            getOrCreateInventory(channelID, userID, displayName),
+            ExtensionWalletTransactionSchema.findOne({
+                channelID, userID, type: 'bits_purchase', 'metadata.fulfillment': 'fulfilled',
+                createdAt: { $gt: new Date(Date.now() - DIMAFX_VIEWER_COOLDOWN_MS) },
+            }).sort({ createdAt: -1 }).select('createdAt').lean(),
+        ]);
+        // OBS can refund an already queued play without changing the original ledger.
+        const refunded = recent && await DimafxPlaybackSchema.exists({
+            _id: `bits-${recent._id}`, channelID, state: { $in: ['refunding', 'refunded'] },
+        });
+        return res.status(200).json({ ...bitsCooldown(refunded ? undefined : recent?.createdAt), error: false, message: 'Inventory initialized', status: 200, data: mapInventory(inventory) });
     } catch (error) {
         console.error('Error initializing DimaFX inventory:', {
             channelID: req.params.channelID,
@@ -689,8 +717,7 @@ router.post('/internal/channels/:channelID/items/:itemID/purchase', internalServ
                     const status = terminal ? 409 : 503;
                     return res.status(status).json({ error: true, status, message: terminal ? 'Transaction already recorded for another purchase' : 'Conflicting legacy purchase requires reconciliation; retain this receipt' });
                 }
-                const result = await recoverBitsPurchase(legacy);
-                return res.status(result.status).json(result.body);
+                return await respondToBitsReceipt(res, legacy);
             }
             const viewerText = sanitizeDimafxViewerTtsText(body.ttsText);
             const snapshot = {
@@ -712,8 +739,7 @@ router.post('/internal/channels/:channelID/items/:itemID/purchase', internalServ
             if (!claim) throw new Error('DimaFX transaction claim unavailable');
             if (claim.channelID !== channelID || claim.userID !== bits.userID) return res.status(503).json({ error: true, status: 503, message: 'Transaction claimed by another purchase; retain this receipt until its outcome is recorded' });
             const ledger = await materializeBitsClaim(claim);
-            const result = await recoverBitsPurchase(ledger);
-            return res.status(result.status).json(result.body);
+            return await respondToBitsReceipt(res, ledger);
         }
 
         const itemData = await getActiveChannelItem(channelID, itemID);

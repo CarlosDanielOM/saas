@@ -34,11 +34,13 @@ export async function makeGoodDimafx(channelID: string, userID: string, amount: 
   return { credits: amount };
 }
 
+export const DIMAFX_VIEWER_COOLDOWN_MS = 10_000;
+
 /** Atomic per-channel/viewer pace; shared identity takes precedence over rotating opaque IDs. */
 export async function admitFreeDimafx(channelID: string, viewerID: string) {
   const { DimafxFreePaceSchema } = await import('../../schemas/dimafx_playback.schema.js');
   const _id = `${channelID}:${viewerID}`;
-  const durationMs = 10_000;
+  const durationMs = DIMAFX_VIEWER_COOLDOWN_MS;
   const now = new Date();
   const nextAt = new Date(now.getTime() + durationMs);
   try {

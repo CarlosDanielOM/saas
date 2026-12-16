@@ -108,6 +108,45 @@ test('concurrent first deliveries claim a Twitch transaction exactly once despit
   assert.equal(resumed.status, 200); assert.equal(resumed.body.data.duplicate, true);
   assert.equal(await f.balance(), 100);
 });
+test('Bits plays and saves return one viewer deadline across retry and shared identity reload', async () => {
+  const init = async (channelID: string, userID: string) => {
+    const response = await fetch(`${base}/internal/channels/${channelID}/viewers/${userID}/init`, {
+      method: 'POST', headers: { 'x-dimafx-service-token': 'fixture-service-token' },
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  for (const action of ['use_now', 'save']) {
+    const f = await fixture();
+    const id = 'deadline-' + action;
+    const body = f.bits(id, { action });
+    if (action === 'save') {
+      body.bitsTransaction.amount = 0;
+      body.bitsTransaction.inDevelopment = true;
+    }
+    const first = await f.post(body);
+    assert.equal(first.status, 200);
+    const [pause] = first.body.meta.cooldowns;
+    assert.equal(pause.scope, 'viewer');
+    assert.equal(pause.durationMs, 10000);
+    assert.ok(pause.remainingMs > 0 && pause.remainingMs <= 10000);
+    await f.drained();
+    assert.equal((await init(f.channelID, 'other')).meta, undefined);
+    const match = { twitchTransactionID: id };
+    await Ledgers.collection.updateOne(match, { $set: { createdAt: new Date(Date.now() - 6000) } });
+    const resume = await f.post(body);
+    assert.equal(resume.body.data.duplicate, true);
+    const left = resume.body.meta.cooldowns[0].remainingMs;
+    assert.ok(left > 0 && left <= 4000);
+    const afterReload = (await init(f.channelID, 'buyer')).meta.cooldowns[0];
+    assert.ok(afterReload.remainingMs > 0 && afterReload.remainingMs <= left);
+    await Ledgers.collection.updateOne(match, { $set: { createdAt: new Date(Date.now() - 11000) } });
+    assert.equal((await f.post(body)).body.meta, undefined);
+    assert.equal((await init(f.channelID, 'buyer')).meta, undefined);
+    assert.equal(await f.balance(), 100);
+    assert.equal(await Jobs.countDocuments({ channelID: f.channelID }), action === 'save' ? 0 : 1);
+  }
+});
 test('price changes, deleted/disabled items, wrong SKU, unavailable save and offline overlay make good paid receipts', async () => {
   for (const reason of ['price', 'deleted', 'disabled', 'sku', 'save', 'offline', 'invalid-id']) {
     const f = await fixture();
@@ -119,6 +158,7 @@ test('price changes, deleted/disabled items, wrong SKU, unavailable save and off
     if (reason === 'sku') body.bitsTransaction.sku = 'bits10';
     const result = await f.post(body, 'purchase', reason === 'invalid-id' ? 'invalid' : undefined);
     assert.equal(result.status, 200, JSON.stringify(result)); assert.equal(result.body.data.madeGood.credits, 5);
+    assert.equal(result.body.meta, undefined);
     assert.equal(result.body.data.inventory.userID, 'buyer'); assert.equal(await f.balance(), 105);
     assert.equal((await f.post(body)).status, 200); assert.equal(await f.balance(), 105);
     assert.equal(await Jobs.countDocuments({ channelID: f.channelID }), 0);
@@ -144,7 +184,13 @@ test('player-reported failure makes good once; legacy acknowledgements still suc
   const f = await fixture(); autoAck = 'failed';
   assert.equal((await f.post(f.bits('player-failure'))).status, 200);
   await f.drained(); assert.equal(await f.balance(), 105);
+  const reload = await fetch(`${base}/internal/channels/${f.channelID}/viewers/buyer/init`, {
+    method: 'POST', headers: { 'x-dimafx-service-token': 'fixture-service-token' },
+  });
+  assert.equal(reload.status, 200);
+  assert.equal((await reload.json()).meta, undefined);
   const duplicate = await f.post(f.bits('player-failure'));
+  assert.equal(duplicate.body.meta, undefined);
   assert.equal(duplicate.status, 200); assert.equal(duplicate.body.data.madeGood.credits, 5); assert.equal(await f.balance(), 105);
   autoAck = undefined;
   assert.equal((await f.post(f.bits('legacy-success'))).status, 200);
