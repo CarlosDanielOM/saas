@@ -1,3 +1,4 @@
+import { invalidateDimafxItems } from './dimafx_revisions.js';
 import { ChannelExtensionItemSchema } from '../schemas/channel_extension_item.schema.js';
 import { DimafxPlaybackSchema, DimafxQueueGateSchema, DimafxFreePaceSchema, DimafxModerationCacheSchema, DimafxRequestLimitSchema } from '../schemas/dimafx_playback.schema.js';
 import { ExtensionWalletTransactionSchema, DimafxTransactionClaimSchema } from '../schemas/extension_wallet_transaction.schema.js';
@@ -33,6 +34,7 @@ export async function deleteChannelDimafxData(channelID: string): Promise<IDelet
         DimafxTransactionClaimSchema.deleteMany({ channelID })
     ]);
 
+    invalidateDimafxItems(channelID);
     return {
         dimafxItemsDeleted: items.deletedCount ?? 0,
         dimafxWalletsDeleted: wallets.deletedCount ?? 0,

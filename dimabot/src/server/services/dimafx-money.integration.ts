@@ -283,6 +283,12 @@ test('TTS pre-check requires shared identity and enforces ten checks per minute'
   const results = await Promise.all(Array.from({ length: 12 }, () => f.post({ userID: 'buyer', ttsText: 'Hi' }, 'tts-check')));
   assert.equal(results.filter(result => result.status === 200).length, 10);
   assert.equal(results.filter(result => result.status === 429).length, 2);
+  for (const result of results.filter(r => r.status === 429)) {
+    const limit = result.body.meta.cooldowns[0];
+    assert.equal(limit.scope, 'tts');
+    assert.equal(limit.durationMs, 60000);
+    assert.ok(limit.remainingMs > 0 && limit.remainingMs <= 60000);
+  }
 });
 test('viewer text never reaches a legacy player or plays without a resolvable username', async () => {
   for (const reason of ['legacy', 'no-name']) {
@@ -409,4 +415,65 @@ test('a saved play refused after deletion returns credits once and hides interna
     await recoverDimafxPurchases(f.channelID);
     assert.equal(await f.balance(), 105);
   } finally { reject.mock.restore(); }
+});
+
+test('dashboard TTS writes change only the affected channel revision and refetch exposes current items', async () => {
+  const f = await fixture(), other = await fixture();
+  const read = async (id: string, route: string) => {
+    const response = await fetch(`${base}/internal/channels/${id}/${route}`, { headers: { 'x-dimafx-service-token': 'fixture-service-token' } });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const revision = async (id = f.channelID) => (await read(id, 'overlay-status')).data.itemsRev;
+  const previous = await revision(), unrelated = await revision(other.channelID);
+  assert.ok(previous && unrelated && previous !== unrelated);
+  const write = async (method: string, id: string, body: object) => {
+    const response = await fetch(`${base}/${f.channelID}/items${id}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.ok(response.ok, method + ' ' + response.status);
+    return response.json();
+  };
+  const created = await write('POST', '', { category: 'tts', name: 'New voice', bitsPrice: 25 });
+  const added = await revision();
+  assert.notEqual(added, previous);
+  const items = await read(f.channelID, 'items');
+  assert.equal(items.meta.itemsRev, added);
+  assert.ok(items.data.some((i: { name: string }) => i.name === 'New voice'));
+  const id = '/' + created.data.id;
+  await write('PATCH', id, { isEnabled: false });
+  const hidden = await revision();
+  assert.notEqual(hidden, added);
+  assert.equal((await read(f.channelID, 'items')).data.length, 1);
+  await write('DELETE', id, {});
+  assert.notEqual(await revision(), hidden);
+  assert.equal(await revision(other.channelID), unrelated);
+});
+
+test('stale credit amount never debits the new amount', async () => {
+  const f = await fixture(25);
+  const stale = await f.post({ userID: 'buyer', expectedPrice: 5 }, 'use-credit');
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.code, 'PRICE_CHANGED');
+  assert.equal(await f.balance(), 100);
+  assert.equal((await f.post({ userID: 'buyer', expectedPrice: 25, action: 'save' }, 'use-credit')).status, 200);
+  assert.equal(await f.balance(), 75);
+});
+
+test('free saves and zero-value redeems share the persisted deadline, including on rejection', async () => {
+  const f = await fixture(0);
+  const viewer = { userID: 'buyer', opaqueUserID: 'Ubuyer' };
+  const saved = await f.post({ ...viewer, sku: 'free', action: 'save' });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.meta.cooldowns[0].scope, 'viewer');
+  assert.equal(saved.body.meta.cooldowns[0].durationMs, 10000);
+  assert.ok(saved.body.meta.cooldowns[0].remainingMs > 0);
+  await Pace.updateOne({ channelID: f.channelID }, { $set: { nextAt: new Date(Date.now() + 2600) } });
+  const blocked = await f.post(viewer, 'redeem');
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.body.code, 'COOLDOWN_ACTIVE');
+  assert.ok(blocked.body.meta.cooldowns[0].remainingMs > 0 && blocked.body.meta.cooldowns[0].remainingMs <= 2600);
+  await Pace.updateOne({ channelID: f.channelID }, { $set: { nextAt: new Date(0) } });
+  const played = await f.post(viewer, 'redeem');
+  assert.equal(played.status, 200);
+  assert.equal(played.body.meta.cooldowns[0].durationMs, 10000);
+  await f.drained();
 });

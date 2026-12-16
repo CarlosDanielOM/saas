@@ -35,15 +35,24 @@ export async function makeGoodDimafx(channelID: string, userID: string, amount: 
 }
 
 /** Atomic per-channel/viewer pace; shared identity takes precedence over rotating opaque IDs. */
-export async function admitFreeDimafx(channelID: string, viewerID: string): Promise<boolean> {
+export async function admitFreeDimafx(channelID: string, viewerID: string) {
   const { DimafxFreePaceSchema } = await import('../../schemas/dimafx_playback.schema.js');
+  const _id = `${channelID}:${viewerID}`;
+  const durationMs = 10_000;
+  const now = new Date();
+  const nextAt = new Date(now.getTime() + durationMs);
   try {
     const result = await DimafxFreePaceSchema.findOneAndUpdate(
-      { _id: `${channelID}:${viewerID}`, nextAt: { $lte: new Date() } },
-      { $set: { channelID, nextAt: new Date(Date.now() + 10_000), updatedAt: new Date() } }, { upsert: true, new: true },
+      { _id, nextAt: { $lte: now } },
+      { $set: { channelID, nextAt, updatedAt: now } }, { upsert: true, new: true },
     );
-    return Boolean(result);
-  } catch (error) { if ((error as { code?: number }).code === 11000) return false; throw error; }
+    return { allowed: Boolean(result), durationMs, until: result?.nextAt.getTime() ?? 0 };
+  } catch (error) {
+    if ((error as { code?: number }).code !== 11000) throw error;
+    // A competing request won the atomic upsert. Its deadline is authoritative.
+    const active = await DimafxFreePaceSchema.findById(_id).select('nextAt').lean();
+    return { allowed: false, durationMs, until: active?.nextAt.getTime() ?? 0 };
+  }
 }
 
 export async function saveFreeDimafx(channelID: string, userID: string, itemID: string) {

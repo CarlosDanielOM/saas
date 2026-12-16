@@ -95,10 +95,14 @@ export async function moderateDimafxViewerText(input: { channelID: string; userI
   inFlight.set(key, work);
   try { return await work; } finally { inFlight.delete(key); }
 }
-export async function admitDimafxTtsCheck(channelID: string, userID: string): Promise<boolean> {
-  const minute = Math.floor(Date.now() / 60_000);
+export async function admitDimafxTtsCheck(channelID: string, userID: string) {
+  const durationMs = 60_000;
+  const minute = Math.floor(Date.now() / durationMs);
+  // Mongo retains the document for one extra minute after this bucket closes.
+  const limit = { durationMs, until: (minute + 1) * durationMs };
   try {
-    return Boolean(await DimafxRequestLimitSchema.findOneAndUpdate({ _id: `${channelID}:${userID}:${minute}`, count: { $lt: 10 } },
-      { $inc: { count: 1 }, $setOnInsert: { channelID, expiresAt: new Date((minute + 2) * 60_000) } }, { upsert: true, new: true }));
-  } catch (error) { if ((error as { code?: number }).code === 11000) return false; throw error; }
+    const result = await DimafxRequestLimitSchema.findOneAndUpdate({ _id: `${channelID}:${userID}:${minute}`, count: { $lt: 10 } },
+      { $inc: { count: 1 }, $setOnInsert: { channelID, expiresAt: new Date((minute + 2) * 60_000) } }, { upsert: true, new: true });
+    return { ...limit, allowed: Boolean(result) };
+  } catch (error) { if ((error as { code?: number }).code === 11000) return { ...limit, allowed: false }; throw error; }
 }

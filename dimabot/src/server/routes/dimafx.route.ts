@@ -1,3 +1,4 @@
+import { dimafxItemsRevision, invalidateDimafxItems } from '../../utils/dimafx_revisions.js';
 import { mapInventory } from '../services/dimafx-fulfillment.service.js';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { Types } from 'mongoose';
@@ -64,6 +65,7 @@ interface ExtensionIdentityBody {
     userID?: string;
     opaqueUserID?: string;
     displayName?: string;
+    expectedPrice?: number;
     transactionID?: string;
     sku?: string;
     action?: DimafxPurchaseAction;
@@ -512,11 +514,30 @@ function recoverOnOpen(channelID: string): void {
         .finally(() => setTimeout(() => recentRecovery.delete(channelID), 30_000).unref());
 }
 
+type Admission = { allowed: boolean; durationMs: number; until: number };
+
+// Measure at response time: moderation and enqueue may already have used most of the window.
+function cooldownMeta(viewer?: Admission, tts?: Admission) {
+    const now = Date.now();
+    const cooldowns = [];
+    for (const [scope, gate] of [['viewer', viewer], ['tts', tts]] as const) {
+        if (!gate || gate.until <= now || (scope === 'tts' && gate.allowed)) continue;
+        cooldowns.push({ scope, durationMs: gate.durationMs, remainingMs: Math.min(gate.durationMs, gate.until - now) });
+    }
+    return cooldowns.length ? { meta: { cooldowns } } : {};
+}
+
+function cooldownResponse(res: Response, viewer?: Admission, tts?: Admission) {
+    return res.status(429).json({ error: true, status: 429, code: 'COOLDOWN_ACTIVE',
+        message: tts ? 'At most ten TTS checks per minute' : 'Wait ten seconds between free DimaFX items',
+        ...cooldownMeta(viewer, tts) });
+}
+
 router.get('/internal/channels/:channelID/overlay-status', internalServiceAuth, async (req: Request, res: Response) => {
     try {
         const connected = await dimafxQueueHandler.isOverlayConnected(getParamValue(req.params.channelID));
         res.setHeader('Cache-Control', 'no-store');
-        return res.json({ error: false, status: 200, data: { connected } });
+        return res.json({ error: false, status: 200, data: { connected, itemsRev: dimafxItemsRevision(getParamValue(req.params.channelID)) } });
     } catch {
         return res.status(503).json({ error: true, status: 503, message: 'DimaFX connection status unavailable' });
     }
@@ -525,6 +546,7 @@ router.get('/internal/channels/:channelID/overlay-status', internalServiceAuth, 
 router.get('/internal/channels/:channelID/items', internalServiceAuth, async (req: Request, res: Response) => {
     try {
         const channelID = getParamValue(req.params.channelID);
+        const itemsRev = dimafxItemsRevision(channelID);
         recoverOnOpen(channelID);
         const items = await ChannelExtensionItemSchema.find({ channelID, isEnabled: true, deletedAt: null }).sort({ sortOrder: 1, createdAt: -1 }).lean();
         const assetMap = await getAssetMap(items.map((item) => item.assetID));
@@ -532,6 +554,7 @@ router.get('/internal/channels/:channelID/items', internalServiceAuth, async (re
         return res.status(200).json({
             error: false,
             message: 'DimaFX items fetched successfully',
+            meta: { itemsRev },
             status: 200,
             data: items.map((item) => mapChannelExtensionItem(item, assetMap.get(String(item.assetID)) || null))
         });
@@ -635,7 +658,8 @@ router.post('/internal/channels/:channelID/items/:itemID/tts-check', internalSer
         const channelID = getParamValue(req.params.channelID);
         const userID = typeof req.body?.userID === 'string' ? req.body.userID : '';
         if (!userID) return res.status(403).json({ error: true, status: 403, message: 'Shared Twitch identity required' });
-        if (!await admitDimafxTtsCheck(channelID, userID)) return res.status(429).json({ error: true, status: 429, message: 'At most ten TTS checks per minute' });
+        const tts = await admitDimafxTtsCheck(channelID, userID);
+        if (!tts.allowed) return cooldownResponse(res, undefined, tts);
         const item = await getActiveChannelItem(channelID, getParamValue(req.params.itemID));
         const text = sanitizeDimafxViewerTtsText(req.body?.ttsText);
         if (!item || !dimafxItemUsesViewerInput(item.item) || !text) return res.status(200).json({ error: false, status: 200, data: { allowed: false, reason: 'invalid' } });
@@ -645,6 +669,7 @@ router.post('/internal/channels/:channelID/items/:itemID/tts-check', internalSer
 });
 
 router.post('/internal/channels/:channelID/items/:itemID/purchase', internalServiceAuth, async (req: Request, res: Response) => {
+    let viewer: Admission | undefined;
     try {
         const channelID = getParamValue(req.params.channelID);
         const itemID = getParamValue(req.params.itemID);
@@ -701,25 +726,29 @@ router.post('/internal/channels/:channelID/items/:itemID/purchase', internalServ
         if ((action === 'save' || custom) && !body.userID) return res.status(403).json({ error: true, status: 403, message: 'Share your identity to save or use custom content' });
         if (custom && (action === 'save' || !viewerText)) return res.status(400).json({ error: true, status: 400, message: 'Custom TTS requires text and immediate playback' });
         // Pace before moderation so a refused free message still counts and can't drive unlimited model calls.
-        if (!await admitFreeDimafx(channelID, body.userID || body.opaqueUserID)) return res.status(429).json({ error: true, status: 429, message: 'Wait ten seconds between free DimaFX items' });
-        if (custom && !await admitDimafxTtsCheck(channelID, body.userID!)) return res.status(429).json({ error: true, status: 429, message: 'At most ten TTS checks per minute' });
+        viewer = await admitFreeDimafx(channelID, body.userID || body.opaqueUserID);
+        if (!viewer.allowed) return cooldownResponse(res, viewer);
+        if (custom) {
+            const tts = await admitDimafxTtsCheck(channelID, body.userID!);
+            if (!tts.allowed) return cooldownResponse(res, viewer, tts);
+        }
         const moderation = custom ? await moderateDimafxViewerText({ channelID, userID: body.userID!, text: viewerText! }) : undefined;
-        if (moderation && !moderation.allowed) return res.status(200).json({ error: false, status: 200, data: { blocked: true, reason: moderation.verdict } });
-        if (!await dimafxQueueHandler.isOverlayConnected(channelID)) return res.status(409).json({ error: true, status: 409, message: 'DimaFX overlay is disconnected' });
+        if (moderation && !moderation.allowed) return res.status(200).json({ ...cooldownMeta(viewer), error: false, status: 200, data: { blocked: true, reason: moderation.verdict } });
+        if (!await dimafxQueueHandler.isOverlayConnected(channelID)) return res.status(409).json({ ...cooldownMeta(viewer), error: true, status: 409, message: 'DimaFX overlay is disconnected' });
         const triggerID = `free-${randomUUID()}`;
         if (action === 'save') {
             await getOrCreateInventory(channelID, body.userID!);
             const inventory = await saveFreeDimafx(channelID, body.userID!, itemID);
-            if (!inventory) return res.status(429).json({ error: true, status: 429, message: 'You can keep at most twenty free saved copies per channel' });
-            return res.status(200).json({ error: false, status: 200, data: { inventory: mapInventory(inventory) } });
+            if (!inventory) return res.status(429).json({ ...cooldownMeta(viewer), error: true, status: 429, code: 'FREE_SAVED_LIMIT', message: 'You can keep at most twenty free saved copies per channel' });
+            return res.status(200).json({ ...cooldownMeta(viewer), error: false, status: 200, data: { inventory: mapInventory(inventory) } });
         }
         const data = await queueChannelExtensionItem(channelID, itemData.item, itemData.asset, { triggerID, viewerText, source: 'bits_purchase', viewerUserID: body.userID, moderation,
             widget: { bits: null, credits: null, buyerId: body.userID ?? null, message: viewerText ?? null } });
-        return res.status(200).json({ error: false, status: 200, data });
+        return res.status(200).json({ ...cooldownMeta(viewer), error: false, status: 200, data });
     } catch (error) {
         const status = error instanceof DimafxQueueError ? error.status : 500;
         console.error('DimaFX purchase processing failed', error);
-        return res.status(status).json({ error: true, status, message: status === 500 ? 'Purchase recovery pending; retry your receipt' : String(error) });
+        return res.status(status).json({ ...cooldownMeta(viewer), error: true, status, ...(status === 429 ? { code: 'QUEUE_FULL' } : {}), message: status === 500 ? 'Purchase recovery pending; retry your receipt' : String(error) });
     }
 });
 
@@ -743,6 +772,10 @@ router.post('/internal/channels/:channelID/items/:itemID/use-credit', internalSe
             return res.status(404).json({ error: true, message: 'DimaFX item not found', status: 404 });
         }
 
+        // Old hosted versions omit the displayed amount. New versions must confirm again after an edit.
+        if (body.expectedPrice !== undefined && body.expectedPrice !== itemData.item.bitsPrice) {
+            return res.status(409).json({ error: true, status: 409, code: 'PRICE_CHANGED', message: 'Item amount changed' });
+        }
         const isCustomTts = dimafxItemUsesViewerInput(itemData.item);
         if (action === 'save' && isCustomTts) {
             return res.status(400).json({ error: true, message: 'Custom TTS items must be used immediately', status: 400 });
@@ -756,7 +789,10 @@ router.post('/internal/channels/:channelID/items/:itemID/use-credit', internalSe
         }
 
         if (itemData.item.bitsPrice === 0) return res.status(400).json({ error: true, status: 400, message: 'Use the free purchase route for free items' });
-        if (isCustomTts && !await admitDimafxTtsCheck(channelID, body.userID)) return res.status(429).json({ error: true, status: 429, message: 'At most ten TTS checks per minute' });
+        if (isCustomTts) {
+            const tts = await admitDimafxTtsCheck(channelID, body.userID);
+            if (!tts.allowed) return cooldownResponse(res, undefined, tts);
+        }
         const result = await createDimafxSpend({ channelID, userID: body.userID, item: itemData.item, asset: itemData.asset, action, viewerText });
         return res.status(result.status).json({ error: result.status >= 400, status: result.status, message: result.message, data: result.data });
     } catch (error) {
@@ -771,6 +807,7 @@ router.post('/internal/channels/:channelID/items/:itemID/use-credit', internalSe
 });
 
 router.post('/internal/channels/:channelID/items/:itemID/redeem', internalServiceAuth, async (req: Request, res: Response) => {
+    let viewer: Admission | undefined;
     try {
         const channelID = getParamValue(req.params.channelID);
         const itemID = getParamValue(req.params.itemID);
@@ -806,9 +843,12 @@ router.post('/internal/channels/:channelID/items/:itemID/redeem', internalServic
             });
         }
 
-        if (savedItem.purchasePriceBits === 0 && !await admitFreeDimafx(channelID, body.userID)) return res.status(429).json({ error: true, status: 429, message: 'Wait ten seconds between free DimaFX items' });
+        if (savedItem.purchasePriceBits === 0) {
+            viewer = await admitFreeDimafx(channelID, body.userID);
+            if (!viewer.allowed) return cooldownResponse(res, viewer);
+        }
         const result = await createDimafxSpend({ channelID, userID: body.userID, item: itemData.item, asset: itemData.asset, action: 'use_now', savedItem });
-        return res.status(result.status).json({ error: result.status >= 400, status: result.status, message: result.message, data: result.data });
+        return res.status(result.status).json({ ...cooldownMeta(viewer), error: result.status >= 400, status: result.status, message: result.message, data: result.data });
     } catch (error) {
         console.error('Error redeeming DimaFX item:', {
             channelID: req.params.channelID,
@@ -817,7 +857,7 @@ router.post('/internal/channels/:channelID/items/:itemID/redeem', internalServic
             stack: error instanceof Error ? error.stack : undefined,
             timestamp: new Date().toISOString()
         });
-        return res.status(500).json({ error: true, message: 'Internal server error', status: 500 });
+        return res.status(500).json({ ...cooldownMeta(viewer), error: true, message: 'Internal server error', status: 500 });
     }
 });
 
@@ -981,6 +1021,7 @@ router.post('/:channelID/items', authMiddleware as any, async (req: DimafxReques
                 tts: ttsConfig
             });
 
+            invalidateDimafxItems(channelID);
             return res.status(201).json({ error: false, message: 'DimaFX item created', status: 201, data: mapChannelExtensionItem(item.toObject(), null) });
         }
 
@@ -1014,6 +1055,7 @@ router.post('/:channelID/items', authMiddleware as any, async (req: DimafxReques
                 thumbnailUrl: getFallbackThumbnail(asset),
                 durationMs: normalizePositiveInteger(body.durationMs, 0)
             });
+            invalidateDimafxItems(channelID);
             return { status: 201 as const, item, asset };
         });
 
@@ -1095,6 +1137,7 @@ router.patch('/:channelID/items/:itemID', authMiddleware as any, async (req: Dim
         }
 
         await existing.save();
+        invalidateDimafxItems(channelID);
         const asset = await MediaAssetSchema.findOne({ _id: existing.assetID, deletedAt: null }).lean();
 
         return res.status(200).json({ error: false, message: 'DimaFX item updated', status: 200, data: mapChannelExtensionItem(existing.toObject(), asset) });
@@ -1121,6 +1164,7 @@ router.delete('/:channelID/items/:itemID', authMiddleware as any, async (req: Di
             isEnabled: false, deletedAt: new Date(), ...(req.query.refundSaved === 'true' ? { refundSavedPending: true } : {}),
         } }, { new: true }).lean() ?? await ChannelExtensionItemSchema.findOne({ _id: itemID, channelID, refundSavedPending: true }).lean();
         if (!item) return res.status(404).json({ error: true, status: 404, message: 'DimaFX item not found' });
+        invalidateDimafxItems(channelID);
         if (item.refundSavedPending) await refundDeletedDimafxItem(channelID, itemID);
 
         return res.status(200).json({ error: false, message: 'DimaFX item deleted', status: 200, data: { id: itemID } });
