@@ -2,6 +2,7 @@ import { eraseGrowth } from '../utils/growth/enrollment.js';
 import TwitchStreamers from '../classes/twitch_streamers.class.js';
 import EventsubSchema from '../schemas/eventsub.schema.js';
 import { AdminSchema } from '../schemas/admin.schema.js';
+import { AstVariablesSchema } from '../schemas/ast_variables.schema.js';
 import { ChannelAIMemorySchema } from '../schemas/channel_ai_memory.schema.js';
 import { ChannelAIPersonalitySchema } from '../schemas/channel_ai_personality.schema.js';
 import { ChannelStreamSummarySchema } from '../schemas/channel_stream_summary.schema.js';
@@ -130,8 +131,10 @@ export async function deleteAccountPermanently(options: IDeleteAccountOptions): 
         throw new Error(memoryEmbeddingDelete.message || 'Failed to delete channel memory embeddings');
     }
 
-    const [commandsDelete, commandVariablesDelete, eventsubsDelete, rewardsDelete, triggersDelete, adminsDelete] = await Promise.all([
+    const [commandsDelete, astVariablesDelete, commandVariablesDelete, eventsubsDelete, rewardsDelete, triggersDelete, adminsDelete] = await Promise.all([
         CommandsSchema.deleteMany({ channelID }),
+        // Include older trigger and login scopes, even when the original command is gone.
+        AstVariablesSchema.deleteMany({ channelID }),
         CommandUserVariablesSchema.deleteMany({ channelID }),
         EventsubSchema.deleteMany({ channelID }),
         RedemptionRewardSchema.deleteMany({ channelID }),
@@ -229,7 +232,7 @@ export async function deleteAccountPermanently(options: IDeleteAccountOptions): 
     const result: IDeleteAccountResult = {
         polarSubscriptionsRevoked,
         commandsDeleted: commandsDelete.deletedCount ?? 0,
-        commandVariablesDeleted: commandVariablesDelete.deletedCount ?? 0,
+        commandVariablesDeleted: (astVariablesDelete.deletedCount ?? 0) + (commandVariablesDelete.deletedCount ?? 0),
         eventsubsDeleted: unsubscribedEventsubs + (eventsubsDelete.deletedCount ?? 0),
         rewardsDeleted: rewardsDelete.deletedCount ?? 0,
         triggersDeleted: triggersDelete.deletedCount ?? 0,

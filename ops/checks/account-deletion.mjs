@@ -11,7 +11,7 @@
  * - TTL: every purchase/playback record older than 365 days expires, in any state (including
  *   unresolved ones); records younger than 365 days stay.
  * - DELETE /auth/account removes the channel's shop items, viewer wallets, purchase log and
- *   playback records, and the chat messages chat protection reviewed (labelled ones included);
+ *   playback records, current and legacy variables, and reviewed chat messages (labelled ones included);
  *   other channels' data is untouched; unauthenticated calls get 401.
  *
  * Run with --dependency mongo --dependency redis --fixtures <copy of ops/checks/account-deletion-fixtures>
@@ -101,7 +101,7 @@ assert.deepEqual(await txNames(), ['recent-fulfilled']);
 assert.deepEqual(await pbIds(), ['pb-recent']);
 console.log('PASS every log older than 365 days expired in any state (incl. pending/queued and legacy rows); recent logs stayed');
 
-// 3. Account deletion removes the channel's DimaFX data and nothing else.
+// 3. Account deletion is scoped to the deleted channel.
 const redis = createClient({ url: 'redis://redis:6379' });
 await redis.connect();
 const owner = '99003101';
@@ -114,6 +114,28 @@ await db.collection('users').insertOne({
 });
 
 const oid = () => new mongoose.Types.ObjectId();
+const seedVariables = async channelID => {
+  const viewer = '55500002';
+  const global = { channelID, scopeType: 'global', scopeName: 'global', variables: { score: '4' } };
+  await db.collection('astvariables').insertMany([
+    { ...global, userId: '', userLogin: '' },
+    { ...global, userId: viewer, userLogin: `id:${viewer}` },
+    { ...global, userId: 'login:oldname', userLogin: 'oldname' },
+    { ...global, scopeType: 'command', scopeName: 'score', userId: viewer, userLogin: 'viewer' },
+    { ...global, scopeType: 'redemption', scopeName: 'bonus', userId: '', userLogin: '' }
+  ]);
+  await db.collection('commanduservariables').insertOne({ channelID, commandId: oid(), userId: viewer, variables: { score: '2' } });
+};
+const variableCounts = async channelID => ({
+  ast: await db.collection('astvariables').countDocuments({ channelID }),
+  legacy: await db.collection('commanduservariables').countDocuments({ channelID })
+});
+await seedVariables(owner);
+await seedVariables(other);
+// The deleting streamer also plays in another channel.
+await db.collection('astvariables').insertOne({
+  channelID: other, scopeType: 'global', scopeName: 'global', userId: owner, userLogin: `id:${owner}`, variables: { score: '8' }
+});
 const item = (channelID, deletedAt = null) => ({
   _id: oid(), channelID, channelName: channelID, createdByUserID: channelID, assetID: oid(), name: 'Clip', description: '',
   category: 'video', mediaType: 'video', thumbnailUrl: '', durationMs: 1000, bitsPrice: 100, sku: 'dimafx_100', volume: 100,
@@ -174,6 +196,7 @@ assert.deepEqual(await counts(owner), { items: 2, wallets: 2, transactions: 3, p
 
 const unauthenticated = await fetch('http://127.0.0.1:3000/auth/account', { method: 'DELETE' });
 assert.equal(unauthenticated.status, 401, 'auth required');
+assert.deepEqual(await variableCounts(owner), { ast: 5, legacy: 1 });
 assert.deepEqual(await counts(owner), { items: 2, wallets: 2, transactions: 3, playbacks: 2 }, 'nothing deleted without auth');
 
 const response = await fetch('http://127.0.0.1:3000/auth/account', { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
@@ -181,6 +204,10 @@ const body = await response.json();
 assert.equal(response.status, 200, JSON.stringify(body));
 assert.equal(body.error, false);
 assert.equal(body.data.usersDeleted, 1);
+assert.deepEqual(await variableCounts(owner), { ast: 0, legacy: 0 });
+assert.equal(body.data.commandVariablesDeleted, 6);
+assert.deepEqual(await variableCounts(other), { ast: 6, legacy: 1 }, 'other channel keeps all variables');
+console.log('PASS account deletion removed current and legacy variable records only in the deleted channel');
 assert.equal(body.data.polarSubscriptionsRevoked, 0, 'no Polar subscriptions for this account');
 assert.equal(body.data.dimafxItemsDeleted, 2);
 assert.equal(body.data.dimafxWalletsDeleted, 2);
@@ -208,6 +235,7 @@ await db.collection('users').insertOne({
   accounts: [{ type: 'twitch', id: payer, name: 'acct_polar_payer', actived: true }]
 });
 await db.collection('channelextensionitems').insertOne(item(payer));
+await seedVariables(payer);
 const sub = (id, status, extra) => ({ id, status, ...extra });
 const byCustomer = { customer_id: 'cus_payer' };
 const byExternal = { external_customer_id: String(payerUserId) };
@@ -232,6 +260,7 @@ const status = id => JSON.parse(fs.readFileSync(STATE, 'utf8')).subscriptions.fi
 writeState({ failRevoke: true, subscriptions: subscriptions() });
 let r = await deletePayer();
 assert.equal(r.status, 500, 'deletion fails when Polar cannot revoke');
+assert.deepEqual(await variableCounts(payer), { ast: 5, legacy: 1 }, 'variables kept when Polar fails');
 assert.equal(status('sub_active'), 'active');
 assert.equal(await db.collection('users').countDocuments({ _id: payerUserId }), 1, 'account kept when Polar fails');
 assert.equal(await db.collection('channelextensionitems').countDocuments({ channelID: payer }), 1, 'data kept when Polar fails');
@@ -243,6 +272,7 @@ writeState({ subscriptions: subscriptions() });
 r = await deletePayer();
 assert.equal(r.status, 200, JSON.stringify(r.body));
 assert.equal(r.body.data.polarSubscriptionsRevoked, 4);
+assert.deepEqual(await variableCounts(payer), { ast: 0, legacy: 0 }, 'retry removes both variable stores');
 const calls = revokeCalls();
 assert.deepEqual(calls.map(c => c.revoke).sort(), ['sub_active', 'sub_past_due', 'sub_race', 'sub_trial']);
 for (const call of calls) {
