@@ -16,12 +16,16 @@ await withBrowser(async browser => {
         observations.push({path,days:query.get('days'),auth:request.headers().authorization});
         if(state==='fail')return reply(503,{error:true,message:'Fixture outage'});
         const data=reportData(path,query);
+        if(state==='full' && path.endsWith('commercial') && data.window.days===30){
+          return {...data,costs:{...data.costs,missing:0,contribution_usd:data.revenue.total_usd-data.costs.known_usd}};
+        }
         if(data && state==='unknown' && path.endsWith('commercial')){
           return {...data,revenue:{...data.revenue,unknown_amounts:1}};
         }
         if(data && state==='pack' && path.endsWith('commercial')){
           // A $0.20 pack incurs a $0.408 fee before rounding. No subscription surcharge.
           return {...data,subscriptions:{...data.subscriptions,payments:0},
+            costs:{...data.costs,missing:0,known_usd:0.25,contribution_usd:-0.05},
             revenue:{...data.revenue,total_usd:0.20,subscription_usd:0,pack_usd:0.20},
             credits:{...data.credits,pack_orders:1}};
         }
@@ -91,6 +95,8 @@ await withBrowser(async browser => {
       assert.match(terms,/All features to sell.*Standard Support/i);
       // 11 subscriptions ($198) and 8 packs ($80). Charge the fixed fee 19 times, not once per payer.
       await checkFees('$19.71','$258.29');
+      assert.equal(await page.locator('[data-cm-ai-cost]').innerText(),'$39.70');
+      assert.equal(await page.locator('[data-cm-earnings]').innerText(),'$218.59');
       await checkLayout('commercial');
       if(width<960) {
         await page.locator('[data-cm-jump-to="cm-fees-h"]').focus();
@@ -114,6 +120,8 @@ await withBrowser(async browser => {
       await page.waitForURL(/days=90/);
       await see('[data-cm-partial]');
       await checkFees('$55.91','$732.09');
+      assert.match(await page.locator('[data-cm-earnings-gap]').innerText(),/3 uses with no recorded cost/);
+      assert.equal(await page.locator('[data-cm-earnings]').count(),0);
       assert.ok(observations.some(r=>r.path.endsWith('/commercial')&&r.days==='90'));
       await page.goBack();
       await page.locator('[data-cm-partial]').waitFor({state:'hidden'});
@@ -125,6 +133,7 @@ await withBrowser(async browser => {
         await page.locator('[data-cm-refresh]').click();
         await see('[data-cm-fees-after].cmf-neg');
         await checkFees('$0.41','-$0.21');
+        assert.equal(await page.locator('[data-cm-earnings].cmf-neg').innerText(),'-$0.46');
         assert.doesNotMatch(await page.locator('[data-cm-fees-basis]').innerText(),/subscription/i);
         state='unknown';
         await page.locator('[data-cm-refresh]').click();

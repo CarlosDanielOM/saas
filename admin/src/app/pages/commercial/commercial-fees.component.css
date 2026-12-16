@@ -21,7 +21,7 @@ h2[id] {
   text-transform: uppercase;
 }
 
-/* The two estimate figures: big tabular numbers, the fee in the plain colour, the gross after fees in gold. */
+/* Highlight the last available subtotal. */
 .cmf-est {
   margin-bottom: 0.35rem;
 }
@@ -43,7 +43,7 @@ h2[id] {
 .cmf-est > div:last-child dd {
   color: var(--gold);
 }
-.cmf-est > div:last-child dd.cmf-neg {
+.cmf-est > div dd.cmf-neg {
   color: var(--danger);
 }
 .cmf-pad > .lf-note {

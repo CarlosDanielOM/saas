@@ -3,13 +3,15 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import type { CommercialReport } from '../../services/growth-api.service';
 import { formatUSD, plural } from '../../shared/format';
 import { IconComponent } from '../../shared/icon/icon.component';
-import { POLAR_TERMS, coverage, polarFeeEstimate } from './commercial-format';
+import { POLAR_TERMS, coverage, overallContributionGaps, polarFeeEstimate } from './commercial-format';
 
 /** One flat shape (not a union) so the template reads it without narrowing. */
 interface View {
   state: 'shown' | 'withheld' | 'no-events' | 'no-report';
   fee: string;
   after: string;
+  earnings?: { cost: string; remaining: string; loss: boolean };
+  gap?: string;
   negative: boolean;
   basis: string;
   reason: string;
@@ -30,7 +32,7 @@ const cents = (value: number) => `$${(value / 100).toFixed(2)}`;
     @let v = view();
     <section class="lf-tile lf-tile--flush cmf" aria-labelledby="cm-fees-h" data-cm-fees>
       <div class="lf-tile__head">
-        <h2 class="lf-h2" id="cm-fees-h" tabindex="-1"><app-icon name="tag" />Polar fees</h2>
+        <h2 class="lf-h2" id="cm-fees-h" tabindex="-1"><app-icon name="tag" />Polar fees and AI costs</h2>
         <span class="lf-chip lf-chip--accent" data-cm-fees-plan>{{ terms.plan }} · {{ terms.price }}</span>
       </div>
 
@@ -46,7 +48,17 @@ const cents = (value: number) => `$${(value / 100).toFixed(2)}`;
                 <dt>Gross after fees <small>(estimate)</small></dt>
                 <dd data-cm-fees-after [class.cmf-neg]="v.negative">{{ v.after }}</dd>
               </div>
+              @if (v.earnings; as e) {
+                <div><dt>AI provider costs</dt><dd data-cm-ai-cost>{{ e.cost }}</dd></div>
+                <div>
+                  <dt>After fees and AI costs <small>(estimate)</small></dt>
+                  <dd data-cm-earnings [class.cmf-neg]="e.loss">{{ e.remaining }}</dd>
+                </div>
+              }
             </dl>
+            @if (v.gap) {
+              <p class="lf-note" data-cm-earnings-gap>After-cost estimate unavailable. {{ v.gap }}.</p>
+            }
             <p class="lf-note" data-cm-fees-basis>{{ v.basis }}</p>
           }
           @case ('withheld') {
@@ -94,7 +106,9 @@ export class CommercialFeesComponent {
     if (!coverage(report).started) return { ...EMPTY, state: 'no-events' };
     const estimate = polarFeeEstimate(report);
     if (estimate.state === 'withheld') return { ...EMPTY, state: 'withheld', reason: estimate.reason };
-    const { revenue } = report;
+    const { revenue, costs } = report;
+    // The report already deducts AI costs and withholds contribution when coverage is incomplete.
+    const remaining = costs.contribution_usd == null ? null : Math.round((costs.contribution_usd - estimate.feeUsd) * 1e9) / 1e9;
     const span = `in the last ${report.window.days} days`;
     const subscriptions = revenue.subscription_usd > 0 ? `, including ${formatUSD(revenue.subscription_usd)} in subscriptions` : '';
     const basis =
@@ -107,6 +121,8 @@ export class CommercialFeesComponent {
       state: 'shown',
       fee: formatUSD(estimate.feeUsd),
       after: formatUSD(estimate.afterUsd),
+      earnings: remaining === null ? undefined : { cost: formatUSD(costs.known_usd), remaining: formatUSD(remaining), loss: remaining < 0 },
+      gap: overallContributionGaps(report).join(', '),
       negative: estimate.afterUsd < 0,
       basis,
     };
