@@ -8,8 +8,8 @@ process.env.DIMAFX_SERVICE_TOKEN = 'fixture-service-token';
 process.env.NODE_ENV = 'test';
 process.env.TWITCH_EXTENSION_CLIENT_ID = 'fixture-id';
 process.env.TWITCH_EXTENSION_CLIENT_SECRET = 'fixture-secret';
-const product = { sku: 'bits5', cost: { amount: 5, type: 'bits' } };
-const tx = { id: 'verified-tx', broadcaster_id: '42', user_id: '77', product_type: 'BITS_IN_EXTENSION', product_data: product };
+const product = { inDevelopment: false, sku: 'bits5', cost: { amount: 5, type: 'bits' } };
+const tx = { timestamp: new Date().toISOString(), id: 'verified-tx', broadcaster_id: '42', user_id: '77', product_type: 'BITS_IN_EXTENSION', product_data: product };
 let helix = () => Response.json({ data: [tx] });
 const httpFetch = globalThis.fetch;
 globalThis.fetch = async (input, options) => {
@@ -135,4 +135,42 @@ test('Local Test only serves the seven Twitch client files and strips viewer req
   for (const file of ['server/package.json', 'docker-compose.yml', 'AGENTS.md', 'nginx.conf']) {
     assert.equal((await fetch(base + '/' + file)).status, 404);
   }
+});
+
+test('signed compact test receipts require matching Helix records and never fund a wallet', async () => {
+  const before = calls.length;
+  const timestamp = new Date().toISOString();
+  const data = { transactionId: tx.id, userId: tx.user_id, time: String(Math.floor(Date.now() / 1000)) };
+  const stale = Date.now() - 31 * 86400_000;
+  for (const time of [String(Math.floor(stale / 1000)), stale, Date.now() + 3600000]) {
+    assert.equal(verifyBitsReceipt(receipt({ time }), identity), null);
+  }
+  const transactionReceipt = jwt({ topic: 'bits_transaction_receipt', data });
+  const dev = { ...tx, timestamp, product_data: { sku: 'bits25', cost: { type: 'bits', amount: 25 }, inDevelopment: true } };
+  helix = () => Response.json({ data: [dev] });
+  assert.equal((await post({ transactionReceipt })).status, 403);
+  process.env.DIMAFX_ALLOW_DEVELOPMENT_PRODUCTS = 'true';
+  try {
+    for (const change of [{ broadcaster_id: '43' }, { user_id: '78' }, { product_type: 'OTHER' },
+      { timestamp: new Date(Date.now() - 31 * 86400_000).toISOString() },
+      { product_data: { ...dev.product_data, cost: { amount: 25, type: 'money' } } }]) {
+      helix = () => Response.json({ data: [{ ...dev, ...change }] });
+      assert.equal((await post({ transactionReceipt })).status, 403);
+    }
+    helix = () => Response.json({ data: [] });
+    assert.equal((await post({ transactionReceipt })).status, 503);
+    assert.equal(calls.length, before);
+    helix = () => Response.json({ data: [{ ...dev, product_data: { ...dev.product_data, inDevelopment: undefined } }] });
+    assert.equal((await post({ transactionReceipt })).status, 503);
+    helix = () => Response.json({ data: [tx] });
+    assert.equal((await post({ transactionReceipt: receipt({}, { inDevelopment: true }) })).status, 403);
+    assert.equal(calls.length, before);
+    helix = () => Response.json({ data: [dev] });
+    for (const signed of [data, { ...data, product: { sku: '', cost: { type: 'BITS', amount: null }, inDevelopment: false } }, JSON.stringify(data), { transactionID: tx.id, userID: 77, time: Date.now() }, { ...data, product: { sku: 'bits25', inDevelopment: true, cost: { type: 'bits', amount: '0' } } }]) {
+      const result = await post({ transactionReceipt: jwt({ topic: 'bits_transaction_receipt', data: signed }), transactionID: 'client', sku: 'bits10000' });
+      assert.equal(result.status, 200);
+      assert.deepEqual(calls.at(-1)?.bitsTransaction, { verifiedChannelID: '42', transactionID: tx.id, userID: '77',
+        sku: 'bits25', amount: 0, time: timestamp, inDevelopment: true });
+    }
+  } finally { delete process.env.DIMAFX_ALLOW_DEVELOPMENT_PRODUCTS; }
 });

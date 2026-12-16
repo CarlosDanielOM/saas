@@ -1,6 +1,6 @@
 import express, { type Response } from 'express';
 import { dimabotClient } from '../services/dimabot-client.js';
-import { ensureChannelMatches, twitchExtensionAuth, verifyBitsReceipt, type TwitchExtensionRequest } from '../middleware/twitch-extension-auth.js';
+import { ensureChannelMatches, twitchExtensionAuth, verifyBitsReceipt, type TwitchExtensionRequest, type VerifiedBitsTransaction } from '../middleware/twitch-extension-auth.js';
 
 import { confirmTransaction } from '../services/twitch-transactions.js';
 
@@ -133,6 +133,14 @@ router.post('/channels/:channelID/items/:itemID/tts-check', async (req: TwitchEx
   } catch { return res.status(200).json({ error: false, status: 200, data: { allowed: false, reason: 'unavailable' } }); }
 });
 
+// At most one fixed reason per minute. Never log receipts, JWTs or viewer details.
+let nextReceiptWarning = 0;
+function receiptWarning(reason: string) {
+  if (Date.now() < nextReceiptWarning) return;
+  nextReceiptWarning = Date.now() + 60_000;
+  console.warn('DimaFX receipt check:', reason);
+}
+
 router.post('/channels/:channelID/items/:itemID/purchase', async (req: TwitchExtensionRequest, res: Response) => {
   try {
     const channelID = getParamValue(req.params.channelID);
@@ -140,18 +148,20 @@ router.post('/channels/:channelID/items/:itemID/purchase', async (req: TwitchExt
     if (!ensureChannelMatches(req, res, channelID)) return;
 
     const hasReceipt = req.body?.transactionReceipt !== undefined;
-    const bitsTransaction = hasReceipt ? verifyBitsReceipt(req.body.transactionReceipt, req.extension!) : null;
-    if (hasReceipt && !bitsTransaction) {
-      return res.status(400).json({ error: true, status: 400, message: 'Invalid Twitch Bits receipt' });
+    let bitsTransaction: VerifiedBitsTransaction | undefined;
+    const receipt = hasReceipt ? verifyBitsReceipt(req.body.transactionReceipt, req.extension!, receiptWarning) : null;
+    if (hasReceipt && !receipt) {
+      return res.status(400).json({ error: true, status: 400, code: 'INVALID_BITS_RECEIPT', message: 'Invalid Twitch Bits receipt' });
     }
-    if (bitsTransaction) {
-      const result = await confirmTransaction(bitsTransaction, channelID);
+    if (receipt) {
+      const result = await confirmTransaction(receipt, channelID, receiptWarning);
       if (result === 'pending') {
         return res.status(503).json({ error: true, status: 503, message: 'Twitch confirmation pending. Retry this receipt.' });
       }
       if (result === 'mismatch') {
-        return res.status(403).json({ error: true, status: 403, message: 'Twitch transaction does not match this channel or product' });
+        return res.status(403).json({ error: true, status: 403, code: 'INVALID_BITS_RECEIPT', message: 'Twitch transaction does not match this channel or product' });
       }
+      bitsTransaction = result;
     }
     if (!bitsTransaction && !req.extension?.opaqueUserID?.startsWith('U')) {
       return res.status(403).json({ error: true, status: 403, message: 'Log in to Twitch to use free DimaFX items' });

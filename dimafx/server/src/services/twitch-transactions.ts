@@ -1,6 +1,6 @@
-import type { VerifiedBitsTransaction } from '../middleware/twitch-extension-auth.js';
+import { recentTransaction, type VerifiedBitsTransaction, type SignedBitsReceipt } from '../middleware/twitch-extension-auth.js';
 
-type Lookup = 'confirmed' | 'mismatch' | 'pending';
+type Lookup = VerifiedBitsTransaction | 'mismatch' | 'pending';
 type Token = { value: string; validUntil: number };
 let cached: Token | undefined;
 let refreshing: Promise<Token> | undefined;
@@ -20,18 +20,19 @@ async function issueToken(clientId: string): Promise<Token> {
 
 interface Transaction {
   id: string;
+  timestamp: string;
   broadcaster_id: string;
   user_id: string;
   product_type: string;
   product_data?: { sku?: string; cost?: { type?: string; amount?: number }; inDevelopment?: boolean };
 }
 
-// A signed receipt identifies the product and payer. Only Helix identifies the broadcaster.
-// Never turn an outage or a not-yet-indexed transaction into a final checkout failure.
-export async function confirmTransaction(bits: VerifiedBitsTransaction, channel: string): Promise<Lookup> {
-  if (bits.inDevelopment) return process.env.DIMAFX_ALLOW_DEVELOPMENT_PRODUCTS === 'true' ? 'confirmed' : 'mismatch';
+// A valid signature alone cannot establish the channel. Test transactions are
+// also indexed by Helix, so require attribution and a matching payer in both modes.
+export async function confirmTransaction(bits: SignedBitsReceipt, channel: string, warn?: (reason: string) => void): Promise<Lookup> {
+  const pending = (reason: string) => { warn?.(reason); return 'pending' as const; };
   const clientId = process.env.TWITCH_EXTENSION_CLIENT_ID;
-  if (!clientId) return 'pending';
+  if (!clientId) return pending('configuration');
   try {
     const token = cached && cached.validUntil > Date.now() ? cached :
       await (refreshing ??= issueToken(clientId).finally(() => { refreshing = undefined; }));
@@ -42,17 +43,29 @@ export async function confirmTransaction(bits: VerifiedBitsTransaction, channel:
       redirect: 'error', signal: AbortSignal.timeout(5000),
     });
     if (response.status === 401 && cached === token) cached = undefined;
-    if (!response.ok) return 'pending';
+    if (!response.ok) return pending('helix-http');
     const { data } = await response.json() as { data: Transaction[] };
     const transaction = data.find(tx => tx.id === bits.transactionID);
-    if (!transaction) return 'pending';
+    if (!transaction) return pending('not-indexed');
     const product = transaction.product_data;
-    if (!product?.cost || !transaction.broadcaster_id || !transaction.user_id) return 'pending';
-    return transaction.broadcaster_id === channel && transaction.user_id === bits.userID &&
-      transaction.product_type === 'BITS_IN_EXTENSION' && product.sku === bits.sku &&
-      product.cost.type === 'bits' && product.cost.amount === bits.amount && !product.inDevelopment
-      ? 'confirmed' : 'mismatch';
+    if (!product?.cost || !product.sku || !transaction.broadcaster_id || !transaction.user_id || !transaction.timestamp) return pending('incomplete');
+    const { amount, type } = product.cost;
+    const time = Date.parse(transaction.timestamp);
+    const dev = product.inDevelopment;
+    if (typeof dev !== 'boolean') return pending('development-flag');
+    if (transaction.broadcaster_id !== channel || transaction.user_id !== bits.userID ||
+        transaction.product_type !== 'BITS_IN_EXTENSION' || !recentTransaction(time) ||
+        typeof type !== 'string' || type.toLowerCase() !== 'bits' || typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < (dev ? 0 : 1) ||
+        (dev && process.env.DIMAFX_ALLOW_DEVELOPMENT_PRODUCTS !== 'true') ||
+        (bits.inDevelopment === true && !dev) ||
+        (bits.sku !== undefined && product.sku !== bits.sku) ||
+        (bits.amount !== undefined && amount !== bits.amount && !(dev && bits.amount === 0))) {
+      warn?.('helix-mismatch');
+      return 'mismatch';
+    }
+    return { transactionID: transaction.id, userID: transaction.user_id, sku: product.sku,
+      amount: dev ? 0 : amount, time: new Date(time).toISOString(), inDevelopment: dev };
   } catch {
-    return 'pending';
+    return pending('lookup-failed');
   }
 }

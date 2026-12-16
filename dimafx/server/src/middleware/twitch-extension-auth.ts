@@ -49,29 +49,54 @@ function validExpiration(exp: unknown): boolean {
   return typeof exp === 'number' && Number.isFinite(exp) && exp * 1000 > Date.now();
 }
 
-export function verifyBitsReceipt(receipt: unknown, identity: TwitchExtensionIdentity): VerifiedBitsTransaction | null {
-  if (typeof receipt !== 'string') return null;
-  const payload = verifyTwitchJwt(receipt, false);
-  if (payload?.topic !== 'bits_transaction_receipt') return null;
-  const data = payload.data as { transactionId?: unknown; userId?: unknown; time?: unknown; product?: { sku?: unknown; cost?: { amount?: unknown; type?: unknown }; inDevelopment?: unknown } } | undefined;
-  const product = data?.product;
-  const inDevelopment = product?.inDevelopment === true || product?.inDevelopment === 'true';
-  const rawAmount = product?.cost?.amount;
+// The receipt identifies the transaction. The authoritative product and UTC timestamp
+// come from the matching Helix record, including during Local and Hosted Test.
+export interface SignedBitsReceipt {
+  transactionID: string; userID: string; sku?: string; amount?: number; inDevelopment?: boolean;
+}
+
+export function recentTransaction(time: number): boolean {
+  return Number.isFinite(time) && time <= Date.now() + 300_000 && time >= Date.now() - 30 * 86400_000;
+}
+
+export function verifyBitsReceipt(receipt: unknown, identity: TwitchExtensionIdentity,
+  rejected?: (reason: string) => void): SignedBitsReceipt | null {
+  const fail = (reason: string) => { rejected?.(reason); return null; };
+  const payload = typeof receipt === 'string' && verifyTwitchJwt(receipt, false);
+  if (!payload) return fail('signature');
+  if (payload.topic !== 'bits_transaction_receipt') return fail('topic');
+  let raw = payload.data;
+  if (typeof raw === 'string') {
+    try { raw = JSON.parse(raw); } catch { return fail('data'); }
+  }
+  if (!raw || typeof raw !== 'object') return fail('data');
+  const data = raw as Record<string, unknown>;
+  const transactionID = data.transactionId ?? data.transactionID;
+  const payer = data.userId ?? data.userID;
+  const userID = typeof payer === 'number' && Number.isSafeInteger(payer) && payer > 0 ? String(payer) : payer;
+  if (typeof transactionID !== 'string' || !transactionID.trim() || transactionID.length > 256) return fail('transaction');
+  if (typeof userID !== 'string' || !userID.trim()) return fail('payer');
+  if (identity.userID && identity.userID !== userID) return fail('account');
+  // Check recognizable receipt timestamps here as well as the mandatory Helix timestamp.
+  const stamp = typeof data.time === 'string' || typeof data.time === 'number' ? String(data.time) : '';
+  const time = /^\d{10}$/.test(stamp) ? Number(stamp) * 1000 : /^\d{13}$/.test(stamp) ? Number(stamp) : Date.parse(stamp);
+  if (Number.isFinite(time) && !recentTransaction(time)) return fail('age');
+
+  // Never infer that a missing product, cost or development flag means a live payment.
+  const product = data.product && typeof data.product === 'object' ? data.product as {
+    sku?: unknown; cost?: { type?: unknown; amount?: unknown }; inDevelopment?: unknown
+  } : undefined;
+  const sku = product?.sku === '' ? undefined : product?.sku ?? undefined;
+  if (sku !== undefined && (typeof sku !== 'string' || !sku.trim())) return fail('sku');
+  const cost = product?.cost;
+  if (cost?.type != null && cost.type !== '' && (typeof cost.type !== 'string' || cost.type.toLowerCase() !== 'bits')) return fail('currency');
+  const rawAmount = cost?.amount === '' ? undefined : cost?.amount ?? undefined;
   const amount = typeof rawAmount === 'string' && /^\d+$/.test(rawAmount) ? Number(rawAmount) : rawAmount;
-  if (!data || typeof data.transactionId !== 'string' || !data.transactionId.trim() || data.transactionId.length > 256 ||
-      typeof data.userId !== 'string' || !data.userId.trim() || typeof product?.sku !== 'string' || !product.sku.trim() ||
-      product.cost?.type !== 'bits' || typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0 ||
-      (amount === 0 && !inDevelopment) ||
-      (identity.userID && identity.userID !== data.userId)) return null;
-  // Ignore receipt exp so a client can resume days later. A signed transaction time
-  // bounds acceptance to 30 days, safely below the 365-day claim TTL; expired claims
-  // can therefore never be replayed. The panel uses this same recovery window.
-  const time = typeof data.time === 'string' ? Date.parse(data.time) : NaN;
-  if (!Number.isFinite(time) || time > Date.now() + 300_000 || time < Date.now() - 30 * 86400_000) return null;
-  // Test products don't take Bits, so their receipts only count while testing is explicitly allowed
-  // (Hosted Test and Twitch review). Released extensions leave DIMAFX_ALLOW_DEVELOPMENT_PRODUCTS unset.
-  if (inDevelopment && process.env.DIMAFX_ALLOW_DEVELOPMENT_PRODUCTS !== 'true') return null;
-  return { transactionID: data.transactionId, userID: data.userId, sku: product.sku, amount, time: new Date(time).toISOString(), inDevelopment };
+  if (amount !== undefined && (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0)) return fail('amount');
+  const mode = product?.inDevelopment;
+  const inDevelopment = mode === true || mode === 'true' ? true : mode === false || mode === 'false' ? false : undefined;
+  if (inDevelopment && process.env.DIMAFX_ALLOW_DEVELOPMENT_PRODUCTS !== 'true') return fail('development');
+  return { transactionID, userID, sku, amount, inDevelopment };
 }
 
 export function twitchExtensionAuth(req: TwitchExtensionRequest, res: Response, next: NextFunction): void {

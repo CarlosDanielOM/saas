@@ -36,8 +36,24 @@ const stub = http.createServer((req, res) => {
 });
 await new Promise((resolve) => stub.listen(4099, '127.0.0.1', resolve));
 
-const post = (path, token, body) =>
-  fetch(`${root}${path}`, {
+// Only the two positive checkout cases use this second loopback listener. It runs
+// the same compiled server with a fake Twitch transport inside the isolated network.
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, options) => {
+  const url = new URL(String(input));
+  if (url.hostname === '127.0.0.1') return realFetch(input, options);
+  if (url.href === 'https://id.twitch.tv/oauth2/token') return Response.json({ access_token: 'fixture', expires_in: 3600 });
+  assert.equal(url.origin + url.pathname, 'https://api.twitch.tv/helix/extensions/transactions');
+  return Response.json({ data: [{ id: url.searchParams.get('id'), user_id: 'u-1', broadcaster_id: '555777',
+    product_type: 'BITS_IN_EXTENSION', timestamp: new Date().toISOString(),
+    product_data: { sku: 'bits5', inDevelopment: true, cost: { amount: 5, type: 'bits' } } }] });
+};
+const { createServer } = await import('/app/dist/server.js');
+const local = createServer().listen(0, '127.0.0.1');
+await new Promise(resolve => local.once('listening', resolve));
+const localUrl = 'http://127.0.0.1:' + local.address().port;
+const post = (path, token, body, origin = root) =>
+  fetch(`${origin}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
@@ -58,7 +74,7 @@ try {
   // Purchase: TTS text and identity are proxied to dimabot.
   const purchase = await post('/v1/channels/555777/items/item-1/purchase', validJwt(), {
     sku: 'client-sku-is-ignored', transactionID: 'client-id-is-ignored', transactionReceipt: receipt(), action: 'use_now', ttsText: 'hello fixture',
-  });
+  }, localUrl);
   assert.equal(purchase.status, 200, JSON.stringify(purchase));
   const proxied = received.find((r) => r.url === '/extensions/dimafx/internal/channels/555777/items/item-1/purchase');
   assert.ok(proxied, 'purchase proxied to dimabot');
@@ -83,7 +99,7 @@ try {
   const anonymous = await post('/v1/channels/555777/items/item-2/purchase', validJwt({ user_id: undefined }), {
     sku: 'bits5', transactionID: 'tx-anonymous', transactionReceipt: receipt({ transactionId: 'tx-anonymous' }), action: 'use_now', ttsText: 'anonymous input',
     userID: 'spoofed-user', identityShared: true, displayName: 'spoofed-name',
-  });
+  }, localUrl);
   assert.equal(anonymous.status, 200);
   const anonymousProxy = received.at(-1);
   assert.equal(anonymousProxy.body.userID, undefined, 'body cannot spoof a shared Twitch ID');
@@ -109,8 +125,12 @@ try {
 
   const beforeInvalidReceipt = received.length;
   for (const transactionReceipt of [receipt({}, {}, Buffer.from('forged')), receipt({ userId: 'someone-else' })]) {
-    assert.equal((await post('/v1/channels/555777/items/item-1/purchase', validJwt(), { transactionReceipt })).status, 400);
+    const rejected = await post('/v1/channels/555777/items/item-1/purchase', validJwt(), { transactionReceipt });
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.code, 'INVALID_BITS_RECEIPT');
   }
+  // The actual candidate process has no access to Twitch. It must preserve the receipt for retry.
+  assert.equal((await post('/v1/channels/555777/items/item-1/purchase', validJwt(), { transactionReceipt: receipt() })).status, 503);
   assert.equal(received.length, beforeInvalidReceipt, 'invalid receipts never reach the ledger');
   const loggedOut = validJwt({ user_id: undefined, opaque_user_id: 'Aanonymous' });
   for (const mutation of ['purchase', 'use-credit', 'redeem', 'tts-check']) {
@@ -123,6 +143,8 @@ try {
 
   console.log('PASS: signed Bits receipt verification, auth expiry, logged-out gating, trusted TTS identity and service proxying');
 } finally {
+  local.close();
+  globalThis.fetch = realFetch;
   stub.close();
 }
 
