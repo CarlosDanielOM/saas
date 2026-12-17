@@ -71,7 +71,8 @@ async function openStore({ file, viewport, query = '', theme = 'dark', shared = 
       const override = state.reply?.[endpoint];
       if (override) {
         const status = override.status || 200;
-        return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(withMeta(status >= 400 ? { error: true, status, message: 'Fixture failure', ...(override.code ? { code: override.code } : {}) } : { error: false, status, data: override.data }, override.meta || meta)) });
+        // override.extra adds top-level fields to an error answer (e.g. maxChars with code TTS_TOO_LONG).
+        return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(withMeta(status >= 400 ? { error: true, status, message: 'Fixture failure', ...(override.code ? { code: override.code } : {}), ...(override.extra || {}) } : { error: false, status, data: override.data }, override.meta || meta)) });
       }
       let data = {};
       if (url.pathname.endsWith('/overlay-status')) data = { connected: state.connected, ...(state.itemsRev ? { itemsRev: state.itemsRev } : {}) };
@@ -129,7 +130,214 @@ const fixtureItems = [
   { id: 'item-2', name: 'Fixture voice', category: 'tts', bitsPrice: 20, sku: 'bits20', description: 'Say anything', mediaType: 'audio', tts: { mode: 'custom' }, channelName: 'FixtureChannel' },
   { id: 'item-3', name: 'Fixture image', category: 'gif', bitsPrice: 0, sku: 'dimafx_free', description: 'Free one', mediaType: 'gif', thumbnailUrl: 'https://fixture.test/thumb.png', mediaUrl: 'https://fixture.test/thumb.png', channelName: 'FixtureChannel' },
 ];
+// Per-item custom voice message limit (tts.maxChars, whole number 1–500; absent or invalid: the old 280). Run alone with
+// DIMAFX_CLIENT_ONLY=tts-limit (same SAAS_DIMAFX_PREVIEW_URL loopback copy); the full run includes it.
+async function ttsLimitCases() {
+  const voice = (id, maxChars, extra = {}) => ({ ...fixtureItems[1], id, name: `Voice ${id}`, tts: { mode: 'custom', ...(maxChars === undefined ? {} : { maxChars }) }, ...extra });
+  const sheetState = (page) => page.evaluate(() => {
+    const input = document.getElementById('tts-text-input');
+    const hint = document.getElementById('tts-limit-hint');
+    return {
+      max: input.maxLength, value: input.value, invalid: input.getAttribute('aria-invalid'),
+      visible: document.querySelector('#tts-char-count [aria-hidden="true"]').textContent,
+      spoken: document.querySelector('#tts-char-count .fx-sr').textContent,
+      hint: hint.hidden ? '' : hint.textContent, warnCount: document.getElementById('tts-char-count').classList.contains('fx-hint--warn'),
+      bits: document.querySelector('.drawer-buy-btn.bits')?.disabled, credits: document.querySelector('.drawer-buy-btn.credits')?.disabled,
+      actions: document.querySelector('.drawer-actions').innerText, live: document.getElementById('fx-bits-live').textContent,
+    };
+  });
+  const describedBy = (page) => page.evaluate(() => document.getElementById('tts-text-input').getAttribute('aria-describedby'));
+  const waitFor = async (page, test) => { for (let i = 0; i < 150 && !test(); i++) await page.waitForTimeout(20); assert.ok(test()); };
+
+  // Legacy and invalid limits fall back to 280; valid ones set maxlength and the counter (visible and spoken).
+  {
+    const items = [voice('legacy', undefined), voice('zero', 0), voice('big', 501), voice('frac', 12.5), voice('text', '50'), voice('one', 1), voice('cap', 500)];
+    const { context, page, errors, setConnected } = await openStore({ file: 'panel.html', viewport: { width: 318, height: 500 }, items, balance: 50 });
+    await setConnected(true);
+    for (const [id, max] of [['legacy', 280], ['zero', 280], ['big', 280], ['frac', 280], ['text', 280], ['one', 1], ['cap', 500]]) {
+      await page.evaluate((itemID) => openDrawerById(itemID), id);
+      const sheet = await sheetState(page);
+      assert.equal(sheet.max, max, `${id}: maxlength ${max}`);
+      assert.equal(sheet.visible, `0 / ${max}`, `${id}: counter`);
+      assert.equal(sheet.spoken, max === 1 ? '0 of 1 character' : `0 of ${max} characters`, `${id}: spoken counter`);
+      await page.evaluate(() => closeDrawer());
+    }
+    assert.deepEqual(errors, [], `limit fallback errors: ${errors}`);
+    await context.close();
+  }
+
+  // A limit edited while the sheet is open: the box follows it, an over-long draft is never cut, is marked and blocks
+  // every way to use it before any check, Bits window, credits or free play; shortening or a higher limit frees it.
+  for (const theme of ['dark', 'light']) {
+    for (const [file, viewport] of [['panel.html', { width: 318, height: 500 }], ['mobile.html', { width: 390, height: 844 }]]) {
+      const label = `${file}@${viewport.width} ${theme}`;
+      const items = [voice('v40', 40), voice('vfree', 40, { bitsPrice: 0, sku: 'dimafx_free' })];
+      const { context, page, state, errors, setConnected } = await openStore({ file, viewport, theme, items, balance: 50, itemsRev: 'l1' });
+      const change = async (rev, update) => { state.items = update(state.items); state.itemsRev = rev; await setConnected(true); };
+      await setConnected(true);
+      await page.evaluate(() => openDrawerById('v40'));
+      assert.deepEqual((await describedBy(page)).split(' '), ['tts-char-count', 'tts-limit-hint'], `${label}: counter and warning describe the box`);
+      const typed = 'x'.repeat(30);
+      // Typing past the limit stops at it (maxlength), as before.
+      await page.locator('#tts-text-input').fill(typed);
+      await page.locator('#tts-text-input').press('End');
+      await page.keyboard.type('y'.repeat(15));
+      let sheet = await sheetState(page);
+      assert.equal(sheet.value.length, 40, `${label}: typing stops at 40`);
+      assert.equal(sheet.visible, '40 / 40');
+      assert.equal(sheet.invalid, null);
+      await page.locator('#tts-text-input').fill(typed);
+      await change('l2', list => list.map(item => ({ ...item, tts: { ...item.tts, maxChars: 10 } })));
+      await page.waitForFunction(() => document.getElementById('tts-text-input').maxLength === 10);
+      await page.waitForFunction(() => /up to 10 characters/.test(document.getElementById('fx-bits-live').textContent));
+      sheet = await sheetState(page);
+      assert.equal(sheet.value, typed, `${label}: draft never cut when the limit goes down`);
+      assert.equal(sheet.invalid, 'true', `${label}: over-long box marked invalid`);
+      assert.equal(sheet.visible, '30 / 10');
+      assert.equal(sheet.warnCount, true, `${label}: counter in warning color`);
+      assert.equal(sheet.hint, 'Your message is 20 characters too long. This item takes up to 10.', `${label}: says how much to cut`);
+      assert.match(sheet.live, /This item now takes messages up to 10 characters\. Your message is 20 characters too long/, `${label}: limit change announced`);
+      assert.equal(sheet.bits, true, `${label}: Bits off while too long`);
+      assert.equal(sheet.credits, true, `${label}: credits off while too long`);
+      assert.match(sheet.actions, /Shorten your message above to play it\./);
+      await noOverflow(page, `${label} too long`);
+      await axe(page, `${label} message too long`);
+      // Direct calls (a stale button, the tap-again continuation) are refused before any request.
+      const before = state.requests.length;
+      await page.evaluate(() => buyWithBits(selectedItem, 'use_now'));
+      await page.evaluate(() => buyWithCredits(selectedItem, 'use_now'));
+      await page.evaluate(() => { bitsContinuation = { item: selectedItem, action: 'use_now', ttsText: getTtsInputText(), channelID, version: authorizationVersion, at: Date.now() }; });
+      assert.equal(await page.evaluate(() => continuationFor(selectedItem, 'use_now')), false, `${label}: no tap-again offer for a too-long message`);
+      await page.evaluate(() => { bitsContinuation = null; });
+      assert.equal(state.requests.slice(before).filter(r => /tts-check|use-credit|purchase/.test(r.path)).length, 0, `${label}: nothing sent for a too-long message`);
+      assert.equal(await page.evaluate(() => window.bitsCalls), 0, `${label}: no Bits window`);
+      assert.equal(await page.locator('#toast-desc').innerText(), 'Your message is 20 characters too long. This item takes up to 10.');
+      assert.equal(await page.locator('#tts-text-input').inputValue(), typed, `${label}: draft kept after the refusal`);
+      // Shortening frees it.
+      await page.locator('#tts-text-input').fill('hi chat');
+      sheet = await sheetState(page);
+      assert.equal(sheet.invalid, null);
+      assert.equal(sheet.hint, '');
+      assert.equal(sheet.bits, false, `${label}: Bits back once it fits`);
+      // A higher limit while open is announced too, and maxlength follows it.
+      await page.locator('#tts-text-input').fill('x'.repeat(10));
+      await change('l3', list => list.map(item => ({ ...item, tts: { ...item.tts, maxChars: 120 } })));
+      await page.waitForFunction(() => /up to 120 characters/.test(document.getElementById('fx-bits-live').textContent));
+      sheet = await sheetState(page);
+      assert.equal(sheet.max, 120);
+      assert.equal(sheet.visible, '10 / 120');
+      await page.locator('.drawer-buy-btn.bits').click();
+      await page.waitForFunction(() => window.bitsCalls === 1);
+      assert.equal(JSON.parse(state.requests.find(r => r.path.endsWith('/items/v40/tts-check')).body).ttsText, 'x'.repeat(10), `${label}: a fitting message goes to the check`);
+      await page.evaluate(() => window.cancelTransaction());
+      await page.waitForFunction(() => !pendingBitsPurchase);
+      // Free voice item: the limit goes down during the message check, so the play stops before /purchase.
+      await page.evaluate(() => closeDrawer());
+      await page.evaluate(() => openDrawerById('vfree'));
+      await page.locator('#tts-text-input').fill('free message 20 char');
+      state.hold = { 'tts-check': true };
+      const freeTap = page.evaluate(() => triggerFreeItem(selectedItem, 'use_now'));
+      await waitFor(page, () => Boolean(state.release?.['tts-check']));
+      state.items = state.items.map(item => ({ ...item, tts: { ...item.tts, maxChars: 8 } }));
+      state.itemsRev = 'l4';
+      await page.evaluate(() => noteItemsRev('l4'));
+      await page.waitForFunction(() => document.getElementById('tts-text-input').maxLength === 8);
+      state.release['tts-check']();
+      await freeTap;
+      await page.waitForFunction(() => !actionInFlight);
+      assert.equal(state.requests.filter(r => r.path.endsWith('/items/vfree/purchase')).length, 0, `${label}: a limit lowered during the check stops the free play`);
+      assert.equal(await page.locator('#tts-text-input').inputValue(), 'free message 20 char', `${label}: free draft kept`);
+      assert.deepEqual(errors, [], `${label}: errors ${errors}`);
+      assert.deepEqual(await page.evaluate(() => window.cspViolations), [], `${label}: Twitch CSP violations`);
+      await context.close();
+    }
+  }
+
+  // A draft stashed while the box is hidden comes back whole even when the limit went down meanwhile.
+  {
+    const { context, page, state, errors, setConnected, setShared } = await openStore({ file: 'panel.html', viewport: { width: 318, height: 500 }, items: [voice('v40', 40)], balance: 50, itemsRev: 's1' });
+    await setConnected(true);
+    await page.evaluate(() => openDrawerById('v40'));
+    await page.locator('#tts-text-input').fill('a stashed message of 31 chars..');
+    await page.evaluate(() => { identityShared = false; syncTtsInput(false); });
+    assert.equal(await page.evaluate(() => draftStash?.text), 'a stashed message of 31 chars..', 'draft stashed');
+    state.items = state.items.map(item => ({ ...item, tts: { ...item.tts, maxChars: 12 } }));
+    state.itemsRev = 's2';
+    await page.evaluate(() => noteItemsRev('s2'));
+    await page.waitForFunction(() => products[0].tts.maxChars === 12);
+    await setShared(true);
+    await page.waitForFunction(() => identityShared && document.getElementById('tts-text-input').value.length > 0);
+    const sheet = await sheetState(page);
+    assert.equal(sheet.value, 'a stashed message of 31 chars..', 'restored draft not cut');
+    assert.equal(sheet.max, 12);
+    assert.equal(sheet.invalid, 'true');
+    assert.equal(sheet.hint, 'Your message is 19 characters too long. This item takes up to 12.');
+    assert.equal(sheet.bits, true, 'restored over-long draft cannot be used');
+    assert.deepEqual(errors, [], `stash errors: ${errors}`);
+    await context.close();
+  }
+
+  // Stale list: the server answers 400 TTS_TOO_LONG (with or without maxChars). Nothing is used, the draft stays, the
+  // list is read again, and a named limit applies at once until a new list changes that item's limit. EN and es-MX.
+  for (const lang of ['en', 'es']) {
+    const { context, page, state, errors, setConnected } = await openStore({ file: 'mobile.html', viewport: { width: 390, height: 844 }, query: `?language=${lang}`, items: [voice('v120', 120)], balance: 50, itemsRev: 't1' });
+    await setConnected(true);
+    await page.evaluate(() => openDrawerById('v120'));
+    await page.locator('#tts-text-input').fill('this message has 30 characters');
+    state.reply = { 'tts-check': { status: 400, code: 'TTS_TOO_LONG', extra: { maxChars: 20 } } };
+    const reads = () => state.requests.filter(r => r.path.endsWith('/items')).length;
+    const readsBefore = reads();
+    await page.locator('.drawer-buy-btn.bits').click();
+    await page.waitForFunction(() => !actionInFlight);
+    assert.equal(await page.evaluate(() => window.bitsCalls), 0, `${lang}: stale limit never opens checkout`);
+    assert.equal(await page.locator('#toast-desc').innerText(), lang === 'en'
+      ? 'This item now takes messages up to 20 characters. Shorten yours and try again.'
+      : 'Este artículo ahora acepta mensajes de hasta 20 caracteres. Acorta el tuyo e intenta de nuevo.', `${lang}: localized stale answer`);
+    await waitFor(page, () => reads() > readsBefore);
+    let sheet = await sheetState(page);
+    assert.equal(sheet.value, 'this message has 30 characters', `${lang}: draft kept`);
+    assert.equal(sheet.max, 20, `${lang}: named limit used at once`);
+    assert.equal(sheet.invalid, 'true');
+    assert.equal(sheet.spoken, lang === 'en' ? '30 of 20 characters' : '30 de 20 caracteres');
+    assert.equal(sheet.hint, lang === 'en' ? 'Your message is 10 characters too long. This item takes up to 20.' : 'A tu mensaje le sobran 10 caracteres. Este artículo acepta hasta 20.');
+    assert.equal(sheet.credits, true, `${lang}: credits off`);
+    await axe(page, `${lang} stale limit`);
+    // The streamer reverted the lower limit while the first refresh was in flight.
+    state.itemsRev = 'reverted';
+    await page.evaluate(() => noteItemsRev('reverted'));
+    await page.waitForFunction(() => document.getElementById('tts-text-input').maxLength === 120);
+    // A new list that changes the item's limit replaces the server's answer.
+    state.reply = null;
+    state.items = state.items.map(item => ({ ...item, tts: { ...item.tts, maxChars: 200 } }));
+    state.itemsRev = 't2';
+    await page.evaluate(() => noteItemsRev('t2'));
+    await page.waitForFunction(() => document.getElementById('tts-text-input').maxLength === 200);
+    assert.equal(await page.evaluate(() => serverTtsLimits.size), 0, `${lang}: answered limit dropped once the list changes it`);
+    sheet = await sheetState(page);
+    assert.equal(sheet.invalid, null, `${lang}: fits again`);
+    // Without maxChars (credits): the generic wording, still nothing used and the list read again.
+    state.reply = { 'use-credit': { status: 400, code: 'TTS_TOO_LONG' } };
+    const readsBeforeCredits = reads();
+    await page.locator('.drawer-buy-btn.credits').click();
+    await page.waitForFunction(() => !actionInFlight);
+    assert.equal(await page.locator('#toast-desc').innerText(), lang === 'en'
+      ? 'Your message is longer than this item takes now. Shorten it and try again.'
+      : 'Tu mensaje es más largo de lo que este artículo acepta ahora. Acórtalo e intenta de nuevo.', `${lang}: generic stale wording`);
+    await waitFor(page, () => reads() > readsBeforeCredits);
+    assert.equal(await page.locator('#tts-text-input').inputValue(), 'this message has 30 characters', `${lang}: draft kept after use-credit`);
+    assert.equal(await page.evaluate(() => document.getElementById('preview-drawer').classList.contains('open')), true, `${lang}: sheet stays open`);
+    assert.deepEqual(errors, [], `${lang}: errors ${errors}`);
+    await context.close();
+  }
+}
+const ONLY = process.env.DIMAFX_CLIENT_ONLY || '';
+assert.ok(['', 'tts-limit'].includes(ONLY), 'DIMAFX_CLIENT_ONLY must be empty or tts-limit');
 try {
+  if (ONLY === 'tts-limit') {
+    await ttsLimitCases();
+    assert.deepEqual(escapedRequests, [], 'no request reached domdimabot.com');
+    console.log('PASS (tts-limit only): per-item tts.maxChars (legacy/invalid 280, 1 and 500), dynamic maxlength + visible/spoken counter, limit edits while the sheet is open (announced, draft never cut, aria-invalid + how much to cut, Bits/credits/free/continuation refused before any request, shortening or a higher limit frees it), limit lowered during the message check, stashed draft restored whole, stale 400 TTS_TOO_LONG with and without maxChars (nothing used, draft kept, list re-read, named limit until the list changes it) in en/es-MX, axe + overflow in dark/light at 318/390');
+  } else {
   // Purchase gating and checkout preflight on both entry points (the original contract).
   for (const [file, viewport] of [['panel.html', { width: 318, height: 500 }], ['mobile.html', { width: 390, height: 844 }]]) {
     const { context, page, state, errors, setConnected } = await openStore({ file, viewport, items: fixtureItems.slice(0, 1) });
@@ -2146,6 +2354,8 @@ try {
     assert.deepEqual(errors, [], `${label}: errors ${errors}`);
     await context.close();
   }
+  await ttsLimitCases();
   assert.deepEqual(escapedRequests, [], 'no request reached domdimabot.com');
-  console.log('PASS: same-viewer reauth during Bits checkout (no shimmer or redraw, filter/scroll/focus/draft/checkout kept, actions wait for the new /me, same-viewer revocation clears identity, account switch fails closed with no draft carried), paid meta.cooldowns from the Bits answer, /me after reload and per-account isolation incl. late answers, server cooldowns (viewer/channel/tts, item pauses: 10 s for everything + 60 s for the played item from one play, own seconds/fill/announcements in en/es on tiles, sheet and Saved, focus through the redraw, reload, per account, polled pauses with different ends opening in order, repeated reports neither stretch nor redraw, pauses from the tap status or message check stop credits/Bits/saved before use, completed receipts never held back, malformed entries ignored, reduced motion; complete status answers (meta.cooldownsComplete) end and shorten pauses with 500 ms tolerance while partial answers only extend, concurrent channel 3 s/viewer 10 s/item 60 s with a channel pause overtaking at t9 until t12, no early item announcement while another pause runs, older complete answers never undo a newer play or re-authorization, paused credits/free plays use no message check, edited message or re-authorization during the check stops the play, freeOnly viewer pace for free items and zero-amount saved copies only, non-finite saved spans dropped, no stale announcement after an account switch; exact seconds + fill, aria-disabled focus kept, taps and direct calls ignored, never shortened, reload, per account, timed vs untimed 429, QUEUE_FULL/FREE_SAVED_LIMIT, reduced motion, last passed voice message), item refresh via itemsRev (once per revision, no shimmer, focus/filter/draft/checkout kept, amount change cancels credits confirm + shown/announced in sheet, removal closes sheet + /me, failure retry, dedupe, stale auth, PRICE_CHANGED + expectedPrice), one-tap mobile Bits with waiting/cancel/onError/silent feedback, late Bits flag + pending/empty/stale catalog (checking, retries, kept catalog, announced), ignored useBits watchdog (once, focus kept, no retry advice, own-item late answer, same-tier/message ambiguity to credits), lost-activation continuation (one fresh tap, ends on close/item/SKU/offline/identity/auth), INVALID_BITS_RECEIPT wording, receipt buyer parsing like the server, hosted API address (dimafx.domdimabot.com/v1, loopback /api only), Twitch product string fields, credits/saved make-good + unclear-answer + localized outcomes, pending receipts bound to their account (shared ID, logged-out to login, other open copies, blocked storage, final answers shown), modal sheet inert + focus return, WCAG 2.2 axe tags, viewer-text moderation before checkout (Bits + credits, blocked/outage/after-pay), preview sound off by default + remembered speaker toggle, keyboard-safe sheet, draft kept across token refresh, make-good toast, Twitch CSP on every view, isBitsEnabled off/on, Twitch catalog SKU/cost match, receipt + transactionID passthrough, other-viewer transactions ignored, retry/resume of paid completions, logged-out viewers, config view (CSP, es-MX, off-site link), Bits wording in en/es, panel/mobile offline gating, checkout preflight race, online purchase, filters, credits double-tap, custom voice message, saved redeem, identity/Spanish, no-ID custom blocking and opt-in/revocation, fixed voice, empty store, axe + overflow at 318/320/390 in dark and light, and the OBS player (with and without media-sources.js) deduplicating during playback/completion/reload and acknowledging broken media');
+  console.log('PASS: per-item custom voice message limits (tts.maxChars: maxlength/counter, limit edits while open, no silent cut, refused before checkout, stale TTS_TOO_LONG, en/es; alone: DIMAFX_CLIENT_ONLY=tts-limit), same-viewer reauth during Bits checkout (no shimmer or redraw, filter/scroll/focus/draft/checkout kept, actions wait for the new /me, same-viewer revocation clears identity, account switch fails closed with no draft carried), paid meta.cooldowns from the Bits answer, /me after reload and per-account isolation incl. late answers, server cooldowns (viewer/channel/tts, item pauses: 10 s for everything + 60 s for the played item from one play, own seconds/fill/announcements in en/es on tiles, sheet and Saved, focus through the redraw, reload, per account, polled pauses with different ends opening in order, repeated reports neither stretch nor redraw, pauses from the tap status or message check stop credits/Bits/saved before use, completed receipts never held back, malformed entries ignored, reduced motion; complete status answers (meta.cooldownsComplete) end and shorten pauses with 500 ms tolerance while partial answers only extend, concurrent channel 3 s/viewer 10 s/item 60 s with a channel pause overtaking at t9 until t12, no early item announcement while another pause runs, older complete answers never undo a newer play or re-authorization, paused credits/free plays use no message check, edited message or re-authorization during the check stops the play, freeOnly viewer pace for free items and zero-amount saved copies only, non-finite saved spans dropped, no stale announcement after an account switch; exact seconds + fill, aria-disabled focus kept, taps and direct calls ignored, never shortened, reload, per account, timed vs untimed 429, QUEUE_FULL/FREE_SAVED_LIMIT, reduced motion, last passed voice message), item refresh via itemsRev (once per revision, no shimmer, focus/filter/draft/checkout kept, amount change cancels credits confirm + shown/announced in sheet, removal closes sheet + /me, failure retry, dedupe, stale auth, PRICE_CHANGED + expectedPrice), one-tap mobile Bits with waiting/cancel/onError/silent feedback, late Bits flag + pending/empty/stale catalog (checking, retries, kept catalog, announced), ignored useBits watchdog (once, focus kept, no retry advice, own-item late answer, same-tier/message ambiguity to credits), lost-activation continuation (one fresh tap, ends on close/item/SKU/offline/identity/auth), INVALID_BITS_RECEIPT wording, receipt buyer parsing like the server, hosted API address (dimafx.domdimabot.com/v1, loopback /api only), Twitch product string fields, credits/saved make-good + unclear-answer + localized outcomes, pending receipts bound to their account (shared ID, logged-out to login, other open copies, blocked storage, final answers shown), modal sheet inert + focus return, WCAG 2.2 axe tags, viewer-text moderation before checkout (Bits + credits, blocked/outage/after-pay), preview sound off by default + remembered speaker toggle, keyboard-safe sheet, draft kept across token refresh, make-good toast, Twitch CSP on every view, isBitsEnabled off/on, Twitch catalog SKU/cost match, receipt + transactionID passthrough, other-viewer transactions ignored, retry/resume of paid completions, logged-out viewers, config view (CSP, es-MX, off-site link), Bits wording in en/es, panel/mobile offline gating, checkout preflight race, online purchase, filters, credits double-tap, custom voice message, saved redeem, identity/Spanish, no-ID custom blocking and opt-in/revocation, fixed voice, empty store, axe + overflow at 318/320/390 in dark and light, and the OBS player (with and without media-sources.js) deduplicating during playback/completion/reload and acknowledging broken media');
+  }
 } finally { await browser.close(); }

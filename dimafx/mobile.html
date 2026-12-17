@@ -137,8 +137,9 @@
 
         <div id="tts-input-wrap" class="fx-tts" hidden>
           <label for="tts-text-input" class="fx-label" data-i18n="sheet.ttsLabel">Your message</label>
-          <textarea id="tts-text-input" maxlength="280" rows="3" data-i18n-placeholder="sheet.ttsPlaceholder" placeholder="Type what the voice will say on stream…"></textarea>
-          <div id="tts-char-count" class="fx-tts__count">0 / 280</div>
+          <textarea id="tts-text-input" maxlength="280" rows="3" aria-describedby="tts-char-count tts-limit-hint" data-i18n-placeholder="sheet.ttsPlaceholder" placeholder="Type what the voice will say on stream…"></textarea>
+          <div id="tts-char-count" class="fx-tts__count"><span aria-hidden="true">0 / 280</span><span class="fx-sr">0 of 280 characters</span></div>
+          <p id="tts-limit-hint" class="fx-hint fx-hint--warn" hidden></p>
         </div>
 
         <div class="drawer-actions"></div>
@@ -156,6 +157,6 @@
     <p class="fx-sr" id="fx-page-live" role="status" aria-live="polite"></p>
 
     <script src="https://extension-files.twitch.tv/helper/v1/twitch-ext.min.js"></script>
-    <script src="panel.js?v=59"></script>
+    <script src="panel.js?v=60"></script>
   </body>
 </html>

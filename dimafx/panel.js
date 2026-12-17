@@ -61,6 +61,18 @@ let identityReady = Promise.resolve();
 // A custom-voice draft hidden while identity is re-checked comes back when the same sheet can show it again, for the
 // same channel and viewer only.
 let draftStash = null;
+// Each custom voice item sets its own longest message (tts.maxChars, a whole number 1–500); items saved before that
+// field existed keep the old fixed 280. The panel never shortens a typed message itself: an over-long one (the limit
+// went down while it was typed or stashed) stays as it is, says how much to cut and can't be used until it fits.
+const TTS_MAX_CHARS_LEGACY = 280;
+const TTS_MAX_CHARS_CAP = 500;
+// A lower limit the server answered with (400 TTS_TOO_LONG + maxChars) for an item whose list entry is older:
+// itemID -> limit, until a new list changes that item's limit.
+const serverTtsLimits = new Map();
+// The limit the open sheet last drew, so a change while it is open is announced once.
+let drawnTtsLimit = null;
+// What the last limit change announced, so a new amount announced with it keeps both in one message.
+let ttsLimitNotice = "";
 // "channel|viewer" whose store load finished; a new authorization for the same pair refreshes in place (reloadStore).
 let storeLoadedFor = null;
 // Same-viewer re-authorization: identity is cleared (fail closed: Twitch keeps the opaque ID when a viewer revokes the
@@ -227,6 +239,17 @@ const STRINGS = {
     "sheet.willPlay": "Plays on {channel}'s stream for everyone as soon as Twitch confirms.",
     "sheet.willSave": "Goes to your Saved tab. Play it on stream any time.",
     "sheet.needText": "Type a message above first.",
+    "sheet.shortenText": "Shorten your message above to play it.",
+    "tts.countOne": "{count} of 1 character",
+    "tts.tooLongOne": "Your message is 1 character too long. This item takes up to {max}.",
+    "tts.limitChangedOne": "This item now takes up to 1 character.",
+    "error.ttsTooLongMaxOne": "This item now takes up to 1 character. Shorten your message and try again.",
+    "tts.count": "{count} of {max} characters",
+    "tts.tooLong": "Your message is {over} characters too long. This item takes up to {max}.",
+    "tts.limitChanged": "This item now takes messages up to {max} characters.",
+    "toast.messageTooLong": "Message too long",
+    "error.ttsTooLong": "Your message is longer than this item takes now. Shorten it and try again.",
+    "error.ttsTooLongMax": "This item now takes messages up to {max} characters. Shorten yours and try again.",
     "sheet.trust": "If it can't play, you get it back as credits.",
     "sheet.shareForMore": "to save items, use credits and get credits back if something fails.",
     "sheet.shareLink": "Share your Twitch ID",
@@ -421,6 +444,17 @@ const STRINGS = {
     "sheet.willPlay": "Se reproduce en el stream de {channel} para todos en cuanto Twitch lo confirme.",
     "sheet.willSave": "Va a tu pestaña Guardados. Úsalo en el stream cuando quieras.",
     "sheet.needText": "Primero escribe un mensaje arriba.",
+    "sheet.shortenText": "Acorta tu mensaje de arriba para reproducirlo.",
+    "tts.countOne": "{count} de 1 carácter",
+    "tts.tooLongOne": "A tu mensaje le sobra 1 carácter. Este artículo acepta hasta {max}.",
+    "tts.limitChangedOne": "Este artículo ahora acepta hasta 1 carácter.",
+    "error.ttsTooLongMaxOne": "Este artículo ahora acepta hasta 1 carácter. Acorta tu mensaje e intenta de nuevo.",
+    "tts.count": "{count} de {max} caracteres",
+    "tts.tooLong": "A tu mensaje le sobran {over} caracteres. Este artículo acepta hasta {max}.",
+    "tts.limitChanged": "Este artículo ahora acepta mensajes de hasta {max} caracteres.",
+    "toast.messageTooLong": "Mensaje demasiado largo",
+    "error.ttsTooLong": "Tu mensaje es más largo de lo que este artículo acepta ahora. Acórtalo e intenta de nuevo.",
+    "error.ttsTooLongMax": "Este artículo ahora acepta mensajes de hasta {max} caracteres. Acorta el tuyo e intenta de nuevo.",
     "sheet.trust": "Si no se puede reproducir, lo recuperas como créditos.",
     "sheet.shareForMore": "para guardar artículos, usar créditos y recuperar créditos si algo falla.",
     "sheet.shareLink": "Comparte tu ID de Twitch",
@@ -673,9 +707,47 @@ function mapItem(item) {
           text: item.tts.text || "",
           voice: item.tts.voice || "",
           language: item.tts.language || "en",
+          maxChars: ttsMaxChars(item.tts.maxChars),
         }
       : null,
   };
+}
+
+// A whole number 1–500 from the server; absent (items saved before the field) or anything else: the old 280.
+function ttsMaxChars(value) {
+  return Number.isInteger(value) && value >= 1 && value <= TTS_MAX_CHARS_CAP ? value : TTS_MAX_CHARS_LEGACY;
+}
+
+// The longest message an item takes now: its entry in the current list (a sheet or checkout may hold an older copy),
+// or a lower limit the server already answered with for it.
+function ttsLimit(item) {
+  if (!item) return TTS_MAX_CHARS_LEGACY;
+  const live = products.find((candidate) => String(candidate.id) === String(item.id)) || item;
+  const listed = live.tts?.maxChars || TTS_MAX_CHARS_LEGACY;
+  const answered = serverTtsLimits.get(String(item.id))?.max;
+  return answered && answered < listed ? answered : listed;
+}
+
+// Measured like the textarea's maxlength (UTF-16 units of what is in the box); the server only ever makes it shorter.
+function ttsInputLength() {
+  return (getEl("tts-text-input")?.value || "").length;
+}
+
+function ttsTooLong(item) {
+  return isCustomTtsItem(item) && ttsInputLength() > ttsLimit(item);
+}
+
+function ttsTooLongText(item) {
+  const max = ttsLimit(item);
+  return t(ttsInputLength() - max === 1 ? "tts.tooLongOne" : "tts.tooLong", { over: formatNumber(ttsInputLength() - max), max: formatNumber(max) });
+}
+
+// Checked before any check, Bits window, credits or free play: an over-long message never leaves the panel.
+function ttsFitsOrSay(item) {
+  if (!ttsTooLong(item)) return true;
+  showToast(t("toast.messageTooLong"), ttsTooLongText(item), "info");
+  renderDrawerActions();
+  return false;
 }
 
 // Every answer, success or error (429 included), may carry top-level meta.cooldowns. Those pauses belong to the channel
@@ -706,6 +778,9 @@ async function apiRequest(path, options = {}) {
       if (typeof payload.code === "string") error.code = payload.code;
       // The item changed on the server since this panel drew it: read the list again.
       if (error.code === "PRICE_CHANGED") requestItemsRefresh();
+      // The item takes shorter messages than this panel's list says: read the list again and, when the answer names
+      // the new limit, use it right away. The typed message stays as it is for the viewer to shorten.
+      if (error.code === "TTS_TOO_LONG") error.maxChars = noteTtsTooLong(path, payload, context);
       throw error;
     }
     // Finish acknowledged receipts, but never let a late response replace a newer session's wallet.
@@ -721,6 +796,27 @@ async function apiFetch(path, options = {}) {
   return (await apiRequest(path, options)).data;
 }
 
+// A 400 TTS_TOO_LONG for /items/<id>/…: maxChars, when the answer gives one (top level or in details), is kept for that item.
+function noteTtsTooLong(path, payload, context) {
+  const match = /\/items\/([^/?]+)\//.exec(path);
+  const raw = payload?.maxChars ?? payload?.details?.maxChars ?? payload?.data?.maxChars;
+  const max = Number.isInteger(raw) && raw >= 1 && raw <= TTS_MAX_CHARS_CAP ? raw : null;
+  if (!match || context.channelID !== channelID || context.version !== authorizationVersion) return max;
+  let itemID = match[1];
+  if (max) {
+    try { itemID = decodeURIComponent(itemID); } catch { /* keep as sent */ }
+    serverTtsLimits.set(itemID, { max, revision: itemsRev });
+  }
+  requestItemsRefresh();
+  if (drawerShows({ id: itemID })) {
+    blockedTtsText = null;
+    bitsContinuation = null;
+    syncTtsLimit();
+    renderDrawerActions();
+  }
+  return max;
+}
+
 // Server messages are English and technical, so viewers get a localized reason instead.
 function friendlyError(error) {
   const network = error instanceof TypeError;
@@ -729,6 +825,10 @@ function friendlyError(error) {
   if (error.code === "PRICE_CHANGED") return t("error.priceChanged");
   if (error.code === "QUEUE_FULL") return t("error.queueFull");
   if (error.code === "FREE_SAVED_LIMIT") return t("error.savedLimit");
+  if (error.code === "TTS_TOO_LONG") {
+    const max = error.maxChars;
+    return max ? t(max === 1 ? "error.ttsTooLongMaxOne" : "error.ttsTooLongMax", { max: formatNumber(max) }) : t("error.ttsTooLong");
+  }
   if (network || !error.status || error.status >= 500 || error.status === 401) return t("error.retry");
   // The extension server couldn't verify Twitch's signed receipt (code INVALID_BITS_RECEIPT; older servers only say so
   // in the message): the item itself is fine, so it isn't called unavailable.
@@ -1271,7 +1371,15 @@ function amountLabel(item) {
 // and announces the new amount; a removed item's sheet closes.
 function applyItems(raw) {
   const next = raw.map(mapItem);
-  if (JSON.stringify(next) === JSON.stringify(products)) return { removed: false };
+  // A new revision also resolves a limit that changed and changed back between polls.
+  let clearedLimit = false;
+  for (const [id, limit] of serverTtsLimits) {
+    if (itemsRev && limit.revision !== itemsRev) {
+      serverTtsLimits.delete(id);
+      clearedLimit = true;
+    }
+  }
+  if (!clearedLimit && JSON.stringify(next) === JSON.stringify(products)) return { removed: false };
   const previous = new Map(products.map((item) => [String(item.id), item]));
   products = next;
   channelName = products.find((item) => item.channelName)?.channelName || channelName;
@@ -1286,6 +1394,12 @@ function applyItems(raw) {
     clearTimeout(confirmTimer);
   }
   const removed = [...previous.keys()].some((id) => !byId.has(id));
+  // A limit the server answered with gives way once the list itself shows a new limit for that item.
+  for (const [id] of serverTtsLimits) {
+    const before = previous.get(id), now = byId.get(id);
+    if (!now || (before && before.tts?.maxChars !== now.tts?.maxChars)) serverTtsLimits.delete(id);
+  }
+  let amountText = "";
   if (drawerShows(selectedItem)) {
     const fresh = byId.get(String(selectedItem.id));
     if (!fresh) {
@@ -1299,7 +1413,7 @@ function applyItems(raw) {
       if (changed) {
         bitsContinuation = null;
         amountNotice = drawerVersion;
-        announce(t("sheet.amountChanged", { amount: amountLabel(fresh) }));
+        amountText = t("sheet.amountChanged", { amount: amountLabel(fresh) });
       }
     }
   }
@@ -1307,7 +1421,10 @@ function applyItems(raw) {
   renderFilters();
   renderLibrary();
   renderInventory();
+  ttsLimitNotice = "";
+  // A changed message limit redraws the box's maxlength, counter and over-long warning in place (syncTtsLimit).
   syncTtsInput(false);
+  if (amountText) announce(ttsLimitNotice ? `${amountText} ${ttsLimitNotice}` : amountText);
   renderDrawerActions();
   return { removed };
 }
@@ -1336,6 +1453,11 @@ function requireSameOffer(item) {
   if (itemsRevSeen && itemsRevSeen !== itemsRev) throw new Error(t("error.retry"));
   if (playCooldownFor(item)) throw new Error(t("error.cooldown"));
   if (!sameOffer(item)) throw new Error(t(products.some((candidate) => String(candidate.id) === String(item.id)) ? "error.priceChanged" : "error.unavailable"));
+  // A shorter limit that arrived during the checks stops it too; the message stays for the viewer to shorten.
+  if (ttsTooLong(item)) {
+    renderDrawerActions();
+    throw new Error(ttsTooLongText(item));
+  }
 }
 
 // After the checks' awaits, right before the request: another Twitch authorization, a lost ID share for a custom message,
@@ -1588,6 +1710,7 @@ async function initializeDimaFx(auth) {
     clearTimeout(confirmTimer);
     // A message typed for another account or channel is dropped, never carried over.
     draftStash = null;
+    serverTtsLimits.clear();
     const input = getEl("tts-text-input");
     if (input) input.value = "";
   }
@@ -2104,15 +2227,49 @@ function getTtsInputText() {
 }
 
 function onTtsTextInput() {
-  const input = getEl("tts-text-input");
-  const counter = getEl("tts-char-count");
-  if (input && counter) {
-    counter.textContent = `${input.value.length} / ${input.maxLength || 280}`;
-  }
+  syncTtsLimit();
   renderDrawerActions();
 }
 
+// The box follows the open item's limit. A lower maxlength never cuts what is already typed (browsers keep a longer
+// value set before; it only stops more typing), so an over-long draft stays whole, is marked invalid and says how many
+// characters to remove. A limit change while the sheet is open is announced once.
+function syncTtsLimit() {
+  const input = getEl("tts-text-input");
+  if (!input) return;
+  const item = selectedItem;
+  const shown = getEl("tts-input-wrap")?.hidden === false && isCustomTtsItem(item) && !input.disabled;
+  const max = ttsLimit(item);
+  if (input.maxLength !== max) input.maxLength = max;
+  const count = input.value.length;
+  const over = shown && count > max;
+  if (over) input.setAttribute("aria-invalid", "true");
+  else input.removeAttribute("aria-invalid");
+  const counter = getEl("tts-char-count");
+  if (counter) {
+    counter.innerHTML = `<span aria-hidden="true">${formatNumber(count)} / ${formatNumber(max)}</span>`
+      + `<span class="fx-sr">${escapeHtml(t(max === 1 ? "tts.countOne" : "tts.count", { count: formatNumber(count), max: formatNumber(max) }))}</span>`;
+    counter.classList.toggle("fx-hint--warn", over);
+  }
+  const hint = getEl("tts-limit-hint");
+  if (hint) {
+    hint.hidden = !over;
+    hint.textContent = over ? ttsTooLongText(item) : "";
+  }
+  if (!shown) {
+    drawnTtsLimit = null;
+    return;
+  }
+  const key = `${drawerVersion}|${item.id}`;
+  if (drawnTtsLimit && drawnTtsLimit.key === key && drawnTtsLimit.max !== max) {
+    ttsLimitNotice = over ? `${t(max === 1 ? "tts.limitChangedOne" : "tts.limitChanged", { max: formatNumber(max) })} ${ttsTooLongText(item)}` : t(max === 1 ? "tts.limitChangedOne" : "tts.limitChanged", { max: formatNumber(max) });
+    announce(ttsLimitNotice);
+  }
+  drawnTtsLimit = { key, max };
+}
+
 function syncTtsInput(reset = true) {
+  if (!reset && !drawerShows(selectedItem)) return;
   noteIdentityDrawn();
   const wrap = getEl("tts-input-wrap");
   if (!wrap) return;
@@ -2133,6 +2290,7 @@ function syncTtsInput(reset = true) {
     }
   }
   if (show) onTtsTextInput();
+  else syncTtsLimit();
 }
 
 function openDrawerById(itemId, trigger) {
@@ -2217,6 +2375,7 @@ function renderDrawerActions() {
     return;
   }
   const ttsMissing = customTts && !getTtsInputText();
+  const ttsOver = customTts && ttsTooLong(item);
   const ttsRefused = customTts && blockedTtsText !== null && blockedTtsText === getTtsInputText();
   // Custom-text TTS items must be used immediately — the viewer's text only exists in this purchase request.
   const saveDisabled = !identityShared || customTts;
@@ -2239,22 +2398,22 @@ function renderDrawerActions() {
   const scopes = cooldownScopesFor(item);
   const waiting = pendingBitsPurchase && !pendingBitsPurchase.released && String(pendingBitsPurchase.item.id) === String(item.id);
   const notice = checkoutNotice?.itemID === String(item.id) ? checkoutNotice : null;
-  const showContinue = overlayConnected && !cooldown && !ttsMissing && !ttsRefused && !waiting && !notice
+  const showContinue = overlayConnected && !cooldown && !ttsMissing && !ttsOver && !ttsRefused && !waiting && !notice
     && amountNotice !== drawerVersion && bitsReady(item) && continuationFor(item, selectedAction);
   const buyButton = (kind, action, disabled, icon, label, extra = "") => cooldown && !disabled
     ? `<button type="button" class="drawer-buy-btn ${kind} sheet-btn-buy is-cooling"${cooldownAttrs(cooldown, scopes, label, "secs", item.id)} data-action="${action}">${icon}<span>${escapeHtml(label)}</span><span class="fx-cd__n">${escapeHtml(cooldownText(cooldown, "secs"))}</span></button>`
     : `<button type="button" class="drawer-buy-btn ${kind} sheet-btn-buy" ${disabled ? "disabled" : ""}${extra} data-action="${action}">${icon}<span>${escapeHtml(label)}</span></button>`;
   if (isFree) {
-    const disabled = (saving && saveDisabled) || ttsMissing || !overlayConnected;
+    const disabled = (saving && saveDisabled) || ttsMissing || ttsOver || !overlayConnected;
     html.push(buyButton("free", "buy-free", disabled, PLAY_SVG, t(saving ? "sheet.saveFree" : "sheet.playFree")));
   } else {
-    const bitsDisabled = (saving && saveDisabled) || ttsMissing || !overlayConnected;
+    const bitsDisabled = (saving && saveDisabled) || ttsMissing || ttsOver || !overlayConnected;
     if (bitsReady(item)) {
       const described = showContinue ? ' aria-describedby="fx-bits-continue"' : "";
       html.push(buyButton("bits", "buy-bits", bitsDisabled, GEM_SVG, t(saving ? "sheet.saveBits" : "sheet.buyBits", { price }), described));
     }
     if (identityShared && balance >= item.priceValue) {
-      const creditsOk = overlayConnected && !ttsMissing;
+      const creditsOk = overlayConnected && !ttsMissing && !ttsOver;
       html.push(buyButton("credits", "buy-credits", !creditsOk, "", t("sheet.buyCredits", { price, balance: formatNumber(balance) })));
     }
   }
@@ -2275,6 +2434,8 @@ function renderDrawerActions() {
     html.push(`<p class="fx-hint fx-hint--warn">${escapeHtml(t("sheet.amountChangedShort"))}</p>`);
   } else if (ttsMissing) {
     html.push(`<p class="fx-hint">${escapeHtml(t("sheet.needText"))}</p>`);
+  } else if (ttsOver) {
+    html.push(`<p class="fx-hint fx-hint--warn">${escapeHtml(t("sheet.shortenText"))}</p>`);
   } else if (cooldown) {
     html.push(`<p class="fx-hint">${escapeHtml(t(`cooldown.${cooldown.scope}`, { channel: channelLabel(), name: item.name }))}</p>`);
   } else if (showContinue) {
@@ -2311,6 +2472,7 @@ function closeDrawer() {
   drawer?.classList.remove("open");
   getEl("drawer-backdrop")?.classList.remove("open");
   document.querySelector(".fx-app")?.removeAttribute("inert");
+  drawnTtsLimit = null;
   const ttsWrap = getEl("tts-input-wrap");
   if (ttsWrap) ttsWrap.hidden = true;
   resetPlayer();
@@ -2661,7 +2823,7 @@ function continuationFor(item, action) {
     return false;
   }
   // A custom message must be the exact text that was checked.
-  return !isCustomTtsItem(item) || (next.ttsText !== blockedTtsText && next.ttsText === getTtsInputText());
+  return !isCustomTtsItem(item) || (next.ttsText !== blockedTtsText && next.ttsText === getTtsInputText() && !ttsTooLong(item));
 }
 
 function activationLost() {
@@ -2686,6 +2848,7 @@ async function buyWithBits(item, action) {
     showToast(t("toast.messageRequired"), t("toast.messageRequiredDesc"), "info");
     return;
   }
+  if (!ttsFitsOrSay(item)) return;
   if (!beginAction()) return;
   checkoutNotice = null;
   const version = authorizationVersion;
@@ -2812,6 +2975,7 @@ async function triggerFreeItem(item, action = "use_now") {
     showToast(t("toast.messageRequired"), t("toast.messageRequiredDesc"), "info");
     return;
   }
+  if (!ttsFitsOrSay(item)) return;
   if (!beginAction()) return;
   const safeAction = action === "save" && !isCustomTtsItem(item) ? "save" : "use_now";
   const transactionID = `free_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -3073,6 +3237,7 @@ async function buyWithCredits(item, action) {
     showToast(t("toast.messageRequired"), t("toast.messageRequiredDesc"), "info");
     return;
   }
+  if (!ttsFitsOrSay(item)) return;
   if (!beginAction()) return;
   const safeAction = action === "save" && !isCustomTtsItem(item) ? "save" : "use_now";
   const version = authorizationVersion;
