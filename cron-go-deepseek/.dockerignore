@@ -1,0 +1,46 @@
+# Keep the candidate build context limited to native Go sources and module metadata.
+.git
+.gitignore
+.gitattributes
+
+# No secrets or environment files
+.env
+.env*
+*.env
+*.pem
+*.key
+
+# No tests or test fixtures
+**/*_test.go
+**/testdata
+testdata
+
+# No documentation or agent guidance
+**/*.md
+*.md
+docs
+doc
+README*
+LICENSE*
+CONTRACT.md
+AGENTS.md
+CLAUDE.md
+
+# No dev artifacts, local toolchains, editor state, or logs
+tmp
+TMP
+bin
+dist
+build
+out
+coverage*
+*.out
+*.test
+*.exe
+*.log
+*.tar
+*.tgz
+*.zip
+.idea
+.vscode
+.DS_Store
