@@ -64,7 +64,9 @@ async function openStore({ file, viewport, query = '', theme = 'dark', shared = 
       state.requests.push({ path: url.pathname, method: route.request().method(), body: route.request().postData(), auth: route.request().headers().authorization });
       // state.reply['use-credit'] = { status, data, code, meta } answers one endpoint the way a test needs.
       const endpoint = url.pathname.split('/').pop();
-      const meta = { ...(state.meta[endpoint] || {}), ...(endpoint === 'items' && state.itemsRev ? { itemsRev: state.itemsRev } : {}) };
+      // A function stands for the server's own clock (pauses reported with what is left of them).
+      const endpointMeta = typeof state.meta[endpoint] === 'function' ? state.meta[endpoint]() : state.meta[endpoint];
+      const meta = { ...(endpointMeta || {}), ...(endpoint === 'items' && state.itemsRev ? { itemsRev: state.itemsRev } : {}) };
       const withMeta = (body, extra = meta) => (Object.keys(extra).length ? { ...body, meta: extra } : body);
       const override = state.reply?.[endpoint];
       if (override) {
@@ -92,6 +94,12 @@ async function openStore({ file, viewport, query = '', theme = 'dark', shared = 
       if (endpoint === 'items' && state.holdNextItems) {
         state.holdNextItems = false;
         await new Promise(resolve => { state.releaseItems = resolve; });
+      }
+      // state.hold[endpoint] = true holds that endpoint's next answer (its meta already read, like a server that
+      // answered from what it knew then) until state.release[endpoint]() is called.
+      if (state.hold?.[endpoint]) {
+        delete state.hold[endpoint];
+        await new Promise(resolve => { state.release = { ...(state.release || {}), [endpoint]: resolve }; });
       }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(withMeta({ error: false, data })) });
     }
@@ -1355,9 +1363,564 @@ try {
     assert.ok(first.p >= 0.2 && first.p < 0.6, `fill starts a quarter in (${first.p})`);
     await page.waitForTimeout(1100);
     assert.ok((await read()).p > first.p, 'fill steps forward');
+    // An item pause steps the same way, with its own fill.
+    state.meta.me = { cooldowns: [{ scope: 'item', itemID: 'item-3', durationMs: 8000, remainingMs: 6000 }] };
+    await page.evaluate(() => refreshMe());
+    delete state.meta.me;
+    const item = page.locator('.fx-tile[data-id="item-3"] .price-btn.is-cooling[data-cd-scope="item"]');
+    await item.waitFor();
+    const readItem = () => item.evaluate(el => ({ anim: getComputedStyle(el, '::before').animationName, p: Number(el.style.getPropertyValue('--cd-p')) }));
+    const itemFirst = await readItem();
+    assert.equal(itemFirst.anim, 'none', 'no item fill animation with reduced motion');
+    assert.ok(itemFirst.p >= 0.2 && itemFirst.p < 0.5, `item fill starts a quarter in (${itemFirst.p})`);
+    await page.waitForTimeout(1100);
+    assert.ok((await readItem()).p > itemFirst.p, 'item fill steps forward');
     await noOverflow(page, 'reduced motion cooldown');
     await axe(page, 'reduced motion cooldown');
     assert.deepEqual(errors, [], `client errors: ${errors}`);
+    await context.close();
+  }
+
+  // Item pauses (meta.cooldowns scope "item" + itemID, per channel, account and item): one play starts the pause for
+  // everything (10 s) and the played item's own (60 s) together. That item shows its 60 s from the start on its tile,
+  // sheet and Saved row with its own fill; every other button opens again after 10 s while the item runs on with about
+  // 50 s; both are announced once (EN/es); focus stays through the redraw; taps and direct calls are ignored; it
+  // survives a reload and belongs to its account.
+  for (const [file, viewport, theme, query] of [['panel.html', { width: 318, height: 500 }, 'dark', ''], ['mobile.html', { width: 390, height: 844 }, 'light', '?language=es']]) {
+    const es = query.includes('es');
+    const label = `${file} ${theme} ${es ? 'es' : 'en'} item pause`;
+    const { context, page, state, errors, setConnected } = await openStore({ file, viewport, theme, query, items: fixtureItems, balance: 50,
+      config: { quickPurchasePriority: 'credits_first', quickPurchaseAction: 'use_now' }, owned: [{ channelExtensionItemID: 'item-1', quantity: 2 }] });
+    await setConnected(true);
+    const tileOf = (id) => page.locator(`.fx-tile[data-id="${id}"] .price-btn`);
+    const seconds = async (locator) => Number((await locator.innerText()).match(/\d+/)?.[0]);
+    const posts = () => state.requests.filter(r => r.method === 'POST' && !r.path.endsWith('/tts-check')).length;
+    const focusedTile = () => page.evaluate(() => document.activeElement?.closest('.fx-tile')?.dataset.id);
+    const live = (pattern) => page.waitForFunction(({ source, flags }) => new RegExp(source, flags).test(document.getElementById('fx-page-live').textContent), { source: pattern.source, flags: pattern.flags });
+    // A credits play by keyboard (two taps: credits are confirmed) answers with both pauses, like the server.
+    state.meta['use-credit'] = { cooldowns: [{ scope: 'viewer', durationMs: 10000, remainingMs: 10000 }, { scope: 'item', itemID: 'item-1', durationMs: 60000, remainingMs: 60000 }] };
+    await tileOf('item-1').focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.locator('.fx-tile[data-id="item-1"] .price-btn.is-cooling').waitFor();
+    delete state.meta['use-credit'];
+    assert.equal(state.requests.filter(r => r.path.endsWith('/items/item-1/use-credit')).length, 1, `${label}: one play sent`);
+    assert.equal(await tileOf('item-1').getAttribute('data-cd-scope'), 'item', `${label}: the played item shows its own pause`);
+    assert.match(await tileOf('item-1').innerText(), es ? /^Espera (59|60) s$/ : /^Wait (59|60)s$/, `${label}: 60 s from the start`);
+    assert.match(await tileOf('item-1').getAttribute('aria-label'), es ? /^Espera (59|60) segundos\. / : /^Wait (59|60) seconds\. /, `${label}: item screen-reader name`);
+    for (const id of ['item-2', 'item-3']) {
+      assert.equal(await tileOf(id).getAttribute('data-cd-scope'), 'viewer', `${label}: ${id} waits for the short pause`);
+      assert.ok([9, 10].includes(await seconds(tileOf(id))), `${label}: ${id} shows 10 s`);
+    }
+    assert.equal(await focusedTile(), 'item-1', `${label}: focus kept`);
+    const fill = await tileOf('item-1').evaluate(el => ({ from: Number(el.style.getPropertyValue('--cd-from')), ms: parseInt(el.style.getPropertyValue('--cd-ms'), 10), anim: getComputedStyle(el, '::before').animationName }));
+    assert.ok(fill.from < 0.05 && fill.ms > 58000 && fill.anim === 'fx-cd-fill', `${label}: the item's fill animates over its own 60 s (${JSON.stringify(fill)})`);
+    await live(es ? /otra cosa\. Espera \d+ segundos antes de reproducir Fixture audio otra vez\./ : /anything else\. Wait \d+ seconds before playing Fixture audio again\./);
+    // Another item's sheet waits for the short pause only (checked first: it lasts 10 s).
+    await page.evaluate(() => openDrawerById('item-3'));
+    await page.locator('#preview-drawer.open').waitFor();
+    assert.equal(await page.locator('.drawer-buy-btn.free').getAttribute('data-cd-scope'), 'viewer', `${label}: another item's sheet waits for the short pause only`);
+    assert.match(await page.locator('.drawer-actions').innerText(), es ? /Pausa corta antes de tu siguiente reproducción/ : /Short pause before your next play/);
+    await page.evaluate(() => closeDrawer());
+    await tileOf('item-1').focus();
+    await noOverflow(page, label);
+    await axe(page, label);
+    // Taps and direct calls on the item do nothing; no Twitch window opens.
+    const before = posts();
+    await page.evaluate(async () => {
+      const audio = products.find(p => String(p.id) === 'item-1');
+      document.querySelector('.fx-tile[data-id="item-1"] .price-btn').click();
+      await buyWithCredits(audio, 'use_now');
+      await buyWithCredits(audio, 'save');
+      await buyWithBits(audio, 'use_now');
+      await redeemSaved('item-1');
+    });
+    assert.equal(posts(), before, `${label}: nothing sent for the waiting item`);
+    assert.equal(await page.evaluate(() => window.bitsCalls), 0, `${label}: no Twitch window for the waiting item`);
+    // The item's sheet waits for its own pause and says so.
+    await page.evaluate(() => openDrawerById('item-1'));
+    await page.locator('#preview-drawer.open').waitFor();
+    for (const selector of ['.drawer-buy-btn.bits', '.drawer-buy-btn.credits']) {
+      assert.equal(await page.locator(selector).getAttribute('aria-disabled'), 'true', `${label}: ${selector} waits`);
+      assert.equal(await page.locator(selector).getAttribute('data-cd-scope'), 'item', `${label}: ${selector} shows the item pause`);
+      assert.ok(await seconds(page.locator(`${selector} .fx-cd__n`)) >= 50, `${label}: ${selector} item seconds`);
+    }
+    assert.match(await page.locator('.drawer-actions').innerText(), es ? /Pausa corta antes de que Fixture audio se pueda reproducir otra vez/ : /Short pause before Fixture audio can play again/, `${label}: sheet says why`);
+    await noOverflow(page, `${label} sheet`);
+    await axe(page, `${label} sheet`);
+    await page.evaluate(() => closeDrawer());
+    // The saved copy of the item waits for the item.
+    await page.locator('.nav-tab').nth(1).click();
+    const saved = page.locator('.btn-use-item[data-id="item-1"]');
+    assert.equal(await saved.getAttribute('aria-disabled'), 'true', `${label}: saved copy waits`);
+    assert.equal(await saved.getAttribute('data-cd-scope'), 'item', `${label}: saved copy shows the item pause`);
+    await axe(page, `${label} saved`);
+    await page.locator('.nav-tab').first().click();
+    // After 10 s everything else opens; the item runs on with about 50 s, keeps focus and continues its fill.
+    await tileOf('item-1').focus();
+    await page.waitForFunction(() => !document.querySelector('.fx-tile[data-id="item-3"] .price-btn.is-cooling'), null, { timeout: 12000 });
+    for (const id of ['item-2', 'item-3']) {
+      assert.equal(await tileOf(id).getAttribute('aria-disabled'), null, `${label}: ${id} opens after the short pause`);
+      assert.equal(await tileOf(id).isEnabled(), true);
+    }
+    assert.equal(await tileOf('item-1').getAttribute('data-cd-scope'), 'item', `${label}: the played item keeps waiting`);
+    const rest = await seconds(tileOf('item-1'));
+    assert.ok(rest >= 45 && rest <= 51, `${label}: about 50 s left on the item (${rest})`);
+    assert.equal(await focusedTile(), 'item-1', `${label}: focus stays on the item through the redraw`);
+    const after = await tileOf('item-1').evaluate(el => Number(el.style.getPropertyValue('--cd-from')));
+    assert.ok(after > 0.1 && after < 0.3, `${label}: the redrawn fill continues where it was (${after})`);
+    await live(es ? /Ya puedes reproducir otros artículos\./ : /You can play other items again\./);
+    assert.equal(await page.locator('.btn-use-item[data-id="item-1"]').getAttribute('data-cd-scope'), 'item', `${label}: saved copy still waits`);
+    const sent = posts();
+    await page.evaluate(() => triggerFreeItem(products.find(p => String(p.id) === 'item-3')));
+    assert.equal(posts(), sent + 1, `${label}: other items play while the item waits`);
+    // A reload of the tab keeps the item pause; another account on the channel never has it.
+    await page.reload();
+    await page.waitForFunction(() => typeof window.authorize === 'function');
+    await page.evaluate(() => window.authorize({ token: 'fixture', channelId: '999983', userId: 'U-fixture-viewer' }));
+    await page.locator('.price-btn').first().waitFor();
+    await page.waitForFunction(() => overlayChecked && overlayConnected);
+    assert.equal(await tileOf('item-1').getAttribute('data-cd-scope'), 'item', `${label}: item pause survives a reload`);
+    assert.equal(await tileOf('item-3').getAttribute('aria-disabled'), null, `${label}: other items stay open after a reload`);
+    const ready = (id, cooling) => page.waitForFunction(({ id, cooling }) => {
+      const button = document.querySelector(`.fx-tile[data-id="${id}"] .price-btn`);
+      return Boolean(button) && button.classList.contains('is-cooling') === cooling;
+    }, { id, cooling });
+    await page.evaluate(() => window.authorize({ token: 'other', channelId: '999983', userId: 'U-other-viewer' }));
+    await ready('item-1', false);
+    await page.evaluate(() => window.authorize({ token: 'fixture', channelId: '999983', userId: 'U-fixture-viewer' }));
+    await ready('item-1', true);
+    assert.equal(await tileOf('item-1').getAttribute('data-cd-scope'), 'item', `${label}: the item pause is back for its account`);
+    assert.deepEqual(errors, [], `client errors: ${errors}`);
+    assert.deepEqual(await page.evaluate(() => window.cspViolations), [], 'Twitch CSP violations');
+    await context.close();
+  }
+
+  // Item pauses reported by the 5-second status check and other answers, several at once with different ends: each
+  // item counts down and opens on its own, in order; a repeated report never stretches or redraws a pause; a pause the
+  // status check or the message check reports during a tap's own checks stops the play before Twitch's window, credits
+  // or a saved copy are used; a receipt Twitch already completed is still sent; malformed entries change nothing.
+  {
+    const items = [...fixtureItems,
+      { ...fixtureItems[2], id: 'item-4', name: 'Fixture sticker' },
+      { ...fixtureItems[0], id: 'item-5', name: 'Fixture horn', bitsPrice: 10, sku: 'bits10' },
+      { ...fixtureItems[0], id: 'item-6', name: 'Fixture drum', bitsPrice: 10, sku: 'bits10' }];
+    const { context, page, state, errors, setConnected } = await openStore({ file: 'panel.html', viewport: { width: 318, height: 500 }, items, balance: 50,
+      config: { quickPurchasePriority: 'credits_first', quickPurchaseAction: 'use_now' }, owned: [{ channelExtensionItemID: 'item-3', quantity: 1 }] });
+    await setConnected(true);
+    const tileOf = (id) => page.locator(`.fx-tile[data-id="${id}"] .price-btn`);
+    const scopeOf = (id) => tileOf(id).getAttribute('data-cd-scope');
+    const seconds = async (locator) => Number((await locator.innerText()).match(/\d+/)?.[0]);
+    const opened = (id, timeout) => page.waitForFunction((id) => !document.querySelector(`.fx-tile[data-id="${id}"] .price-btn.is-cooling`), id, { timeout });
+    const count = (suffix) => state.requests.filter(r => r.path.endsWith(suffix)).length;
+    // Malformed entries (no item, wrong type, too long, already over) pause nothing.
+    state.meta.me = { cooldowns: [{ scope: 'item', durationMs: 5000, remainingMs: 5000 }, { scope: 'item', itemID: { id: 'item-1' }, durationMs: 5000, remainingMs: 5000 },
+      { scope: 'item', itemID: 'x'.repeat(200), durationMs: 5000, remainingMs: 5000 }, { scope: 'item', itemID: 'item-4', durationMs: 5000, remainingMs: -1 }] };
+    await page.evaluate(() => refreshMe());
+    delete state.meta.me;
+    await page.waitForTimeout(50);
+    assert.equal(await page.locator('.is-cooling').count(), 0, 'malformed item pauses change nothing');
+    // The server's clock: each status answer reports what is left of every running pause, like the real overlay check.
+    const ends = {};
+    const start = (key, span, left = span) => { ends[key] = { end: Date.now() + left, span }; };
+    state.meta['overlay-status'] = () => ({ cooldowns: Object.entries(ends).map(([key, { end, span }]) => {
+      const [scope, itemID] = key.split(':');
+      return { scope, ...(itemID ? { itemID } : {}), durationMs: span, remainingMs: end - Date.now() };
+    }).filter(entry => entry.remainingMs > 0) });
+    // Another copy of the panel played two items: the panel's own next status check shows both, with their own ends.
+    start('item:item-1', 10000, 8000);
+    start('item:item-3', 14000, 12000);
+    await page.locator('.fx-tile[data-id="item-3"] .price-btn.is-cooling').waitFor({ timeout: 7000 });
+    assert.equal(await scopeOf('item-1'), 'item', 'polled item pause shown');
+    assert.equal(await scopeOf('item-3'), 'item', 'second polled item pause shown');
+    for (const id of ['item-2', 'item-4', 'item-5']) assert.equal(await tileOf(id).getAttribute('aria-disabled'), null, `${id} is not paused`);
+    const [s1, s3] = [await seconds(tileOf('item-1')), await seconds(tileOf('item-3'))];
+    assert.ok(s3 - s1 >= 3 && s3 - s1 <= 5, `each item shows its own seconds (${s1}, ${s3})`);
+    const fills = await page.evaluate(() => ['item-1', 'item-3'].map(id => Number(document.querySelector(`.fx-tile[data-id="${id}"] .price-btn`).style.getPropertyValue('--cd-from'))));
+    assert.ok(fills[0] >= 0.2 && fills[1] >= 0.14 && fills[0] > fills[1], `each fill starts where its own pause stands (${fills})`);
+    // The same pauses reported again keep their ends and their buttons (no redraw, no flicker).
+    const endsBefore = await page.evaluate(() => { window.probeTile = document.querySelector('.fx-tile[data-id="item-3"] .price-btn'); return ['item-1', 'item-3'].map(id => activeCooldown('item', id).end); });
+    await page.evaluate(() => refreshOverlayStatus());
+    await page.evaluate(() => refreshOverlayStatus());
+    await page.waitForTimeout(50);
+    const endsAfter = await page.evaluate(() => ['item-1', 'item-3'].map(id => activeCooldown('item', id).end));
+    endsAfter.forEach((end, i) => assert.ok(Math.abs(end - endsBefore[i]) < 500, `a repeated report keeps the end (${end - endsBefore[i]} ms)`));
+    assert.equal(await page.evaluate(() => document.querySelector('.fx-tile[data-id="item-3"] .price-btn') === window.probeTile), true, 'a repeated report does not redraw');
+    // The earlier item opens first; the later one keeps waiting.
+    await opened('item-1', 10000);
+    assert.equal(await scopeOf('item-3'), 'item', 'the later item still waits');
+    // This viewer plays the free sticker meanwhile: a short pause for everything and the sticker's own pause start.
+    state.meta.purchase = { cooldowns: [{ scope: 'viewer', durationMs: 1500, remainingMs: 1500 }, { scope: 'item', itemID: 'item-4', durationMs: 9000, remainingMs: 9000 }] };
+    await page.evaluate(() => triggerFreeItem(products.find(p => String(p.id) === 'item-4')));
+    delete state.meta.purchase;
+    // The server keeps both, so the following status checks report them too.
+    start('viewer', 1500);
+    start('item:item-4', 9000);
+    await page.locator('.fx-tile[data-id="item-4"] .price-btn.is-cooling').waitFor();
+    assert.equal(await scopeOf('item-1'), 'viewer', 'the short pause covers the other items');
+    assert.equal(await scopeOf('item-3'), 'item', 'the polled item keeps its own pause');
+    assert.equal(await scopeOf('item-4'), 'item', 'the played item shows its own pause');
+    // Three different ends, in order: the short pause, then the polled item, then the played one.
+    await opened('item-1', 4000);
+    assert.equal(await scopeOf('item-3'), 'item');
+    assert.equal(await scopeOf('item-4'), 'item');
+    await opened('item-3', 8000);
+    assert.equal(await scopeOf('item-4'), 'item', 'the played item opens last');
+    await opened('item-4', 10000);
+    assert.equal(await page.locator('.is-cooling').count(), 0, 'every pause is over');
+    // From here a tap's own status check is the only one (the 5-second check pauses while the panel is hidden).
+    await page.evaluate(() => { panelVisible = false; });
+    const unseen = (id) => page.evaluate((id) => !activeCooldown('item', id), id);
+    // A completed receipt is still sent while its item waits.
+    await page.evaluate(() => openDrawerById('item-6'));
+    await page.locator('.drawer-buy-btn.bits').click();
+    await page.waitForFunction(() => window.bitsCalls === 1);
+    start('item:item-6', 6000);
+    await page.evaluate(() => refreshOverlayStatus());
+    await page.locator('.drawer-buy-btn.bits.is-cooling[data-cd-scope="item"]').waitFor();
+    await page.evaluate(() => window.completeTransaction(window.tx('during-item-pause')));
+    await page.waitForFunction(() => !actionInFlight);
+    const paid = state.requests.find(r => r.path.endsWith('/items/item-6/purchase'));
+    assert.equal(paid && JSON.parse(paid.body).transactionID, 'during-item-pause', 'a completed receipt is never held back by its item pause');
+    await page.evaluate(() => closeDrawer());
+    // Credits: the status check inside the tap reports the item's pause; nothing is used.
+    start('item:item-1', 5000);
+    assert.equal(await unseen('item-1'), true, 'the panel has not seen the credits pause yet');
+    const credits = count('/use-credit');
+    await page.evaluate(() => buyWithCredits(products.find(p => String(p.id) === 'item-1'), 'use_now'));
+    assert.equal(count('/use-credit'), credits, 'a pause from the tap\'s status check stops the credits');
+    assert.match(await page.locator('#toast-desc').innerText(), /Wait until the button fills up/);
+    await page.locator('.fx-tile[data-id="item-1"] .price-btn.is-cooling[data-cd-scope="item"]').waitFor();
+    // Bits: the same check stops Twitch's window.
+    start('item:item-5', 5000);
+    assert.equal(await unseen('item-5'), true, 'the panel has not seen the Bits pause yet');
+    await page.evaluate(() => openDrawerById('item-5'));
+    await page.locator('.drawer-buy-btn.bits:not(.is-cooling)').click();
+    await page.waitForFunction(() => !actionInFlight);
+    assert.equal(await page.evaluate(() => window.bitsCalls), 1, 'a pause from the tap\'s status check stops the Twitch window');
+    await page.locator('.drawer-buy-btn.bits.is-cooling[data-cd-scope="item"]').waitFor();
+    await page.evaluate(() => closeDrawer());
+    // Voice message: the message check itself answers with the item's pause; it is checked again after that await.
+    state.meta['tts-check'] = { cooldowns: [{ scope: 'item', itemID: 'item-2', durationMs: 5000, remainingMs: 5000 }] };
+    await page.evaluate(() => openDrawerById('item-2'));
+    await page.locator('#tts-text-input').fill('hello item pause');
+    await page.locator('.drawer-buy-btn.bits').click();
+    await page.waitForFunction(() => !actionInFlight);
+    delete state.meta['tts-check'];
+    assert.equal(count('/items/item-2/tts-check'), 1, 'the message was checked');
+    assert.equal(await page.evaluate(() => window.bitsCalls), 1, 'a pause from the message check stops the Twitch window');
+    await page.locator('.drawer-buy-btn.bits.is-cooling[data-cd-scope="item"]').waitFor();
+    assert.match(await page.locator('.drawer-actions').innerText(), /Short pause before Fixture voice can play again/);
+    assert.equal(await page.locator('#tts-text-input').inputValue(), 'hello item pause', 'the message is kept');
+    await page.evaluate(() => closeDrawer());
+    // Saved copy: the tap's status check reports the item's pause; the copy stays saved.
+    start('item:item-3', 5000);
+    assert.equal(await unseen('item-3'), true, 'the panel has not seen the saved pause yet');
+    const redeems = count('/redeem');
+    await page.evaluate(() => redeemSaved('item-3'));
+    assert.equal(count('/redeem'), redeems, 'a pause from the tap\'s status check keeps the saved copy');
+    assert.match(await page.locator('#toast-desc').innerText(), /Wait until the button fills up/);
+    await page.locator('.btn-use-item[data-id="item-3"].is-cooling[data-cd-scope="item"]').waitFor({ state: 'attached' });
+    assert.deepEqual(errors, [], `client errors: ${errors}`);
+    assert.deepEqual(await page.evaluate(() => window.cspViolations), [], 'Twitch CSP violations');
+    await context.close();
+  }
+
+  // Complete status answers and the free pace. The overlay check's answer marked meta.cooldownsComplete lists every
+  // running play pause of this channel and account (channel, viewer, freeOnly viewer, items; [] when none): pauses it
+  // leaves out end and shorter ones are shortened, within 500 ms nothing moves; any other answer only makes pauses
+  // longer. A channel pause that overtakes the viewer pause holds every button until it ends, and an item is announced
+  // as open only when nothing else stops it. A complete answer older than a newer play answer or a re-authorization
+  // never removes what came after it. A pause the tap's own status check reports stops credits and free plays before
+  // the message check; a message edited (or a re-authorization) during the check stops the play. freeOnly viewer
+  // pauses stop only free items and saved copies that cost nothing. Saved pauses with a non-finite span are dropped,
+  // and an account switch never announces the earlier account's pause as over. Time is moved forward on the panel's
+  // pauses and the fixture server's clock together, so no test waits out 60 s.
+  {
+    const items = [...fixtureItems, { ...fixtureItems[1], id: 'item-7', name: 'Fixture free voice', bitsPrice: 0, sku: 'dimafx_free' }];
+    const owned = [{ channelExtensionItemID: 'item-1', quantity: 1, purchasePriceBits: 0, acquiredAt: new Date(Date.now() - day).toISOString() }];
+    const { context, page, state, errors, setConnected } = await openStore({ file: 'panel.html', viewport: { width: 318, height: 500 }, items, balance: 50,
+      config: { quickPurchasePriority: 'credits_first', quickPurchaseAction: 'use_now' }, owned });
+    await setConnected(true);
+    // Only the status checks this test asks for (the 5-second check pauses while the panel is hidden).
+    await page.evaluate(() => { panelVisible = false; });
+    const tileOf = (id) => page.locator(`.fx-tile[data-id="${id}"] .price-btn`);
+    const scopeOf = (id) => tileOf(id).getAttribute('data-cd-scope');
+    const seconds = async (locator) => Number((await locator.innerText()).match(/\d+/)?.[0]);
+    const count = (suffix) => state.requests.filter(r => r.path.endsWith(suffix)).length;
+    const plays = () => count('/use-credit') + count('/purchase') + count('/redeem');
+    const cooling = (id, value = true) => page.waitForFunction(({ id, value }) => {
+      const button = document.querySelector(`.fx-tile[data-id="${id}"] .price-btn`);
+      return Boolean(button) && button.classList.contains('is-cooling') === value;
+    }, { id, value });
+    const shows = (id, scope) => page.waitForFunction(({ id, scope }) => document.querySelector(`.fx-tile[data-id="${id}"] .price-btn`)?.dataset.cdScope === scope, { id, scope });
+    const liveText = () => page.evaluate(() => document.getElementById('fx-page-live').textContent);
+    const clearLive = () => page.evaluate(() => { document.getElementById('fx-page-live').textContent = ''; });
+    const live = (pattern) => page.waitForFunction(({ source, flags }) => new RegExp(source, flags).test(document.getElementById('fx-page-live').textContent), { source: pattern.source, flags: pattern.flags });
+    const quiet = async (label) => { await page.waitForTimeout(450); assert.equal(await liveText(), '', label); };
+    const held = async (endpoint) => {
+      for (let i = 0; i < 500 && !state.release?.[endpoint]; i++) await new Promise(resolve => setTimeout(resolve, 10));
+      assert.ok(state.release?.[endpoint], `${endpoint} answer held`);
+    };
+    const release = (endpoint) => { const resolve = state.release[endpoint]; delete state.release[endpoint]; resolve(); };
+    const play = (id, via = 'credits') => page.evaluate(({ id, via }) => {
+      const item = products.find(p => String(p.id) === id);
+      return via === 'free' ? triggerFreeItem(item) : buyWithCredits(item, 'use_now');
+    }, { id, via });
+    // The fixture server's clock and timers: each complete status answer reports what is left of every running one.
+    let skew = 0;
+    const serverNow = () => Date.now() + skew;
+    const timers = {};
+    const run = (name, entry, span, left = span) => { timers[name] = { ...entry, span, end: serverNow() + left }; };
+    const stopAll = () => { for (const name of Object.keys(timers)) delete timers[name]; };
+    state.meta['overlay-status'] = () => ({ cooldownsComplete: true, cooldowns: Object.values(timers).filter(timer => timer.end > serverNow())
+      .map(({ span, end, ...entry }) => ({ ...entry, durationMs: span, remainingMs: end - serverNow() })) });
+    const poll = () => page.evaluate(() => refreshOverlayStatus());
+    const advance = async (ms) => {
+      skew += ms;
+      await page.evaluate((ms) => { for (const entry of cooldowns.values()) { entry.start -= ms; entry.end -= ms; } tickCooldowns(); }, ms);
+    };
+
+    // t0: one credits play starts channel 3 s, viewer 10 s and item 60 s together (a partial answer, like the server).
+    state.meta['use-credit'] = { cooldowns: [{ scope: 'channel', durationMs: 3000, remainingMs: 3000 }, { scope: 'viewer', durationMs: 10000, remainingMs: 10000 },
+      { scope: 'item', itemID: 'item-1', durationMs: 60000, remainingMs: 60000 }] };
+    await play('item-1');
+    delete state.meta['use-credit'];
+    run('channel', { scope: 'channel' }, 3000);
+    run('viewer', { scope: 'viewer' }, 10000);
+    run('item-1', { scope: 'item', itemID: 'item-1' }, 60000);
+    await cooling('item-1');
+    assert.equal(await scopeOf('item-1'), 'item', 'concurrent: the played item shows its own pause');
+    assert.ok(await seconds(tileOf('item-1')) >= 59, 'concurrent: 60 s on the played item');
+    assert.equal(await scopeOf('item-3'), 'viewer', 'concurrent: other items wait for the longest pause for everything (viewer 10 s)');
+    assert.ok([9, 10].includes(await seconds(tileOf('item-3'))), 'concurrent: 10 s on other items');
+    await live(/^Wait \d+ seconds before playing anything else\. Wait \d+ seconds before playing Fixture audio again\.$/);
+    // t3: the channel pause ends under the viewer pause: nothing changes, nothing is said.
+    await clearLive();
+    await advance(3000);
+    assert.equal(await scopeOf('item-3'), 'viewer', 'concurrent: the viewer pause runs on at t3');
+    await quiet('concurrent: the channel pause ending under the viewer pause says nothing');
+    // t9: someone else plays on the channel: a channel pause until t12 overtakes the viewer pause (ends t10).
+    await advance(6000);
+    run('channel', { scope: 'channel' }, 3000);
+    await poll();
+    await shows('item-3', 'channel');
+    assert.ok([2, 3].includes(await seconds(tileOf('item-3'))), 'concurrent: the channel pause shows its 3 s');
+    assert.equal(await scopeOf('item-1'), 'item', 'concurrent: the played item keeps its own pause at t9');
+    await live(/^Wait 3 seconds before playing anything else\.$/);
+    // t10: the viewer pause ends while the channel pause runs on: still paused, nothing announced as open.
+    await clearLive();
+    await advance(1000);
+    assert.equal(await scopeOf('item-3'), 'channel', 'concurrent: the channel pause holds the buttons at t10');
+    await quiet('concurrent: no "you can play" while the channel pause runs on');
+    // t12: the channel pause ends: other items open; the played item runs on with about 48 s.
+    await advance(2000);
+    await cooling('item-3', false);
+    await live(/^You can play other items again\.$/);
+    const rest = await seconds(tileOf('item-1'));
+    assert.ok(rest >= 47 && rest <= 49, `concurrent: about 48 s left on the played item at t12 (${rest})`);
+    // A partial answer never shortens a pause.
+    state.meta.me = { cooldowns: [{ scope: 'item', itemID: 'item-1', durationMs: 60000, remainingMs: 2000 }] };
+    await page.evaluate(() => refreshMe());
+    delete state.meta.me;
+    await page.waitForTimeout(50);
+    assert.ok(await seconds(tileOf('item-1')) >= 46, 'a partial answer does not shorten the item pause');
+    // The streamer shortens the item timer to 14 s on the dashboard: the complete answer shortens it to 2 s left.
+    await clearLive();
+    run('item-1', { scope: 'item', itemID: 'item-1' }, 14000, 2000);
+    await poll();
+    await page.waitForFunction(() => Number(document.querySelector('.fx-tile[data-id="item-1"] .price-btn .fx-cd__n')?.textContent.match(/\d+/)?.[0]) <= 2);
+    const shortFill = await tileOf('item-1').evaluate(el => Number(el.style.getPropertyValue('--cd-from')));
+    assert.ok(shortFill > 0.8, `the shortened pause continues its own fill (${shortFill})`);
+    assert.equal(await liveText(), '', 'a shortened pause is not announced as starting');
+    await advance(2000);
+    await cooling('item-1', false);
+    await live(/^You can play Fixture audio again\.$/);
+
+    // An item's own pause ends while the pause for everything runs on: no early "you can play" for the item.
+    stopAll();
+    state.meta['use-credit'] = { cooldowns: [{ scope: 'viewer', durationMs: 3000, remainingMs: 3000 }, { scope: 'item', itemID: 'item-1', durationMs: 6000, remainingMs: 6000 }] };
+    await play('item-1');
+    delete state.meta['use-credit'];
+    run('viewer', { scope: 'viewer' }, 3000);
+    run('item-1', { scope: 'item', itemID: 'item-1' }, 6000);
+    await cooling('item-1');
+    await live(/Wait \d+ seconds before playing Fixture audio again\./);
+    await advance(2000);
+    run('channel', { scope: 'channel' }, 7000);
+    await poll();
+    await shows('item-1', 'channel');
+    await live(/^Wait \d+ seconds before playing anything else\.$/);
+    await clearLive();
+    await advance(4000);
+    assert.equal(await scopeOf('item-1'), 'channel', 'the item still waits for the channel pause at t6');
+    await quiet('no "you can play Fixture audio" while the channel pause runs on');
+    await advance(3000);
+    await cooling('item-1', false);
+    await live(/^You can play items again\.$/);
+
+    // Repeated within 500 ms nothing moves or redraws; a complete answer with [] ends every pause.
+    stopAll();
+    state.meta.me = { cooldowns: [{ scope: 'viewer', durationMs: 30000, remainingMs: 30000 }, { scope: 'item', itemID: 'item-3', durationMs: 30000, remainingMs: 30000 }] };
+    await page.evaluate(() => refreshMe());
+    delete state.meta.me;
+    run('viewer', { scope: 'viewer' }, 30000, 29700);
+    run('item-3', { scope: 'item', itemID: 'item-3' }, 30000);
+    await cooling('item-3');
+    const jitterBefore = await page.evaluate(() => { window.probeTile = document.querySelector('.fx-tile[data-id="item-3"] .price-btn'); return activeCooldown('viewer').end; });
+    await poll();
+    await page.waitForTimeout(50);
+    const jitterAfter = await page.evaluate(() => activeCooldown('viewer').end);
+    assert.ok(Math.abs(jitterAfter - jitterBefore) < 50, `300 ms less in a complete answer keeps the end (${jitterAfter - jitterBefore} ms)`);
+    assert.equal(await page.evaluate(() => document.querySelector('.fx-tile[data-id="item-3"] .price-btn') === window.probeTile), true, 'jitter does not redraw');
+    stopAll();
+    await clearLive();
+    await poll();
+    await page.waitForFunction(() => !document.querySelector('.is-cooling'));
+    await live(/^You can play items again\.$/);
+
+    // An older complete answer never removes what a newer play answer started: the play was sent first, the status
+    // check after it, the play answered first and the status check (read before the play counted) last.
+    state.meta['use-credit'] = { cooldowns: [{ scope: 'viewer', durationMs: 10000, remainingMs: 10000 }, { scope: 'item', itemID: 'item-1', durationMs: 60000, remainingMs: 60000 }] };
+    state.hold = { 'use-credit': true };
+    const heldPlay = play('item-1');
+    await held('use-credit');
+    delete state.meta['use-credit'];
+    state.hold = { 'overlay-status': true };
+    const heldStatus = poll();
+    await held('overlay-status');
+    release('use-credit');
+    await heldPlay;
+    await cooling('item-1');
+    release('overlay-status');
+    await heldStatus;
+    await page.waitForTimeout(100);
+    assert.equal(await scopeOf('item-1'), 'item', 'an older complete answer keeps the newer item pause');
+    assert.equal(await scopeOf('item-3'), 'viewer', 'an older complete answer keeps the newer viewer pause');
+    run('viewer', { scope: 'viewer' }, 10000, 9800);
+    run('item-1', { scope: 'item', itemID: 'item-1' }, 60000, 59800);
+    await poll();
+    assert.equal(await scopeOf('item-1'), 'item', 'the next complete answer names it and keeps it');
+    // A complete answer asked for before a re-authorization only adds; the next one decides.
+    stopAll();
+    state.hold = { 'overlay-status': true };
+    const beforeAuth = poll();
+    await held('overlay-status');
+    await page.evaluate(() => window.authorize({ token: 'fixture-again', channelId: '999983', userId: 'U-fixture-viewer' }));
+    release('overlay-status');
+    await beforeAuth;
+    await page.waitForTimeout(100);
+    assert.equal(await scopeOf('item-1'), 'item', 'a complete answer from before the re-authorization removes nothing');
+    await poll();
+    await page.waitForFunction(() => !document.querySelector('.is-cooling'));
+
+    // A pause the tap's own status check reports stops credits and free plays before the message check.
+    for (const [id, via] of [['item-2', 'credits'], ['item-7', 'free']]) {
+      run(id, { scope: 'item', itemID: id }, 5000);
+      await page.evaluate((id) => openDrawerById(id), id);
+      await page.locator('#preview-drawer.open').waitFor();
+      await page.locator('#tts-text-input').fill(`hello ${id}`);
+      const checks = count(`/items/${id}/tts-check`);
+      const sent = plays();
+      await play(id, via);
+      assert.equal(count(`/items/${id}/tts-check`), checks, `${via}: a paused item uses no message check`);
+      assert.equal(plays(), sent, `${via}: a paused item sends no play`);
+      assert.match(await page.locator('#toast-desc').innerText(), /Wait until the button fills up/, `${via}: says to wait`);
+      delete timers[id];
+      await poll();
+      // A message edited while it is checked stops the play; the edited text waits for its own tap.
+      state.hold = { 'tts-check': true };
+      const tap = play(id, via);
+      await held('tts-check');
+      await page.evaluate(() => { document.getElementById('tts-text-input').value = 'edited while checked'; });
+      release('tts-check');
+      await tap;
+      assert.equal(count(`/items/${id}/tts-check`), checks + 1, `${via}: the first message was checked`);
+      assert.equal(plays(), sent, `${via}: an edited message is not played under the old check`);
+      await page.evaluate(() => closeDrawer());
+    }
+    // A re-authorization during the message check stops a credits play too.
+    await page.evaluate(() => openDrawerById('item-2'));
+    await page.locator('#preview-drawer.open').waitFor();
+    await page.locator('#tts-text-input').fill('hello again');
+    const beforeReauth = plays();
+    state.hold = { 'tts-check': true };
+    const reauthTap = play('item-2');
+    await held('tts-check');
+    await page.evaluate(() => window.authorize({ token: 'fixture-third', channelId: '999983', userId: 'U-fixture-viewer' }));
+    release('tts-check');
+    await reauthTap;
+    assert.equal(plays(), beforeReauth, 'a re-authorization during the message check stops the credits play');
+    await page.evaluate(() => closeDrawer());
+    await page.waitForFunction(() => !identityPending && !actionInFlight);
+
+    // freeOnly: a free play answers with the plain viewer pause (3 s) and the free pace (10 s) together.
+    stopAll();
+    await clearLive();
+    state.meta.purchase = { cooldowns: [{ scope: 'viewer', durationMs: 3000, remainingMs: 3000 }, { scope: 'viewer', freeOnly: true, durationMs: 10000, remainingMs: 10000 }] };
+    await play('item-3', 'free');
+    delete state.meta.purchase;
+    run('viewer', { scope: 'viewer' }, 3000);
+    run('free', { scope: 'viewer', freeOnly: true }, 10000);
+    await shows('item-3', 'free');
+    assert.equal(await scopeOf('item-1'), 'viewer', 'free pace: a paid item waits only for the plain viewer pause');
+    assert.ok([2, 3].includes(await seconds(tileOf('item-1'))), 'free pace: 3 s on the paid item');
+    assert.ok([9, 10].includes(await seconds(tileOf('item-3'))), 'free pace: 10 s on the free item');
+    await live(/^Wait \d+ seconds before playing anything else\. Wait \d+ seconds before playing another free item\.$/);
+    await page.locator('.nav-tab').nth(1).click();
+    assert.equal(await page.locator('.btn-use-item[data-id="item-1"]').getAttribute('data-cd-scope'), 'free', 'free pace: a saved copy that cost nothing waits for it');
+    await page.locator('.nav-tab').first().click();
+    await advance(3000);
+    await cooling('item-1', false);
+    assert.equal(await scopeOf('item-3'), 'free', 'free pace: the free item runs on after the viewer pause');
+    await live(/^You can play other items again\.$/);
+    await page.evaluate(() => openDrawerById('item-3'));
+    await page.locator('#preview-drawer.open').waitFor();
+    assert.match(await page.locator('.drawer-actions').innerText(), /Short pause between free plays/, 'free pace: the sheet says why');
+    await page.evaluate(() => closeDrawer());
+    const freeSent = plays();
+    await play('item-3', 'free');
+    assert.equal(plays(), freeSent, 'free pace: a free play waits');
+    await play('item-1');
+    assert.equal(plays(), freeSent + 1, 'free pace: a paid play goes through');
+    // A saved copy that cost Bits does not wait for the free pace.
+    owned[0].purchasePriceBits = 5;
+    await page.evaluate(() => refreshMe());
+    await page.locator('.nav-tab').nth(1).click();
+    assert.equal(await page.locator('.btn-use-item[data-id="item-1"]').getAttribute('aria-disabled'), null, 'free pace: a paid saved copy plays');
+    await page.locator('.nav-tab').first().click();
+    // The free pace cleared on the server (a complete answer without it) ends here too.
+    await clearLive();
+    delete timers.free;
+    await poll();
+    await cooling('item-3', false);
+    await live(/^You can play free items again\.$/);
+
+    // Saved pauses with a non-finite span are dropped on reload; valid ones come back with finite numbers.
+    await page.evaluate((now) => sessionStorage.setItem('dimafx-cooldowns', JSON.stringify([
+      { key: 'viewer|999983|U-fixture-viewer', end: now + 8000, span: 'Infinity' },
+      { key: 'item|999983|U-fixture-viewer|item-3', end: now + 8000, span: 10000 },
+    ])), Date.now());
+    await page.reload();
+    await page.waitForFunction(() => typeof window.authorize === 'function');
+    const restored = await page.evaluate(() => [...cooldowns].map(([key, entry]) => ({ key, finite: Number.isFinite(entry.start) && Number.isFinite(entry.end) })));
+    assert.deepEqual(restored, [{ key: 'item|999983|U-fixture-viewer|item-3', finite: true }], 'a non-finite saved span is dropped');
+    await page.evaluate(() => window.authorize({ token: 'fixture', channelId: '999983', userId: 'U-fixture-viewer' }));
+    await page.locator('.price-btn').first().waitFor();
+    await page.waitForFunction(() => overlayChecked && overlayConnected);
+    await page.evaluate(() => { panelVisible = false; });
+
+    // An account switch never announces the earlier account's pause as over.
+    state.meta.me = { cooldowns: [{ scope: 'viewer', durationMs: 5000, remainingMs: 5000 }] };
+    await page.evaluate(() => refreshMe());
+    delete state.meta.me;
+    await live(/^Wait \d+ seconds before playing anything else\.$/);
+    await clearLive();
+    await page.evaluate(() => window.authorize({ token: 'other', channelId: '999983', userId: 'U-other-viewer' }));
+    await cooling('item-3', false);
+    await quiet('another account hears nothing about the earlier account\'s pause');
+    assert.deepEqual(errors, [], `client errors: ${errors}`);
+    assert.deepEqual(await page.evaluate(() => window.cspViolations), [], 'Twitch CSP violations');
     await context.close();
   }
 
@@ -1584,5 +2147,5 @@ try {
     await context.close();
   }
   assert.deepEqual(escapedRequests, [], 'no request reached domdimabot.com');
-  console.log('PASS: same-viewer reauth during Bits checkout (no shimmer or redraw, filter/scroll/focus/draft/checkout kept, actions wait for the new /me, same-viewer revocation clears identity, account switch fails closed with no draft carried), paid meta.cooldowns from the Bits answer, /me after reload and per-account isolation incl. late answers, server cooldowns (viewer/channel/tts, exact seconds + fill, aria-disabled focus kept, taps and direct calls ignored, never shortened, reload, per account, timed vs untimed 429, QUEUE_FULL/FREE_SAVED_LIMIT, reduced motion, last passed voice message), item refresh via itemsRev (once per revision, no shimmer, focus/filter/draft/checkout kept, amount change cancels credits confirm + shown/announced in sheet, removal closes sheet + /me, failure retry, dedupe, stale auth, PRICE_CHANGED + expectedPrice), one-tap mobile Bits with waiting/cancel/onError/silent feedback, late Bits flag + pending/empty/stale catalog (checking, retries, kept catalog, announced), ignored useBits watchdog (once, focus kept, no retry advice, own-item late answer, same-tier/message ambiguity to credits), lost-activation continuation (one fresh tap, ends on close/item/SKU/offline/identity/auth), INVALID_BITS_RECEIPT wording, receipt buyer parsing like the server, hosted API address (dimafx.domdimabot.com/v1, loopback /api only), Twitch product string fields, credits/saved make-good + unclear-answer + localized outcomes, pending receipts bound to their account (shared ID, logged-out to login, other open copies, blocked storage, final answers shown), modal sheet inert + focus return, WCAG 2.2 axe tags, viewer-text moderation before checkout (Bits + credits, blocked/outage/after-pay), preview sound off by default + remembered speaker toggle, keyboard-safe sheet, draft kept across token refresh, make-good toast, Twitch CSP on every view, isBitsEnabled off/on, Twitch catalog SKU/cost match, receipt + transactionID passthrough, other-viewer transactions ignored, retry/resume of paid completions, logged-out viewers, config view (CSP, es-MX, off-site link), Bits wording in en/es, panel/mobile offline gating, checkout preflight race, online purchase, filters, credits double-tap, custom voice message, saved redeem, identity/Spanish, no-ID custom blocking and opt-in/revocation, fixed voice, empty store, axe + overflow at 318/320/390 in dark and light, and the OBS player (with and without media-sources.js) deduplicating during playback/completion/reload and acknowledging broken media');
+  console.log('PASS: same-viewer reauth during Bits checkout (no shimmer or redraw, filter/scroll/focus/draft/checkout kept, actions wait for the new /me, same-viewer revocation clears identity, account switch fails closed with no draft carried), paid meta.cooldowns from the Bits answer, /me after reload and per-account isolation incl. late answers, server cooldowns (viewer/channel/tts, item pauses: 10 s for everything + 60 s for the played item from one play, own seconds/fill/announcements in en/es on tiles, sheet and Saved, focus through the redraw, reload, per account, polled pauses with different ends opening in order, repeated reports neither stretch nor redraw, pauses from the tap status or message check stop credits/Bits/saved before use, completed receipts never held back, malformed entries ignored, reduced motion; complete status answers (meta.cooldownsComplete) end and shorten pauses with 500 ms tolerance while partial answers only extend, concurrent channel 3 s/viewer 10 s/item 60 s with a channel pause overtaking at t9 until t12, no early item announcement while another pause runs, older complete answers never undo a newer play or re-authorization, paused credits/free plays use no message check, edited message or re-authorization during the check stops the play, freeOnly viewer pace for free items and zero-amount saved copies only, non-finite saved spans dropped, no stale announcement after an account switch; exact seconds + fill, aria-disabled focus kept, taps and direct calls ignored, never shortened, reload, per account, timed vs untimed 429, QUEUE_FULL/FREE_SAVED_LIMIT, reduced motion, last passed voice message), item refresh via itemsRev (once per revision, no shimmer, focus/filter/draft/checkout kept, amount change cancels credits confirm + shown/announced in sheet, removal closes sheet + /me, failure retry, dedupe, stale auth, PRICE_CHANGED + expectedPrice), one-tap mobile Bits with waiting/cancel/onError/silent feedback, late Bits flag + pending/empty/stale catalog (checking, retries, kept catalog, announced), ignored useBits watchdog (once, focus kept, no retry advice, own-item late answer, same-tier/message ambiguity to credits), lost-activation continuation (one fresh tap, ends on close/item/SKU/offline/identity/auth), INVALID_BITS_RECEIPT wording, receipt buyer parsing like the server, hosted API address (dimafx.domdimabot.com/v1, loopback /api only), Twitch product string fields, credits/saved make-good + unclear-answer + localized outcomes, pending receipts bound to their account (shared ID, logged-out to login, other open copies, blocked storage, final answers shown), modal sheet inert + focus return, WCAG 2.2 axe tags, viewer-text moderation before checkout (Bits + credits, blocked/outage/after-pay), preview sound off by default + remembered speaker toggle, keyboard-safe sheet, draft kept across token refresh, make-good toast, Twitch CSP on every view, isBitsEnabled off/on, Twitch catalog SKU/cost match, receipt + transactionID passthrough, other-viewer transactions ignored, retry/resume of paid completions, logged-out viewers, config view (CSP, es-MX, off-site link), Bits wording in en/es, panel/mobile offline gating, checkout preflight race, online purchase, filters, credits double-tap, custom voice message, saved redeem, identity/Spanish, no-ID custom blocking and opt-in/revocation, fixed voice, empty store, axe + overflow at 318/320/390 in dark and light, and the OBS player (with and without media-sources.js) deduplicating during playback/completion/reload and acknowledging broken media');
 } finally { await browser.close(); }

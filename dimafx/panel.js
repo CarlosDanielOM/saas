@@ -74,11 +74,20 @@ let lastAudibleVolume = 60;
 // The exact text the moderation check refused, so the sheet can say why until the viewer edits it.
 let blockedTtsText = null;
 const PREVIEW_VOLUME_KEY = "dimafx-preview-volume";
-// Server pauses (meta.cooldowns): "scope|channel|viewer" -> { start, end } on the monotonic clock (performance.now()).
+// Server pauses (meta.cooldowns): "scope|channel|viewer" (item pauses: "item|channel|viewer|itemID") -> { start, end,
+// arrived } on the monotonic clock (performance.now()); arrived: the answer order number it was written at (0: restored).
 const cooldowns = new Map();
 let cooldownTicker = null;
+// A redraw waiting for several answers in a row: { timer, before, ctx } (ctx: the channel and viewer it was for).
 let cooldownRender = null;
-const cooldownAnnounced = { play: false, tts: false };
+// What was announced as started, for one channel and viewer (ctx); items: the item IDs whose own pause was announced.
+const cooldownAnnounced = { ctx: "", play: false, tts: false, free: false, items: new Set() };
+// Answer order: each request takes a number when sent, each written pause one when its answer is applied.
+// cooldownAuthority: pause key -> number of the complete status request that last decided it (kept, shortened or
+// removed), so an answer sent before that request can't bring back what it removed or shortened.
+let cooldownClock = 0;
+const cooldownInflight = new Set();
+const cooldownAuthority = new Map();
 // The custom voice message that last passed the server check, for this channel and viewer.
 let lastPreflight = null;
 // Item list revision: the one shown, and the newest the overlay check reported.
@@ -91,7 +100,12 @@ let amountNotice = -1;
 // How the last Bits checkout ended without a play (cancelled, Twitch error, no answer), for that item's sheet only.
 let checkoutNotice = null;
 const COOLDOWN_KEY = "dimafx-cooldowns";
-const COOLDOWN_SCOPES = ["viewer", "channel", "tts"];
+// "free" is the viewer pause the server marks freeOnly: it stops only free items and saved copies that cost nothing.
+const COOLDOWN_SCOPES = ["viewer", "channel", "tts", "item", "free"];
+// Pauses that stop plays: "item" only for its own item.
+const PLAY_SCOPES = ["channel", "viewer", "item"];
+// Pauses a complete status answer (meta.cooldownsComplete) lists in full; the message check's "tts" pause is not one.
+const SNAPSHOT_SCOPES = ["channel", "viewer", "free", "item"];
 const COOLDOWN_MAX_MS = 6 * 3600000;
 
 // Twitch serves hosted extension files from <client-id>.ext-twitch.tv, which has no API, so every view calls the
@@ -298,9 +312,16 @@ const STRINGS = {
     "cooldown.channel": "Short pause between plays on {channel}'s stream.",
     "cooldown.viewer": "Short pause before your next play.",
     "cooldown.tts": "Short pause before you can send another voice message.",
+    "cooldown.item": "Short pause before {name} can play again.",
+    "cooldown.free": "Short pause between free plays.",
     "cooldown.startPlay": "Wait {time} before playing anything else.",
     "cooldown.startTts": "Wait {time} before sending another voice message.",
+    "cooldown.startItem": "Wait {time} before playing {name} again.",
+    "cooldown.startFree": "Wait {time} before playing another free item.",
     "cooldown.endPlay": "You can play items again.",
+    "cooldown.endPlayOthers": "You can play other items again.",
+    "cooldown.endItem": "You can play {name} again.",
+    "cooldown.endFree": "You can play free items again.",
     "cooldown.endTts": "You can send a voice message again.",
     "error.cooldown": "Wait until the button fills up, then try again.",
     "error.priceChanged": "The amount changed. Check it again.",
@@ -485,9 +506,16 @@ const STRINGS = {
     "cooldown.channel": "Pausa corta entre reproducciones en el stream de {channel}.",
     "cooldown.viewer": "Pausa corta antes de tu siguiente reproducción.",
     "cooldown.tts": "Pausa corta antes de que puedas enviar otro mensaje de voz.",
+    "cooldown.item": "Pausa corta antes de que {name} se pueda reproducir otra vez.",
+    "cooldown.free": "Pausa corta entre reproducciones gratis.",
     "cooldown.startPlay": "Espera {time} antes de reproducir otra cosa.",
     "cooldown.startTts": "Espera {time} antes de enviar otro mensaje de voz.",
+    "cooldown.startItem": "Espera {time} antes de reproducir {name} otra vez.",
+    "cooldown.startFree": "Espera {time} antes de reproducir otro artículo gratis.",
     "cooldown.endPlay": "Ya puedes reproducir artículos otra vez.",
+    "cooldown.endPlayOthers": "Ya puedes reproducir otros artículos.",
+    "cooldown.endItem": "Ya puedes reproducir {name} otra vez.",
+    "cooldown.endFree": "Ya puedes reproducir artículos gratis otra vez.",
     "cooldown.endTts": "Ya puedes enviar otro mensaje de voz.",
     "error.cooldown": "Espera a que se llene el botón y vuelve a intentarlo.",
     "error.priceChanged": "La cantidad cambió. Revísala otra vez.",
@@ -651,34 +679,42 @@ function mapItem(item) {
 }
 
 // Every answer, success or error (429 included), may carry top-level meta.cooldowns. Those pauses belong to the channel
-// and viewer the request was made for, even if Twitch switches them before the answer arrives.
+// and viewer the request was made for, even if Twitch switches them before the answer arrives. Only the overlay check
+// asks with snapshot: true, and only its answer with meta.cooldownsComplete === true lists every running play pause.
 async function apiRequest(path, options = {}) {
-  const context = { channelID, viewer: viewerOpaqueID, version: authorizationVersion };
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${authToken}`,
-      ...(options.headers || {}),
-    },
-  });
-  let payload = await response.json().catch(() => null);
-  if (!payload || typeof payload !== "object") payload = { error: true, message: "Invalid API response" };
-  const meta = payload.meta && typeof payload.meta === "object" ? payload.meta : {};
-  const paused = noteCooldowns(meta.cooldowns, context);
-  if (!response.ok || payload.error) {
-    const error = new Error(payload.message || "DimaFX request failed");
-    error.status = response.status;
-    error.fromApi = true;
-    error.cooldown = paused;
-    if (typeof payload.code === "string") error.code = payload.code;
-    // The item changed on the server since this panel drew it: read the list again.
-    if (error.code === "PRICE_CHANGED") requestItemsRefresh();
-    throw error;
+  const { snapshot = false, ...fetchOptions } = options;
+  const context = { channelID, viewer: viewerOpaqueID, version: authorizationVersion, sent: ++cooldownClock };
+  cooldownInflight.add(context.sent);
+  try {
+    const response = await fetch(`${API_BASE}${path}`, {
+      ...fetchOptions,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${authToken}`,
+        ...(fetchOptions.headers || {}),
+      },
+    });
+    let payload = await response.json().catch(() => null);
+    if (!payload || typeof payload !== "object") payload = { error: true, message: "Invalid API response" };
+    const meta = payload.meta && typeof payload.meta === "object" ? payload.meta : {};
+    const paused = noteCooldowns(meta.cooldowns, context, snapshot && meta.cooldownsComplete === true);
+    if (!response.ok || payload.error) {
+      const error = new Error(payload.message || "DimaFX request failed");
+      error.status = response.status;
+      error.fromApi = true;
+      error.cooldown = paused;
+      if (typeof payload.code === "string") error.code = payload.code;
+      // The item changed on the server since this panel drew it: read the list again.
+      if (error.code === "PRICE_CHANGED") requestItemsRefresh();
+      throw error;
+    }
+    // Finish acknowledged receipts, but never let a late response replace a newer session's wallet.
+    if (context.version !== authorizationVersion && payload.data?.inventory) delete payload.data.inventory;
+    return { data: payload.data, meta };
+  } finally {
+    cooldownInflight.delete(context.sent);
+    pruneCooldownAuthority();
   }
-  // Finish acknowledged receipts, but never let a late response replace a newer session's wallet.
-  if (context.version !== authorizationVersion && payload.data?.inventory) delete payload.data.inventory;
-  return { data: payload.data, meta };
 }
 
 async function apiFetch(path, options = {}) {
@@ -738,77 +774,222 @@ function tokenUserID() {
 
 // ---------- Cooldowns ----------
 // The server names its pauses in meta.cooldowns: { scope, durationMs, remainingMs }. "channel" (everyone on the channel)
-// and "viewer" (this account) pause every play button in the panel; "tts" pauses only the check of a new custom voice
-// message, never the message that last passed it. New answers only make a pause longer, never end one early; an absent
-// or empty list says nothing. Deadlines run on the monotonic clock; sessionStorage keeps them through a reload of the
-// tab, under the channel and viewer they belong to. Paused buttons are aria-disabled so they keep keyboard focus.
+// and "viewer" (this account) pause every play button in the panel; "item" (with itemID: this account, that item only)
+// pauses only that item's buttons, so a play can start a short pause for everything and a longer one for the item
+// that played, each shown with its own seconds; a "viewer" entry with freeOnly: true (kept as "free") is the pace
+// between free plays and pauses only free items and saved copies that cost nothing (the server sends it beside the
+// plain "viewer" entry when both run); "tts" pauses only the check of a new custom voice message, never the message that
+// last passed it. Answers only make a pause longer, never end one early; an absent or empty list says nothing. The one
+// exception is the overlay check's answer marked meta.cooldownsComplete: it lists every running play pause of that
+// channel and account ([] when none), so pauses it leaves out end and shorter ones it names are shortened (a streamer
+// who shortens a timer on the dashboard), unless an answer that arrived after it was sent wrote them, a newer complete
+// answer already decided them, or Twitch re-authorized meanwhile. 500 ms either way is the same pause told later.
+// Deadlines run on the monotonic clock; sessionStorage keeps them through a reload of the tab, under the channel,
+// viewer (and item) they belong to. Paused buttons are aria-disabled so they keep keyboard focus. Paid receipts Twitch
+// already completed are never held back by a pause.
 
-function cooldownKey(scope, channel, viewer) {
-  return `${scope}|${channel || ""}|${scope === "channel" ? "" : viewer || ""}`;
+const ITEM_ID_MAX = 128;
+const COOLDOWN_JITTER_MS = 500;
+
+function cooldownKey(scope, channel, viewer, itemID) {
+  const key = `${scope}|${channel || ""}|${scope === "channel" ? "" : viewer || ""}`;
+  return scope === "item" ? `${key}|${encodeURIComponent(String(itemID ?? ""))}` : key;
 }
 
-// Returns whether the answer named any pause still running.
-function noteCooldowns(list, context) {
-  if (!Array.isArray(list) || !list.length || !context.channelID) return false;
+function cooldownItemID(raw) {
+  const id = typeof raw === "number" && Number.isFinite(raw) ? String(raw) : raw;
+  return typeof id === "string" && id && id.length <= ITEM_ID_MAX ? id : null;
+}
+
+// The channel and viewer the page shows now; announcements and redraws belong to it.
+function cooldownContextKey() {
+  return `${channelID || ""}|${viewerOpaqueID || ""}`;
+}
+
+// One server entry as a pause of this answer's channel and viewer, or null when it is malformed or already over.
+function parseCooldown(raw, context, now) {
+  let scope = raw?.scope;
+  const remaining = Number(raw?.remainingMs);
+  if (scope === "free" || !COOLDOWN_SCOPES.includes(scope) || !Number.isFinite(remaining) || remaining <= 0) return null;
+  if (scope === "viewer" && raw.freeOnly === true) scope = "free";
+  if (scope !== "channel" && !context.viewer) return null;
+  const itemID = scope === "item" ? cooldownItemID(raw.itemID) : null;
+  if (scope === "item" && !itemID) return null;
+  const left = Math.min(remaining, COOLDOWN_MAX_MS);
+  const duration = Number(raw.durationMs);
+  const span = Math.min(Math.max(Number.isFinite(duration) ? duration : 0, left), COOLDOWN_MAX_MS);
+  const end = now + left;
+  return { scope, key: cooldownKey(scope, context.channelID, context.viewer, itemID), start: end - span, end };
+}
+
+// The keys a complete answer for this channel and viewer speaks for.
+function snapshotCovers(context) {
+  const exact = new Set([cooldownKey("channel", context.channelID)]);
+  if (!context.viewer) return (key) => exact.has(key);
+  exact.add(cooldownKey("viewer", context.channelID, context.viewer));
+  exact.add(cooldownKey("free", context.channelID, context.viewer));
+  const items = cooldownKey("item", context.channelID, context.viewer, "");
+  return (key) => exact.has(key) || key.startsWith(items);
+}
+
+// Decisions older than every request still waiting can't stop anything any more.
+function pruneCooldownAuthority() {
+  const oldest = cooldownInflight.size ? Math.min(...cooldownInflight) : Infinity;
+  for (const [key, sent] of cooldownAuthority) if (sent < oldest) cooldownAuthority.delete(key);
+}
+
+// Returns whether the answer named any pause still running. complete: the overlay check's full list (see above).
+function noteCooldowns(list, context, complete = false) {
+  if (!Array.isArray(list) || !context.channelID) return false;
+  // A complete answer for an older authorization only adds, like any other answer.
+  const authoritative = complete && context.version === authorizationVersion;
+  if (!list.length && !authoritative) return false;
   const now = performance.now();
-  const before = { play: playCooldown(), tts: activeCooldown("tts") };
+  const before = cooldownSnapshot();
+  const arrived = ++cooldownClock;
+  const shown = (scope) => context.channelID === channelID && (scope === "channel" || context.viewer === viewerOpaqueID);
+  const decidedAfter = (key) => (cooldownAuthority.get(key) || 0) > context.sent;
+  const seen = new Set();
   let named = false;
   let changed = false;
   for (const raw of list) {
-    const scope = raw?.scope;
-    const remaining = Number(raw?.remainingMs);
-    if (!COOLDOWN_SCOPES.includes(scope) || !Number.isFinite(remaining) || remaining <= 0) continue;
-    if (scope !== "channel" && !context.viewer) continue;
+    const entry = parseCooldown(raw, context, now);
+    if (!entry) continue;
     named = true;
-    const left = Math.min(remaining, COOLDOWN_MAX_MS);
-    const duration = Number(raw.durationMs);
-    const span = Math.min(Math.max(Number.isFinite(duration) ? duration : 0, left), COOLDOWN_MAX_MS);
-    const end = now + left;
-    const key = cooldownKey(scope, context.channelID, context.viewer);
+    const { key, scope, start, end } = entry;
+    seen.add(key);
+    // A complete answer sent after this one already decided the pause.
+    if (decidedAfter(key)) continue;
     const current = cooldowns.get(key);
-    if (current && current.end >= end) continue;
-    // The same pause told again a little later (network delay) moves the deadline without redrawing.
-    if (!(current && current.end > now && end - current.end < 500)) changed = true;
-    cooldowns.set(key, { start: end - span, end });
+    // A complete answer may shorten a pause it knew about: one no later answer (a play, another check) wrote since.
+    const decides = authoritative && SNAPSHOT_SCOPES.includes(scope) && !(current && current.arrived > context.sent);
+    if (decides) cooldownAuthority.set(key, context.sent);
+    if (current && current.end >= end) {
+      if (!decides || current.end - end < COOLDOWN_JITTER_MS) continue;
+      cooldowns.set(key, { start, end, arrived });
+      if (shown(scope)) changed = true;
+      continue;
+    }
+    // The same pause told again a little later (network delay, the next status check) moves the deadline without
+    // redrawing.
+    if (!(current && current.end > now && end - current.end < COOLDOWN_JITTER_MS) && shown(scope)) changed = true;
+    cooldowns.set(key, { start, end, arrived });
+  }
+  if (authoritative) {
+    const covers = snapshotCovers(context);
+    for (const [key, current] of [...cooldowns]) {
+      if (seen.has(key) || !covers(key) || current.arrived > context.sent || decidedAfter(key)) continue;
+      cooldownAuthority.set(key, context.sent);
+      cooldowns.delete(key);
+      // One that was about to end anyway goes with the next tick's redraw.
+      if (current.end - now >= COOLDOWN_JITTER_MS && shown(key.split("|")[0])) changed = true;
+    }
   }
   saveCooldowns();
   if (changed) {
-    if (playCooldown()) { confirmingCreditsFor = null; clearTimeout(confirmTimer); }
-    // Drawn after the caller's own code: a message that just passed the check is known before its button is drawn.
-    // Several answers in a row draw once, announced against the state before the first of them.
-    if (cooldownRender) return named;
-    cooldownRender = setTimeout(() => {
-      cooldownRender = null;
-      renderPlayButtons();
-      announceCooldownStart(before);
-    });
+    const confirming = confirmingCreditsFor && products.find((item) => String(item.id) === confirmingCreditsFor);
+    if (confirming && playCooldownFor(confirming)) { confirmingCreditsFor = null; clearTimeout(confirmTimer); }
+    scheduleCooldownRender(before);
   }
+  ensureCooldownTicker();
   return named;
 }
 
-function activeCooldown(scope) {
-  if (!channelID) return null;
-  const entry = cooldowns.get(cooldownKey(scope, channelID, viewerOpaqueID));
-  return entry && entry.end > performance.now() ? { ...entry, scope } : null;
+// Drawn after the caller's own code: a message that just passed the check is known before its button is drawn.
+// Several answers in a row draw once, announced against the state before the first of them; a redraw planned for
+// another channel or viewer (Twitch switched meanwhile) only draws, never announces.
+function scheduleCooldownRender(before) {
+  const ctx = cooldownContextKey();
+  if (cooldownRender?.ctx === ctx) return;
+  if (cooldownRender) clearTimeout(cooldownRender.timer);
+  const pending = { ctx, before, timer: 0 };
+  pending.timer = setTimeout(() => {
+    if (cooldownRender === pending) cooldownRender = null;
+    renderPlayButtons();
+    if (pending.ctx === cooldownContextKey()) announceCooldownStart(pending.before);
+  });
+  cooldownRender = pending;
 }
 
-function latestCooldown(scopes) {
-  return scopes.map(activeCooldown).filter(Boolean).sort((a, b) => b.end - a.end)[0] || null;
+function cooldownSnapshot() {
+  return {
+    play: playCooldown(),
+    tts: activeCooldown("tts"),
+    free: activeCooldown("free"),
+    items: new Map(itemCooldowns().map((entry) => [entry.itemID, entry.end])),
+  };
+}
+
+function activeCooldown(scope, itemID) {
+  if (!channelID) return null;
+  const id = scope === "item" ? cooldownItemID(itemID == null ? itemID : String(itemID)) : null;
+  if (scope === "item" && !id) return null;
+  const entry = cooldowns.get(cooldownKey(scope, channelID, viewerOpaqueID, id));
+  return entry && entry.end > performance.now() ? { start: entry.start, end: entry.end, scope, ...(id ? { itemID: id } : {}) } : null;
+}
+
+function latestCooldown(scopes, itemID) {
+  return scopes.map((scope) => activeCooldown(scope, itemID)).filter(Boolean).sort((a, b) => b.end - a.end)[0] || null;
+}
+
+// This account's running item pauses on this channel.
+function itemCooldowns() {
+  if (!channelID || !viewerOpaqueID) return [];
+  const prefix = `${cooldownKey("item", channelID, viewerOpaqueID, "")}`;
+  const now = performance.now();
+  const list = [];
+  for (const [key, entry] of cooldowns) {
+    if (!key.startsWith(prefix) || entry.end <= now) continue;
+    let itemID;
+    try { itemID = decodeURIComponent(key.slice(prefix.length)); } catch { continue; }
+    if (itemID) list.push({ start: entry.start, end: entry.end, scope: "item", itemID });
+  }
+  return list;
+}
+
+function anyCooldown() {
+  return Boolean(latestCooldown(["viewer", "channel", "tts", "free"]) || itemCooldowns().length);
 }
 
 function playCooldown() {
   return latestCooldown(["channel", "viewer"]);
 }
 
+// The copy a saved play uses is the newest one, like the server picks it. One that cost nothing waits for the pace
+// between free plays; without a recorded amount (older answers) the item's own amount decides.
+function savedPlayIsFree(item) {
+  const newest = (inventory?.items || [])
+    .filter((row) => String(row.channelExtensionItemID) === String(item.id) && Number(row.quantity || 0) > 0)
+    .sort((a, b) => (Date.parse(b.acquiredAt) || 0) - (Date.parse(a.acquiredAt) || 0))[0];
+  const amount = Number(newest?.purchasePriceBits);
+  return newest && newest.purchasePriceBits != null && Number.isFinite(amount) ? amount === 0 : isFreeItem(item);
+}
+
+// Pauses that stop this item from playing: free items (and saved copies that cost nothing) also wait for the free pace.
+function playScopes(item, { saved = false } = {}) {
+  if (!item) return ["channel", "viewer"];
+  return (saved ? savedPlayIsFree(item) : isFreeItem(item)) ? [...PLAY_SCOPES, "free"] : [...PLAY_SCOPES];
+}
+
+// Whether the free pace matters to anything on screen (a free item, or a saved copy that cost nothing).
+function freePaceMatters() {
+  return products.some((item) => isFreeItem(item) || (identityShared && getInventoryQuantity(item.id) > 0 && savedPlayIsFree(item)));
+}
+
 // Tiles only open the sheet for custom voice items, so the message check's pause applies in the sheet.
 function cooldownScopesFor(item, { tile = false } = {}) {
-  const scopes = ["channel", "viewer"];
+  const scopes = playScopes(item);
   if (!tile && item && isCustomTtsItem(item) && !preflightCovers(item, getTtsInputText())) scopes.push("tts");
   return scopes;
 }
 
 function cooldownFor(item, options) {
-  return latestCooldown(cooldownScopesFor(item, options));
+  return latestCooldown(cooldownScopesFor(item, options), item?.id);
+}
+
+// What stops this item (or its saved copy, saved: true) from playing right now, the message check aside.
+function playCooldownFor(item, options) {
+  return item ? latestCooldown(playScopes(item, options), item.id) : playCooldown();
 }
 
 function preflightCovers(item, text) {
@@ -842,11 +1023,13 @@ function cooldownText(entry, format) {
 }
 
 // --cd-from starts the fill animation where the pause stands now; --cd-p is the stepped fill for reduced motion.
-function cooldownAttrs(entry, scopes, label, format) {
+// data-cd-item names the item whose own pause the button also waits for.
+function cooldownAttrs(entry, scopes, label, format, itemID) {
   const now = performance.now();
   const seconds = cooldownSeconds(entry, now);
   const progress = cooldownProgress(entry, now).toFixed(4);
-  return ` aria-disabled="true" aria-label="${escapeHtml(cooldownName(label, format, seconds))}" data-cd="${scopes.join(" ")}"`
+  const item = scopes.includes("item") && itemID != null ? ` data-cd-item="${escapeHtml(String(itemID))}"` : "";
+  return ` aria-disabled="true" aria-label="${escapeHtml(cooldownName(label, format, seconds))}" data-cd="${scopes.join(" ")}"${item}`
     + ` data-cd-scope="${entry.scope}" data-cd-label="${escapeHtml(label)}" data-cd-format="${format}" data-cd-shown="${seconds}"`
     + ` style="--cd-from:${progress};--cd-p:${progress};--cd-ms:${Math.max(0, Math.round(entry.end - now))}ms"`;
 }
@@ -859,16 +1042,17 @@ function renderPlayButtons() {
 }
 
 function ensureCooldownTicker() {
-  if (cooldownTicker || !latestCooldown(COOLDOWN_SCOPES)) return;
+  if (cooldownTicker || !anyCooldown()) return;
   cooldownTicker = setInterval(tickCooldowns, 250);
 }
 
-// Updates the seconds and fill in place (no redraw, so focus and thumbnails stay); redraws only when a pause ends.
+// Updates the seconds and fill in place (no redraw, so focus and thumbnails stay); redraws only when the pause a
+// button shows ends or another one takes over (a short pause for everything ending while the item's own runs on).
 function tickCooldowns() {
   const now = performance.now();
   let redraw = false;
   for (const el of document.querySelectorAll("[data-cd]")) {
-    const entry = latestCooldown(el.dataset.cd.split(" "));
+    const entry = latestCooldown(el.dataset.cd.split(" "), el.dataset.cdItem);
     if (!entry || entry.scope !== el.dataset.cdScope) {
       redraw = true;
       continue;
@@ -886,7 +1070,7 @@ function tickCooldowns() {
   }
   if (redraw) renderPlayButtons();
   announceCooldownEnds();
-  if (!latestCooldown(COOLDOWN_SCOPES)) {
+  if (!anyCooldown()) {
     clearInterval(cooldownTicker);
     cooldownTicker = null;
     saveCooldowns();
@@ -897,11 +1081,49 @@ function drawerShows(item) {
   return Boolean(item && selectedItem && getEl("preview-drawer")?.classList.contains("open") && String(selectedItem.id) === String(item.id));
 }
 
+function itemName(itemID) {
+  return products.find((candidate) => String(candidate.id) === String(itemID))?.name || "";
+}
+
+// Announcements belong to the channel and viewer they were made for: after a switch nothing earlier is announced as over.
+function syncCooldownAnnounced() {
+  const ctx = cooldownContextKey();
+  if (cooldownAnnounced.ctx === ctx) return;
+  cooldownAnnounced.ctx = ctx;
+  cooldownAnnounced.play = false;
+  cooldownAnnounced.tts = false;
+  cooldownAnnounced.free = false;
+  cooldownAnnounced.items.clear();
+}
+
+// One message for what just started: the pause for everything, the free pace when it outlasts that, and an item's own
+// longer pause (the item in the open sheet, or the only one that started; several at once from a status check are not
+// read out one by one).
 function announceCooldownStart(before) {
+  syncCooldownAnnounced();
+  const parts = [];
   const play = playCooldown();
   if (play && (!before.play || play.end - before.play.end > 1000)) {
     cooldownAnnounced.play = true;
-    announcePause(t("cooldown.startPlay", { time: secondsText(cooldownSeconds(play)) }));
+    parts.push(t("cooldown.startPlay", { time: secondsText(cooldownSeconds(play)) }));
+  }
+  const free = freePaceMatters() ? activeCooldown("free") : null;
+  if (free && (!before.free || free.end - before.free.end > 1000) && (!play || free.end - play.end > 1000)) {
+    cooldownAnnounced.free = true;
+    parts.push(t("cooldown.startFree", { time: secondsText(cooldownSeconds(free)) }));
+  }
+  const started = itemCooldowns().filter((entry) => {
+    const was = before.items.get(entry.itemID);
+    return (!was || entry.end - was > 1000) && (!play || entry.end - play.end > 1000) && itemName(entry.itemID);
+  });
+  const shown = drawerShows(selectedItem) ? started.find((entry) => entry.itemID === String(selectedItem.id)) : null;
+  const item = shown || (started.length === 1 ? started[0] : null);
+  if (item) {
+    cooldownAnnounced.items.add(item.itemID);
+    parts.push(t("cooldown.startItem", { time: secondsText(cooldownSeconds(item)), name: itemName(item.itemID) }));
+  }
+  if (parts.length) {
+    announcePause(parts.join(" "));
     return;
   }
   const tts = activeCooldown("tts");
@@ -911,15 +1133,38 @@ function announceCooldownStart(before) {
   }
 }
 
+// Something announced as paused is announced as open only once nothing else stops it: an item whose own pause ended
+// while the pause for everything (or, for a free item, the free pace) runs on waits for that one too. "You can play
+// items again" already covers every item and the free pace, so they are not named again with it.
 function announceCooldownEnds() {
-  if (cooldownAnnounced.play && !playCooldown()) {
+  syncCooldownAnnounced();
+  const parts = [];
+  const playRunning = Boolean(playCooldown());
+  const freeRunning = Boolean(activeCooldown("free")) && freePaceMatters();
+  let covered = false;
+  let coveredFree = false;
+  if (cooldownAnnounced.play && !playRunning) {
     cooldownAnnounced.play = false;
-    announcePause(t("cooldown.endPlay"));
+    const others = itemCooldowns().length > 0 || freeRunning;
+    parts.push(t(others ? "cooldown.endPlayOthers" : "cooldown.endPlay"));
+    covered = true; // Both general messages already cover every item that just became available.
+  }
+  if (cooldownAnnounced.free && !playRunning && !freeRunning) {
+    cooldownAnnounced.free = false;
+    if (!covered) parts.push(t("cooldown.endFree"));
+    coveredFree = true;
+  }
+  for (const itemID of [...cooldownAnnounced.items]) {
+    const item = products.find((candidate) => String(candidate.id) === itemID);
+    if (item && playCooldownFor(item)) continue;
+    cooldownAnnounced.items.delete(itemID);
+    if (item && !covered && !(coveredFree && isFreeItem(item))) parts.push(t("cooldown.endItem", { name: item.name }));
   }
   if (cooldownAnnounced.tts && !activeCooldown("tts")) {
     cooldownAnnounced.tts = false;
-    if (!cooldownAnnounced.play) announcePause(t("cooldown.endTts"));
+    if (!cooldownAnnounced.play && !parts.length) parts.push(t("cooldown.endTts"));
   }
+  if (parts.length) announcePause(parts.join(" "));
 }
 
 // Cooldowns survive the sheet closing after a successful play. Announce them
@@ -968,10 +1213,14 @@ function restoreCooldowns() {
   for (const saved of list) {
     const span = Number(saved?.span);
     const left = Number(saved?.end) - wall;
-    if (typeof saved?.key !== "string" || !COOLDOWN_SCOPES.includes(saved.key.split("|")[0]) || !(span > 0) || !(left > 0)) continue;
+    const parts = typeof saved?.key === "string" ? saved.key.split("|") : [];
+    const scope = parts[0];
+    if (!COOLDOWN_SCOPES.includes(scope) || parts.length !== (scope === "item" ? 4 : 3) || (scope === "item" && !parts[3])) continue;
+    if (!Number.isFinite(span) || !(span > 0) || !Number.isFinite(left) || !(left > 0)) continue;
     // A wall clock moved back can't make a pause longer than the server said.
-    const end = now + Math.min(left, span, COOLDOWN_MAX_MS);
-    cooldowns.set(saved.key, { start: end - span, end });
+    const width = Math.min(span, COOLDOWN_MAX_MS);
+    const end = now + Math.min(left, width);
+    cooldowns.set(saved.key, { start: end - width, end, arrived: 0 });
   }
 }
 
@@ -1085,8 +1334,14 @@ function sameOffer(item) {
 // After the checks, right before the request: a pause, new amount or removal that arrived meanwhile stops it.
 function requireSameOffer(item) {
   if (itemsRevSeen && itemsRevSeen !== itemsRev) throw new Error(t("error.retry"));
-  if (playCooldown()) throw new Error(t("error.cooldown"));
+  if (playCooldownFor(item)) throw new Error(t("error.cooldown"));
   if (!sameOffer(item)) throw new Error(t(products.some((candidate) => String(candidate.id) === String(item.id)) ? "error.priceChanged" : "error.unavailable"));
+}
+
+// After the checks' awaits, right before the request: another Twitch authorization, a lost ID share for a custom message,
+// or a message edited meanwhile stops the play quietly (the viewer taps again for what is on screen now).
+function sameRequest(item, version, ttsText) {
+  return version === authorizationVersion && (!isCustomTtsItem(item) || (canUseViewerInput(item) && ttsText === getTtsInputText()));
 }
 
 // Re-rendered lists keep keyboard focus on the same control, or the nearest one left, never the page body.
@@ -1250,7 +1505,8 @@ async function refreshOverlayStatus() {
     let connected = false;
     let rev = null;
     try {
-      const status = await apiFetch(`/channels/${encodeURIComponent(channelID)}/overlay-status`, { cache: "no-store" });
+      // The overlay check's answer may list every running play pause (meta.cooldownsComplete).
+      const status = (await apiRequest(`/channels/${encodeURIComponent(channelID)}/overlay-status`, { cache: "no-store", snapshot: true })).data;
       connected = status?.connected === true;
       rev = status?.itemsRev;
     } catch { /* Fail closed when connection status cannot be verified. */ }
@@ -1715,7 +1971,7 @@ function renderLibrary() {
 function quickButtonHtml(item, id) {
   const cooldown = quickActionEnabled(item) && canUseViewerInput(item) ? cooldownFor(item, { tile: true }) : null;
   if (cooldown) {
-    return `<button type="button" class="fx-price price-btn is-cooling"${cooldownAttrs(cooldown, cooldownScopesFor(item, { tile: true }), quickActionAria(item), "wait")} data-action="quick" data-id="${id}">${CLOCK_SVG}<span class="fx-cd__n">${escapeHtml(cooldownText(cooldown, "wait"))}</span></button>`;
+    return `<button type="button" class="fx-price price-btn is-cooling"${cooldownAttrs(cooldown, cooldownScopesFor(item, { tile: true }), quickActionAria(item), "wait", item.id)} data-action="quick" data-id="${id}">${CLOCK_SVG}<span class="fx-cd__n">${escapeHtml(cooldownText(cooldown, "wait"))}</span></button>`;
   }
   return `<button type="button" class="fx-price price-btn ${quickActionClass(item)}" ${quickActionEnabled(item) ? "" : "disabled"} aria-label="${escapeHtml(quickActionAria(item))}" data-action="quick" data-id="${id}">${quickActionLabel(item)}</button>`;
 }
@@ -1820,12 +2076,12 @@ function renderInventory() {
     return;
   }
 
-  const cooldown = overlayConnected ? playCooldown() : null;
   const playButton = (item) => {
     const label = t("saved.playAria", { name: item.name });
     const id = escapeHtml(item.id);
+    const cooldown = overlayConnected ? playCooldownFor(item, { saved: true }) : null;
     return cooldown
-      ? `<button type="button" class="fx-btn fx-btn--primary fx-btn--sm btn-use-item is-cooling"${cooldownAttrs(cooldown, ["channel", "viewer"], label, "wait")} data-action="redeem" data-id="${id}">${CLOCK_SVG}<span class="fx-cd__n">${escapeHtml(cooldownText(cooldown, "wait"))}</span></button>`
+      ? `<button type="button" class="fx-btn fx-btn--primary fx-btn--sm btn-use-item is-cooling"${cooldownAttrs(cooldown, playScopes(item, { saved: true }), label, "wait", item.id)} data-action="redeem" data-id="${id}">${CLOCK_SVG}<span class="fx-cd__n">${escapeHtml(cooldownText(cooldown, "wait"))}</span></button>`
       : `<button type="button" class="fx-btn fx-btn--primary fx-btn--sm btn-use-item" ${overlayConnected ? "" : "disabled"} aria-label="${escapeHtml(label)}" data-action="redeem" data-id="${id}">${PLAY_SVG}${escapeHtml(t("saved.play"))}</button>`;
   };
   list.innerHTML = savedItems.map((item) => `
@@ -1986,7 +2242,7 @@ function renderDrawerActions() {
   const showContinue = overlayConnected && !cooldown && !ttsMissing && !ttsRefused && !waiting && !notice
     && amountNotice !== drawerVersion && bitsReady(item) && continuationFor(item, selectedAction);
   const buyButton = (kind, action, disabled, icon, label, extra = "") => cooldown && !disabled
-    ? `<button type="button" class="drawer-buy-btn ${kind} sheet-btn-buy is-cooling"${cooldownAttrs(cooldown, scopes, label, "secs")} data-action="${action}">${icon}<span>${escapeHtml(label)}</span><span class="fx-cd__n">${escapeHtml(cooldownText(cooldown, "secs"))}</span></button>`
+    ? `<button type="button" class="drawer-buy-btn ${kind} sheet-btn-buy is-cooling"${cooldownAttrs(cooldown, scopes, label, "secs", item.id)} data-action="${action}">${icon}<span>${escapeHtml(label)}</span><span class="fx-cd__n">${escapeHtml(cooldownText(cooldown, "secs"))}</span></button>`
     : `<button type="button" class="drawer-buy-btn ${kind} sheet-btn-buy" ${disabled ? "disabled" : ""}${extra} data-action="${action}">${icon}<span>${escapeHtml(label)}</span></button>`;
   if (isFree) {
     const disabled = (saving && saveDisabled) || ttsMissing || !overlayConnected;
@@ -2020,7 +2276,7 @@ function renderDrawerActions() {
   } else if (ttsMissing) {
     html.push(`<p class="fx-hint">${escapeHtml(t("sheet.needText"))}</p>`);
   } else if (cooldown) {
-    html.push(`<p class="fx-hint">${escapeHtml(t(`cooldown.${cooldown.scope}`, { channel: channelLabel() }))}</p>`);
+    html.push(`<p class="fx-hint">${escapeHtml(t(`cooldown.${cooldown.scope}`, { channel: channelLabel(), name: item.name }))}</p>`);
   } else if (showContinue) {
     html.push(`<p class="fx-hint" id="fx-bits-continue">${escapeHtml(t("bits.tapAgain"))}</p>`);
   } else {
@@ -2559,12 +2815,18 @@ async function triggerFreeItem(item, action = "use_now") {
   if (!beginAction()) return;
   const safeAction = action === "save" && !isCustomTtsItem(item) ? "save" : "use_now";
   const transactionID = `free_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  const version = authorizationVersion;
   try {
     await requireOverlayConnected();
     requireViewerInputIdentity(item);
     if (safeAction === "save" && !identityShared) throw new Error(t("error.identity"));
-    await preflightViewerText(item, ttsText);
+    // A pause the overlay check just reported stops it before the message check is used.
     requireSameOffer(item);
+    await preflightViewerText(item, ttsText);
+    if (itemsRefreshing) await itemsRefreshing;
+    requireSameOffer(item);
+    if (!sameRequest(item, version, ttsText)) return;
+    if (safeAction === "save" && !identityShared) throw new Error(t("error.identity"));
     const data = await apiFetch(`/channels/${encodeURIComponent(channelID)}/items/${encodeURIComponent(item.id)}/purchase`, {
       method: "POST",
       body: JSON.stringify({ sku: item.sku, transactionID, action: safeAction, ttsText }),
@@ -2813,13 +3075,19 @@ async function buyWithCredits(item, action) {
   }
   if (!beginAction()) return;
   const safeAction = action === "save" && !isCustomTtsItem(item) ? "save" : "use_now";
+  const version = authorizationVersion;
   let sent = false;
   try {
     await requireOverlayConnected();
     requireViewerInputIdentity(item);
     if (safeAction === "save" && !identityShared) throw new Error(t("error.identity"));
-    await preflightViewerText(item, ttsText);
+    // A pause the overlay check just reported stops it before the message check is used.
     requireSameOffer(item);
+    await preflightViewerText(item, ttsText);
+    if (itemsRefreshing) await itemsRefreshing;
+    requireSameOffer(item);
+    if (!sameRequest(item, version, ttsText)) return;
+    if (safeAction === "save" && !identityShared) throw new Error(t("error.identity"));
     sent = true;
     // The amount the viewer saw: the server refuses (409 PRICE_CHANGED) instead of using a different one.
     const data = await apiFetch(`/channels/${encodeURIComponent(channelID)}/items/${encodeURIComponent(item.id)}/use-credit`, {
@@ -2843,13 +3111,15 @@ async function buyWithCredits(item, action) {
 async function redeemSaved(itemId) {
   const item = products.find((candidate) => String(candidate.id) === String(itemId));
   if (!item || !checkViewerInputIdentity(item)) return;
-  if (playCooldown()) return renderPlayButtons();
+  if (playCooldownFor(item, { saved: true })) return renderPlayButtons();
   if (!beginAction()) return;
   let sent = false;
   try {
     await requireOverlayConnected();
     requireViewerInputIdentity(item);
-    if (playCooldown()) throw new Error(t("error.cooldown"));
+    // A pause for everything, for this item or (a copy that cost nothing) the free pace that the overlay check just
+    // reported stops it here.
+    if (playCooldownFor(item, { saved: true })) throw new Error(t("error.cooldown"));
     sent = true;
     const data = await apiFetch(`/channels/${encodeURIComponent(channelID)}/items/${encodeURIComponent(item.id)}/redeem`, { method: "POST", body: "{}" });
     if (data?.inventory) inventory = data.inventory;
