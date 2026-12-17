@@ -1,4 +1,6 @@
-import { FEATURED_STANDARD_VOICES, standardVoiceName } from '../../models/tts-settings.model';
+import { FEATURED_STANDARD_VOICES, FishVoice, FishVoiceFavorite, standardVoiceName } from '../../models/tts-settings.model';
+import { TtsSettingsApiService } from '../../services/tts-settings-api.service';
+import { FishVoiceBrowserComponent } from '../tts/fish-voice-browser.component';
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, Injector, OnInit, OnDestroy, signal, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -12,7 +14,10 @@ import { getRouteParam } from '../../shared/utils/route-param.util';
 import { MediaAsset } from '../triggers/triggers.model';
 import { TriggersService } from '../triggers/triggers.service';
 import { LazyVideoFrameDirective } from '../triggers/lazy-video-frame.directive';
-import { ChannelExtensionItem, DimafxCategory, DimafxQueue, DimafxQueueEntry, DimafxTtsLanguage, DimafxTtsMode } from './dimafx.model';
+import {
+  ChannelExtensionItem, DEFAULT_DIMAFX_COOLDOWNS, DIMAFX_FISH_VOICE_PREFIX, DIMAFX_MAX_COOLDOWN_SECONDS, DimafxCategory, DimafxCooldownSettings,
+  DimafxQueue, DimafxQueueEntry, DimafxTtsLanguage, DimafxTtsMode
+} from './dimafx.model';
 import { DimafxService } from './dimafx.service';
 import { LfIconComponent } from '../../shared/lf-icon/lf-icon.component';
 
@@ -26,6 +31,9 @@ interface AssetOption {
 }
 
 type ItemKind = 'media' | 'tts';
+/** Standard = the free Kokoro voices; fish = AI Voices, paid from the channel's AI credits. */
+type VoiceTier = 'standard' | 'fish';
+type CooldownKey = keyof DimafxCooldownSettings;
 type MediaFilter = 'all' | 'audio' | 'video' | 'image';
 type DialogName = 'editor' | 'delete' | 'preview';
 
@@ -51,6 +59,37 @@ const STANDARD_VOICE_CHOICES = ['female', 'male'] as const;
 /** Former voices an item may still store, kept as they are and shown by the Standard voice that replaced them. */
 const LEGACY_VOICE_NAMES: Record<string, string> = { 'en_us-ryan-medium': 'am_michael', 'es_mx-ald-medium': 'em_alex' };
 
+/** AI Voices price (mirrors TTS_CREDITS_PER_CHARACTER.fish in dimabot/src/utils/tts_usage.ts): credits per character, rounded up. */
+const FISH_CREDITS_PER_CHARACTER = 1.5;
+/** Longest viewer message a "viewer writes it" item reads (DIMAFX_TTS_VIEWER_TEXT_MAX in dimabot/src/server/services/dimafx.service.ts). */
+const VIEWER_TEXT_MAX = 280;
+/** "Test on stream" reads this fixed phrase for a "viewer writes it" item (POST /items/:id/test in dimabot/src/server/routes/dimafx.route.ts). */
+const TEST_PHRASE = 'This is a DimaFX test trigger.';
+/** Standard voice ids start with their language code (a/b English, e Spanish, …). Item language first, then the rest. */
+const KOKORO_LANGUAGE_ORDER: Record<DimafxTtsLanguage, string[]> = {
+  en: ['a', 'b', 'e', 'f', 'i', 'p', 'h', 'j', 'z'],
+  es: ['e', 'a', 'b', 'f', 'i', 'p', 'h', 'j', 'z']
+};
+
+function fishCredits(characters: number): number {
+  return Math.ceil(Math.max(0, characters) * FISH_CREDITS_PER_CHARACTER);
+}
+
+/** The Fish voice ID inside `tts.voice` ('' for any Standard choice). */
+function fishVoiceIdOf(voice: string | null | undefined): string {
+  const value = (voice || '').trim();
+  return value.toLowerCase().startsWith(DIMAFX_FISH_VOICE_PREFIX) ? value.slice(DIMAFX_FISH_VOICE_PREFIX.length) : '';
+}
+
+/** Whole seconds in the API range, or null when the field is empty or not a whole number in range. */
+function parseSeconds(raw: string): number | null | 'invalid' {
+  const text = raw.trim();
+  if (!text) return null;
+  if (!/^\d{1,5}$/.test(text)) return 'invalid';
+  const value = Number(text);
+  return value <= DIMAFX_MAX_COOLDOWN_SECONDS ? value : 'invalid';
+}
+
 /** The extension panel filters and renders thumbnails by category, so it follows the media type. */
 function categoryForMedia(mediaType: string): DimafxCategory {
   if (mediaType === 'audio') return 'audio';
@@ -60,7 +99,7 @@ function categoryForMedia(mediaType: string): DimafxCategory {
 
 @Component({
   selector: 'app-dimafx-page',
-  imports: [RouterLink, LfIconComponent, LazyVideoFrameDirective, NgTemplateOutlet],
+  imports: [RouterLink, LfIconComponent, LazyVideoFrameDirective, NgTemplateOutlet, FishVoiceBrowserComponent],
   templateUrl: './dimafx-page.component.html',
   styleUrl: './dimafx-page.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -73,6 +112,7 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   private readonly sessionAuth = inject(SessionAuthService);
   private readonly dimafxService = inject(DimafxService);
   private readonly triggersService = inject(TriggersService);
+  private readonly ttsApi = inject(TtsSettingsApiService);
   private readonly toastService = inject(ToastService);
   private readonly languageService = inject(LanguageService);
   private readonly injector = inject(Injector);
@@ -95,6 +135,7 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   readonly mediaSearchQuery = signal('');
   readonly mediaFilter = signal<MediaFilter>('all');
   readonly filterOptions: MediaFilter[] = ['all', 'audio', 'video', 'image'];
+  readonly viewerTextMax = VIEWER_TEXT_MAX;
 
   readonly selectedAssetID = signal('');
   readonly name = signal('');
@@ -109,7 +150,48 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   readonly ttsText = signal('');
   readonly ttsVoice = signal('');
   readonly ttsLanguage = signal<DimafxTtsLanguage>('en');
+  /** Standard choice ('' channel voice, female/male, a Standard id or a former voice); used while the tier is Standard. */
+  readonly voiceTier = signal<VoiceTier>('standard');
+  readonly fishVoiceId = signal('');
+  /** The streamer ticked "uses my channel's AI credits" for the AI voice chosen in this edit. */
+  readonly paidConsent = signal(false);
+  /** Item cooldown field as typed (text, so a half-typed value is never wiped); empty = only the channel timers. */
+  readonly itemCooldownText = signal('');
+  readonly itemCooldown = computed(() => parseSeconds(this.itemCooldownText()));
   private autoName = '';
+
+  // Voice catalog: every Standard voice and the AI voices the channel starred (from Text to Speech), loaded once.
+  readonly kokoroVoices = signal<string[]>([]);
+  readonly featuredVoices = signal(FEATURED_STANDARD_VOICES);
+  readonly fishFavorites = signal<FishVoiceFavorite[]>([]);
+  readonly favoriteSavingId = signal<string | null>(null);
+  readonly voiceBrowserOpen = signal(false);
+  /** Names of AI voices picked in the browser this visit (items store only the ID). */
+  private readonly fishNames = signal<Record<string, string>>({});
+  private voiceCatalogChannel = '';
+
+  // Channel-wide cooldowns
+  readonly cooldownSettings = signal<DimafxCooldownSettings>(DEFAULT_DIMAFX_COOLDOWNS);
+  /** The two fields as typed. */
+  readonly cooldownText = signal<Record<CooldownKey, string>>({ globalSeconds: '0', userSeconds: '10' });
+  readonly cooldownSaving = signal(false);
+  private readonly cooldownParsed = computed(() => ({
+    globalSeconds: parseSeconds(this.cooldownText().globalSeconds),
+    userSeconds: parseSeconds(this.cooldownText().userSeconds)
+  }));
+  /** Each field needs a whole number from 0 to 21600 (empty is not 0 here, so a cleared field never turns a timer off by accident). */
+  readonly cooldownErrors = computed(() => {
+    const parsed = this.cooldownParsed();
+    return { globalSeconds: typeof parsed.globalSeconds !== 'number', userSeconds: typeof parsed.userSeconds !== 'number' };
+  });
+  readonly cooldownsDirty = computed(() => {
+    const parsed = this.cooldownParsed(), saved = this.cooldownSettings();
+    return parsed.globalSeconds !== saved.globalSeconds || parsed.userSeconds !== saved.userSeconds;
+  });
+
+  /** Two-tap test for items with an AI voice: the first tap shows what the test costs. */
+  readonly confirmTestId = signal<string | null>(null);
+  private confirmTestTimer?: ReturnType<typeof setTimeout>;
 
   // Delete dialog
   readonly pendingDelete = signal<ChannelExtensionItem | null>(null);
@@ -139,11 +221,15 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
     switchMap((channelID) => channelID
       ? forkJoin({
           edit: this.sessionAuth.checkPermission(channelID, 'dimafx:edit').pipe(catchError(() => of(false))),
-          delete: this.sessionAuth.checkPermission(channelID, 'dimafx:delete').pipe(catchError(() => of(false)))
+          delete: this.sessionAuth.checkPermission(channelID, 'dimafx:delete').pipe(catchError(() => of(false))),
+          // AI voices spend the channel's AI credits, so they also need Text to Speech manage access.
+          ttsManage: this.sessionAuth.checkPermission(channelID, 'tts:manage').pipe(catchError(() => of(false)))
         }).pipe(map((grants) => ({ channelID, ...grants })))
-      : of({ channelID, edit: false, delete: false }))
-  ), { initialValue: { channelID: '', edit: false, delete: false } });
+      : of({ channelID, edit: false, delete: false, ttsManage: false }))
+  ), { initialValue: { channelID: '', edit: false, delete: false, ttsManage: false } });
   readonly canEdit = computed(() => Boolean(this.channelID()) && this.mutationAccess().channelID === this.channelID() && this.mutationAccess().edit);
+  /** Choosing an AI voice, editing or re-enabling an item that has one, and testing it: DimaFX edit + Text to Speech manage. */
+  readonly canUsePaidVoice = computed(() => this.canEdit() && this.mutationAccess().ttsManage);
   readonly canDelete = computed(() => Boolean(this.channelID()) && this.mutationAccess().channelID === this.channelID() && this.mutationAccess().delete);
   readonly isEditing = computed(() => Boolean(this.selectedItemId()));
   readonly isTtsCategory = computed(() => this.kind() === 'tts');
@@ -188,26 +274,68 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   readonly selectedAsset = computed(() => this.assetOptions().find((asset) => asset.id === this.selectedAssetID()) ?? null);
   readonly editingItem = computed(() => this.items().find((item) => item.id === this.selectedItemId()) ?? null);
 
+  /** What `tts.voice` will be saved as. */
+  readonly voiceValue = computed(() => this.voiceTier() === 'fish'
+    ? (this.fishVoiceId() ? `${DIMAFX_FISH_VOICE_PREFIX}${this.fishVoiceId()}` : '')
+    : this.ttsVoice());
+  /** The voice the edited item has now ('' for a new item). */
+  private readonly savedVoice = computed(() => (this.editingItem()?.tts?.voice || '').trim().toLowerCase());
+  /** A newly chosen AI voice needs an explicit "uses credits" opt-in; an item that already speaks with it does not. */
+  readonly paidConsentNeeded = computed(() => this.isTtsCategory() && this.voiceTier() === 'fish' && Boolean(this.fishVoiceId())
+    && this.voiceValue().toLowerCase() !== this.savedVoice());
+  /** The edited item speaks with an AI voice, or one is chosen, but this account can't manage Text to Speech. */
+  readonly paidVoiceLocked = computed(() => this.isTtsCategory() && !this.canUsePaidVoice()
+    && (this.voiceTier() === 'fish' || Boolean(fishVoiceIdOf(this.savedVoice()))));
+  /** AI credits one play uses: the fixed message, or the longest viewer message. */
+  readonly fishPlayCredits = computed(() => fishCredits(this.ttsMode() === 'fixed' ? this.normalizedText(this.ttsText()).length : VIEWER_TEXT_MAX));
+  readonly fishTestCredits = computed(() => fishCredits(this.ttsMode() === 'fixed' ? this.normalizedText(this.ttsText()).length : TEST_PHRASE.length));
+  readonly fishVoiceName = computed(() => this.fishVoiceLabel(this.fishVoiceId()));
+
   readonly formErrors = computed(() => ({
     name: !this.name().trim(),
     media: !this.isTtsCategory() && !this.selectedAssetID(),
-    ttsText: this.isTtsCategory() && this.ttsMode() === 'fixed' && !this.ttsText().trim()
+    ttsText: this.isTtsCategory() && this.ttsMode() === 'fixed' && !this.ttsText().trim(),
+    fishVoice: this.isTtsCategory() && this.voiceTier() === 'fish' && !this.fishVoiceId(),
+    paidConsent: this.paidConsentNeeded() && !this.paidConsent(),
+    paidAccess: this.paidVoiceLocked(),
+    cooldown: this.itemCooldown() === 'invalid'
   }));
-  readonly canSubmit = computed(() => {
-    const errors = this.formErrors();
-    return Boolean(this.channelID()) && this.bitsPrice() >= 0 && !errors.name && !errors.media && !errors.ttsText;
-  });
+  readonly canSubmit = computed(() => Boolean(this.channelID()) && this.bitsPrice() >= 0 && !Object.values(this.formErrors()).some(Boolean));
 
-  readonly ttsVoiceOptions = computed(() => {
+  /**
+   * Standard voices for the item: Female / Male of its language first, then every Standard voice grouped by language
+   * (the item language's group first). A voice the item already has stays selectable, even a former one.
+   */
+  readonly standardVoiceGroups = computed(() => {
+    this.languageService.currentLanguage();
     const language = this.ttsLanguage();
-    const options: { value: string; label: string }[] = STANDARD_VOICE_CHOICES.map(gender => ({
-      value: gender, label: `${this.t(`modules.tts.standard.${gender}`)} · ${standardVoiceName(FEATURED_STANDARD_VOICES[language][gender])}`
+    const quick: { value: string; label: string }[] = STANDARD_VOICE_CHOICES.map(gender => ({
+      value: gender, label: `${this.t(`modules.tts.standard.${gender}`)} · ${standardVoiceName(this.featuredVoices()[language][gender])}`
     }));
+    const catalog = this.kokoroVoices();
     const saved = this.ttsVoice();
-    if (saved && !options.some((option) => option.value === saved)) {
+    if (saved && !STANDARD_VOICE_CHOICES.includes(saved as typeof STANDARD_VOICE_CHOICES[number]) && !catalog.includes(saved)) {
       // An item saved with a specific voice keeps it (an unrelated edit never changes how it sounds), shown by name.
-      options.push({ value: saved, label: standardVoiceName(LEGACY_VOICE_NAMES[saved.toLowerCase()] ?? saved) });
+      quick.push({ value: saved, label: standardVoiceName(LEGACY_VOICE_NAMES[saved.toLowerCase()] ?? saved) });
     }
+    const order = KOKORO_LANGUAGE_ORDER[language];
+    const byLanguage = new Map<string, { value: string; label: string }[]>();
+    for (const id of catalog) {
+      const code = order.includes(id[0]) && id[2] === '_' ? id[0] : '?';
+      byLanguage.set(code, [...(byLanguage.get(code) ?? []), { value: id, label: this.kokoroVoiceLabel(id) }]);
+    }
+    const rank = (code: string) => (order.indexOf(code) + 100) % 100;
+    return [
+      { code: 'quick', label: this.t('modules.dimafx.voice.quickGroup'), voices: quick },
+      ...[...byLanguage.entries()].sort(([a], [b]) => rank(a) - rank(b))
+        .map(([code, voices]) => ({ code, label: this.t(`modules.tts.kokoro.languages.${code}`), voices }))
+    ];
+  });
+  /** Starred AI voices, plus the item's current one when it is not starred. */
+  readonly fishVoiceOptions = computed(() => {
+    const options = this.fishFavorites().map((favorite) => ({ value: favorite.id, label: favorite.name }));
+    const current = this.fishVoiceId();
+    if (current && !options.some((option) => option.value === current)) options.unshift({ value: current, label: this.fishVoiceLabel(current) });
     return options;
   });
 
@@ -244,6 +372,7 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
     this.destroyed = true;
     clearInterval(this.overlayStatusTimer);
     clearTimeout(this.confirmClearTimer);
+    clearTimeout(this.confirmTestTimer);
     this.stopAudio();
   }
 
@@ -252,6 +381,8 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   }
 
   handleEscape(): void {
+    // The AI voice browser is a native dialog that closes itself on Escape; the editor under it stays open.
+    if (this.voiceBrowserOpen()) return;
     if (this.activePreviewAsset()) return this.closePreviewModal();
     if (this.pendingDelete()) return this.closeDelete();
     if (this.editorOpen()) this.closeEditor();
@@ -459,6 +590,9 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
       ]);
       this.items.set(itemsResponse.items);
       this.allowedBitPrices.set(itemsResponse.allowedBitPrices);
+      // A refresh never throws away cooldowns the streamer is still typing.
+      if (!this.cooldownsDirty()) this.resetCooldownDraft(itemsResponse.cooldownSettings);
+      this.cooldownSettings.set(itemsResponse.cooldownSettings);
       if (!itemsResponse.allowedBitPrices.includes(this.bitsPrice())) {
         this.bitsPrice.set(this.defaultPrice());
       }
@@ -498,6 +632,9 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
     this.ttsText.set('');
     this.ttsVoice.set('');
     this.ttsLanguage.set('en');
+    this.voiceTier.set('standard');
+    this.fishVoiceId.set('');
+    this.itemCooldownText.set('');
     this.openEditor();
   }
 
@@ -517,13 +654,20 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
     this.sortOrder.set(item.sortOrder);
     this.ttsMode.set(item.tts?.mode === 'fixed' ? 'fixed' : 'custom');
     this.ttsText.set(item.tts?.text || '');
-    this.ttsVoice.set(item.tts?.voice || '');
+    const fishId = fishVoiceIdOf(item.tts?.voice);
+    this.voiceTier.set(fishId ? 'fish' : 'standard');
+    this.fishVoiceId.set(fishId);
+    this.ttsVoice.set(fishId ? '' : item.tts?.voice || '');
     this.ttsLanguage.set(item.tts?.language === 'es' ? 'es' : 'en');
+    this.itemCooldownText.set(item.cooldownSeconds > 0 ? String(item.cooldownSeconds) : '');
     this.openEditor();
   }
 
   private openEditor(): void {
     this.submitAttempted.set(false);
+    this.paidConsent.set(false);
+    this.voiceBrowserOpen.set(false);
+    void this.loadVoiceCatalog();
     this.mediaSearchQuery.set('');
     this.mediaFilter.set('all');
     this.editorOpen.set(true);
@@ -533,6 +677,7 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   closeEditor(): void {
     if (this.saving() || !this.editorOpen()) return;
     this.stopAudio();
+    this.voiceBrowserOpen.set(false);
     this.editorOpen.set(false);
     this.selectedItemId.set(null);
     this.restoreFocus('editor');
@@ -572,10 +717,15 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   async save(): Promise<void> {
     if (!this.canEdit() || this.saving()) return;
     this.submitAttempted.set(true);
-    if (!this.canSubmit()) return;
+    if (!this.canSubmit()) {
+      this.focusFirstError();
+      return;
+    }
     this.saving.set(true);
     try {
       const isTts = this.isTtsCategory();
+      const typedCooldown = this.itemCooldown();
+      const cooldown = typeof typedCooldown === 'number' ? typedCooldown : 0;
       const payload = {
         ...(isTts ? {} : { assetID: this.selectedAssetID() }),
         channelName: this.streamer(),
@@ -587,12 +737,16 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
         volume: Number(this.volume()),
         isEnabled: this.isEnabled(),
         sortOrder: Number(this.sortOrder() || 0),
+        // Empty means 0: only the channel timers apply.
+        cooldownSeconds: cooldown,
+        // The streamer ticked the credit box for this new or changed AI voice.
+        ...(this.paidConsentNeeded() && this.paidConsent() ? { confirmVoiceCost: true as const } : {}),
         ...(isTts
           ? {
               tts: {
                 mode: this.ttsMode(),
                 text: this.ttsMode() === 'fixed' ? this.ttsText().trim() : '',
-                voice: this.ttsVoice(),
+                voice: this.voiceValue(),
                 language: this.ttsLanguage()
               }
             }
@@ -624,7 +778,7 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   // ---- Row actions --------------------------------------------------------
 
   async toggleEnabled(item: ChannelExtensionItem): Promise<void> {
-    if (!this.canEdit() || this.togglingItemId()) return;
+    if (!this.canEdit() || this.togglingItemId() || this.toggleLocked(item)) return;
     const next = !item.isEnabled;
     this.togglingItemId.set(item.id);
     this.items.update((items) => items.map((entry) => entry.id === item.id ? { ...entry, isEnabled: next } : entry));
@@ -640,11 +794,37 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Whether testing this item uses AI credits (it speaks with an AI voice). */
+  usesAiVoice(item: ChannelExtensionItem): boolean {
+    return item.category === 'tts' && Boolean(fishVoiceIdOf(item.tts?.voice));
+  }
+
+  /** AI credits one test of the item uses: its fixed message, or the fixed test phrase. */
+  testCredits(item: ChannelExtensionItem): number {
+    return fishCredits(item.tts?.mode === 'fixed' ? this.normalizedText(item.tts.text).length : TEST_PHRASE.length);
+  }
+
+  /** Turning an item with an AI voice back on needs Text to Speech manage access too (turning it off never does). */
+  toggleLocked(item: ChannelExtensionItem): boolean {
+    return this.usesAiVoice(item) && !item.isEnabled && !this.canUsePaidVoice();
+  }
+
   async testItem(item: ChannelExtensionItem): Promise<void> {
     if (!this.canEdit() || this.testingItemId()) return;
+    if (this.usesAiVoice(item) && !this.canUsePaidVoice()) return;
+    // A paid test asks once more and says what it costs; the second tap within 4 seconds runs it.
+    if (this.usesAiVoice(item) && this.confirmTestId() !== item.id) {
+      this.confirmTestId.set(item.id);
+      clearTimeout(this.confirmTestTimer);
+      this.confirmTestTimer = setTimeout(() => this.confirmTestId.set(null), 4000);
+      return;
+    }
+    this.confirmTestId.set(null);
+    clearTimeout(this.confirmTestTimer);
     this.testingItemId.set(item.id);
     try {
-      const result = await firstValueFrom(this.dimafxService.testItem(this.channelID(), item.id));
+      const paid = this.usesAiVoice(item) ? { expectedVoice: item.tts?.voice ?? '', confirmVoiceCost: true as const } : undefined;
+      const result = await firstValueFrom(this.dimafxService.testItem(this.channelID(), item.id, paid));
       this.overlayConnected.set(true);
       this.toastService.success(
         this.t('modules.dimafx.testQueued'),
@@ -709,7 +889,136 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   setTtsMode(value: string): void { this.ttsMode.set(value === 'fixed' ? 'fixed' : 'custom'); }
   setTtsText(value: string): void { this.ttsText.set(value); }
   setTtsVoice(value: string): void { this.ttsVoice.set(value); }
+  setVoiceTier(value: VoiceTier): void {
+    if (value === 'fish' && !this.canUsePaidVoice()) return;
+    this.voiceTier.set(value);
+  }
+  setFishVoice(id: string): void {
+    this.fishVoiceId.set(id);
+    this.paidConsent.set(false);
+  }
+  setItemCooldown(raw: string): void { this.itemCooldownText.set(raw); }
+  setCooldownText(key: CooldownKey, raw: string): void {
+    this.cooldownText.update((text) => ({ ...text, [key]: raw }));
+  }
   setTtsLanguage(value: string): void { this.ttsLanguage.set(value === 'es' ? 'es' : 'en'); }
+
+  // ---- Voices -------------------------------------------------------------
+
+  /** Loads every Standard voice and the starred AI voices once per channel; without Text to Speech access the list keeps Female / Male. */
+  private async loadVoiceCatalog(): Promise<void> {
+    const channelID = this.channelID();
+    if (!channelID || this.voiceCatalogChannel === channelID) return;
+    this.voiceCatalogChannel = channelID;
+    const [settings, favorites] = await Promise.all([
+      firstValueFrom(this.ttsApi.getSettings(channelID)).catch(() => null),
+      firstValueFrom(this.ttsApi.getFavorites(channelID)).catch(() => [] as FishVoiceFavorite[])
+    ]);
+    if (this.destroyed || channelID !== this.channelID()) return;
+    if (!settings) this.voiceCatalogChannel = '';
+    this.kokoroVoices.set(settings?.kokoroVoices ?? []);
+    if (settings?.featuredVoices) this.featuredVoices.set(settings.featuredVoices);
+    this.fishFavorites.set(favorites);
+  }
+
+  openVoiceBrowser(): void {
+    if (!this.canUsePaidVoice()) return;
+    this.voiceBrowserOpen.set(true);
+  }
+
+  chooseFishVoice(voice: FishVoice): void {
+    if (!this.canUsePaidVoice()) return;
+    this.fishNames.update((names) => ({ ...names, [voice.id]: voice.name }));
+    this.voiceTier.set('fish');
+    this.setFishVoice(voice.id);
+    this.voiceBrowserOpen.set(false);
+  }
+
+  /** Stars or unstars an AI voice in the channel's Text to Speech favorites (the API checks Text to Speech access). */
+  async toggleFishFavorite(voice: FishVoice): Promise<void> {
+    const channelID = this.channelID();
+    if (!channelID || this.favoriteSavingId()) return;
+    this.favoriteSavingId.set(voice.id);
+    try {
+      if (this.fishFavorites().some((favorite) => favorite.id === voice.id)) {
+        this.fishFavorites.set(await firstValueFrom(this.ttsApi.removeFavorite(channelID, voice.id)));
+      } else {
+        const favorite = await firstValueFrom(this.ttsApi.addFavorite(channelID, voice.id));
+        this.fishFavorites.update((favorites) => [...favorites, favorite]);
+      }
+    } catch (error) {
+      this.toastService.error(this.t('modules.tts.toasts.errorTitle'), error instanceof Error ? error.message : this.t('modules.tts.favorites.saveError'));
+    } finally {
+      this.favoriteSavingId.set(null);
+    }
+  }
+
+  fishVoiceLabel(id: string): string {
+    if (!id) return '';
+    return this.fishFavorites().find((favorite) => favorite.id === id)?.name ?? this.fishNames()[id] ?? this.t('modules.dimafx.voice.unnamedAi', { id: id.slice(0, 8) });
+  }
+
+  kokoroVoiceLabel(id: string): string {
+    const gender = id[1] === 'f' || id[1] === 'm' ? ` (${this.t(`modules.tts.kokoro.genders.${id[1]}`)})` : '';
+    return `${standardVoiceName(id)}${gender}`;
+  }
+
+  /** The API stores messages trimmed with single spaces; credits count those characters. */
+  private normalizedText(text: string): string {
+    return (text || '').trim().replace(/\s+/g, ' ');
+  }
+
+  /** After a failed save, keyboard and screen-reader focus goes to the first field that needs attention. */
+  private focusFirstError(): void {
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('[data-dialog="editor"] :is([aria-invalid="true"], [data-invalid="true"])')?.focus(), { injector: this.injector });
+  }
+
+  // ---- Cooldowns ----------------------------------------------------------
+
+  private resetCooldownDraft(settings: DimafxCooldownSettings): void {
+    this.cooldownText.set({ globalSeconds: String(settings.globalSeconds), userSeconds: String(settings.userSeconds) });
+  }
+
+  async saveCooldowns(): Promise<void> {
+    const channelID = this.channelID();
+    if (!channelID || !this.canEdit() || this.cooldownSaving()) return;
+    const { globalSeconds, userSeconds } = this.cooldownParsed();
+    if (typeof globalSeconds !== 'number' || typeof userSeconds !== 'number') {
+      afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('.lf-cooldowns [aria-invalid="true"]')?.focus(), { injector: this.injector });
+      return;
+    }
+    this.cooldownSaving.set(true);
+    try {
+      const saved = await firstValueFrom(this.dimafxService.updateCooldowns(channelID, { globalSeconds, userSeconds }));
+      if (this.destroyed || channelID !== this.channelID()) return;
+      this.cooldownSettings.set(saved);
+      this.resetCooldownDraft(saved);
+      this.toastService.success(this.t('modules.dimafx.cooldowns.saved'), this.cooldownSummary(saved));
+    } catch (error) {
+      this.toastService.error(this.t('modules.dimafx.cooldowns.saveFailed'), error instanceof Error ? error.message : '');
+    } finally {
+      this.cooldownSaving.set(false);
+    }
+  }
+
+  /** "Everyone: off · Each viewer: 10 s". */
+  cooldownSummary(settings: DimafxCooldownSettings = this.cooldownSettings()): string {
+    return this.t('modules.dimafx.cooldowns.summary', {
+      global: settings.globalSeconds ? this.formatSeconds(settings.globalSeconds) : this.t('modules.dimafx.cooldowns.off'),
+      user: settings.userSeconds ? this.formatSeconds(settings.userSeconds) : this.t('modules.dimafx.cooldowns.off')
+    });
+  }
+
+  /** 45 → "45 s", 90 → "1 min 30 s", 3600 → "1 h". */
+  formatSeconds(total: number): string {
+    const hours = Math.floor(total / 3600), minutes = Math.floor((total % 3600) / 60), seconds = total % 60;
+    const parts = [
+      hours ? this.t('modules.dimafx.cooldowns.hours', { n: hours }) : '',
+      minutes ? this.t('modules.dimafx.cooldowns.minutes', { n: minutes }) : '',
+      seconds || total === 0 ? this.t('modules.dimafx.cooldowns.seconds', { n: seconds }) : ''
+    ];
+    return parts.filter(Boolean).join(' ');
+  }
 
   formatBitsPrice(price: number): string {
     if (Number(price) === 0) {

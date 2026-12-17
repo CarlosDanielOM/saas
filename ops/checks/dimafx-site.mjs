@@ -3,8 +3,8 @@
  *
  * Covers both i18n bundles (new dashboard strings in EN/ES with the {{param}}
  * placeholder convention) and the compiled dimafx page chunk (overlay status
- * endpoint, TTS form fields with the Standard voices, the live queue controls
- * and the grouped Bits price list). The page's behavior is in
+ * endpoint, TTS form fields with the Standard voices and AI voices, the live
+ * queue controls, the grouped Bits price list and the cooldown settings). The page's behavior is in
  * ops/checks/dimafx-queue-browser.mjs.
  */
 import assert from 'node:assert/strict';
@@ -35,6 +35,21 @@ for (const [language, testLabel, voiceDefault] of [
   for (const key of ['current', 'free', 'small', 'medium', 'large', 'top']) assert.ok(dimafx.priceBands?.[key], `${language} missing modules.dimafx.priceBands.${key}`);
   for (const param of ['{{name}}', '{{from}}', '{{to}}', '{{step}}']) assert.ok(dimafx.priceBands.range.includes(param), `${language} priceBands.range has ${param}`);
   assert.ok(dimafx.priceHint && dimafx.priceNoLongerOffered, `${language} price hints`);
+  // Per-item AI voices: cost before saving and testing, explicit opt-in, Text to Speech manage access.
+  for (const key of ['tierLabel', 'standard', 'ai', 'freeTag', 'creditsTag', 'quickGroup', 'browse', 'aiRequired', 'costRate', 'consent', 'consentRequired',
+    'accessNeeded', 'accessLocked', 'aiRowTag']) assert.ok(dimafx.voice?.[key], `${language} missing modules.dimafx.voice.${key}`);
+  assert.ok(dimafx.voice.costFixed.includes('{{credits}}') && dimafx.voice.costTest.includes('{{credits}}'), `${language} voice costs name the credits`);
+  assert.ok(dimafx.voice.costCustom.includes('{{credits}}') && dimafx.voice.costCustom.includes('{{max}}'), `${language} viewer-text cost`);
+  for (const key of ['testPaidNamed', 'testPaidConfirm', 'testPaidConfirmAria', 'testPaidHint']) assert.ok(dimafx[key].includes('{{credits}}'), `${language} ${key} says what it costs`);
+  assert.ok(dimafx.testPaidConfirmAria.startsWith(dimafx.testPaidConfirm), `${language} paid test name starts with its visible text`);
+  for (const key of ['testPaidLocked', 'onSalePaidLocked']) assert.ok(dimafx[key].includes('{{name}}'), `${language} ${key} names the item`);
+  // Cooldowns: the item's own and the two channel timers.
+  for (const key of ['label', 'hint', 'rowLabel']) assert.ok(dimafx.itemCooldown?.[key], `${language} missing modules.dimafx.itemCooldown.${key}`);
+  for (const key of ['title', 'hint', 'globalLabel', 'globalHint', 'userLabel', 'userHint', 'rule', 'off', 'unit', 'invalid', 'save', 'saved', 'saveFailed']) {
+    assert.ok(dimafx.cooldowns?.[key], `${language} missing modules.dimafx.cooldowns.${key}`);
+  }
+  assert.ok(dimafx.cooldowns.summary.includes('{{global}}') && dimafx.cooldowns.summary.includes('{{user}}'), `${language} cooldown summary`);
+  assert.match(dimafx.cooldowns.rule, /10/, `${language} cooldown rule keeps the 10-second free anti-spam hint`);
 }
 
 // Find the compiled dimafx page chunk through the CSR shell's main bundle.
@@ -56,8 +71,11 @@ while (queue.length) {
 }
 const bundle = bodies.join('\n');
 for (const marker of ['/overlay-status', 'ttsVoice', 'ttsLanguage', 'ttsModeCustom', 'modules.dimafx.ttsVoiceDefault', 'modules.tts.standard.',
-  '/queue/skip', '/queue/clear', 'modules.dimafx.queue.', 'modules.dimafx.priceBands.']) {
+  '/queue/skip', '/queue/clear', 'modules.dimafx.queue.', 'modules.dimafx.priceBands.',
+  // AI voices (Fish) per item, the paid-test body and the cooldown settings.
+  'fish:', 'confirmVoiceCost', 'expectedVoice', 'tts:manage', 'app-fish-voice-browser', 'modules.dimafx.voice.', '/cooldowns', 'cooldownSeconds',
+  'modules.dimafx.cooldowns.']) {
   assert.ok(bundle.includes(marker), `dimafx page bundle includes ${marker}`);
 }
 
-console.log('PASS DimaFX i18n strings (EN/ES) and compiled dashboard chunk (overlay status, TTS form with Standard voices, live queue, grouped Bits prices)');
+console.log('PASS DimaFX i18n strings (EN/ES) and compiled dashboard chunk (overlay status, TTS form with Standard + AI voices and credit opt-in, live queue, grouped Bits prices, cooldowns)');

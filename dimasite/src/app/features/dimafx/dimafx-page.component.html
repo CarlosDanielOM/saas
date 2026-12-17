@@ -163,6 +163,13 @@
                 </div>
                 <p class="lf-item__meta">
                   <span class="lf-item__tag">{{ categoryLabel(item.category) }}</span>
+                  @if (usesAiVoice(item)) { <span class="lf-item__tag lf-item__tag--gold">{{ t('modules.dimafx.voice.aiRowTag') }}</span> }
+                  @if (item.cooldownSeconds > 0) {
+                    <span class="lf-item__tag">
+                      <app-lf-icon name="timer" [size]="11"></app-lf-icon><span class="lf-sr">{{ t('modules.dimafx.itemCooldown.rowLabel') }}</span>
+                      {{ formatSeconds(item.cooldownSeconds) }}
+                    </span>
+                  }
                   @if (itemSummary(item); as summary) {
                     <span class="lf-item__desc" [title]="summary">{{ summary }}</span>
                   }
@@ -170,16 +177,21 @@
               </div>
               <div class="lf-item__actions">
                 @if (canEdit()) {
-                  <button type="button" class="lf-btn lf-btn--compact" [disabled]="testingItemId() === item.id" (click)="testItem(item)"
-                    [attr.aria-label]="t('modules.dimafx.testNamed', { name: item.name })">
-                    <app-lf-icon name="video" [size]="13"></app-lf-icon>
-                    <span>{{ testingItemId() === item.id ? t('modules.dimafx.testing') : t('modules.dimafx.testOnStream') }}</span>
+                  <button type="button" class="lf-btn lf-btn--compact" [class.lf-btn--gold]="confirmTestId() === item.id"
+                    [disabled]="testingItemId() === item.id || (usesAiVoice(item) && !canUsePaidVoice())" (click)="testItem(item)"
+                    [attr.aria-label]="confirmTestId() === item.id
+                      ? t('modules.dimafx.testPaidConfirmAria', { name: item.name, credits: testCredits(item) })
+                      : usesAiVoice(item) ? t(canUsePaidVoice() ? 'modules.dimafx.testPaidNamed' : 'modules.dimafx.testPaidLocked', { name: item.name, credits: testCredits(item) })
+                      : t('modules.dimafx.testNamed', { name: item.name })">
+                    <app-lf-icon [name]="usesAiVoice(item) ? 'zap' : 'video'" [size]="13"></app-lf-icon>
+                    <span>{{ testingItemId() === item.id ? t('modules.dimafx.testing')
+                      : confirmTestId() === item.id ? t('modules.dimafx.testPaidConfirm', { credits: testCredits(item) }) : t('modules.dimafx.testOnStream') }}</span>
                   </button>
                   <button type="button" class="lf-btn lf-btn--compact" (click)="selectItem(item)"
                     [attr.aria-label]="t('modules.dimafx.editNamed', { name: item.name })">{{ t('modules.dimafx.edit') }}</button>
                   <label class="lf-switch" [title]="t('modules.dimafx.onSaleToggle')">
-                    <input type="checkbox" [checked]="item.isEnabled" [disabled]="togglingItemId() === item.id" (change)="toggleEnabled(item)"
-                      [attr.aria-label]="t('modules.dimafx.onSaleNamed', { name: item.name })" />
+                    <input type="checkbox" [checked]="item.isEnabled" [disabled]="togglingItemId() === item.id || toggleLocked(item)" (change)="toggleEnabled(item)"
+                      [attr.aria-label]="t(toggleLocked(item) ? 'modules.dimafx.onSalePaidLocked' : 'modules.dimafx.onSaleNamed', { name: item.name })" />
                     <span class="lf-switch__track"></span>
                   </label>
                 }
@@ -202,7 +214,61 @@
             </li>
           }
         </ul>
+        <!-- The two-tap paid test says what the second tap costs, for screen readers too. -->
+        <p class="lf-sr" role="status">
+          @if (confirmTestId(); as confirmId) {
+            @for (item of items(); track item.id) {
+              @if (item.id === confirmId) { {{ t('modules.dimafx.testPaidHint', { name: item.name, credits: testCredits(item) }) }} }
+            }
+          }
+        </p>
       }
+    </section>
+
+    <!-- Channel-wide cooldowns: everyone waits after any play, and the viewer who played waits. -->
+    <section class="lf-tile lf-cooldowns" aria-labelledby="dimafx-cooldowns-title">
+      <div class="lf-cooldowns__head">
+        <h2 class="lf-h3" id="dimafx-cooldowns-title">{{ t('modules.dimafx.cooldowns.title') }}</h2>
+        <span class="lf-chip lf-chip--xs lf-chip--muted">{{ cooldownSummary() }}</span>
+      </div>
+      <p class="lf-note">{{ t('modules.dimafx.cooldowns.hint') }}</p>
+      <form class="lf-cooldowns__form" (submit)="$event.preventDefault(); saveCooldowns()">
+        <fieldset class="lf-cooldowns__fields" [disabled]="!canEdit() || cooldownSaving()">
+          <legend class="lf-sr">{{ t('modules.dimafx.cooldowns.title') }}</legend>
+          <div class="lf-field">
+            <label class="lf-label" for="dimafx-cooldown-global">{{ t('modules.dimafx.cooldowns.globalLabel') }}</label>
+            <div class="lf-suffix">
+              <input id="dimafx-cooldown-global" type="text" inputmode="numeric" autocomplete="off" maxlength="5" required
+                [value]="cooldownText().globalSeconds" (input)="setCooldownText('globalSeconds', $any($event.target).value)"
+                aria-describedby="dimafx-cooldown-global-hint" [attr.aria-invalid]="cooldownErrors().globalSeconds" />
+              <span aria-hidden="true">{{ t('modules.dimafx.cooldowns.unit') }}</span>
+            </div>
+            <span class="lf-note" id="dimafx-cooldown-global-hint">{{ t('modules.dimafx.cooldowns.globalHint') }}</span>
+          </div>
+          <div class="lf-field">
+            <label class="lf-label" for="dimafx-cooldown-user">{{ t('modules.dimafx.cooldowns.userLabel') }}</label>
+            <div class="lf-suffix">
+              <input id="dimafx-cooldown-user" type="text" inputmode="numeric" autocomplete="off" maxlength="5" required
+                [value]="cooldownText().userSeconds" (input)="setCooldownText('userSeconds', $any($event.target).value)"
+                aria-describedby="dimafx-cooldown-user-hint" [attr.aria-invalid]="cooldownErrors().userSeconds" />
+              <span aria-hidden="true">{{ t('modules.dimafx.cooldowns.unit') }}</span>
+            </div>
+            <span class="lf-note" id="dimafx-cooldown-user-hint">{{ t('modules.dimafx.cooldowns.userHint') }}</span>
+          </div>
+        </fieldset>
+        @if (cooldownErrors().globalSeconds || cooldownErrors().userSeconds) {
+          <p class="lf-error" role="alert">{{ t('modules.dimafx.cooldowns.invalid') }}</p>
+        }
+        <p class="lf-note lf-cooldowns__rule">{{ t('modules.dimafx.cooldowns.rule') }}</p>
+        @if (canEdit()) {
+          <div class="lf-cooldowns__actions">
+            <span class="lf-note" aria-live="polite">{{ cooldownsDirty() ? t('modules.dimafx.cooldowns.unsaved') : '' }}</span>
+            <button type="submit" class="lf-btn lf-btn--primary lf-btn--compact" [disabled]="(!cooldownsDirty() && !cooldownErrors().globalSeconds && !cooldownErrors().userSeconds) || cooldownSaving()">
+              {{ cooldownSaving() ? t('modules.dimafx.saving') : t('modules.dimafx.cooldowns.save') }}
+            </button>
+          </div>
+        }
+      </form>
     </section>
   </main>
 </div>
@@ -329,24 +395,106 @@
             } @else {
               <p class="lf-note">{{ t('modules.dimafx.ttsCustomHint') }}</p>
             }
-            <div class="lf-form-grid">
-              <label class="lf-field">
-                <span class="lf-label">{{ t('modules.dimafx.ttsLanguageLabel') }}</span>
-                <select class="lf-select" [value]="ttsLanguage()" (change)="setTtsLanguage($any($event.target).value)">
-                  <option value="en" [selected]="ttsLanguage() === 'en'">{{ t('modules.dimafx.ttsLanguageEn') }}</option>
-                  <option value="es" [selected]="ttsLanguage() === 'es'">{{ t('modules.dimafx.ttsLanguageEs') }}</option>
-                </select>
+            <label class="lf-field">
+              <span class="lf-label">{{ t('modules.dimafx.ttsLanguageLabel') }}</span>
+              <select class="lf-select" [value]="ttsLanguage()" (change)="setTtsLanguage($any($event.target).value)">
+                <option value="en" [selected]="ttsLanguage() === 'en'">{{ t('modules.dimafx.ttsLanguageEn') }}</option>
+                <option value="es" [selected]="ttsLanguage() === 'es'">{{ t('modules.dimafx.ttsLanguageEs') }}</option>
+              </select>
+            </label>
+
+            <!-- Voice type: the free Standard voices, or an AI voice paid from the channel's AI credits (never pre-selected). -->
+            <div class="lf-choice lf-choice--voice" role="radiogroup" aria-labelledby="dimafx-voice-tier-label">
+              <span class="lf-label" id="dimafx-voice-tier-label">{{ t('modules.dimafx.voice.tierLabel') }}</span>
+              <label class="lf-choice__opt" [class.is-on]="voiceTier() === 'standard'">
+                <input type="radio" name="dimafx-voice-tier" value="standard" [disabled]="paidVoiceLocked()" [checked]="voiceTier() === 'standard'" (change)="setVoiceTier('standard')" />
+                <span>
+                  <strong>{{ t('modules.dimafx.voice.standard') }} <span class="lf-tag lf-tag--ok">{{ t('modules.dimafx.voice.freeTag') }}</span></strong>
+                  {{ t('modules.dimafx.voice.standardHint') }}
+                </span>
               </label>
+              <label class="lf-choice__opt" [class.is-on]="voiceTier() === 'fish'" [class.is-locked]="!canUsePaidVoice() && voiceTier() !== 'fish'">
+                <input type="radio" name="dimafx-voice-tier" value="fish" [checked]="voiceTier() === 'fish'" [disabled]="!canUsePaidVoice()"
+                  (change)="setVoiceTier('fish')" [attr.aria-describedby]="canUsePaidVoice() ? null : 'dimafx-ai-access'" />
+                <span>
+                  <strong>{{ t('modules.dimafx.voice.ai') }} <span class="lf-tag lf-tag--gold">{{ t('modules.dimafx.voice.creditsTag') }}</span></strong>
+                  {{ t('modules.dimafx.voice.aiHint') }}
+                </span>
+              </label>
+            </div>
+
+            @if (!canUsePaidVoice()) {
+              <p class="lf-note" id="dimafx-ai-access" [class.lf-error]="submitAttempted() && formErrors().paidAccess"
+                [attr.role]="submitAttempted() && formErrors().paidAccess ? 'alert' : null">
+                {{ paidVoiceLocked() ? t('modules.dimafx.voice.accessLocked') : t('modules.dimafx.voice.accessNeeded') }}
+              </p>
+            }
+            @if (voiceTier() === 'standard') {
               <label class="lf-field">
                 <span class="lf-label">{{ t('modules.dimafx.ttsVoiceLabel') }}</span>
                 <select class="lf-select" [value]="ttsVoice()" (change)="setTtsVoice($any($event.target).value)">
                   <option value="" [selected]="!ttsVoice()">{{ t('modules.dimafx.ttsVoiceDefault') }}</option>
-                  @for (voice of ttsVoiceOptions(); track voice.value) {
-                    <option [value]="voice.value" [selected]="voice.value === ttsVoice()">{{ voice.label }}</option>
+                  @for (group of standardVoiceGroups(); track group.code) {
+                    <optgroup [label]="group.label">
+                      @for (voice of group.voices; track voice.value) {
+                        <option [value]="voice.value" [selected]="voice.value === ttsVoice()">{{ voice.label }}</option>
+                      }
+                    </optgroup>
                   }
                 </select>
               </label>
-            </div>
+            } @else {
+              <div class="lf-aivoice">
+                <div class="lf-aivoice__pick">
+                  @if (fishVoiceOptions().length) {
+                    <label class="lf-field">
+                      <span class="lf-label">{{ t('modules.dimafx.voice.aiVoiceLabel') }}</span>
+                      <select class="lf-select" id="dimafx-ai-voice" [value]="fishVoiceId()" [disabled]="!canUsePaidVoice()" (change)="setFishVoice($any($event.target).value)"
+                        [attr.aria-invalid]="submitAttempted() && formErrors().fishVoice">
+                        <option value="" [selected]="!fishVoiceId()" disabled>{{ t('modules.dimafx.voice.aiVoicePlaceholder') }}</option>
+                        @for (voice of fishVoiceOptions(); track voice.value) {
+                          <option [value]="voice.value" [selected]="voice.value === fishVoiceId()">{{ voice.label }}</option>
+                        }
+                      </select>
+                    </label>
+                  } @else {
+                    <p class="lf-aivoice__current" aria-live="polite">
+                      <span class="lf-label">{{ t('modules.dimafx.voice.aiVoiceLabel') }}</span>
+                      <strong>{{ fishVoiceId() ? fishVoiceName() : t('modules.dimafx.voice.aiNone') }}</strong>
+                    </p>
+                  }
+                  <button type="button" class="lf-btn lf-btn--compact" [disabled]="!canUsePaidVoice()" (click)="openVoiceBrowser()"
+                    [attr.data-invalid]="submitAttempted() && formErrors().fishVoice && !fishVoiceOptions().length ? 'true' : null"
+                    [attr.aria-describedby]="submitAttempted() && formErrors().fishVoice ? 'dimafx-ai-voice-error' : null">
+                    <app-lf-icon name="search" [size]="14"></app-lf-icon> {{ t('modules.dimafx.voice.browse') }}
+                  </button>
+                </div>
+                @if (submitAttempted() && formErrors().fishVoice) {
+                  <p class="lf-error" id="dimafx-ai-voice-error" role="alert">{{ t('modules.dimafx.voice.aiRequired') }}</p>
+                }
+                <!-- What it costs, before saving or testing. -->
+                <div class="lf-cost" id="dimafx-ai-cost">
+                  <app-lf-icon name="zap" [size]="16"></app-lf-icon>
+                  <div>
+                    <strong>{{ ttsMode() === 'fixed'
+                      ? t('modules.dimafx.voice.costFixed', { credits: fishPlayCredits() })
+                      : t('modules.dimafx.voice.costCustom', { credits: fishPlayCredits(), max: viewerTextMax }) }}</strong>
+                    <span>{{ t('modules.dimafx.voice.costRate') }}</span>
+                    <span>{{ t('modules.dimafx.voice.costTest', { credits: fishTestCredits() }) }}</span>
+                  </div>
+                </div>
+                @if (paidConsentNeeded()) {
+                  <label class="lf-check lf-check--consent">
+                    <input type="checkbox" id="dimafx-ai-consent" [checked]="paidConsent()" (change)="paidConsent.set($any($event.target).checked)"
+                      aria-describedby="dimafx-ai-cost" [attr.aria-invalid]="submitAttempted() && formErrors().paidConsent" />
+                    <span>{{ t('modules.dimafx.voice.consent') }}</span>
+                  </label>
+                  @if (submitAttempted() && formErrors().paidConsent) {
+                    <p class="lf-error" role="alert">{{ t('modules.dimafx.voice.consentRequired') }}</p>
+                  }
+                }
+              </div>
+            }
           }
         </section>
 
@@ -397,6 +545,21 @@
                   (input)="setDurationMs(+$any($event.target).value * 1000)" />
               </label>
             }
+            <!-- A div, not a wrapping label, so the hint is the field's description and not part of its name. -->
+            <div class="lf-field">
+              <label class="lf-label" for="dimafx-item-cooldown">{{ t('modules.dimafx.itemCooldown.label') }}</label>
+              <div class="lf-suffix">
+                <input id="dimafx-item-cooldown" type="text" inputmode="numeric" autocomplete="off" maxlength="5"
+                  [value]="itemCooldownText()" [placeholder]="t('modules.dimafx.itemCooldown.placeholder')"
+                  (input)="setItemCooldown($any($event.target).value)" aria-describedby="dimafx-item-cooldown-hint"
+                  [attr.aria-invalid]="formErrors().cooldown" />
+                <span aria-hidden="true">{{ t('modules.dimafx.cooldowns.unit') }}</span>
+              </div>
+              <span class="lf-note" id="dimafx-item-cooldown-hint">{{ t('modules.dimafx.itemCooldown.hint') }}</span>
+              @if (formErrors().cooldown) {
+                <p class="lf-error" role="alert">{{ t('modules.dimafx.cooldowns.invalid') }}</p>
+              }
+            </div>
           </div>
           <label class="lf-check">
             <input type="checkbox" [checked]="isEnabled()" (change)="isEnabled.set($any($event.target).checked)" />
@@ -500,3 +663,10 @@
     </span>
   }
 </ng-template>
+
+<!-- AI voice browser (the same one as Text to Speech): search, free samples, paid tests that say their cost -->
+@if (editorOpen() && voiceBrowserOpen() && channelID()) {
+  <app-fish-voice-browser [forItem]="true" [channelID]="channelID()" [selectedId]="fishVoiceId()" [favorites]="fishFavorites()"
+    [favoriteSavingId]="favoriteSavingId()" [readOnly]="!canUsePaidVoice()" [defaultLanguage]="ttsLanguage()"
+    (selectVoice)="chooseFishVoice($event)" (toggleFavorite)="toggleFishFavorite($event)" (dismiss)="voiceBrowserOpen.set(false)" />
+}

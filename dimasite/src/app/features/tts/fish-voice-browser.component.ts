@@ -21,6 +21,7 @@ type FilterChip = { key: FilterKey; value: string; label: string };
 export class FishVoiceBrowserComponent {
   readonly channelID = input.required<string>();
   readonly selectedId = input('');
+  readonly forItem = input(false);
   readonly favorites = input<FishVoiceFavorite[]>([]);
   readonly favoriteSavingId = input<string | null>(null);
   readonly readOnly = input(false);

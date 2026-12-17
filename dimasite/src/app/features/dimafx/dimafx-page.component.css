@@ -1816,3 +1816,192 @@ button.lf-thumb:not(:disabled):hover {
     font-size: 0.78rem;
   }
 }
+
+/* ---- Item voices: Standard (free) or AI voice (uses the channel's AI credits) ---- */
+
+.lf-tag {
+  display: inline-block;
+  margin-left: 0.3rem;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  vertical-align: 0.1em;
+  white-space: nowrap;
+}
+
+.lf-tag--ok { color: var(--ok); background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+.lf-tag--gold { color: var(--gold); background: var(--gold-soft); border-color: color-mix(in srgb, var(--gold) 30%, transparent); }
+
+.lf-aivoice {
+  display: grid;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.lf-aivoice__pick {
+  display: grid;
+  gap: 0.45rem;
+  align-items: end;
+  min-width: 0;
+}
+
+.lf-aivoice__current {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lf-select[aria-invalid='true'],
+.lf-btn[data-invalid='true'] {
+  border-color: color-mix(in srgb, var(--danger) 60%, transparent);
+}
+
+/* The price of an AI voice, shown before saving or testing. */
+.lf-cost {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--gold) 35%, transparent);
+  border-radius: 0.9rem;
+  color: var(--gold);
+  background: var(--gold-soft);
+}
+
+.lf-cost > div {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.lf-cost strong {
+  color: var(--fg);
+  font-size: 0.86rem;
+}
+
+.lf-cost span {
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.lf-check--consent {
+  align-items: flex-start;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  background: var(--input-bg);
+}
+
+.lf-check--consent input {
+  margin-top: 0.15rem;
+  flex-shrink: 0;
+}
+
+.lf-check--consent:has(input[aria-invalid='true']) {
+  border-color: color-mix(in srgb, var(--danger) 60%, transparent);
+}
+
+.lf-item__tag--gold { color: var(--gold); }
+
+.lf-item__tag app-lf-icon {
+  vertical-align: -0.1em;
+}
+
+/* The second tap of a paid test spends credits: gold, like every "uses credits" mark. */
+.lf-btn--gold,
+.lf-btn--gold:hover:not(:disabled) {
+  color: var(--gold);
+  background: var(--gold-soft);
+  border-color: color-mix(in srgb, var(--gold) 45%, transparent);
+}
+
+/* ---- Cooldowns ---- */
+
+/* Number field with its unit ("s") at the end. */
+.lf-suffix {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.lf-suffix input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.lf-suffix > span {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.lf-cooldowns {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.9rem 1rem;
+}
+
+.lf-cooldowns__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.lf-cooldowns__head .lf-h3,
+.lf-cooldowns > .lf-note {
+  margin: 0;
+}
+
+.lf-cooldowns__form {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.lf-cooldowns__fields {
+  display: grid;
+  gap: 0.7rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.lf-cooldowns__rule {
+  margin: 0;
+}
+
+.lf-cooldowns__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+
+.lf-cooldowns__actions .lf-btn {
+  min-height: 44px;
+}
+
+@media (min-width: 560px) {
+  .lf-aivoice__pick {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .lf-cooldowns__fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Rows with an AI voice or a cooldown tag wrap on phones instead of running off the edge. */
+.lf-item__meta:has(.lf-item__tag + .lf-item__tag) {
+  flex-wrap: wrap;
+}
