@@ -1,0 +1,101 @@
+<!doctype html><html lang="en" data-theme="dark"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StreamForge</title><link rel="stylesheet" href="styles.css">
+</head><body>
+<div id="sf-app" data-tool="select">
+  <header id="sf-topbar">
+    <div id="sf-brand">StreamForge</div>
+    <input id="sf-project-name" aria-label="Project name" maxlength="80" placeholder="Untitled project" autocomplete="off" spellcheck="false">
+    <span id="sf-save-state" aria-live="polite" role="status"></span>
+    <nav id="sf-top-actions" aria-label="Project actions">
+      <button id="sf-btn-undo" type="button" class="sf-btn icon" aria-label="Undo" title="Undo (Ctrl/⌘+Z)">↶</button>
+      <button id="sf-btn-redo" type="button" class="sf-btn icon" aria-label="Redo" title="Redo (Ctrl/⌘+Shift+Z)">↷</button>
+      <button id="sf-btn-new" type="button" class="sf-btn" title="New project">New</button>
+      <button id="sf-btn-import" type="button" class="sf-btn" title="Import a JSON project">Import</button>
+      <button id="sf-btn-export" type="button" class="sf-btn" aria-label="Export JSON" title="Download project JSON (Ctrl/⌘+S)">Export</button>
+      <button id="sf-btn-obs" type="button" class="sf-btn primary" aria-label="Export OBS HTML" title="Download OBS overlay HTML (Ctrl/⌘+Enter)">OBS HTML</button>
+      <button id="sf-theme-toggle" type="button" class="sf-btn icon" aria-label="Switch to light theme" title="Switch to light theme">◐</button>
+    </nav>
+  </header>
+  <aside id="sf-left" aria-label="Library">
+    <div id="sf-left-tabs" class="sf-tabs" role="tablist" aria-label="Library sections">
+      <button class="sf-tab" type="button" data-sf-tab="assets" role="tab" aria-controls="sf-tab-panel-assets" aria-selected="false" tabindex="-1">Assets</button>
+      <button class="sf-tab" type="button" data-sf-tab="templates" role="tab" aria-controls="sf-tab-panel-templates" aria-selected="true" tabindex="0">Templates</button>
+    </div>
+    <section id="sf-tab-panel-assets" class="sf-panel" role="tabpanel" aria-label="Assets" hidden>
+      <button id="sf-asset-upload" type="button" class="sf-btn primary" title="Upload an image or font">Add image / font</button>
+      <input id="sf-asset-file" type="file" multiple hidden
+        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.woff2,.woff,.ttf,.otf">
+      <div id="sf-asset-list" class="sf-scroll"></div>
+    </section>
+    <section id="sf-tab-panel-templates" class="sf-panel" role="tabpanel" aria-label="Templates">
+      <div id="sf-template-list" class="sf-scroll"></div>
+    </section>
+  </aside>
+  <main id="sf-center">
+    <div id="sf-stage-viewport" class="sf-checker">
+      <div id="sf-stage-scaler"><div id="sf-stage" role="group" aria-label="1920 by 1080 overlay scene">
+        <div id="sf-scene"></div><div id="sf-overlay"></div>
+      </div></div>
+    </div>
+    <div id="sf-zoom-bar">
+      <button id="sf-zoom-out" type="button" class="sf-btn icon" aria-label="Zoom out" title="Zoom out (-)">−</button>
+      <button id="sf-zoom-fit" type="button" class="sf-btn" aria-label="Fit view" title="Fit to view (0)">Fit</button>
+      <button id="sf-zoom-in" type="button" class="sf-btn icon" aria-label="Zoom in" title="Zoom in (+)">+</button>
+      <output id="sf-zoom-label">100%</output>
+    </div>
+    <section id="sf-timeline-panel" aria-label="Timeline">
+      <div id="sf-timeline-toolbar" class="sf-row">
+        <button id="sf-play-toggle" type="button" class="sf-btn icon" aria-label="Play" title="Play (Space)">▶</button>
+        <output id="sf-time-readout">00:00.00</output>
+        <label class="sf-field inline">Duration <input id="sf-timeline-duration" class="sf-input" type="number" min="500" max="600000" step="100"></label>
+        <label class="sf-check"><input id="sf-loop-toggle" type="checkbox"> Loop</label>
+        <label class="sf-field inline">Property <select id="sf-key-prop" class="sf-select"></select></label>
+        <button id="sf-key-add" type="button" class="sf-btn" title="Add keyframe at playhead">+ Key</button>
+        <button id="sf-key-del" type="button" class="sf-btn" title="Remove keyframe at playhead">− Key</button>
+      </div>
+      <div id="sf-timeline-body">
+        <div id="sf-timeline-ruler"></div><div id="sf-timeline-tracks"></div>
+        <div id="sf-playhead" aria-hidden="true"></div>
+      </div>
+    </section>
+  </main>
+  <aside id="sf-right" aria-label="Properties">
+    <div id="sf-right-tabs" class="sf-tabs" role="tablist" aria-label="Properties panels">
+      <button class="sf-tab" type="button" data-sf-tab="inspector" role="tab" aria-controls="sf-tab-panel-inspector" aria-selected="false" tabindex="-1">Inspector</button>
+      <button class="sf-tab" type="button" data-sf-tab="layers" role="tab" aria-controls="sf-tab-panel-layers" aria-selected="true" tabindex="0">Layers</button>
+      <button class="sf-tab" type="button" data-sf-tab="events" role="tab" aria-controls="sf-tab-panel-events" aria-selected="false" tabindex="-1">Events</button>
+    </div>
+    <section id="sf-tab-panel-inspector" class="sf-panel" role="tabpanel" aria-label="Inspector" hidden><div id="sf-inspector" class="sf-scroll"></div></section>
+    <section id="sf-tab-panel-layers" class="sf-panel" role="tabpanel" aria-label="Layers">
+      <div id="sf-layers-toolbar" class="sf-row">
+        <button id="sf-add-text" type="button" class="sf-btn" title="Add text layer">+ Text</button>
+        <button id="sf-add-shape" type="button" class="sf-btn" title="Add shape layer">+ Shape</button>
+        <button id="sf-add-image" type="button" class="sf-btn" title="Add image layer">+ Image</button>
+      </div>
+      <div id="sf-layer-list" class="sf-scroll"></div>
+    </section>
+    <section id="sf-tab-panel-events" class="sf-panel" role="tabpanel" aria-label="Events" hidden>
+      <div id="sf-events-toolbar" class="sf-row">
+        <button id="sf-event-add" type="button" class="sf-btn" title="Add event" aria-label="Add event">Event</button>
+        <label class="sf-field inline">Bits <input id="sf-sim-bits" class="sf-input" type="number" min="1" value="100"></label>
+        <button type="button" class="sf-btn sf-event-sim" data-sf-sim="follow" title="Simulate follow event">Follow</button>
+        <button type="button" class="sf-btn sf-event-sim" data-sf-sim="sub" title="Simulate subscription event">Sub</button>
+        <button type="button" class="sf-btn sf-event-sim" data-sf-sim="bits" title="Simulate bits event">Bits</button>
+      </div>
+      <div id="sf-event-list" class="sf-scroll"></div>
+      <div id="sf-event-editor" class="sf-scroll"></div>
+    </section>
+  </aside>
+  <div id="sf-toast" class="sf-toast" role="status" aria-live="polite"></div>
+  <input id="sf-file-input" type="file" accept=".json,application/json" hidden>
+  <dialog id="sf-modal" class="sf-modal"></dialog>
+</div>
+<script src="store.js"></script>
+<script src="icons.js"></script>
+<script src="art.js"></script>
+<script src="templates.js"></script><script src="render.js"></script>
+<script src="events.js"></script><script src="timeline.js"></script><script src="stage.js"></script>
+<script src="layers.js"></script><script src="inspector.js"></script><script src="assets.js"></script>
+<script src="files.js"></script><script src="shell.js"></script>
+</body></html>
