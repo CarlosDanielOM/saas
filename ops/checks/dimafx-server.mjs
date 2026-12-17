@@ -34,6 +34,10 @@ const stub = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ error: false, status: 200, data: [], meta: { itemsRev: 'sample-rev' } }));
     }
+    if (req.url.endsWith('/long/tts-check')) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: true, status: 400, maxChars: 500, code: 'TTS_TOO_LONG' }));
+    }
     if (req.url.includes('/limited/')) {
       const status = req.url.endsWith('/use-credit') ? 409 : 429;
       res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -136,6 +140,10 @@ try {
   const catalog = await fetch(`${root}/v1/channels/555777/items`, { headers: { Authorization: `Bearer ${validJwt()}` } });
   assert.equal(catalog.headers.get('cache-control'), 'no-store');
   assert.equal((await catalog.json()).meta.itemsRev, 'sample-rev');
+  const tooLong = await post('/v1/channels/555777/items/long/tts-check', validJwt(), { ttsText: 'x'.repeat(501) });
+  assert.equal(tooLong.status, 400);
+  assert.equal(tooLong.code, 'TTS_TOO_LONG');
+  assert.equal(tooLong.maxChars,500);
   const limited = await post('/v1/channels/555777/items/limited/tts-check', validJwt(), { ttsText: 'test' });
   assert.equal(limited.status, 429);
   assert.equal(limited.code, 'COOLDOWN_ACTIVE');

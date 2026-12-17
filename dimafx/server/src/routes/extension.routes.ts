@@ -136,6 +136,7 @@ router.post('/channels/:channelID/items/:itemID/tts-check', async (req: TwitchEx
   if (!req.extension?.userID || !req.extension.opaqueUserID?.startsWith('U')) return res.status(403).json({ error: true, status: 403, message: 'Share your Twitch identity to submit viewer speech' });
   try {
     const payload = await dimabotClient.post(`/extensions/dimafx/internal/channels/${encodeURIComponent(channelID)}/items/${encodeURIComponent(getParamValue(req.params.itemID))}/tts-check`, { userID: req.extension.userID, ttsText: req.body?.ttsText });
+    if (payload.status === 400 && (payload as {code?: string}).code === 'TTS_TOO_LONG') return proxyResponse(res, payload);
     if (payload.error && ![403, 429].includes(payload.status || 0)) return res.status(200).json({ error: false, status: 200, data: { allowed: false, reason: 'unavailable' } });
     return proxyResponse(res, payload);
   } catch { return res.status(200).json({ error: false, status: 200, data: { allowed: false, reason: 'unavailable' } }); }
