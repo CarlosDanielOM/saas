@@ -1,3 +1,4 @@
+import { installDiagnostic } from './diagnostic.js';
 import cors from 'cors';
 import { assertProductionConfiguration } from './middleware/twitch-extension-auth.js';
 import express from 'express';
@@ -13,6 +14,7 @@ export function createServer(): express.Express {
   const app = express();
 
   app.use(cors());
+  installDiagnostic(app);
   app.use(express.json());
 
   app.get('/health', (_req, res) => {

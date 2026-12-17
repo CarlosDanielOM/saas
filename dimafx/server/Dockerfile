@@ -14,5 +14,6 @@ ENV NODE_ENV=production
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY --from=build /app/dist ./dist
+COPY diagnostic ./diagnostic
 EXPOSE 8080
 CMD ["npm", "run", "start"]

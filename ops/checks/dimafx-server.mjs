@@ -52,6 +52,7 @@ await new Promise((resolve) => stub.listen(4099, '127.0.0.1', resolve));
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, options) => {
   const url = new URL(String(input));
+  if (url.hostname === 'dimafx') return new Response('normal');
   if (url.hostname === '127.0.0.1') return realFetch(input, options);
   if (url.href === 'https://id.twitch.tv/oauth2/token') return Response.json({ access_token: 'fixture', expires_in: 3600 });
   assert.equal(url.origin + url.pathname, 'https://api.twitch.tv/helix/extensions/transactions');
@@ -60,6 +61,7 @@ globalThis.fetch = async (input, options) => {
     product_data: { sku: 'bits5', inDevelopment: true, cost: { amount: 5, type: 'bits' } } }] });
 };
 const { createServer } = await import('/app/dist/server.js');
+process.env.DIMAFX_DIAGNOSTIC_CHANNEL_ID = '555777';
 const local = createServer().listen(0, '127.0.0.1');
 await new Promise(resolve => local.once('listening', resolve));
 const localUrl = 'http://127.0.0.1:' + local.address().port;
@@ -71,6 +73,54 @@ const post = (path, token, body, origin = root) =>
   }).then(async (response) => ({ status: response.status, ...(await response.json()) }));
 
 try {
+  // Diagnostic mode is explicitly enabled on the isolated listener only.
+  const path = '/v1/diagnostic';
+  const event = { event: 'host.bits', ms: 14, seq: 1, info: { didConfirm: false, delay: 7 } };
+  const sample = { run: 'd1a2a3a4a5a6', batch: [event] };
+  const trace = (body, token = validJwt(), target = localUrl) => realFetch(target + path, {
+    method: 'POST', headers: { Authorization: 'Bearer '+token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).then(r => r.status);
+  assert.equal(await trace(sample, validJwt(), root), 404, 'disabled by default');
+  assert.equal((await fetch(root + '/diagnostic/probe.js')).status, 404);
+  for (const view of ['panel', 'mobile']) {
+    const d = await fetch(localUrl + '/' + view + '.html?state=testing&mode=viewer');
+    assert.equal(d.status, 200);
+    assert.equal(d.headers.get('cache-control'), 'no-store');
+    assert.match(d.headers.get('content-security-policy'), /frame-ancestors/);
+    const html = await d.text();
+    assert.match(html, /data-version="D1"/);
+    assert.doesNotMatch(html, /panel\.js|<script(?! src=)|555777/);
+    assert.equal(await fetch(localUrl + '/' + view + '.html?state=hosted_test').then(r=>r.text()), 'normal');
+  }
+  for(const file of ['view.js','style.css','probe.js']) {
+    assert.equal((await fetch(localUrl+'/diagnostic/'+file+'?v=1')).status,200);
+  }
+  assert.equal((await fetch(localUrl+'/diagnostic/secret.txt')).status,404);
+  assert.equal(await trace(sample,'bad'), 401);
+  assert.equal(await trace(sample,validJwt({channel_id:'other'})),403);
+  assert.equal(await trace(sample,validJwt({opaque_user_id:'A-nobody'})),403);
+  const logs = [];
+  const original = console.log;
+  try {
+    console.log = (...args) => logs.push(args.join(' '));
+    assert.equal(await trace({...sample, unknown:'private'}),204);
+    assert.equal(logs.length,1);
+    assert.match(logs[0], /host.bits/);
+    assert.doesNotMatch(logs[0], /private|Uop-1|u-1|555777/);
+    for(const body of [
+      {...sample,run:'unsafe'}, {...sample,batch:Array(13).fill(event)}, {...sample,batch:[]},
+      {...sample,batch:[{...event,event:'private'}]}, {...sample,batch:[{...event,info:{token:'private'}}]},
+      {...sample,batch:[{...event,info:{didConfirm:'private'}}]}, {...sample,batch:[{...event,info:{delay:-1}}]},
+      {...sample,batch:[{...event,info:{delay:99999999}}]}, {...sample,unknown:'x'.repeat(9000)},
+    ]) assert.equal(await trace(body),400);
+    assert.equal(logs.length,1);
+    for(let i=0;i<90;i++) assert.equal(await trace(sample,validJwt({opaque_user_id:'U-limit'})),204);
+    assert.equal(await trace(sample,validJwt({opaque_user_id:'U-limit'})),429);
+    assert.equal(await trace(sample),204);
+  } finally { console.log = original; }
+  console.log('PASS D1 local-only views, auth, safe traces, bounds and limits');
+
   const health = await fetch(`${root}/health`).then((r) => r.json());
   assert.equal(health.data.ok, true, 'health endpoint');
 

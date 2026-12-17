@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en" class="dark" data-version="D1" data-lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <script src="https://extension-files.twitch.tv/helper/v1/twitch-ext.min.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="referrer" content="no-referrer" />
+    <title>DimaFX Local Test</title>
+    <link rel="stylesheet" href="/diagnostic/style.css?v=1" />
+  </head>
+  <body class="dx">
+    <header class="dx-head">
+      <div class="dx-brand">
+        <span class="dx-pulse" aria-hidden="true"></span>
+        <span class="dx-brand__name">DimaFX</span>
+        <span class="dx-chip dx-chip--accent">
+          <span data-i18n="badge">Local Test</span>
+          <span id="version" class="dx-chip__strong" data-version="D1">D1</span>
+        </span>
+      </div>
+      <p class="dx-run">
+        <span class="dx-run__label" data-i18n="label.run">Run</span>
+        <span id="status-run" class="dx-run__code" data-status-key="run" data-state="waiting" data-value="">…</span>
+      </p>
+    </header>
+
+    <main class="dx-main" id="main">
+      <section class="dx-intro" aria-labelledby="title">
+        <h1 id="title" class="dx-title" data-i18n="title">Extension test</h1>
+        <p class="dx-copy" data-i18n="intro">Run the steps in order. Results appear below.</p>
+        <p id="notice" class="dx-notice" role="status" aria-live="polite" aria-atomic="true" data-i18n="notice.start">Getting ready…</p>
+      </section>
+
+      <section class="dx-tile" aria-labelledby="status-title">
+        <h2 id="status-title" class="dx-h2" data-i18n="status.title">Status</h2>
+        <dl class="dx-dl" id="status-list">
+          <div class="dx-dl__row">
+            <dt data-i18n="label.platform">Platform</dt>
+            <dd id="status-platform" data-status-key="platform" data-state="waiting" data-value="" data-i18n="waiting">Waiting…</dd>
+          </div>
+          <div class="dx-dl__row">
+            <dt data-i18n="label.auth">Connection</dt>
+            <dd id="status-auth" data-status-key="auth" data-state="waiting" data-value="" data-i18n="waiting">Waiting…</dd>
+          </div>
+          <div class="dx-dl__row">
+            <dt data-i18n="label.identity">Twitch ID</dt>
+            <dd id="status-identity" data-status-key="identity" data-state="waiting" data-value="" data-i18n="waiting">Waiting…</dd>
+          </div>
+          <div class="dx-dl__row">
+            <dt data-i18n="label.catalog">Bits products</dt>
+            <dd id="status-catalog" data-status-key="catalog" data-state="waiting" data-value="" data-i18n="waiting">Waiting…</dd>
+          </div>
+          <div class="dx-dl__row">
+            <dt data-i18n="label.telemetry">Test events</dt>
+            <dd id="status-telemetry" data-status-key="telemetry" data-state="waiting" data-value="" data-i18n="waiting">Waiting…</dd>
+          </div>
+        </dl>
+        <dl class="dx-dl dx-dl--extra" id="status-extra" hidden></dl>
+      </section>
+
+      <section class="dx-tile" aria-labelledby="tests-title">
+        <h2 id="tests-title" class="dx-h2" data-i18n="tests.title">Tests</h2>
+        <ol class="dx-steps">
+          <li class="dx-step">
+            <span class="dx-step__num" aria-hidden="true">1</span>
+            <div class="dx-step__body">
+              <h3 class="dx-h3" id="share-title" data-i18n="share.title">Share your Twitch ID</h3>
+              <p class="dx-note" id="share-desc" data-i18n="share.desc">Links this test to your Twitch account. Twitch asks you first.</p>
+              <button id="share" class="dx-btn dx-btn--primary" type="button" disabled aria-describedby="share-desc" data-i18n="share.button">Share Twitch ID</button>
+            </div>
+          </li>
+          <li class="dx-step">
+            <span class="dx-step__num" aria-hidden="true">2</span>
+            <div class="dx-step__body">
+              <h3 class="dx-h3" id="catalog-title" data-i18n="catalog.title">Load Bits products</h3>
+              <p class="dx-note" id="catalog-desc" data-i18n="catalog.desc">Checks which Bits options Twitch gives this extension.</p>
+              <button id="catalog" class="dx-btn dx-btn--primary" type="button" disabled aria-describedby="catalog-desc" data-i18n="catalog.button">Check products</button>
+            </div>
+          </li>
+          <li class="dx-step dx-step--bits">
+            <span class="dx-step__num dx-step__num--gold" aria-hidden="true">3</span>
+            <div class="dx-step__body">
+              <h3 class="dx-h3" id="bits-title" data-i18n="bits.title">Try 25 real Bits</h3>
+              <div id="bits-desc">
+                <p class="dx-warn">
+                  <span class="dx-warn__icon" aria-hidden="true">!</span>
+                  <span data-i18n="bits.real">This uses 25 real Bits from your account.</span>
+                </p>
+                <ul class="dx-facts">
+                  <li data-i18n="bits.confirm">Twitch asks you to confirm. You can cancel there.</li>
+                  <li data-i18n="bits.plays">If you confirm, the item below plays on stream.</li>
+                  <li data-i18n="bits.auto">Nothing is taken automatically.</li>
+                </ul>
+                <p class="dx-item">
+                  <span class="dx-item__label" data-i18n="label.item">Item that plays</span>
+                  <span id="item-name" class="dx-item__name" data-status-key="item" data-state="waiting" data-value="" data-i18n="waiting">Waiting…</span>
+                </p>
+              </div>
+              <button id="bits" class="dx-btn dx-btn--gold" type="button" disabled aria-describedby="bits-desc" data-i18n="bits.button">Use 25 Bits</button>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <p class="dx-privacy" id="privacy">
+        <svg class="dx-privacy__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6l-7-3Z"></path></svg>
+        <span data-i18n="privacy">During this test, DimaFX automatically receives technical events. They never include IDs, tokens or receipts.</span>
+      </p>
+
+      <section class="dx-tile" aria-labelledby="timeline-title">
+        <div class="dx-tile__head">
+          <h2 id="timeline-title" class="dx-h2" data-i18n="timeline.title">Timeline</h2>
+          <span class="dx-chip dx-chip--muted"><span id="timeline-count" data-count="0">0</span>&nbsp;<span data-i18n="timeline.events">events</span></span>
+        </div>
+        <div class="dx-timeline" id="timeline-box" role="region" aria-labelledby="timeline-title" tabindex="0">
+          <p id="timeline-empty" class="dx-empty" data-i18n="timeline.empty">No events yet.</p>
+          <ol id="timeline" class="dx-events" data-count="0"></ol>
+        </div>
+      </section>
+
+      <section class="dx-tile" aria-labelledby="report-title">
+        <h2 id="report-title" class="dx-h2" data-i18n="report.title">Report</h2>
+        <p class="dx-note" id="report-hint" data-i18n="report.hint">Copy this text and send it to DimaFX support.</p>
+        <label class="dx-sr" for="report" data-i18n="report.label">Test report</label>
+        <textarea id="report" class="dx-report" readonly rows="8" spellcheck="false" autocomplete="off" aria-describedby="report-hint"></textarea>
+        <div class="dx-copyrow">
+          <button id="copy" class="dx-btn dx-btn--secondary" type="button" data-i18n="report.copy">Copy report</button>
+          <p id="copy-status" class="dx-copy-status" role="status" aria-live="polite" aria-atomic="true" data-copy-result=""></p>
+        </div>
+      </section>
+    </main>
+
+    <script src="/diagnostic/view.js?v=1"></script>
+    <script src="/diagnostic/probe.js?v=1"></script>
+  </body>
+</html>
