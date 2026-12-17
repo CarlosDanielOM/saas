@@ -51,23 +51,22 @@ func New(env *platform.Env) platform.Logger {
 		stdout: os.Stdout,
 		stderr: os.Stderr,
 	}
-	if env != nil && env.Cache != nil {
-		l.loadCache = func(ctx context.Context) (cacheWriter, error) {
-			client, err := env.Cache.Client(ctx, loggerCaller)
-			if err != nil {
-				return nil, err
-			}
-			if client == nil {
-				return nil, errCacheSink
-			}
-			return cacheWriterFunc(func(ctx context.Context, key, value string, ttl time.Duration) error {
-				return client.Set(ctx, key, value, ttl).Err()
-			}), nil
-		}
-	} else {
-		l.loadCache = func(context.Context) (cacheWriter, error) {
+	// Resolve env.Cache lazily on each cache destination so adapters constructed
+	// before the process-wide cache client is attached still write cache logs.
+	l.loadCache = func(ctx context.Context) (cacheWriter, error) {
+		if env == nil || env.Cache == nil {
 			return nil, errCacheSink
 		}
+		client, err := env.Cache.Client(ctx, loggerCaller)
+		if err != nil {
+			return nil, err
+		}
+		if client == nil {
+			return nil, errCacheSink
+		}
+		return cacheWriterFunc(func(ctx context.Context, key, value string, ttl time.Duration) error {
+			return client.Set(ctx, key, value, ttl).Err()
+		}), nil
 	}
 	return l
 }
@@ -106,9 +105,7 @@ func (l *logger) Log(ctx context.Context, level, worker, message string, fields 
 	rawData["message"] = message
 
 	data := sanitizeMap(rawData, 0)
-	if recorder := l.telemetryRecorder(); recorder != nil {
-		recorder.RecordLog(level, data, channelID)
-	}
+	l.recordTelemetry(ctx, level, data, channelID)
 
 	entry := cacheEntry{Data: data, Timestamp: timestamp, Level: level, Platform: platformName}
 	console := consoleEntry{Level: level, Timestamp: timestamp, Platform: platformName, Data: data}
@@ -157,10 +154,19 @@ func (l *logger) Log(ctx context.Context, level, worker, message string, fields 
 	return nil
 }
 
-func (l *logger) telemetryRecorder() telemetryRecorder {
+// recordTelemetry prefers the context-aware optional capability so exported
+// logs carry the caller's traceId and context channel. Sinks that only expose
+// the older RecordLog hook still receive the sanitized payload exactly once.
+func (l *logger) recordTelemetry(ctx context.Context, level string, data map[string]any, channelID string) {
 	if l.env == nil || l.env.Metrics == nil {
-		return nil
+		return
 	}
-	recorder, _ := l.env.Metrics.(telemetryRecorder)
-	return recorder
+	metrics := l.env.Metrics
+	if recorder, ok := metrics.(platform.ContextLogRecorder); ok {
+		recorder.RecordLogContext(ctx, level, data, channelID)
+		return
+	}
+	if recorder, ok := metrics.(telemetryRecorder); ok {
+		recorder.RecordLog(level, data, channelID)
+	}
 }

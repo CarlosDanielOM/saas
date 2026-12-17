@@ -290,12 +290,34 @@ func mediaVodClipBody(m *mediaCase) {
 
 	// Future notBeforeUnix requeues due max(now+requeueDelay, due), and a later
 	// recovery/retry records the attempt increment on a fresh canonical payload.
+	// A raw Redis-only future job is first adopted by durable prepare at dueAt
+	// notBefore and its physical payload is acknowledged without entering
+	// processJob, matching bb6f4075 durable_cron_jobs claim semantics. Seed an
+	// already-claimable queued intent (due now) with nextPublishAt in the future
+	// so startup recovery cannot republish a duplicate and the claim reaches
+	// processJob's future retry branch.
 	mediaClipReset(m)
 	futureBase := time.Now().UTC()
 	notBefore := futureBase.Unix() + 3
 	futureData := mediaClipBaseData("media-ch-future", "https://fixture.invalid/future.mp4", 61)
 	futureData["notBeforeUnix"] = notBefore
 	futureRaw := mediaClipRawJob("media-future", "media-ch-future", futureBase, futureData)
+	var futureRawMap map[string]any
+	m.noErr(json.Unmarshal([]byte(futureRaw), &futureRawMap), "decode future clip job fixture")
+	_, err = m.s.DB.Collection(mediaClipIntentColl).InsertOne(m.ctx, bson.M{
+		"_id":           bson.NewObjectID(),
+		"jobID":         "media-future",
+		"queueKey":      mediaClipQueueKey,
+		"payload":       futureRawMap,
+		"status":        "queued",
+		"activeKey":     mediaClipQueueKey + "\x00job:media-future",
+		"dedupeUntil":   futureBase.Add(6 * time.Hour),
+		"dueAt":         futureBase.Add(-time.Second),
+		"nextPublishAt": futureBase.Add(30 * time.Second),
+		"createdAt":     futureBase,
+		"updatedAt":     futureBase,
+	})
+	m.noErr(err, "seed claimable future clip intent")
 	m.noErr(m.s.Redis.LPush(m.ctx, mediaClipQueueKey, futureRaw).Err(), "seed future clip job")
 	futureStart := time.Now().UTC()
 	futureRes := m.runOK(mediaClipEnv(nil))
@@ -315,7 +337,8 @@ func mediaVodClipBody(m *mediaCase) {
 	futureDue := m.timeValue(futureIntent["dueAt"], "future dueAt")
 	futureNext := m.timeValue(futureIntent["nextPublishAt"], "future nextPublishAt")
 	m.require(futureDue.After(futureStart.Add(4*time.Second)) && futureDue.Before(futureEnd.Add(6*time.Second)),
-		"future dueAt=%s want ~now+5s", futureDue)
+		"future clip dueAt=%s nextPublishAt=%s notBeforeUnix=%d want ~claim+5s (window start+4s=%s end+6s=%s)",
+		futureDue, futureNext, notBefore, futureStart.Add(4*time.Second).Format(time.RFC3339Nano), futureEnd.Add(6*time.Second).Format(time.RFC3339Nano))
 	m.require(futureDue.Equal(futureNext), "future dueAt != nextPublishAt")
 	if count := m.count(mediaClipIntentColl, bson.M{"jobID": "media-future", "status": "queued"}); count != 1 {
 		m.fail("future intent count=%d want 1", count)
@@ -591,4 +614,9 @@ func mediaVodClipBody(m *mediaCase) {
 	mediaClipRequireReleased(m, contentionKey)
 	mediaClipRequireDefaultHold(m)
 	mediaClipRequireEmptyLists(m)
+
+	// Supplementary IN-PROCESS injected check (not compiled CLI coverage):
+	// real clip recovery billing + Polar immediate event over lab Redis/Mongo
+	// with a fake HTTP Doer. The mandatory /app/cron CLI cases above are kept.
+	mediaPolarVodClipInjected(m)
 }

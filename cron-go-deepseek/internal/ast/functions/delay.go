@@ -25,11 +25,11 @@ func delayHandler(ctx context.Context, call *ast.Call, args []ast.Value) (ast.Va
 		return fmt.Sprintf("delay: must be between 0 and %d seconds", maxDelaySeconds), nil
 	}
 	duration := time.Duration(RoundMilliseconds(seconds)) * time.Millisecond
-	var clock platform.Clock = platform.RealClock{}
-	if call != nil && call.Env != nil && call.Env.Clock != nil {
-		clock = call.Env.Clock
+	var env *platform.Env
+	if call != nil {
+		env = call.Env
 	}
-	if err := clock.Sleep(ctx, duration); err != nil {
+	if err := platform.ClockOf(env).Sleep(ctx, duration); err != nil {
 		return "", err
 	}
 	return "", nil

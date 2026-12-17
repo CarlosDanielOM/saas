@@ -1,7 +1,6 @@
 package streamanalytics
 
 import (
-	"encoding/json"
 	"math"
 	"time"
 
@@ -43,22 +42,6 @@ type Config struct {
 	NodeEnv        string
 }
 
-func varsOf(env *platform.Env) platform.Vars {
-	if env != nil && env.Vars != nil {
-		return env.Vars
-	}
-	return platform.OSVars{}
-}
-
-func hasArg(args []string, flag string) bool {
-	for _, arg := range args {
-		if arg == flag {
-			return true
-		}
-	}
-	return false
-}
-
 func readNumberSetting(vars platform.Vars, key string, fallback, minimum float64) float64 {
 	raw, ok := vars.Lookup(key)
 	if !ok || raw == "" {
@@ -71,30 +54,10 @@ func readNumberSetting(vars platform.Vars, key string, fallback, minimum float64
 	return math.Max(minimum, parsed)
 }
 
-func millisecondsDuration(ms float64) time.Duration {
-	if ms <= 0 {
-		return 0
-	}
-	if ms > float64(math.MaxInt64)/float64(time.Millisecond) {
-		return time.Duration(math.MaxInt64)
-	}
-	return time.Duration(ms * float64(time.Millisecond))
-}
-
-func secondsDuration(seconds float64) time.Duration {
-	if seconds <= 0 {
-		return 0
-	}
-	if seconds > float64(math.MaxInt64)/float64(time.Second) {
-		return time.Duration(math.MaxInt64)
-	}
-	return time.Duration(seconds * float64(time.Second))
-}
-
 // loadConfig mirrors stream_analytics.worker.ts. Invalid non-finite values use
 // the baseline fallback.
 func loadConfig(env *platform.Env) Config {
-	vars := varsOf(env)
+	vars := platform.VarsOf(env)
 	intervalMS := readNumberSetting(vars, "STREAM_ANALYTICS_INTERVAL_MS", defaultIntervalMS, minIntervalMS)
 	lockTTLSeconds := readNumberSetting(vars, "STREAM_ANALYTICS_WORKER_LOCK_TTL_SECONDS", defaultLockTTLSeconds, minLockTTLSeconds)
 	lockRetryMS := readNumberSetting(vars, "STREAM_ANALYTICS_WORKER_LOCK_RETRY_MS", defaultLockRetryMS, minLockRetryMS)
@@ -112,15 +75,15 @@ func loadConfig(env *platform.Env) Config {
 	}
 	return Config{
 		IntervalMS:     intervalMS,
-		Interval:       millisecondsDuration(intervalMS),
+		Interval:       platform.MillisecondsDuration(intervalMS),
 		RunOnStart:     vars.Get("STREAM_ANALYTICS_RUN_ON_START") != "false",
-		RunOnce:        hasArg(args, "--once"),
-		DryRun:         hasArg(args, "--dry-run"),
+		RunOnce:        platform.HasArg(args, "--once"),
+		DryRun:         platform.HasArg(args, "--dry-run"),
 		LockKey:        lockKey,
 		LockTTLSeconds: lockTTLSeconds,
-		LockTTL:        secondsDuration(lockTTLSeconds),
+		LockTTL:        platform.SecondsDuration(lockTTLSeconds),
 		LockRetryMS:    lockRetryMS,
-		LockRetry:      millisecondsDuration(lockRetryMS),
+		LockRetry:      platform.MillisecondsDuration(lockRetryMS),
 		NodeEnv:        nodeEnv,
 	}
 }
@@ -144,7 +107,7 @@ type dryRunEnvelope struct {
 
 // dryRunText reproduces the exact pretty-printed JSON from the TS worker.
 func dryRunText(cfg Config) string {
-	encoded, _ := json.MarshalIndent(dryRunEnvelope{
+	return platform.PrettyJSON(dryRunEnvelope{
 		Worker:  prefix,
 		Message: "Dry run mode - resolved configuration",
 		Config: dryRunConfig{
@@ -157,6 +120,5 @@ func dryRunText(cfg Config) string {
 			LockRetryMS:    cfg.LockRetryMS,
 			NodeEnv:        cfg.NodeEnv,
 		},
-	}, "", "  ")
-	return string(encoded)
+	})
 }

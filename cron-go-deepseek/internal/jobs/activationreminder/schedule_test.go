@@ -3,6 +3,8 @@ package activationreminder
 import (
 	"testing"
 	"time"
+
+	"dimacron/internal/wire"
 )
 
 func TestDelayToNextUTCMidnight(t *testing.T) {
@@ -43,12 +45,12 @@ func TestDelayToNextUTCMidnight(t *testing.T) {
 
 func TestISOFormatAndEncodeURIComponent(t *testing.T) {
 	when := time.Date(2026, 1, 2, 3, 4, 5, 678000000, time.UTC)
-	if got := isoMillis(when); got != "2026-01-02T03:04:05.678Z" {
+	if got := wire.FormatISO(when); got != "2026-01-02T03:04:05.678Z" {
 		t.Fatalf("isoMillis = %q", got)
 	}
 	value := "token-_.!~*'() ñ😀 /?&='"
 	want := "token-_.!~*'()%20%C3%B1%F0%9F%98%80%20%2F%3F%26%3D'"
-	if got := encodeURIComponent(value); got != want {
+	if got := wire.EncodeURIComponent(value); got != want {
 		t.Fatalf("encodeURIComponent = %q, want %q", got, want)
 	}
 }

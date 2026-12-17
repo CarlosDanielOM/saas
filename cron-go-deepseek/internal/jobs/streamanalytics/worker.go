@@ -51,7 +51,7 @@ func Run(ctx context.Context, env *platform.Env) error {
 		},
 	})
 	if svc != nil {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), releaseLockTimeout)
+		cleanupCtx, cancel := platform.CleanupContext(ctx, releaseLockTimeout)
 		closeErr := svc.CloseGrowth(cleanupCtx)
 		releaseErr := svc.Release(cleanupCtx)
 		cancel()

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	twitchint "dimacron/internal/integrations/twitch"
 	"dimacron/internal/platform"
 )
 
@@ -781,6 +782,90 @@ func TestWidgetSignalAndGoalProvenanceAcceptance(t *testing.T) {
 	}
 }
 
+func TestDefaultDeliveryUsesJavaScriptTrimForOuterMessages(t *testing.T) {
+	// JavaScript trim removes U+FEFF and NBSP, so a whitespace-only timer
+	// message must not attempt a send or write a bot_message row.
+	sender := &fakeSender{}
+	activity := &fakeActivity{}
+	delivery := &DefaultDelivery{Sender: sender, Activity: activity, Clock: newFakeClock()}
+	result, err := delivery.Deliver(context.Background(), "123", DeliveryMessage{ParsedText: " \t\uFEFF \u00A0"}, DeliveryOptions{ChatEnabled: true, Origin: "timer"})
+	if err != nil || result.Error || result.Attempted || result.Sent != 0 {
+		t.Fatalf("whitespace-only delivery = %#v err=%v", result, err)
+	}
+	if len(sender.calls) != 0 || len(activity.inputs) != 0 {
+		t.Fatalf("whitespace-only delivery sent/reported: calls=%#v activity=%#v", sender.calls, activity.inputs)
+	}
+
+	// Leading/trailing JS whitespace is trimmed from the sent and recorded text.
+	sender = &fakeSender{}
+	activity = &fakeActivity{}
+	delivery = &DefaultDelivery{Sender: sender, Activity: activity, Clock: newFakeClock()}
+	result, err = delivery.Deliver(context.Background(), "123", DeliveryMessage{ParsedText: "\uFEFF hola ñ😀 \u00A0"}, DeliveryOptions{ChatEnabled: true, Origin: "timer"})
+	if err != nil || result.Error || !result.Attempted || result.Sent != 1 {
+		t.Fatalf("trimmed delivery = %#v err=%v", result, err)
+	}
+	if len(sender.calls) != 1 || sender.calls[0].text != "hola ñ😀" {
+		t.Fatalf("trimmed sender calls = %#v", sender.calls)
+	}
+	if len(activity.inputs) != 1 || activity.inputs[0].Text != "hola ñ😀" {
+		t.Fatalf("trimmed activity = %#v", activity.inputs)
+	}
+
+	// U+0085 NEL is kept by JavaScript trim and must still be sent.
+	sender = &fakeSender{}
+	activity = &fakeActivity{}
+	delivery = &DefaultDelivery{Sender: sender, Activity: activity, Clock: newFakeClock()}
+	result, err = delivery.Deliver(context.Background(), "123", DeliveryMessage{ParsedText: "\u0085"}, DeliveryOptions{ChatEnabled: true, Origin: "timer"})
+	if err != nil || result.Error || !result.Attempted || result.Sent != 1 {
+		t.Fatalf("NEL delivery = %#v err=%v", result, err)
+	}
+	if len(sender.calls) != 1 || sender.calls[0].text != "\u0085" {
+		t.Fatalf("NEL sender calls = %#v", sender.calls)
+	}
+	if len(activity.inputs) != 1 || activity.inputs[0].Text != "\u0085" {
+		t.Fatalf("NEL activity = %#v", activity.inputs)
+	}
+}
+
+func TestDefaultChatSenderMapsMissingAppTokenToNoToken(t *testing.T) {
+	twitch := &fakeTwitch{err: &twitchint.AuthError{Kind: platform.TwitchAuthApp, Status: 500, Message: "Failed to get Twitch app token"}}
+	env := &platform.Env{Twitch: twitch}
+	sender := &DefaultChatSender{Env: env}
+	result, err := sender.SendChat(context.Background(), "123", "hola ñ😀", DeliveryOptions{Origin: "timer"})
+	if err != nil || !result.Error || result.Outcome != "no_token" ||
+		result.Message != "Failed to get Twitch app token" || result.Status != 500 || result.Type != "error" {
+		t.Fatalf("no_token result = %#v err=%v", result, err)
+	}
+
+	activity := &fakeActivity{}
+	delivery := &DefaultDelivery{Env: env, Sender: sender, Activity: activity, Clock: newFakeClock()}
+	delivered, err := delivery.Deliver(context.Background(), "123", DeliveryMessage{ParsedText: "\uFEFF hola ñ😀 \u00A0"}, DeliveryOptions{ChatEnabled: true, Origin: "timer"})
+	if err != nil || !delivered.Error || !delivered.Attempted || delivered.Sent != 0 ||
+		delivered.Message != "Failed to get Twitch app token" {
+		t.Fatalf("delivery = %#v err=%v", delivered, err)
+	}
+	if len(activity.inputs) != 1 {
+		t.Fatalf("activity = %#v", activity.inputs)
+	}
+	row := BuildActivityRow(activity.inputs[0], newFakeClock().Now())
+	if row == nil || row["kind"] != "bot_message" || row["name"] != "timer" ||
+		row["outcome"] != "failed" || row["reason"] != "no_token" || row["text"] != "hola ñ😀" ||
+		row["ref"] != "" || row["actorID"] != "" || row["actorLogin"] != "" || row["actorName"] != "" {
+		t.Fatalf("no_token activity row = %#v", row)
+	}
+	data, ok := row["data"].(map[string]any)
+	if !ok || len(data) != 1 || data["origin"] != "timer" {
+		t.Fatalf("no_token activity data = %#v", row["data"])
+	}
+
+	nilSender := &DefaultChatSender{Env: &platform.Env{}}
+	nilResult, nilErr := nilSender.SendChat(context.Background(), "123", "hola", DeliveryOptions{})
+	if nilErr != nil || !nilResult.Error || nilResult.Outcome != "no_token" ||
+		nilResult.Message != "Failed to get Twitch app token" || nilResult.Status != 500 || nilResult.Type != "error" {
+		t.Fatalf("nil twitch result = %#v err=%v", nilResult, nilErr)
+	}
+}
+
 func TestDefaultChatSenderAndActivityRow(t *testing.T) {
 	twitch := &fakeTwitch{response: platform.HelixResponse{
 		Status: 200,
@@ -876,5 +961,14 @@ func TestDefaultChatSenderAndActivityRow(t *testing.T) {
 	}
 	if BuildActivityRow(ActivityInput{Kind: "command", Name: "   "}, now) != nil {
 		t.Fatal("empty name row kept")
+	}
+	if BuildActivityRow(ActivityInput{Kind: "command", Name: " \uFEFF \u00A0"}, now) != nil {
+		t.Fatal("JavaScript-whitespace name row kept")
+	}
+	if trimmed := BuildActivityRow(ActivityInput{Kind: "system", Name: "\uFEFF boot \u00A0"}, now); trimmed == nil || trimmed["name"] != "boot" {
+		t.Fatalf("JavaScript trim row = %#v", trimmed)
+	}
+	if nel := BuildActivityRow(ActivityInput{Kind: "system", Name: "\u0085boot\u0085"}, now); nel == nil || nel["name"] != "\u0085boot\u0085" {
+		t.Fatalf("NEL name row = %#v", nel)
 	}
 }

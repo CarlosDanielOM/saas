@@ -103,12 +103,7 @@ type commercialSerializedEvent struct {
 type commercialEventField = wireField
 
 func (e commercialSerializedEvent) Get(key string) (any, bool) {
-	for _, field := range e.fields {
-		if field.key == key {
-			return field.value, true
-		}
-	}
-	return nil, false
+	return wireFieldGet(e.fields, key)
 }
 
 func (e commercialSerializedEvent) Type() string {
@@ -117,12 +112,7 @@ func (e commercialSerializedEvent) Type() string {
 }
 
 func (e commercialSerializedEvent) StringField(key string) (string, bool) {
-	v, ok := e.Get(key)
-	if !ok {
-		return "", false
-	}
-	s, ok := v.(string)
-	return s, ok
+	return wireFieldString(e.fields, key)
 }
 
 func (e commercialSerializedEvent) MarshalJSON() ([]byte, error) {

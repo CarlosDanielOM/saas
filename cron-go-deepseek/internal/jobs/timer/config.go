@@ -1,8 +1,6 @@
 package timer
 
 import (
-	"bytes"
-	"encoding/json"
 	"math"
 	"time"
 
@@ -43,22 +41,6 @@ type Config struct {
 	DryRun         bool
 }
 
-func varsOf(env *platform.Env) platform.Vars {
-	if env != nil && env.Vars != nil {
-		return env.Vars
-	}
-	return platform.OSVars{}
-}
-
-func hasArg(args []string, flag string) bool {
-	for _, arg := range args {
-		if arg == flag {
-			return true
-		}
-	}
-	return false
-}
-
 func readNumberSetting(vars platform.Vars, key string, fallback, minimum float64) float64 {
 	raw, ok := vars.Lookup(key)
 	if !ok {
@@ -71,28 +53,8 @@ func readNumberSetting(vars platform.Vars, key string, fallback, minimum float64
 	return math.Max(minimum, parsed)
 }
 
-func millisecondsDuration(ms float64) time.Duration {
-	if ms <= 0 {
-		return 0
-	}
-	if ms > float64(math.MaxInt64)/float64(time.Millisecond) {
-		return time.Duration(math.MaxInt64)
-	}
-	return time.Duration(ms * float64(time.Millisecond))
-}
-
-func secondsDuration(seconds float64) time.Duration {
-	if seconds <= 0 {
-		return 0
-	}
-	if seconds > float64(math.MaxInt64)/float64(time.Second) {
-		return time.Duration(math.MaxInt64)
-	}
-	return time.Duration(seconds * float64(time.Second))
-}
-
 func loadConfig(env *platform.Env) Config {
-	vars := varsOf(env)
+	vars := platform.VarsOf(env)
 	intervalMS := readNumberSetting(vars, "TIMER_WORKER_INTERVAL_MS", defaultIntervalMS, minIntervalMS)
 	lockTTLSeconds := readNumberSetting(vars, "TIMER_WORKER_LOCK_TTL_SECONDS", defaultLockTTLSeconds, minLockTTLSeconds)
 	lockRetryMS := readNumberSetting(vars, "TIMER_WORKER_LOCK_RETRY_MS", defaultLockRetryMS, minLockRetryMS)
@@ -106,15 +68,15 @@ func loadConfig(env *platform.Env) Config {
 	}
 	return Config{
 		IntervalMS:     intervalMS,
-		Interval:       millisecondsDuration(intervalMS),
+		Interval:       platform.MillisecondsDuration(intervalMS),
 		LockKey:        lockKey,
 		LockTTLSeconds: lockTTLSeconds,
-		LockTTL:        secondsDuration(lockTTLSeconds),
+		LockTTL:        platform.SecondsDuration(lockTTLSeconds),
 		LockRetryMS:    lockRetryMS,
-		LockRetry:      millisecondsDuration(lockRetryMS),
+		LockRetry:      platform.MillisecondsDuration(lockRetryMS),
 		RunOnStart:     vars.Get("TIMER_WORKER_RUN_ON_START") == "true",
-		RunOnce:        hasArg(args, "--once"),
-		DryRun:         hasArg(args, "--dry-run"),
+		RunOnce:        platform.HasArg(args, "--once"),
+		DryRun:         platform.HasArg(args, "--dry-run"),
 	}
 }
 
@@ -158,13 +120,6 @@ type dryRunConfig struct {
 }
 
 func dryRunText(env *platform.Env, cfg Config) string {
-	vars := varsOf(env)
-	rawOr := func(key, fallback string) string {
-		if value := vars.Get(key); value != "" {
-			return value
-		}
-		return fallback
-	}
 	mode := "scheduler"
 	if cfg.RunOnce {
 		mode = "once"
@@ -190,21 +145,14 @@ func dryRunText(env *platform.Env, cfg Config) string {
 			TimerHeartbeatUnitPattern: "timer:channel:{channelID}:heartbeat-unit:{timerID}",
 		},
 		Environment: dryRunEnvironment{
-			NodeEnv:       rawOr("NODE_ENV", "undefined"),
-			IntervalRaw:   rawOr("TIMER_WORKER_INTERVAL_MS", "60000 (default)"),
-			RunOnStartRaw: rawOr("TIMER_WORKER_RUN_ON_START", "false (default)"),
-			LockKeyRaw:    rawOr("TIMER_WORKER_LOCK_KEY", "worker:timer:lock (default)"),
-			LockTTLRaw:    rawOr("TIMER_WORKER_LOCK_TTL_SECONDS", "900 (default)"),
-			LockRetryRaw:  rawOr("TIMER_WORKER_LOCK_RETRY_MS", "10000 (default)"),
-			DragonflyHost: rawOr("DRAGONFLY_HOST", "undefined"),
+			NodeEnv:       platform.EnvOr(env, "NODE_ENV", "undefined"),
+			IntervalRaw:   platform.EnvOr(env, "TIMER_WORKER_INTERVAL_MS", "60000 (default)"),
+			RunOnStartRaw: platform.EnvOr(env, "TIMER_WORKER_RUN_ON_START", "false (default)"),
+			LockKeyRaw:    platform.EnvOr(env, "TIMER_WORKER_LOCK_KEY", "worker:timer:lock (default)"),
+			LockTTLRaw:    platform.EnvOr(env, "TIMER_WORKER_LOCK_TTL_SECONDS", "900 (default)"),
+			LockRetryRaw:  platform.EnvOr(env, "TIMER_WORKER_LOCK_RETRY_MS", "10000 (default)"),
+			DragonflyHost: platform.EnvOr(env, "DRAGONFLY_HOST", "undefined"),
 		},
 	}
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(value); err != nil {
-		return "{}"
-	}
-	return string(bytes.TrimSuffix(buffer.Bytes(), []byte("\n")))
+	return platform.PrettyJSON(value)
 }

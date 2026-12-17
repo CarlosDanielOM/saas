@@ -72,7 +72,7 @@ func New(env *platform.Env) Store {
 		newMongoRepository(env),
 		newRedisRepository(env),
 		newHelixViewerResolver(env),
-		clockFromEnv(env),
+		platform.ClockOf(env),
 	)
 }
 
@@ -88,13 +88,6 @@ func newStore(env *platform.Env, repo variableRepository, cache cacheRepository,
 		viewers: viewers,
 		pending: make(map[quotaBatchKey]*quotaBatch),
 	}
-}
-
-func clockFromEnv(env *platform.Env) platform.Clock {
-	if env != nil && env.Clock != nil {
-		return env.Clock
-	}
-	return platform.RealClock{}
 }
 
 func normalizeContext(ctx context.Context) context.Context {

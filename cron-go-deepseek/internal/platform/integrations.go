@@ -49,10 +49,13 @@ type LLMUsage struct {
 
 // AIUsage is one ai_usage event request. ProviderCostUSD is the real provider
 // charge in USD (stored as cost and as _cost.amount in cents); Credits is what
-// the streamer pays. Mode is "immediate", "cache" or "batch" (empty defaults
-// to "batch"). ChargeCredits nil defaults to true; false records the cost with
-// zero credits and no local debit. Characters and Usage are optional
-// TTS/receipt metadata.
+// the streamer pays. FixedPriceCents, when non-nil for a fixed-price charge
+// without ProviderCostUSD or LLM, is the exact price in cents before rounding:
+// Polar derives cost USD and ceil(price*1000) credits from it (matching the TS
+// generic branch), while Credits remains the fallback for integer pricing.
+// Mode is "immediate", "cache" or "batch" (empty defaults to "batch").
+// ChargeCredits nil defaults to true; false records the cost with zero credits
+// and no local debit. Characters and Usage are optional TTS/receipt metadata.
 type AIUsage struct {
 	CustomerID      string
 	ChannelID       string
@@ -60,6 +63,7 @@ type AIUsage struct {
 	Reason          string
 	ProviderCostUSD *float64
 	Credits         int64
+	FixedPriceCents *float64
 	LLM             *LLMUsage
 	Characters      *int64
 	Usage           map[string]any

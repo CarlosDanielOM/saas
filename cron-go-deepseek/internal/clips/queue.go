@@ -31,13 +31,6 @@ type EnqueueClipRecommendationResult struct {
 	Job       queue.Job
 }
 
-func varsOrOS(vars platform.Vars) platform.Vars {
-	if vars != nil {
-		return vars
-	}
-	return platform.OSVars{}
-}
-
 // clipDedupeSeconds mirrors the TS DEFAULT_DEDUPE_SECONDS clamp. An invalid
 // value becomes 0 so the shared queue's default applies, matching enqueueCronJob.
 func clipDedupeSeconds(vars platform.Vars) int {
@@ -60,7 +53,7 @@ func clipDedupeSeconds(vars platform.Vars) int {
 
 // GetClipRecommendationDedupeKey mirrors getClipRecommendationDedupeKey.
 func GetClipRecommendationDedupeKey(channelID, sessionID, vodID string) string {
-	values := []string{"clip-recommendation-analysis", strings.TrimSpace(channelID), strings.TrimSpace(sessionID), strings.TrimSpace(vodID)}
+	values := []string{"clip-recommendation-analysis", NormalizeValue(channelID), NormalizeValue(sessionID), NormalizeValue(vodID)}
 	parts := make([]string, 0, len(values))
 	for _, value := range values {
 		if value != "" {
@@ -78,11 +71,11 @@ func EnqueueClipRecommendationJob(
 	vars platform.Vars,
 	input EnqueueClipRecommendationInput,
 ) (EnqueueClipRecommendationResult, error) {
-	channelID := strings.TrimSpace(input.ChannelID)
-	vodURL := strings.TrimSpace(input.VodURL)
-	sessionID := strings.TrimSpace(input.SessionID)
-	streamID := strings.TrimSpace(input.StreamID)
-	vodID := strings.TrimSpace(input.VodID)
+	channelID := NormalizeValue(input.ChannelID)
+	vodURL := NormalizeValue(input.VodURL)
+	sessionID := NormalizeValue(input.SessionID)
+	streamID := NormalizeValue(input.StreamID)
+	vodID := NormalizeValue(input.VodID)
 
 	if channelID == "" {
 		return EnqueueClipRecommendationResult{Enqueued: false, Message: "Invalid channel ID", DedupeKey: ""}, nil
@@ -101,7 +94,7 @@ func EnqueueClipRecommendationJob(
 	dedupeParts := []string{"clip-recommendation-analysis", channelID, sessionID, vodOrStream}
 	dedupeToken := strings.Join(dedupeParts, ":")
 	data := map[string]any{
-		"channel":            strings.TrimSpace(input.Channel),
+		"channel":            NormalizeValue(input.Channel),
 		"sessionID":          sessionID,
 		"streamID":           streamID,
 		"vodID":              vodID,
@@ -113,7 +106,7 @@ func EnqueueClipRecommendationJob(
 	enqueueResult, err := client.Enqueue(ctx, queue.EnqueueInput{
 		Job:           ClipRecommendationAnalysisJob,
 		QueueKey:      ClipRecommendationsQueueKey,
-		RequestedBy:   strings.TrimSpace(input.RequestedBy),
+		RequestedBy:   NormalizeValue(input.RequestedBy),
 		ChannelID:     channelID,
 		AccountID:     channelID,
 		DedupeToken:   dedupeToken,

@@ -1,9 +1,7 @@
 package followledger
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"strconv"
 	"sync"
@@ -13,6 +11,7 @@ import (
 	"dimacron/internal/ledger"
 	"dimacron/internal/platform"
 	"dimacron/internal/queue"
+	"dimacron/internal/wire"
 )
 
 // Dependencies are the bounded worker operations: clock, logging, Redis locks
@@ -299,27 +298,6 @@ func (s *Service) stopSchedulerAndWait() {
 	}
 }
 
-func (s *Service) mergedPassContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	s.mu.Lock()
-	runCtx := s.runCtx
-	s.mu.Unlock()
-	merged, cancel := context.WithCancel(ctx)
-	if runCtx == nil {
-		return merged, cancel
-	}
-	stop := context.AfterFunc(runCtx, cancel)
-	if runCtx.Err() != nil {
-		cancel()
-	}
-	return merged, func() {
-		stop()
-		cancel()
-	}
-}
-
 // Pass runs one platform loop step: in --once mode the single daily sweep;
 // otherwise one queue consumer turn or a completed background sweep. The
 // scheduler and queue consumer share limiters and channel locks, not turns.
@@ -353,7 +331,10 @@ func (s *Service) Pass(ctx context.Context) (platform.Outcome, error) {
 		return outcome, nil
 	}
 
-	passCtx, cancel := s.mergedPassContext(ctx)
+	s.mu.Lock()
+	runCtx := s.runCtx
+	s.mu.Unlock()
+	passCtx, cancel := platform.MergedPassContext(ctx, runCtx)
 	defer cancel()
 	outcome, passErr := s.processQueue(passCtx)
 	if fatal := s.fatalError(); fatal != nil {
@@ -389,14 +370,6 @@ func (s *Service) syncOptions() ledger.SyncOptions {
 		BeforeFollowersRequest: s.followersLimiter.WaitTurn,
 		BeforeFollowingRequest: s.followingLimiter.WaitTurn,
 	}
-}
-
-func cleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	base := context.Background()
-	if ctx != nil {
-		base = context.WithoutCancel(ctx)
-	}
-	return context.WithTimeout(base, lockCleanupTimeout)
 }
 
 func (s *Service) runDaily(ctx context.Context) (int, error) {
@@ -459,7 +432,7 @@ func (s *Service) runDaily(ctx context.Context) (int, error) {
 			}, channelID)
 		}
 
-		releaseCtx, cancel := cleanupContext(ctx)
+		releaseCtx, cancel := platform.CleanupContext(ctx, lockCleanupTimeout)
 		releaseErr := s.deps.ReleaseChannelLock(releaseCtx, lockKey)
 		cancel()
 		if releaseErr != nil {
@@ -482,7 +455,7 @@ func (s *Service) runDaily(ctx context.Context) (int, error) {
 		}, "")
 	}
 
-	dailyReleaseCtx, cancelDaily := cleanupContext(ctx)
+	dailyReleaseCtx, cancelDaily := platform.CleanupContext(ctx, lockCleanupTimeout)
 	releaseDailyErr := s.deps.ReleaseDailyLock(dailyReleaseCtx, dailyLockKey, runID)
 	cancelDaily()
 	if releaseDailyErr != nil {
@@ -606,7 +579,7 @@ func (s *Service) handleQueuePayload(ctx context.Context, raw string) (int, erro
 		}, channelID)
 	}
 
-	releaseCtx, cancel := cleanupContext(ctx)
+	releaseCtx, cancel := platform.CleanupContext(ctx, lockCleanupTimeout)
 	releaseErr := s.deps.ReleaseChannelLock(releaseCtx, lockKey)
 	var clearErr error
 	if releaseErr == nil {
@@ -677,15 +650,9 @@ func channelLockValue(reason string, at time.Time) string {
 		Reason: reason,
 		At:     ledger.FormatISO(at),
 	}
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
+	encoded, err := wire.MarshalJSON(value)
+	if err != nil {
 		return "{}"
-	}
-	encoded := buffer.Bytes()
-	if len(encoded) > 0 && encoded[len(encoded)-1] == '\n' {
-		encoded = encoded[:len(encoded)-1]
 	}
 	return string(encoded)
 }

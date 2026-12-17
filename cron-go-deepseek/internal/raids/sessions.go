@@ -300,21 +300,9 @@ func RecordRaidSession(ctx context.Context, store SessionStore, clock Clock, mar
 	return store.FindRaidSessionByID(ctx, id)
 }
 
-func parseJSDateMs(value string) (int64, bool) {
-	if value == "" {
-		return 0, false
-	}
-	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
-		if t, err := time.Parse(layout, value); err == nil {
-			return t.UnixMilli(), true
-		}
-	}
-	return 0, false
-}
-
 // RecordRaidFollow mirrors recordRaidFollow(follow).
 func RecordRaidFollow(ctx context.Context, store SessionStore, cache DefenseCache, clock Clock, follow RaidFollow) (*RaidSession, error) {
-	atMs, ok := parseJSDateMs(follow.FollowedAt)
+	atMs, ok := doc.ParseJSDateMs(follow.FollowedAt)
 	if !ok || atMs > clockNow(clock).UnixMilli() {
 		return nil, nil
 	}
@@ -440,8 +428,8 @@ func RequestRaidBans(ctx context.Context, store SessionStore, cache DefenseCache
 	now = clockNow(clock)
 	live := false
 	if userID == "" && includeFuture && session.EndedAt == nil &&
-		session.CaptureUntil.UnixMilli() > now.UnixMilli() && state != nil && state.ExpiresAt != 0 &&
-		state.RaidSessionID == sessionID {
+		session.CaptureUntil.UnixMilli() > now.UnixMilli() && state != nil &&
+		state.ExpiresAt > now.UnixMilli() && state.RaidSessionID == sessionID {
 		if access.CanBanSession {
 			live = state.Mode != "normal"
 		} else {
@@ -706,81 +694,8 @@ func ProcessRaidModerationRequests(ctx context.Context, store SessionStore, cach
 	return admittedCount, nil
 }
 
-func jsTruthy(v any) bool {
-	switch x := v.(type) {
-	case nil:
-		return false
-	case bool:
-		return x
-	case string:
-		return x != ""
-	case int:
-		return x != 0
-	case int8:
-		return x != 0
-	case int16:
-		return x != 0
-	case int32:
-		return x != 0
-	case int64:
-		return x != 0
-	case uint:
-		return x != 0
-	case uint8:
-		return x != 0
-	case uint16:
-		return x != 0
-	case uint32:
-		return x != 0
-	case uint64:
-		return x != 0
-	case float32:
-		return x != 0 && !math.IsNaN(float64(x))
-	case float64:
-		return x != 0 && !math.IsNaN(x)
-	default:
-		return true
-	}
-}
-
 func jsStringValue(v any) string {
-	switch x := v.(type) {
-	case nil:
-		return ""
-	case string:
-		return x
-	case bool:
-		if x {
-			return "true"
-		}
-		return "false"
-	case int:
-		return fmt.Sprintf("%d", x)
-	case int8:
-		return fmt.Sprintf("%d", x)
-	case int16:
-		return fmt.Sprintf("%d", x)
-	case int32:
-		return fmt.Sprintf("%d", x)
-	case int64:
-		return fmt.Sprintf("%d", x)
-	case uint:
-		return fmt.Sprintf("%d", x)
-	case uint8:
-		return fmt.Sprintf("%d", x)
-	case uint16:
-		return fmt.Sprintf("%d", x)
-	case uint32:
-		return fmt.Sprintf("%d", x)
-	case uint64:
-		return fmt.Sprintf("%d", x)
-	case float32:
-		return wire.FormatNumber(float64(x))
-	case float64:
-		return wire.FormatNumber(x)
-	default:
-		return fmt.Sprintf("%v", x)
-	}
+	return doc.JSString(v)
 }
 
 // BackfillRaidSession mirrors backfillRaidSession().
@@ -800,7 +715,7 @@ func BackfillRaidSession(ctx context.Context, store SessionStore, cache DefenseC
 				return 0, err
 			}
 		}
-		if !jsTruthy(event.UserID) {
+		if !platform.JSTruthy(event.UserID) {
 			continue
 		}
 		follow := RaidFollow{
@@ -809,8 +724,8 @@ func BackfillRaidSession(ctx context.Context, store SessionStore, cache DefenseC
 			ChannelLogin:  "",
 			ChannelName:   "",
 			FollowerID:    jsStringValue(event.UserID),
-			FollowerLogin: jsonStringOrEmpty(event.UserLogin),
-			FollowerName:  jsonStringOrEmpty(event.UserName),
+			FollowerLogin: doc.JSStringOrEmpty(event.UserLogin),
+			FollowerName:  doc.JSStringOrEmpty(event.UserName),
 			FollowedAt:    wire.FormatISO(event.OccurredAt),
 			ReceivedAt:    event.JournaledAt.UnixMilli(),
 		}

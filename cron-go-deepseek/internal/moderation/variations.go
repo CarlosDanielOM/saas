@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 var variationSymbols = map[rune]string{
@@ -66,7 +67,7 @@ func VariationTerm(term string) string {
 
 // VariationKey is the stable cache key for one channel term.
 func VariationKey(channelID, term string) string {
-	return sha256Hex(stringifyStrings([]string{channelID, VariationTerm(term), VariationVersion}))
+	return wire.SHA256Hex([]byte(stringifyStrings([]string{channelID, VariationTerm(term), VariationVersion})))
 }
 
 // VariationJobID is the stable id for one variation job.
@@ -74,7 +75,7 @@ func VariationJobID(channelID string, terms []string) string {
 	sorted := append([]string{}, terms...)
 	sort.Strings(sorted)
 	payload := "[" + JSStringifyString(channelID) + "," + stringifyStrings(sorted) + "," + JSStringifyString(VariationVersion) + "]"
-	return sha256Hex(payload)
+	return wire.SHA256Hex([]byte(payload))
 }
 
 // VariationTerms validates a term list and returns normalized unique terms.
@@ -255,10 +256,10 @@ func symbolPattern(text string, allowSpaces bool) string {
 }
 
 // WithVariationSpacing compiles spellings for the selected mode and spacing.
-func WithVariationSpacing(entry GeneratedVariation, allowSpaces bool, mode VariationMode) GeneratedVariation {
+func WithVariationSpacing(entry GeneratedVariation, allowSpaces bool, mode VariationMode) (GeneratedVariation, error) {
 	symbols := mode == VariationBroad && RuneCount(entry.Term) >= 3
 	if entry.AllowSpaces == allowSpaces && (entry.SymbolVersion == VariationSymbolVer) == symbols {
-		return entry
+		return entry, nil
 	}
 	keyPayload, _ := marshalJSONNoEscape(struct {
 		Entry       GeneratedVariation
@@ -269,7 +270,7 @@ func WithVariationSpacing(entry GeneratedVariation, allowSpaces bool, mode Varia
 	compiledVariationsMu.Lock()
 	if cached, ok := compiledVariations[key]; ok {
 		compiledVariationsMu.Unlock()
-		return cached
+		return cached, nil
 	}
 	compiledVariationsMu.Unlock()
 
@@ -316,7 +317,7 @@ func WithVariationSpacing(entry GeneratedVariation, allowSpaces bool, mode Varia
 	}
 	patternSource := `(?:` + strings.Join(sources, `|`) + `)`
 	if RuneCount(patternSource) > MaxVariationSource {
-		return entry
+		return GeneratedVariation{}, errors.New("Generated pattern is too long")
 	}
 	result := entry
 	result.AllowSpaces = allowSpaces
@@ -336,22 +337,26 @@ func WithVariationSpacing(entry GeneratedVariation, allowSpaces bool, mode Varia
 	}
 	compiledVariations[key] = result
 	compiledVariationsMu.Unlock()
-	return result
+	return result, nil
 }
 
 // CompileRuleVariations upgrades legacy stored entries for matching.
-func CompileRuleVariations(rule ModerationRule) ModerationRule {
+func CompileRuleVariations(rule ModerationRule) (ModerationRule, error) {
 	if rule.Variations == nil || rule.Variations.Mode == VariationOff {
-		return rule
+		return rule, nil
 	}
 	variations := *rule.Variations
 	entries := make([]GeneratedVariation, len(variations.Entries))
 	for i, entry := range variations.Entries {
-		entries[i] = WithVariationSpacing(entry, variations.AllowSpacesEnabled(), variations.Mode)
+		compiled, err := WithVariationSpacing(entry, variations.AllowSpacesEnabled(), variations.Mode)
+		if err != nil {
+			return ModerationRule{}, err
+		}
+		entries[i] = compiled
 	}
 	variations.Entries = entries
 	rule.Variations = &variations
-	return rule
+	return rule, nil
 }
 
 // BuildVariation builds bounded literal variation regexes for one term.
@@ -447,22 +452,25 @@ func BuildVariation(term string, suggestions any) (GeneratedVariation, error) {
 }
 
 // RulePatterns merges generated variations into one compiled rule pattern.
-func RulePatterns(rule ModerationRule) []ModerationPattern {
+func RulePatterns(rule ModerationRule) ([]ModerationPattern, error) {
 	var entries []GeneratedVariation
 	if rule.Variations != nil && rule.Variations.Mode != VariationOff {
 		entries = rule.Variations.Entries
 	}
 	if len(entries) == 0 {
 		if rule.Patterns == nil {
-			return []ModerationPattern{}
+			return []ModerationPattern{}, nil
 		}
-		return append([]ModerationPattern{}, rule.Patterns...)
+		return append([]ModerationPattern{}, rule.Patterns...), nil
 	}
 	overrides := make(map[string]string, len(rule.Variations.Overrides))
 	for _, item := range rule.Variations.Overrides {
 		overrides[item.Term] = item.Source
 	}
-	source := joinPatternSources(entries, overrides, rule.Variations.AllowSpacesEnabled(), rule.Variations.Mode)
+	source, err := joinPatternSources(entries, overrides, rule.Variations.AllowSpacesEnabled(), rule.Variations.Mode)
+	if err != nil {
+		return nil, err
+	}
 	combined := make([]ModerationPattern, 0, len(rule.Patterns)+1)
 	combined = append(combined, rule.Patterns...)
 	combined = append(combined, ModerationPattern{
@@ -471,7 +479,7 @@ func RulePatterns(rule ModerationRule) []ModerationPattern {
 		Boundary:   BoundaryWholeWord,
 		IgnoreCase: true,
 	})
-	return combined
+	return combined, nil
 }
 
 // ValidateVariations rejects patterns that do not match their own terms.
@@ -486,7 +494,11 @@ func ValidateVariations(entries []GeneratedVariation, allowSpaces bool, mode Var
 	rule := ModerationRule{Variations: &ModerationVariations{
 		Mode: mode, Entries: entries, AllowSpaces: BoolPtr(allowSpaces),
 	}}
-	if len(FindBlacklistMatches(strings.Join(terms, " "), []string{}, RulePatterns(rule))) == 0 {
+	patterns, err := RulePatterns(rule)
+	if err != nil {
+		return err
+	}
+	if len(FindBlacklistMatches(strings.Join(terms, " "), []string{}, patterns)) == 0 {
 		return errors.New("Generated pattern failed validation")
 	}
 	return nil
@@ -645,9 +657,9 @@ func GenerateMuseVariations(ctx context.Context, doer platform.Doer, apiKey stri
 		if count != 1 || match == nil {
 			return GeneratedVariationsResult{}, errors.New("invalid_generation")
 		}
-		spellings := match["spellings"]
-		if spellings == nil {
-			spellings = []any{}
+		spellings, hasSpellings := match["spellings"]
+		if !hasSpellings || spellings == nil || arrayValue(spellings) == nil {
+			return GeneratedVariationsResult{}, errors.New("Invalid generated variations")
 		}
 		built, buildErr := BuildVariation(term, spellings)
 		if buildErr != nil {

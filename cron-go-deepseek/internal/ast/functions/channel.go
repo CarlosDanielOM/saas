@@ -83,7 +83,7 @@ func twitchUnraidHandler(ctx context.Context, call *ast.Call, _ []ast.Value) (as
 	if result.Err {
 		return "Error cancelling raid: " + result.Message, nil
 	}
-	_, _ = twitchSendChatMessage(ctx, call.Env, call.Context.BroadcasterID, "Raid cancelled!")
+	_ = chatSendTwitchChatMessage(ctx, call.Env, call.Context.BroadcasterID, "Raid cancelled!")
 	return "", nil
 }
 
@@ -96,7 +96,7 @@ func twitchSetTitleHandler(ctx context.Context, call *ast.Call, args []ast.Value
 	if result.Err {
 		return "Error setting title: " + result.Message, nil
 	}
-	_, _ = twitchSendChatMessage(ctx, call.Env, call.Context.BroadcasterID, "Title updated to: "+newTitle)
+	_ = chatSendTwitchChatMessage(ctx, call.Env, call.Context.BroadcasterID, "Title updated to: "+newTitle)
 	return "", nil
 }
 
@@ -125,7 +125,7 @@ func twitchSetGameHandler(ctx context.Context, call *ast.Call, args []ast.Value)
 	if result.Err {
 		return "Error setting game: " + result.Message, nil
 	}
-	_, _ = twitchSendChatMessage(ctx, call.Env, call.Context.BroadcasterID, "Game updated to: "+twitchStringField(selected, "name"))
+	_ = chatSendTwitchChatMessage(ctx, call.Env, call.Context.BroadcasterID, "Game updated to: "+twitchStringField(selected, "name"))
 	return "", nil
 }
 
@@ -329,7 +329,7 @@ func twitchStartPollHandler(ctx context.Context, call *ast.Call, args []ast.Valu
 		return "Invalid poll format. Use: $(start.poll \"title;option1/option2;seconds\") — the whole argument must be wrapped in double quotes because ; is reserved syntax", nil
 	}
 	pointsNumber, pointsOK := ParseJavascriptNumber(pointsRaw)
-	if !twitchAsciiDigits(pointsRaw) || !pointsOK || math.IsNaN(pointsNumber) || math.Trunc(pointsNumber) != pointsNumber || pointsNumber < 0 || pointsNumber > 1000000 {
+	if !asciiDigits(pointsRaw) || !pointsOK || math.IsNaN(pointsNumber) || math.Trunc(pointsNumber) != pointsNumber || pointsNumber < 0 || pointsNumber > 1000000 {
 		return "Channel Points per vote must be a whole number from 0 to 1000000. Use 0 or omit the fourth part to disable extra votes.", nil
 	}
 	result := twitchCreatePoll(ctx, call.Env, call.Context.BroadcasterID, title, options, duration, int64(pointsNumber))

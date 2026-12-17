@@ -128,7 +128,7 @@ func twitchFollowageHandler(ctx context.Context, call *ast.Call, args []ast.Valu
 	if !ok {
 		return "", nil
 	}
-	diff := float64(twitchNow(call.Env).Sub(followDate).Milliseconds())
+	diff := float64(platform.Now(call.Env).Sub(followDate).Milliseconds())
 	hour := float64(1000 * 3600)
 	day := 24.0
 	month := 30.5

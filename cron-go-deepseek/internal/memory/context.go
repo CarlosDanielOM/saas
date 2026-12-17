@@ -46,7 +46,7 @@ func NewContextBuilder(env *platform.Env, store SummaryContextStore) *ContextBui
 			limit = int(value)
 		}
 	}
-	clock := clockFor(env)
+	clock := platform.ClockOf(env)
 	builder := &ContextBuilder{
 		store:               store,
 		existingMemoryLimit: limit,
@@ -287,7 +287,7 @@ func durationMinutes(session map[string]any, startedMS, endedMS float64, now tim
 	if diff < 0 {
 		return 0
 	}
-	return roundJS(diff)
+	return platform.RoundJS(diff)
 }
 
 func mapMemorySummaries(records []map[string]any, defaultStatus string, limit int) []ExistingMemorySummary {

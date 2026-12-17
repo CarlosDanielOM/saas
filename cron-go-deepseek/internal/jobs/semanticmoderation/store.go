@@ -12,6 +12,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"dimacron/internal/billing"
+	"dimacron/internal/collections"
 	"dimacron/internal/doc"
 	"dimacron/internal/moderation"
 	"dimacron/internal/platform"
@@ -19,10 +20,10 @@ import (
 
 const (
 	usersCollection    = "users"
-	decisionCollection = "moderation_decision"
+	decisionCollection = collections.ModerationDecisions
 	settingsCollection = "channel_moderation_settings"
-	cacheCollection    = "moderation_variation_cache"
-	jobsCollection     = "moderation_variation_job"
+	cacheCollection    = collections.ModerationVariationCaches
+	jobsCollection     = collections.ModerationVariationJobs
 )
 
 const variationQuotaScript = `

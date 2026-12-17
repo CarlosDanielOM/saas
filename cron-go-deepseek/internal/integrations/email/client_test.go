@@ -106,6 +106,87 @@ func TestSendSuccessPreservesMultibyteAndWireFields(t *testing.T) {
 	}
 }
 
+func TestSendMessagePersistsFromTextAndIdempotencyHeader(t *testing.T) {
+	type capturedRequest struct {
+		header http.Header
+		body   []byte
+	}
+	requests := make([]capturedRequest, 0, 2)
+	env := &platform.Env{
+		Vars: platform.MapVars{
+			"RESEND_API_KEY":  "re_key",
+			"RESEND_BASE_URL": "http://resend.fixture",
+			"EMAIL_FROM":      "Default <default@example.test>",
+		},
+		HTTP: platform.DoerFunc(func(req *http.Request) (*http.Response, error) {
+			body, err := io.ReadAll(req.Body)
+			if err != nil {
+				t.Fatalf("read request body: %v", err)
+			}
+			requests = append(requests, capturedRequest{header: req.Header.Clone(), body: body})
+			return jsonResponse(http.StatusOK, `{"id":"email_1"}`), nil
+		}),
+	}
+	text := "Texto persistido ñ😀\nsegunda línea"
+	message := Message{
+		From:           "Clips <clips@example.com>",
+		Recipients:     []string{"to-ñ😀@example.test", "second@example.test"},
+		Subject:        "Asunto ñ😀",
+		HTML:           "<p>HTML distinto</p>",
+		Text:           &text,
+		IdempotencyKey: "clip-recommendation-complete:queue-job-123",
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := SendMessage(context.Background(), env, message); err != nil {
+			t.Fatalf("attempt %d: %v", attempt, err)
+		}
+	}
+	if len(requests) != 2 {
+		t.Fatalf("requests = %d", len(requests))
+	}
+	for index, request := range requests {
+		if request.header.Get("Idempotency-Key") != message.IdempotencyKey {
+			t.Fatalf("request %d idempotency header = %q", index, request.header.Get("Idempotency-Key"))
+		}
+		if request.header.Get("Authorization") != "Bearer re_key" {
+			t.Fatalf("request %d authorization = %q", index, request.header.Get("Authorization"))
+		}
+		if !bytes.Contains(request.body, []byte("Texto persistido ñ😀")) || bytes.Contains(request.body, []byte(`\u`)) {
+			t.Fatalf("request %d body escaped or lost UTF-8: %s", index, string(request.body))
+		}
+		payload := decodeResendBody(t, request.body)
+		if payload.From != message.From || payload.Subject != message.Subject || payload.HTML != message.HTML ||
+			payload.Text != text {
+			t.Fatalf("request %d payload = %#v", index, payload)
+		}
+		if len(payload.To) != 2 || payload.To[0] != message.Recipients[0] || payload.To[1] != message.Recipients[1] {
+			t.Fatalf("request %d recipients = %#v", index, payload.To)
+		}
+	}
+}
+
+func TestSendMessageRejectsInvalidHeaderAndBlankRecipients(t *testing.T) {
+	called := false
+	doer := platform.DoerFunc(func(req *http.Request) (*http.Response, error) {
+		called = true
+		return jsonResponse(http.StatusOK, `{}`), nil
+	})
+	env := &platform.Env{Vars: platform.MapVars{"RESEND_API_KEY": "re_key"}, HTTP: doer}
+	if err := SendMessage(context.Background(), env, Message{
+		To: "to@example.test", Subject: "s", HTML: "<p>x</p>", IdempotencyKey: "bad\r\nkey",
+	}); err == nil || err.Error() != "email: invalid idempotency key" {
+		t.Fatalf("invalid header error = %v", err)
+	}
+	if err := SendMessage(context.Background(), env, Message{
+		Recipients: []string{"to@example.test", ""}, Subject: "s", HTML: "<p>x</p>",
+	}); err == nil || err.Error() != noRecipientMsg {
+		t.Fatalf("blank recipient error = %v", err)
+	}
+	if called {
+		t.Fatal("HTTP client must not be called for invalid input")
+	}
+}
+
 func TestSendUsesBaselineDefaults(t *testing.T) {
 	var gotRequest *http.Request
 	var gotBody []byte

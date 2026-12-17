@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"dimacron/internal/platform"
 )
 
 type closerFunc func(context.Context) error
@@ -89,6 +91,101 @@ func TestCleanupIsIdempotentUnderConcurrency(t *testing.T) {
 	if got := closes.Load(); got != 1 {
 		t.Fatalf("close calls = %d, want 1", got)
 	}
+}
+
+func TestCleanupClosesEnvironmentRestoreLoopBeforeClients(t *testing.T) {
+	env := &platform.Env{}
+	started := make(chan struct{})
+	looped := make(chan struct{})
+	if !env.StartRestoreLoop(func(ctx context.Context) error {
+		select {
+		case <-started:
+		default:
+			close(started)
+		}
+		<-ctx.Done()
+		close(looped)
+		return ctx.Err()
+	}, time.Second) {
+		t.Fatal("StartRestoreLoop returned false")
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("restore loop did not start")
+	}
+
+	stack := &cleanupStack{}
+	var order []string
+	stack.add(closerFunc(func(context.Context) error {
+		order = append(order, "cache")
+		return nil
+	}))
+	// Env implements contextCloser through platform.Env.Close, so registering it
+	// last closes and joins the restore loop before the cache client.
+	stack.add(env)
+	stack.close()
+
+	select {
+	case <-looped:
+	default:
+		t.Fatal("cleanup returned before the restore loop joined")
+	}
+	if len(order) != 1 || order[0] != "cache" {
+		t.Fatalf("client close order = %#v", order)
+	}
+}
+
+func TestNewEnvironmentRegistersEnvCleanupAfterMetrics(t *testing.T) {
+	t.Setenv("OBSERVABILITY_DISABLED", "true")
+	env, stack := newEnvironment("timer", "timer", nil)
+	if len(stack.closers) != 4 {
+		t.Fatalf("registered closers = %d, want 4 (cache, mongo, metrics, env)", len(stack.closers))
+	}
+	if got, ok := stack.closers[3].(*platform.Env); !ok || got != env {
+		t.Fatalf("last closer = %T, want env", stack.closers[3])
+	}
+	if stack.closers[2] != contextCloser(env.Metrics) {
+		t.Fatal("metrics was not registered immediately before env")
+	}
+
+	started := make(chan struct{})
+	looped := make(chan struct{})
+	if !env.StartRestoreLoop(func(ctx context.Context) error {
+		select {
+		case <-started:
+		default:
+			close(started)
+		}
+		<-ctx.Done()
+		close(looped)
+		return ctx.Err()
+	}, time.Second) {
+		t.Fatal("StartRestoreLoop returned false")
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("restore loop did not start")
+	}
+
+	stack.close()
+	select {
+	case <-looped:
+	default:
+		t.Fatal("cleanup returned before the restore loop joined")
+	}
+}
+
+func TestNewEnvironmentDryRunCleanupStartsNoRestoreWork(t *testing.T) {
+	env, stack := newEnvironment("timer", "timer", []string{"--dry-run"})
+	if env.StartRestoreLoop(func(context.Context) error {
+		t.Error("dry-run restore loop ran")
+		return nil
+	}, time.Second) {
+		t.Fatal("dry-run StartRestoreLoop returned true")
+	}
+	stack.close()
 }
 
 func TestCleanupIgnoresAddAfterClosing(t *testing.T) {

@@ -1,8 +1,6 @@
 package followledger
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"math"
 	"time"
@@ -89,22 +87,6 @@ type dryRunConfig struct {
 	Environment dryRunEnvironment `json:"environment"`
 }
 
-func hasArg(args []string, flag string) bool {
-	for _, arg := range args {
-		if arg == flag {
-			return true
-		}
-	}
-	return false
-}
-
-func effectiveEnv(env *platform.Env) *platform.Env {
-	if env == nil {
-		return &platform.Env{}
-	}
-	return env
-}
-
 func maxDurationSeconds() int64 {
 	return math.MaxInt64 / int64(time.Second)
 }
@@ -114,14 +96,15 @@ func maxDurationMillis() int64 {
 }
 
 func loadConfig(env *platform.Env) (Config, error) {
-	env = effectiveEnv(env)
-	if env.Vars == nil {
-		env.Vars = platform.OSVars{}
+	vars := platform.VarsOf(env)
+	var args []string
+	if env != nil {
+		args = env.Args
 	}
 	cfg := Config{
-		RunOnStart: env.Vars.Get("FOLLOW_LEDGER_RUN_ON_START") == "true",
-		RunOnce:    hasArg(env.Args, "--once"),
-		DryRun:     hasArg(env.Args, "--dry-run"),
+		RunOnStart: vars.Get("FOLLOW_LEDGER_RUN_ON_START") == "true",
+		RunOnce:    platform.HasArg(args, "--once"),
+		DryRun:     platform.HasArg(args, "--dry-run"),
 	}
 
 	lockSeconds, err := env.Int("FOLLOW_LEDGER_LOCK_TTL_SECONDS", dailyDefaultTTLSeconds, math.MinInt64, math.MaxInt64)
@@ -176,20 +159,11 @@ func loadConfig(env *platform.Env) (Config, error) {
 	return cfg, nil
 }
 
-func envDisplay(env *platform.Env, key, fallback string) string {
-	env = effectiveEnv(env)
-	if env.Vars == nil {
-		return fallback
-	}
-	value := env.Vars.Get(key)
-	if value == "" {
-		return fallback
-	}
-	return value
-}
-
 func dryRunText(cfg Config, env *platform.Env) string {
-	env = effectiveEnv(env)
+	var vars platform.Vars
+	if env != nil {
+		vars = env.Vars
+	}
 	mode := "scheduler"
 	if cfg.RunOnce {
 		mode = "once"
@@ -217,25 +191,14 @@ func dryRunText(cfg Config, env *platform.Env) string {
 			FollowLedgerJobName: ledger.JobName,
 		},
 		Environment: dryRunEnvironment{
-			NodeEnv:                        envDisplay(env, "NODE_ENV", "undefined"),
-			FollowLedgerLockTTLSeconds:     envDisplay(env, "FOLLOW_LEDGER_LOCK_TTL_SECONDS", "86400 (default)"),
-			FollowLedgerRequestDelayMS:     envDisplay(env, "FOLLOW_LEDGER_REQUEST_DELAY_MS", "1000 (default)"),
-			FollowLedgerWriteBatchSize:     envDisplay(env, "FOLLOW_LEDGER_WRITE_BATCH_SIZE", "250 (default)"),
-			FollowLedgerChannelLockSeconds: envDisplay(env, "FOLLOW_LEDGER_CHANNEL_LOCK_SECONDS", "3600 (default)"),
-			FollowLedgerQueueBlockSeconds:  envDisplay(env, "FOLLOW_LEDGER_QUEUE_BLOCK_TIMEOUT_SECONDS", "5 (default)"),
-			FollowLedgerRunOnStart:         envDisplay(env, "FOLLOW_LEDGER_RUN_ON_START", "false (default)"),
+			NodeEnv:                        platform.VarOr(vars, "NODE_ENV", "undefined"),
+			FollowLedgerLockTTLSeconds:     platform.VarOr(vars, "FOLLOW_LEDGER_LOCK_TTL_SECONDS", "86400 (default)"),
+			FollowLedgerRequestDelayMS:     platform.VarOr(vars, "FOLLOW_LEDGER_REQUEST_DELAY_MS", "1000 (default)"),
+			FollowLedgerWriteBatchSize:     platform.VarOr(vars, "FOLLOW_LEDGER_WRITE_BATCH_SIZE", "250 (default)"),
+			FollowLedgerChannelLockSeconds: platform.VarOr(vars, "FOLLOW_LEDGER_CHANNEL_LOCK_SECONDS", "3600 (default)"),
+			FollowLedgerQueueBlockSeconds:  platform.VarOr(vars, "FOLLOW_LEDGER_QUEUE_BLOCK_TIMEOUT_SECONDS", "5 (default)"),
+			FollowLedgerRunOnStart:         platform.VarOr(vars, "FOLLOW_LEDGER_RUN_ON_START", "false (default)"),
 		},
 	}
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(payload); err != nil {
-		return "{}"
-	}
-	encoded := buffer.Bytes()
-	if len(encoded) > 0 && encoded[len(encoded)-1] == '\n' {
-		encoded = encoded[:len(encoded)-1]
-	}
-	return string(encoded)
+	return platform.PrettyJSON(payload)
 }

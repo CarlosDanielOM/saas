@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"dimacron/internal/ast"
+	"dimacron/internal/platform"
 )
 
 type twitchInteractionRead func(snapshot *twitchInteractionSnapshot, argument string) string
@@ -65,7 +66,7 @@ func twitchInteractionFindOption(snapshot *twitchInteractionSnapshot, reference 
 	if byTitle != nil {
 		return byTitle
 	}
-	if len(wanted) >= 1 && len(wanted) <= 2 && twitchAsciiDigits(wanted) {
+	if len(wanted) >= 1 && len(wanted) <= 2 && asciiDigits(wanted) {
 		index, err := strconv.Atoi(wanted)
 		if err != nil || index < 1 || index > len(snapshot.Options) {
 			return nil
@@ -176,7 +177,7 @@ func twitchInteractionRunSnapshot(ctx context.Context, call *ast.Call, kind stri
 	astCtx := call.Context
 	key := "interaction:" + kind
 	if astCtx != nil {
-		reads := twitchSharedReads(astCtx)
+		reads := sharedReads(astCtx)
 		if reads != nil {
 			if cached, ok := reads[key]; ok {
 				if snapshot, ok := cached.(*twitchInteractionSnapshot); ok && snapshot != nil {
@@ -185,7 +186,7 @@ func twitchInteractionRunSnapshot(ctx context.Context, call *ast.Call, kind stri
 			}
 		}
 	}
-	now := float64(twitchNowMillis(call.Env))
+	now := float64(platform.Now(call.Env).UnixMilli())
 	eventType := ""
 	eventData := map[string]any(nil)
 	if astCtx != nil {
@@ -212,7 +213,7 @@ func twitchInteractionRunSnapshot(ctx context.Context, call *ast.Call, kind stri
 	}
 	copy := snapshot
 	if astCtx != nil {
-		if reads := twitchSharedReads(astCtx); reads != nil {
+		if reads := sharedReads(astCtx); reads != nil {
 			reads[key] = &copy
 		}
 	}

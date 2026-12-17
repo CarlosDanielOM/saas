@@ -67,6 +67,12 @@ func killProcessGroup(pid int) error {
 // runProcess executes one child in its own process group with a bounded
 // timeout, bounded output and no inherited environment or stdin.
 func runProcess(parent context.Context, binary, worker string, args []string, env map[string]string, timeout time.Duration, maxOutput int) (Result, error) {
+	return runProcessObserved(parent, binary, worker, args, env, timeout, maxOutput, nil)
+}
+
+// runProcessObserved is runProcess with an optional callback invoked only after
+// cmd.Start succeeds. Failed launches never invoke the callback.
+func runProcessObserved(parent context.Context, binary, worker string, args []string, env map[string]string, timeout time.Duration, maxOutput int, onStarted func()) (Result, error) {
 	res := Result{
 		Worker:   worker,
 		Args:     append([]string(nil), args...),
@@ -104,6 +110,9 @@ func runProcess(parent context.Context, binary, worker string, args []string, en
 		res.TruncatedStdout = stdout.Truncated()
 		res.TruncatedStderr = stderr.Truncated()
 		return res, fmt.Errorf("start %s: %w", binary, err)
+	}
+	if onStarted != nil {
+		onStarted()
 	}
 
 	waitErr := cmd.Wait()

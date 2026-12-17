@@ -214,6 +214,26 @@ func TestProjectDashboardActivityBatchGroupsAndFences(t *testing.T) {
 	}
 }
 
+func TestProjectDashboardActivityBatchIdleSecondPassDoesNotWrite(t *testing.T) {
+	now := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
+	clock := newManualClock(now)
+	store := newFakeDashboardActivityStore()
+	count, err := ProjectDashboardActivityBatch(context.Background(), store, clock, 500, func() string { return "owner-2" })
+	if err != nil || count != 0 {
+		t.Fatalf("idle project = %d %v", count, err)
+	}
+	if store.pendingCalls != 1 {
+		t.Fatalf("pending calls = %d, want 1", store.pendingCalls)
+	}
+	if store.saveCalls != 0 || len(store.changes) != 0 || len(store.marked) != 0 || len(store.queued) != 0 || store.completeCalls != 0 {
+		t.Fatalf("idle pass wrote save=%d changes=%+v marked=%v queued=%v complete=%d",
+			store.saveCalls, store.changes, store.marked, store.queued, store.completeCalls)
+	}
+	if store.releaseCalls != 1 || store.releaseOwner != "owner-2" || !store.releaseEpoch.Equal(Epoch()) {
+		t.Fatalf("release = %d %q %v", store.releaseCalls, store.releaseOwner, store.releaseEpoch)
+	}
+}
+
 func TestProjectDashboardActivityBatchUsesPersistedActiveBatchAndClampsLimit(t *testing.T) {
 	now := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
 	clock := newManualClock(now)

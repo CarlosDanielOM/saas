@@ -24,10 +24,17 @@ func New(env *platform.Env) (*ast.Engine, error) {
 		return nil, err
 	}
 	store := state.New(env)
-	return ast.NewEngine(env, ast.Deps{
+	engine, err := ast.NewEngine(env, ast.Deps{
 		Store:    store,
 		Registry: registry,
 		Clock:    env.Clock,
 		Logger:   env.Log,
 	})
+	if err != nil {
+		return nil, err
+	}
+	engine.SetEligibleHook(func() {
+		functions.ActivateModerationRestore(env)
+	})
+	return engine, nil
 }

@@ -16,6 +16,23 @@ func init() {
 	lab.Register("follow-defense-baseline", defenseTestFollowDefenseBaseline)
 }
 
+func defenseSetDefaultSetAllowed(ctx context.Context, s *lab.Suite, allowed bool) error {
+	rule, action := "-set", "deny"
+	if allowed {
+		rule, action = "+set", "restore"
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+	}
+	if err := s.Redis.Do(ctx, "ACL", "SETUSER", "default", rule).Err(); err != nil {
+		return fmt.Errorf("baseline publish failure fixture could not %s default SET: %w", action, err)
+	}
+	return nil
+}
+
 func defenseTestFollowDefenseBaseline(ctx context.Context, s *lab.Suite) error {
 	dry, err := defenseRunDry(ctx, s, nil, "baseline dry-run")
 	if err != nil {
@@ -257,6 +274,11 @@ func defenseTestFollowDefenseBaseline(ctx context.Context, s *lab.Suite) error {
 
 	// Publish failure records phases, exits nonzero, keeps the retry receipt,
 	// and a fresh process completes the same channel after the receipt due time.
+	// Redis SET replaces a key of any type, so a wrong-type cache key does not
+	// fail the publish. Deny SET on the disposable default ACL user so the
+	// worker's read and due claim succeed while publish fails, keeping the
+	// wrong-type key in place to prove publish never changed it, then restore
+	// SET for the retry run.
 	if err := s.Redis.Del(ctx, cacheKey).Err(); err != nil {
 		return fmt.Errorf("clear baseline cache for failure case: %w", err)
 	}
@@ -266,14 +288,29 @@ func defenseTestFollowDefenseBaseline(ctx context.Context, s *lab.Suite) error {
 	if err := s.Redis.ZAdd(ctx, dueKey, redis.Z{Score: float64(time.Now().UnixMilli() - 1000), Member: channel}).Err(); err != nil {
 		return fmt.Errorf("seed due failure: %w", err)
 	}
-	failStart := time.Now().UTC()
-	failResult, err := defenseRunExpectExit(ctx, s, nil, "baseline publish failure")
-	if err != nil {
+	if err := defenseSetDefaultSetAllowed(ctx, s, false); err != nil {
 		return err
 	}
+	setRestored := false
+	restoreSet := func() error {
+		if setRestored {
+			return nil
+		}
+		setRestored = true
+		return defenseSetDefaultSetAllowed(ctx, s, true)
+	}
+	defer func() { _ = restoreSet() }()
+	failStart := time.Now().UTC()
+	failResult, failErr := defenseRunExpectExit(ctx, s, nil, "baseline publish failure")
 	failEnd := time.Now().UTC()
-	if !strings.Contains(failResult.Stdout+failResult.Stderr, "WRONGTYPE") {
-		return fmt.Errorf("baseline failure output missing WRONGTYPE: stdout=%q stderr=%q", failResult.Stdout, failResult.Stderr)
+	if err := restoreSet(); err != nil {
+		return err
+	}
+	if failErr != nil {
+		return failErr
+	}
+	if !strings.Contains(strings.ToUpper(failResult.Stdout+failResult.Stderr), "NOPERM") {
+		return fmt.Errorf("baseline publish failure output missing NOPERM: exit=%d stdout=%q stderr=%q", failResult.ExitCode, failResult.Stdout, failResult.Stderr)
 	}
 	keyType, err := defenseKeyType(ctx, s.Redis, cacheKey)
 	if err != nil {

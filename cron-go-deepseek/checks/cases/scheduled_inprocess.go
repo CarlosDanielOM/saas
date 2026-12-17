@@ -410,6 +410,7 @@ func scheduledInProcEnv(
 	for key, value := range vars {
 		copiedVars[key] = value
 	}
+	c.s.RememberEnvSecrets(copiedVars)
 	return &platform.Env{
 		Name:   worker,
 		Args:   []string{"--once"},

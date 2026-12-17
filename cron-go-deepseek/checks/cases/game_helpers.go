@@ -3,13 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"strings"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"dimacron/checks/lab"
 )
@@ -23,19 +21,8 @@ type gameCase struct {
 	s   *lab.Suite
 }
 
-func gameRunCase(ctx context.Context, s *lab.Suite, fn func(*gameCase)) (err error) {
-	g := &gameCase{ctx: ctx, s: s}
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			if failure, ok := recovered.(gameFailure); ok {
-				err = failure
-				return
-			}
-			panic(recovered)
-		}
-	}()
-	fn(g)
-	return nil
+func gameRunCase(ctx context.Context, s *lab.Suite, fn func(*gameCase)) error {
+	return sharedRunCase[*gameCase, gameFailure](&gameCase{ctx: ctx, s: s}, fn)
 }
 
 func (g *gameCase) fail(format string, args ...any) {
@@ -43,17 +30,7 @@ func (g *gameCase) fail(format string, args ...any) {
 }
 
 func (g *gameCase) runOnce(wantExit int) lab.Result {
-	res, err := g.s.RunOnce(g.ctx, nil)
-	if err != nil {
-		g.fail("worker framework error: %v", err)
-	}
-	if res.TimedOut {
-		g.fail("worker timed out after %s", res.Duration)
-	}
-	if res.ExitCode != wantExit {
-		g.fail("worker exit=%d want=%d stdout=%s stderr=%s", res.ExitCode, wantExit, res.Stdout, res.Stderr)
-	}
-	return res
+	return sharedRunOnce(g.ctx, g.s, nil, wantExit, g.fail)
 }
 
 func (g *gameCase) runDryRun(want string) lab.Result {
@@ -91,34 +68,17 @@ func (g *gameCase) insertOne(collection string, doc any) {
 }
 
 func (g *gameCase) insertMany(collection string, docs ...any) {
-	if len(docs) == 0 {
-		return
-	}
-	if _, err := g.s.DB.Collection(collection).InsertMany(g.ctx, docs); err != nil {
+	if err := sharedInsertMany(g.ctx, g.s.DB, collection, docs); err != nil {
 		g.fail("insert %d %s docs: %v", len(docs), collection, err)
 	}
 }
 
 func (g *gameCase) updateOne(collection string, filter, update any) {
-	result, err := g.s.DB.Collection(collection).UpdateOne(g.ctx, filter, update)
-	if err != nil {
-		g.fail("update %s %v: %v", collection, filter, err)
-	}
-	if result.MatchedCount == 0 {
-		g.fail("update %s %v matched no document", collection, filter)
-	}
+	sharedUpdateOne(g.ctx, g.s.DB, collection, filter, update, g.fail)
 }
 
 func (g *gameCase) find(collection string, filter any) (bson.M, bool) {
-	var doc bson.M
-	err := g.s.DB.Collection(collection).FindOne(g.ctx, filter).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return nil, false
-	}
-	if err != nil {
-		g.fail("find %s %v: %v", collection, filter, err)
-	}
-	return doc, true
+	return sharedFindOptional(g.ctx, g.s.DB, collection, filter, g.fail)
 }
 
 func (g *gameCase) requireDoc(collection string, filter any) bson.M {
@@ -136,11 +96,7 @@ func (g *gameCase) requireNoDoc(collection string, filter any) {
 }
 
 func (g *gameCase) count(collection string, filter any) int64 {
-	n, err := g.s.DB.Collection(collection).CountDocuments(g.ctx, filter)
-	if err != nil {
-		g.fail("count %s %v: %v", collection, filter, err)
-	}
-	return n
+	return sharedCountOrFail(g.ctx, g.s.DB, collection, filter, g.fail)
 }
 
 func (g *gameCase) dropCollection(collection string) {
@@ -302,15 +258,9 @@ func (g *gameCase) collectMetrics() []gameMetric {
 }
 
 func gameMetricTotals(metrics []gameMetric, kind, name, outcome string) (float64, int64) {
-	var sum float64
-	var count int64
-	for _, metric := range metrics {
-		if metric.Kind == kind && metric.Name == name && metric.Outcome == outcome {
-			sum += metric.Sum
-			count += metric.Count
-		}
-	}
-	return sum, count
+	return sharedMetricTotals(metrics, kind, name, outcome, func(metric gameMetric) sharedMetricFields {
+		return sharedMetricFields{kind: metric.Kind, name: metric.Name, outcome: metric.Outcome, sum: metric.Sum, count: metric.Count}
+	})
 }
 
 func (g *gameCase) requireMetric(metrics []gameMetric, kind, name, outcome string, wantSum float64) {

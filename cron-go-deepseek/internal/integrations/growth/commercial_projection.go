@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/giftproducts"
+	"dimacron/internal/platform"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -37,17 +39,9 @@ var commercialCreditPackIDs = []string{
 	"ac85860a-dee1-4399-9c32-932229d112c1",
 }
 
-var commercialGiftPackProductIDs = []string{
-	"6e0c530d-affc-44be-a51b-e11453ef1fa7",
-	"815d0efe-1d23-4fca-8762-ae3a9253b0bc",
-	"7d0d5f0e-102a-4255-abf3-6f379e2da4ce",
-}
+var commercialGiftPackProductIDs = giftproducts.ProductIDs()
 
-var commercialGiftPackFulfillmentIDs = []string{
-	"f14a61f4-a572-4c05-bf4e-1b013d0dc77a",
-	"019b6291-80a0-4b31-bb09-feaaa9afe5eb",
-	"3f6010b6-4108-4bf9-ab83-b035eeed6962",
-}
+var commercialGiftPackFulfillmentIDs = giftproducts.FulfillmentProductIDs()
 
 var commercialPolarSubscriptionLifecycleTypes = []string{
 	"provider.polar.subscription.created",
@@ -546,13 +540,13 @@ func commercialProjectPolarRow(row commercialPolarJournalRow, cutoffAt time.Time
 		subEndedAt = d["endedAt"]
 		statusText, _ := d["status"].(string)
 		if statusText == "canceled" {
-			subPeriodEnd = commercialCoalesce(d["endsAt"], d["endedAt"], d["currentPeriodEnd"])
+			subPeriodEnd = platform.FirstNonNil(d["endsAt"], d["endedAt"], d["currentPeriodEnd"])
 		} else {
 			var cancelEnds any
 			if cancel, _ := d["cancelAtPeriodEnd"].(bool); cancel {
 				cancelEnds = d["endsAt"]
 			}
-			subPeriodEnd = commercialCoalesce(d["currentPeriodEnd"], cancelEnds)
+			subPeriodEnd = platform.FirstNonNil(d["currentPeriodEnd"], cancelEnds)
 		}
 	}
 	product := commercialClassifyProduct(subProductID)
@@ -581,15 +575,6 @@ func commercialProjectPolarRow(row commercialPolarJournalRow, cutoffAt time.Time
 		Status: status, Cadence: cadence, AmountCents: amountCents, PeriodEnd: periodEnd,
 	}
 	return commercialPolarDone(row, owner, occurredAt, eventKey, orderID, draft)
-}
-
-func commercialCoalesce(values ...any) any {
-	for _, v := range values {
-		if v != nil {
-			return v
-		}
-	}
-	return nil
 }
 
 func commercialStrictEqualsOne(v any) bool {

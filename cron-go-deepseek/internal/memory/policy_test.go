@@ -83,6 +83,52 @@ func TestMemoryPolicyAndSelection(t *testing.T) {
 	}
 }
 
+func TestMemoryPolicySelectionZeroAndNegativeLimitsReturnEmpty(t *testing.T) {
+	now := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+	policy := DefaultMemoryPolicySettings()
+	record := MemoryValidationRecord{
+		MemoryID: "m-ñ😀", ChannelID: "chan-日本", Status: MemoryStatusConfirmed,
+		Type: MemoryTypePreference, Risk: MemoryRiskLow, SubjectScope: "user",
+		SubjectUsername: "Ñandú🎬", Summary: "café ☕",
+	}
+	for _, limit := range []int{0, -1, -50} {
+		channel := SelectValidatedChannelMemories(struct {
+			ChannelID  string
+			Candidates []MemoryCandidate
+			Records    []MemoryValidationRecord
+			Policy     MemoryPolicySettings
+			Limit      int
+			Now        time.Time
+		}{
+			ChannelID:  "chan-日本",
+			Candidates: []MemoryCandidate{{MemoryID: "m-ñ😀", Score: 0.9}},
+			Records:    []MemoryValidationRecord{record},
+			Policy:     policy,
+			Limit:      limit,
+			Now:        now,
+		})
+		if len(channel) != 0 {
+			t.Fatalf("limit %d channel selection = %+v, want empty", limit, channel)
+		}
+		recall := SelectValidatedRecallMemories(struct {
+			ChannelID string
+			Records   []MemoryValidationRecord
+			Policy    MemoryPolicySettings
+			Limit     int
+			Now       time.Time
+		}{
+			ChannelID: "chan-日本",
+			Records:   []MemoryValidationRecord{record},
+			Policy:    policy,
+			Limit:     limit,
+			Now:       now,
+		})
+		if len(recall) != 0 {
+			t.Fatalf("limit %d recall selection = %+v, want empty", limit, recall)
+		}
+	}
+}
+
 func TestMemoryUnixSecondsAndPassiveRelevance(t *testing.T) {
 	date := time.Date(2026, 9, 3, 4, 49, 56, 0, time.UTC)
 	fallback := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

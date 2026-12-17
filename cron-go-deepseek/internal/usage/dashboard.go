@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"dimacron/internal/platform"
 	"dimacron/internal/wire"
 )
 
@@ -148,7 +149,7 @@ func ComputeDashboard(ctx context.Context, dashboard DashboardStore, states Dash
 	for _, category := range categoryList {
 		percentage := 0.0
 		if spent != 0 {
-			percentage = jsRound(category.credits/spent*10_000) / 100
+			percentage = platform.RoundJS(category.credits/spent*10_000) / 100
 		}
 		categoryRows = append(categoryRows, DashboardCategory{
 			Category: category.category, Credits: category.credits,
@@ -172,7 +173,7 @@ func ComputeDashboard(ctx context.Context, dashboard DashboardStore, states Dash
 	dayCount := len(request.Window.Days)
 	average := 0.0
 	if dayCount > 0 {
-		average = jsRound((spent/float64(maxInt(1, dayCount)))*100) / 100
+		average = platform.RoundJS((spent/float64(maxInt(1, dayCount)))*100) / 100
 	}
 	summary := &DashboardSummary{
 		SchemaVersion: 1, ItemizationStartedAt: AIUsageItemizationStartedAt,

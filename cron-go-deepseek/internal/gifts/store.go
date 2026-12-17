@@ -9,7 +9,6 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 
 	"dimacron/internal/doc"
 	"dimacron/internal/platform"
@@ -70,19 +69,12 @@ func (s *mongoStore) database(ctx context.Context) (*mongo.Database, error) {
 	return db, nil
 }
 
-func journaledCollection(db *mongo.Database, name string) *mongo.Collection {
-	journal := true
-	return db.Collection(name, options.Collection().SetWriteConcern(&writeconcern.WriteConcern{
-		W: 1, Journal: &journal,
-	}))
-}
-
 func (s *mongoStore) collections(ctx context.Context) (*mongo.Collection, *mongo.Collection, error) {
 	db, err := s.database(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	return journaledCollection(db, GiftCollection), journaledCollection(db, UsersCollection), nil
+	return platform.JournaledCollection(db, GiftCollection), platform.JournaledCollection(db, UsersCollection), nil
 }
 
 func operationContext(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -421,6 +413,7 @@ func (s *mongoStore) FindCurrentPlanUser(ctx context.Context, channelID, custome
 		filter["polar_sh_customer_id"] = customerID
 	}
 	projection := bson.M{
+		"_id":                  1,
 		"plan_tier":            1,
 		"polar_sh_customer_id": 1,
 		"polar_plan_event_at":  1,
@@ -477,7 +470,7 @@ func (s *mongoStore) SearchUsersByLogin(ctx context.Context, normalized string, 
 		}},
 	}
 	findOptions := options.Find().
-		SetProjection(bson.M{"accounts.type": 1, "accounts.id": 1, "accounts.name": 1}).
+		SetProjection(bson.M{"_id": 1, "accounts.type": 1, "accounts.id": 1, "accounts.name": 1}).
 		SetSort(bson.D{{Key: "accounts.name", Value: 1}}).
 		SetLimit(15)
 	cursor, err := users.Find(opCtx, filter, findOptions)

@@ -186,12 +186,12 @@ func (c *Client) beginHTTPClientSpan(ctx context.Context) (context.Context, Trac
 	parent, hasParent := TraceFromContext(ctx)
 	traceID := parent.TraceID
 	sampled := parent.Sampled
-	if !validHexID(traceID, 32) {
+	if !platform.ValidHexID(traceID, 32) {
 		traceID = c.randomHex(16)
 		sampled = c.sample()
 	}
 	parentID := ""
-	if hasParent && validHexID(parent.SpanID, 16) {
+	if hasParent && platform.ValidHexID(parent.SpanID, 16) {
 		parentID = parent.SpanID
 	}
 	current := Trace{
@@ -201,20 +201,6 @@ func (c *Client) beginHTTPClientSpan(ctx context.Context) (context.Context, Trac
 		Channel: ChannelFromContext(ctx),
 	}
 	return WithTrace(ctx, current), current, parentID
-}
-
-func validHexID(value string, length int) bool {
-	if len(value) != length {
-		return false
-	}
-	for i := 0; i < len(value); i++ {
-		c := value[i]
-		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') {
-			continue
-		}
-		return false
-	}
-	return true
 }
 
 var fallbackCounter atomic.Uint64

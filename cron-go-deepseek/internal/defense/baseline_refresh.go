@@ -23,14 +23,6 @@ const (
 	baselineCacheTTL         = 7 * 24 * time.Hour
 )
 
-func baselineFloorDiv(value, divisor int64) int64 {
-	quotient := value / divisor
-	if value%divisor != 0 && (value < 0) != (divisor < 0) {
-		quotient--
-	}
-	return quotient
-}
-
 func baselineDateGroup(field string) bson.D {
 	return bson.D{{Key: "$dateToString", Value: bson.D{
 		{Key: "format", Value: "%Y-%m-%d"},
@@ -41,7 +33,7 @@ func baselineDateGroup(field string) bson.D {
 
 func baselinePipelines(channelID string, now time.Time) (bson.A, bson.A, bson.A) {
 	nowMs := now.UnixMilli()
-	endMs := baselineFloorDiv(nowMs, BaselineDayMs) * BaselineDayMs
+	endMs := platform.FloorDiv(nowMs, BaselineDayMs) * BaselineDayMs
 	end := time.UnixMilli(endMs).UTC()
 	start := time.UnixMilli(endMs - BaselineSampleDays*BaselineDayMs).UTC()
 	ledger := bson.A{
@@ -162,7 +154,7 @@ func RefreshDefenseBaseline(ctx context.Context, db *mongo.Database, cache platf
 			attackErr = err
 			return
 		}
-		endDay := time.UnixMilli(baselineFloorDiv(now.UnixMilli(), BaselineDayMs) * BaselineDayMs).UTC().Format("2006-01-02")
+		endDay := time.UnixMilli(platform.FloorDiv(now.UnixMilli(), BaselineDayMs) * BaselineDayMs).UTC().Format("2006-01-02")
 		attackDays = make([]string, 0, len(rows))
 		for _, row := range rows {
 			day := doc.String(row, "_id")

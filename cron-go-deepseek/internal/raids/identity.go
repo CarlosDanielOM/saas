@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"hash"
-	"math"
 	"reflect"
 	"sort"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
 	"dimacron/internal/wire"
 )
 
@@ -49,13 +49,6 @@ func earliestDate(dates ...*time.Time) *time.Time {
 	return best
 }
 
-func sameDate(a, b *time.Time) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return a.UnixMilli() == b.UnixMilli()
-}
-
 func epochTime() time.Time {
 	return time.UnixMilli(0).UTC()
 }
@@ -83,7 +76,7 @@ func RaidFollowWindow(raid time.Time, next *time.Time, now time.Time) FollowWind
 func RaidFollowValues(row FollowDueRow, count int64, end, computed time.Time) FollowValuesResult {
 	countChanged := row.FollowsAfter == nil || *row.FollowsAfter != float64(count)
 	computedMs := computed.UnixMilli()
-	endChanged := (countChanged || computedMs != 0) && !sameDate(row.FollowWindowEnd, &end)
+	endChanged := (countChanged || computedMs != 0) && !doc.SameTimeMillis(row.FollowWindowEnd, &end)
 	values := map[string]any{}
 	if countChanged {
 		values["followsAfter"] = float64(count)
@@ -91,7 +84,7 @@ func RaidFollowValues(row FollowDueRow, count int64, end, computed time.Time) Fo
 	if endChanged {
 		values["followWindowEnd"] = end
 	}
-	if !sameDate(row.FollowsComputedAt, &computed) {
+	if !doc.SameTimeMillis(row.FollowsComputedAt, &computed) {
 		values["followsComputedAt"] = computed
 	}
 	return FollowValuesResult{Values: values, Changed: countChanged || endChanged}
@@ -195,10 +188,7 @@ func (f *RaidSourceFingerprint) Finish() (fingerprint string, nextSourceAt *time
 			binary.LittleEndian.PutUint64(buf[:], uint64(RaidRangeStartMs(days, f.nowMs)))
 			_, _ = f.hash.Write(buf[:])
 		}
-		dayIndex := f.nowMs / DayMs
-		if f.nowMs < 0 && f.nowMs%DayMs != 0 {
-			dayIndex--
-		}
+		dayIndex := platform.FloorDiv(f.nowMs, DayMs)
 		midnight := time.UnixMilli((dayIndex + 1) * DayMs).UTC()
 		f.nextSourceAt = earliestDate(f.nextSourceAt, &midnight)
 	}
@@ -403,84 +393,13 @@ func writeJSONString(b *strings.Builder, s string) {
 // payloads. Callers check map presence to distinguish undefined from null.
 func jsToNumber(v any) float64 {
 	switch x := v.(type) {
-	case nil:
-		return 0
-	case bool:
-		if x {
-			return 1
-		}
-		return 0
-	case string:
-		s := wire.TrimSpace(x)
-		if s == "" {
-			return 0
-		}
-		lower := strings.ToLower(s)
-		switch {
-		case strings.HasPrefix(lower, "0x"):
-			if n, err := strconv.ParseUint(s[2:], 16, 64); err == nil {
-				return float64(n)
-			}
-			return math.NaN()
-		case strings.HasPrefix(lower, "0b"):
-			if n, err := strconv.ParseUint(s[2:], 2, 64); err == nil {
-				return float64(n)
-			}
-			return math.NaN()
-		case strings.HasPrefix(lower, "0o"):
-			if n, err := strconv.ParseUint(s[2:], 8, 64); err == nil {
-				return float64(n)
-			}
-			return math.NaN()
-		}
-		if lower == "infinity" || lower == "+infinity" {
-			return math.Inf(1)
-		}
-		if lower == "-infinity" {
-			return math.Inf(-1)
-		}
-		f, err := strconv.ParseFloat(s, 64)
-		if err != nil {
-			return math.NaN()
-		}
-		return f
-	case int:
-		return float64(x)
-	case int8:
-		return float64(x)
-	case int16:
-		return float64(x)
-	case int32:
-		return float64(x)
-	case int64:
-		return float64(x)
-	case uint:
-		return float64(x)
-	case uint8:
-		return float64(x)
-	case uint16:
-		return float64(x)
-	case uint32:
-		return float64(x)
-	case uint64:
-		return float64(x)
-	case float32:
-		return float64(x)
-	case float64:
-		return x
 	case bson.DateTime:
 		return float64(x.Time().UnixMilli())
 	case time.Time:
 		return float64(x.UnixMilli())
-	case bson.Decimal128:
-		f, err := strconv.ParseFloat(x.String(), 64)
-		if err != nil {
-			return math.NaN()
-		}
-		return f
-	default:
-		return math.NaN()
 	}
+	number, _ := doc.JSNumber(v)
+	return number
 }
 
 func truncateRunes(s string, n int) string {

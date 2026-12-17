@@ -2,13 +2,18 @@ package functions
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+
 	"dimacron/internal/ast"
+	twitchint "dimacron/internal/integrations/twitch"
 	"dimacron/internal/platform"
 )
 
@@ -306,13 +311,13 @@ func TestPredictionActionHandlers(t *testing.T) {
 	twitch.handler = func(twitchTestCall) (platform.HelixResponse, error) {
 		return twitchTestResponse(200, predictionPayload("RESOLVED")), nil
 	}
-	if got, _ := twitchLockPredictionHandler(ctx, call, nil); !strings.Contains(got, "no active prediction") {
+	if got, _ := twitchLockPredictionHandler(ctx, call, nil); !strings.Contains(ValueString(got), "no active prediction") {
 		t.Fatalf("resolved lock = %#v", got)
 	}
 	twitch.handler = func(twitchTestCall) (platform.HelixResponse, error) {
 		return twitchTestResponse(200, `{"data":[]}`), nil
 	}
-	if got, _ := twitchLockPredictionHandler(ctx, call, nil); !strings.Contains(got, "Prediction not found") {
+	if got, _ := twitchLockPredictionHandler(ctx, call, nil); !strings.Contains(ValueString(got), "Prediction not found") {
 		t.Fatalf("missing lock = %#v", got)
 	}
 
@@ -343,14 +348,14 @@ func TestPredictionActionHandlers(t *testing.T) {
 		if raw != "" {
 			args = []ast.Value{raw}
 		}
-		if got, _ := twitchEndPredictionHandler(ctx, call, args); !strings.Contains(got, "Usage:") && !strings.Contains(got, "valid option number") {
+		if got, _ := twitchEndPredictionHandler(ctx, call, args); !strings.Contains(ValueString(got), "Usage:") && !strings.Contains(ValueString(got), "valid option number") {
 			t.Fatalf("end %q = %#v", raw, got)
 		}
 	}
-	if got, _ := twitchEndPredictionHandler(ctx, call, []ast.Value{"3"}); !strings.Contains(got, "between 1 and 2") {
+	if got, _ := twitchEndPredictionHandler(ctx, call, []ast.Value{"3"}); !strings.Contains(ValueString(got), "between 1 and 2") {
 		t.Fatalf("out of range = %#v", got)
 	}
-	if got, _ := twitchEndPredictionHandler(ctx, call, []ast.Value{"maybe"}); !strings.Contains(got, "exact option title") {
+	if got, _ := twitchEndPredictionHandler(ctx, call, []ast.Value{"maybe"}); !strings.Contains(ValueString(got), "exact option title") {
 		t.Fatalf("unknown title = %#v", got)
 	}
 	// Ambiguous titles.
@@ -359,7 +364,7 @@ func TestPredictionActionHandlers(t *testing.T) {
 	twitch.handler = func(twitchTestCall) (platform.HelixResponse, error) {
 		return twitchTestResponse(200, ambiguousPayload), nil
 	}
-	if got, _ := twitchEndPredictionHandler(ctx, call, []ast.Value{"yes"}); !strings.Contains(got, "ambiguous") || len(twitch.recorded()) != 1 {
+	if got, _ := twitchEndPredictionHandler(ctx, call, []ast.Value{"yes"}); !strings.Contains(ValueString(got), "ambiguous") || len(twitch.recorded()) != 1 {
 		t.Fatalf("ambiguous end = %#v calls=%d", got, len(twitch.recorded()))
 	}
 	// Provider errors on lookup and end.
@@ -375,7 +380,7 @@ func TestPredictionActionHandlers(t *testing.T) {
 		}
 		return twitchTestResponse(400, `{"error":"BadRequest","message":"Twitch rejected the request","status":400}`), nil
 	}
-	if got, _ := twitchEndPredictionHandler(ctx, call, []ast.Value{"1"}); !strings.Contains(got, "Twitch rejected the request") {
+	if got, _ := twitchEndPredictionHandler(ctx, call, []ast.Value{"1"}); !strings.Contains(ValueString(got), "Twitch rejected the request") {
 		t.Fatalf("end provider error = %#v", got)
 	}
 	// Formatting.
@@ -571,37 +576,229 @@ func TestADAndAIHandlers(t *testing.T) {
 		t.Fatalf("ai no streamer = %#v", got)
 	}
 
+	fixture := newAIFixtureRedis()
+	fixture.data["twitch:ch-1:chatbot:personality"] = `{"channelID":"ch-1","channel":"Miya","enabled":true,"personality":"You are a pirate.","rules":["Be respectful"],"learningConfig":{"semanticChatHistoryEnabled":false},"memoryPolicy":{"allowSensitiveMemories":false,"allowUserPreferenceMemories":false,"allowRunningJokes":true}}`
+	fixture.hashes["accounts:twitch:ch-1:data"] = map[string]string{
+		"id": "ch-1", "name": "Miya", "plan_tier": "free", "polar_sh_customer_id": "",
+	}
 	doer := &twitchTestDoer{}
 	doer.handler = func(request *http.Request, body []byte) (*http.Response, error) {
-		if request.URL.String() != "https://openrouter.ai/api/v1/chat/completions" || request.Method != http.MethodPost {
-			t.Fatalf("AI request = %s %s", request.Method, request.URL)
+		if request.URL.String() == "https://openrouter.ai/api/v1/chat/completions" {
+			if request.Method != http.MethodPost {
+				t.Fatalf("AI request = %s %s", request.Method, request.URL)
+			}
+			if request.Header.Get("Authorization") != "Bearer fixture-key" {
+				t.Fatalf("AI auth header = %q", request.Header.Get("Authorization"))
+			}
+			if !strings.Contains(string(body), "hola ñ😀") || !strings.Contains(string(body), "You are a pirate.") || !strings.Contains(string(body), `"tools":[`) {
+				t.Fatalf("AI body = %s", body)
+			}
+			return twitchTestJSONDoerResponse(200, `{"choices":[{"message":{"content":"Respuesta ñ😀 $ % *"}}]}`), nil
 		}
-		if request.Header.Get("Authorization") != "Bearer fixture-key" {
-			t.Fatalf("AI auth header = %q", request.Header.Get("Authorization"))
+		if strings.Contains(request.URL.Path, "/embeddings") {
+			return twitchTestJSONDoerResponse(400, `{"error":{"message":"fixture embedding unavailable"}}`), nil
 		}
-		if !strings.Contains(string(body), "hola ñ😀") {
-			t.Fatalf("AI body = %s", body)
-		}
-		return twitchTestJSONDoerResponse(200, `{"choices":[{"message":{"content":"Respuesta ñ😀 $ % *"}}]}`), nil
+		t.Fatalf("unexpected AI request = %s %s", request.Method, request.URL)
+		return nil, nil
 	}
+	strictMongo := &aiStrictMongo{}
 	env := &platform.Env{
-		Vars: platform.MapVars{"OPENROUTER_API_KEY": "fixture-key"},
-		HTTP: doer,
+		Vars:  platform.MapVars{"OPENROUTER_API_KEY": "fixture-key"},
+		Log:   &twitchTestLogger{},
+		Clock: newTwitchTestClock(time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)),
+		HTTP:  doer,
+		Cache: &twitchTestCacheProvider{client: fixture},
+		Mongo: strictMongo,
 	}
 	failed, message := twitchExecuteAICommand(ctx, env, "ch-1", "hola ñ😀")
 	if failed || message != `Respuesta ñ😀 \$ \% \*` {
 		t.Fatalf("ai response = %v, %q", failed, message)
 	}
-	doer.handler = func(*http.Request, []byte) (*http.Response, error) {
-		return twitchTestJSONDoerResponse(500, `{"error":{"message":"Fixture denied"}}`), nil
+	doer.handler = func(request *http.Request, body []byte) (*http.Response, error) {
+		if request.URL.String() == "https://openrouter.ai/api/v1/chat/completions" {
+			return twitchTestJSONDoerResponse(500, `{"error":{"message":"Fixture denied"}}`), nil
+		}
+		if strings.Contains(request.URL.Path, "/embeddings") {
+			return twitchTestJSONDoerResponse(400, `{"error":{"message":"fixture embedding unavailable"}}`), nil
+		}
+		t.Fatalf("unexpected AI request = %s %s", request.Method, request.URL)
+		return nil, nil
 	}
 	failed, message = twitchExecuteAICommand(ctx, env, "ch-1", "hola")
-	if !failed || message != "Fixture denied" {
+	if !failed || message != "OpenRouter API error: 500 Internal Server Error" {
 		t.Fatalf("ai provider error = %v, %q", failed, message)
 	}
 	failed, message = twitchExecuteAICommand(ctx, &platform.Env{}, "ch-1", "hola")
 	if !failed || message != "[AI: Connection error]" {
 		t.Fatalf("ai missing key = %v, %q", failed, message)
+	}
+	if len(strictMongo.calls) != 0 {
+		t.Fatalf("unexpected live Mongo attempts: %#v", strictMongo.calls)
+	}
+}
+
+type aiStrictMongo struct {
+	calls []string
+}
+
+func (m *aiStrictMongo) Database(_ context.Context, caller string) (*mongo.Database, error) {
+	m.calls = append(m.calls, caller)
+	return nil, errors.New("fixture mongodb unavailable")
+}
+
+type aiFixtureRedis struct {
+	redis.UniversalClient
+	data   map[string]string
+	hashes map[string]map[string]string
+	ttls   map[string]time.Duration
+	hincr  map[string]map[string]int64
+}
+
+func newAIFixtureRedis() *aiFixtureRedis {
+	return &aiFixtureRedis{
+		data:   map[string]string{},
+		hashes: map[string]map[string]string{},
+		ttls:   map[string]time.Duration{},
+		hincr:  map[string]map[string]int64{},
+	}
+}
+
+func aiFixtureContext(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
+}
+
+func (r *aiFixtureRedis) Get(ctx context.Context, key string) *redis.StringCmd {
+	cmd := redis.NewStringCmd(aiFixtureContext(ctx))
+	value, ok := r.data[key]
+	if !ok {
+		cmd.SetErr(redis.Nil)
+		return cmd
+	}
+	cmd.SetVal(value)
+	return cmd
+}
+
+func (r *aiFixtureRedis) Set(ctx context.Context, key string, value any, expiration time.Duration) *redis.StatusCmd {
+	cmd := redis.NewStatusCmd(aiFixtureContext(ctx))
+	switch typed := value.(type) {
+	case string:
+		r.data[key] = typed
+	case []byte:
+		r.data[key] = string(typed)
+	default:
+		r.data[key] = ""
+	}
+	r.ttls[key] = expiration
+	cmd.SetVal("OK")
+	return cmd
+}
+
+func (r *aiFixtureRedis) Del(ctx context.Context, keys ...string) *redis.IntCmd {
+	cmd := redis.NewIntCmd(aiFixtureContext(ctx))
+	var removed int64
+	for _, key := range keys {
+		if _, ok := r.data[key]; ok {
+			delete(r.data, key)
+			removed++
+		}
+		if _, ok := r.hashes[key]; ok {
+			delete(r.hashes, key)
+			removed++
+		}
+	}
+	cmd.SetVal(removed)
+	return cmd
+}
+
+func (r *aiFixtureRedis) Exists(ctx context.Context, keys ...string) *redis.IntCmd {
+	cmd := redis.NewIntCmd(aiFixtureContext(ctx))
+	var count int64
+	for _, key := range keys {
+		if _, ok := r.data[key]; ok {
+			count++
+			continue
+		}
+		if _, ok := r.hashes[key]; ok {
+			count++
+		}
+	}
+	cmd.SetVal(count)
+	return cmd
+}
+
+func (r *aiFixtureRedis) HIncrBy(ctx context.Context, key, field string, incr int64) *redis.IntCmd {
+	cmd := redis.NewIntCmd(aiFixtureContext(ctx))
+	if r.hincr[key] == nil {
+		r.hincr[key] = map[string]int64{}
+	}
+	r.hincr[key][field] += incr
+	cmd.SetVal(r.hincr[key][field])
+	return cmd
+}
+
+func (r *aiFixtureRedis) Expire(ctx context.Context, key string, expiration time.Duration) *redis.BoolCmd {
+	cmd := redis.NewBoolCmd(aiFixtureContext(ctx))
+	r.ttls[key] = expiration
+	cmd.SetVal(true)
+	return cmd
+}
+
+func (r *aiFixtureRedis) LRange(ctx context.Context, key string, start, stop int64) *redis.StringSliceCmd {
+	cmd := redis.NewStringSliceCmd(aiFixtureContext(ctx))
+	cmd.SetVal([]string{})
+	return cmd
+}
+
+func (r *aiFixtureRedis) HGetAll(ctx context.Context, key string) *redis.MapStringStringCmd {
+	cmd := redis.NewMapStringStringCmd(aiFixtureContext(ctx))
+	if hash := r.hashes[key]; hash != nil {
+		copied := make(map[string]string, len(hash))
+		for field, value := range hash {
+			copied[field] = value
+		}
+		cmd.SetVal(copied)
+		return cmd
+	}
+	cmd.SetVal(map[string]string{})
+	return cmd
+}
+
+func (r *aiFixtureRedis) Eval(ctx context.Context, _ string, _ []string, _ ...any) *redis.Cmd {
+	cmd := redis.NewCmd(aiFixtureContext(ctx))
+	cmd.SetVal(int64(1))
+	return cmd
+}
+
+func TestTwitchSubsAuthFailureAndProviderErrors(t *testing.T) {
+	ctx := context.Background()
+	twitch := &twitchTestTwitch{}
+	twitch.handler = func(call twitchTestCall) (platform.HelixResponse, error) {
+		return platform.HelixResponse{}, &twitchint.AuthError{
+			Kind:    platform.TwitchAuthStreamer,
+			Status:  403,
+			Message: "streamer reauth",
+		}
+	}
+	env := twitchTestEnv(twitch, nil)
+	result := twitchGetChannelSubscriptions(ctx, env, "canal-ñ😀")
+	if !result.Err || result.Status != 403 || result.Type != "permission_error" || result.Message != "streamer reauth" {
+		t.Fatalf("subscriptions auth failure = %+v", result)
+	}
+	calls := twitch.recorded()
+	if len(calls) != 1 || calls[0].Path != "subscriptions" || calls[0].Query.Get("broadcaster_id") != "canal-ñ😀" ||
+		calls[0].Auth.Kind != platform.TwitchAuthStreamer || calls[0].Auth.ChannelID != "canal-ñ😀" {
+		t.Fatalf("subscriptions auth call = %+v", calls)
+	}
+
+	twitch.handler = func(call twitchTestCall) (platform.HelixResponse, error) {
+		return twitchTestResponse(401, `{"error":"Unauthorized","status":401,"message":"Fixture denied"}`), nil
+	}
+	result = twitchGetChannelSubscriptions(ctx, env, "canal-ñ😀")
+	if !result.Err || result.Status != 401 || result.Type != "Unauthorized" || result.Message != "Fixture denied" {
+		t.Fatalf("subscriptions provider error = %+v", result)
 	}
 }
 

@@ -3,6 +3,9 @@ package interactions
 import (
 	"errors"
 	"strings"
+
+	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 // InteractionEventTypes maps original EventSub interaction notification types
@@ -299,8 +302,8 @@ func interactionPhaseRank(phase InteractionPhase) int {
 }
 
 func interactionTimeBefore(left, right string) bool {
-	leftMs, leftOK := parseJSTimeMs(left)
-	rightMs, rightOK := parseJSTimeMs(right)
+	leftMs, leftOK := wire.ParseJSTimeMs(left)
+	rightMs, rightOK := wire.ParseJSTimeMs(right)
 	if !leftOK || !rightOK {
 		return false
 	}
@@ -308,8 +311,8 @@ func interactionTimeBefore(left, right string) bool {
 }
 
 func interactionTimeLE(left, right string) bool {
-	leftMs, leftOK := parseJSTimeMs(left)
-	rightMs, rightOK := parseJSTimeMs(right)
+	leftMs, leftOK := wire.ParseJSTimeMs(left)
+	rightMs, rightOK := wire.ParseJSTimeMs(right)
 	if !leftOK || !rightOK {
 		return false
 	}
@@ -354,9 +357,5 @@ func ReduceInteraction(current *InteractionState, next InteractionState) *Intera
 }
 
 func cloneStringPointer(value *string) *string {
-	if value == nil {
-		return nil
-	}
-	copied := *value
-	return &copied
+	return platform.CopyPointer(value)
 }

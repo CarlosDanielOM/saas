@@ -265,14 +265,28 @@ func (b *Backend) GetChannelEditors(ctx context.Context, channelID string, cache
 	defer cancel()
 	query := url.Values{}
 	query.Set("broadcaster_id", channelID)
-	response, err := b.helixClient().Helix(reqCtx, platform.TwitchAuth{Kind: platform.TwitchAuthStreamer, ChannelID: channelID},
-		http.MethodGet, "channels/editors", query, nil)
+	client := b.helixClient()
+	auth := platform.TwitchAuth{Kind: platform.TwitchAuthStreamer, ChannelID: channelID}
+	options := twitch.HelixOptions{
+		Operation:     "get_channel_editors",
+		RequestURL:    "https://api.twitch.tv/helix/channels/editors?" + query.Encode(),
+		RequestMethod: http.MethodGet,
+	}
+	_, usesOptions := client.(helixWithOptionsCaller)
+	response, err := executeHelixWithOptions(reqCtx, client, auth, http.MethodGet, "channels/editors", query, nil, options)
 	if err != nil {
-		message := err.Error()
-		if message == "" {
-			message = "Twitch editor lookup unavailable"
+		var authErr *twitch.AuthError
+		if !usesOptions || errors.As(err, &authErr) {
+			message := err.Error()
+			if message == "" {
+				message = "Twitch editor lookup unavailable"
+			}
+			return OperationResult{Error: true, Message: message, Type: "transient"}, nil
 		}
-		return OperationResult{Error: true, Message: message, Type: "transient"}, nil
+		// executeHelixStreamerRequestWith401Retry propagates transport errors to
+		// getChannelEditors' catch block, which reports Internal server error.
+		b.logOpError(ctx, "getChannelEditors", channelID, err)
+		return OperationResult{Error: true, Message: "Internal server error", Type: "transient"}, nil
 	}
 	var data map[string]any
 	if err := json.Unmarshal(response.Body, &data); err != nil {
@@ -304,12 +318,17 @@ func (b *Backend) GetChannelEditors(ctx context.Context, channelID string, cache
 	for _, item := range rawEditors {
 		entry := doc.Map(item)
 		if entry == nil {
-			continue
+			b.logOpError(ctx, "getChannelEditors", channelID, errors.New("invalid editor entry"))
+			return OperationResult{Error: true, Message: "Internal server error", Type: "transient"}, nil
 		}
-		userID := doc.String(entry, "user_id")
-		userName := doc.String(entry, "user_name")
+		userNameRaw, ok := entry["user_name"]
+		userName, isString := userNameRaw.(string)
+		if !ok || !isString {
+			b.logOpError(ctx, "getChannelEditors", channelID, errors.New("invalid editor user_name"))
+			return OperationResult{Error: true, Message: "Internal server error", Type: "transient"}, nil
+		}
 		editors = append(editors, editorRow{
-			UserID:    userID,
+			UserID:    doc.String(entry, "user_id"),
 			UserLogin: strings.ToLower(userName),
 			UserName:  userName,
 		})

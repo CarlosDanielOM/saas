@@ -239,6 +239,10 @@ func DispatchDomainEvents(ctx context.Context, store Store, clock Clock, definit
 	if store == nil {
 		return 0, errors.New("domain events store is required")
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx = context.WithoutCancel(ctx)
 	if batchSize < 1 {
 		batchSize = 1
 	}
@@ -290,6 +294,13 @@ func DispatchDomainEvents(ctx context.Context, store Store, clock Clock, definit
 
 // Drain runs the ready-delivery pass followed by per-topic checkpoint scans.
 func (d *Drainer) Drain(ctx context.Context, options DrainOptions) (DrainResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	callerCtx := ctx
+	// Shutdown cancels waits between items, but an in-flight delivery must
+	// finish its handler, lease renewals/completion and checkpoint update.
+	ctx = context.WithoutCancel(ctx)
 	result := DrainResult{}
 	consumer := strings.TrimSpace(options.Definition.Consumer)
 	if consumer == "" {
@@ -322,7 +333,19 @@ func (d *Drainer) Drain(ctx context.Context, options DrainOptions) (DrainResult,
 		leaseMs = 5000 * time.Millisecond
 	}
 	policy := definition.Policy()
-	runtime := options.Runtime
+	effectiveRuntime := &ConsumerRuntime{}
+	if options.Runtime != nil {
+		copied := *options.Runtime
+		effectiveRuntime = &copied
+	}
+	callerStop := effectiveRuntime.ShouldStop
+	effectiveRuntime.ShouldStop = func() bool {
+		if callerCtx.Err() != nil {
+			return true
+		}
+		return callerStop != nil && callerStop()
+	}
+	runtime := effectiveRuntime
 	handler := options.Handler
 
 	readyDeliveries, err := d.Store.FindReadyDeliveries(ctx, consumer, definition.Topics, d.now(), batchSize)

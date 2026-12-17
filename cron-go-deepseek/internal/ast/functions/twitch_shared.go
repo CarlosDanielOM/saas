@@ -1,7 +1,6 @@
 package functions
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -20,6 +19,7 @@ import (
 	"dimacron/internal/ast"
 	twitchint "dimacron/internal/integrations/twitch"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const twitchBotAccountID = "698614112"
@@ -50,17 +50,7 @@ func twitchDecodeJSONObject(body []byte) (map[string]any, error) {
 }
 
 func twitchEncodeJSONNoEscape(value any) ([]byte, error) {
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return nil, err
-	}
-	out := buffer.Bytes()
-	if len(out) > 0 && out[len(out)-1] == '\n' {
-		out = out[:len(out)-1]
-	}
-	return append([]byte(nil), out...), nil
+	return wire.MarshalJSON(value)
 }
 
 func twitchMapField(source map[string]any, key string) map[string]any {
@@ -106,28 +96,11 @@ func twitchArrayField(source map[string]any, key string) []any {
 }
 
 func twitchStringField(source map[string]any, key string) string {
-	if source == nil {
-		return ""
-	}
-	value, exists := source[key]
-	if !exists || value == nil {
-		return ""
-	}
-	if text, ok := value.(string); ok {
-		return text
-	}
-	return ValueString(value)
+	return jsonFieldString(source, key)
 }
 
 func twitchMessageField(source map[string]any) string {
-	if source == nil {
-		return ""
-	}
-	value, exists := source["message"]
-	if !exists || value == nil {
-		return ""
-	}
-	return ValueString(value)
+	return jsonFieldString(source, "message")
 }
 
 func twitchErrorField(source map[string]any) any {
@@ -188,7 +161,7 @@ func twitchHelixCall(ctx context.Context, env *platform.Env, auth platform.Twitc
 	if err := ctx.Err(); err != nil {
 		return platform.HelixResponse{}, err
 	}
-	return env.Twitch.Helix(ctx, auth, method, path, query, body)
+	return twitchDirectHelix(ctx, env.Twitch, auth, method, path, query, body)
 }
 
 func twitchAuthFailure(err error) (string, int, bool) {
@@ -208,48 +181,11 @@ func twitchAuthFailure(err error) (string, int, bool) {
 }
 
 func twitchCacheClient(ctx context.Context, env *platform.Env, caller string) (redis.UniversalClient, error) {
-	if env == nil || env.Cache == nil {
-		return nil, errors.New("cache integration is not configured")
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	client, err := env.Cache.Client(ctx, caller)
-	if err != nil {
-		return nil, err
-	}
-	if client == nil {
-		return nil, errors.New("cache client is not configured")
-	}
-	return client, nil
+	return openCacheClient(ctx, env, caller, "cache integration is not configured", "cache client is not configured")
 }
 
 func twitchDatabase(ctx context.Context, env *platform.Env, caller string) (*mongo.Database, error) {
-	if env == nil || env.Mongo == nil {
-		return nil, errors.New("mongo integration is not configured")
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	db, err := env.Mongo.Database(ctx, caller)
-	if err != nil {
-		return nil, err
-	}
-	if db == nil {
-		return nil, errors.New("mongo database is not configured")
-	}
-	return db, nil
-}
-
-func twitchNow(env *platform.Env) time.Time {
-	if env != nil && env.Clock != nil {
-		return env.Clock.Now()
-	}
-	return time.Now()
-}
-
-func twitchNowMillis(env *platform.Env) int64 {
-	return twitchNow(env).UnixMilli()
+	return openMongoDatabase(ctx, env, caller, "mongo integration is not configured", "mongo database is not configured")
 }
 
 func twitchLog(ctx context.Context, env *platform.Env, level, function, message string, fields map[string]any) {

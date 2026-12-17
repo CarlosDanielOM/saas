@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/redis/go-redis/v9"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -23,6 +22,7 @@ import (
 	"dimacron/internal/ast"
 	"dimacron/internal/doc"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -50,6 +50,7 @@ var moderationUserLevelRequirements = map[string]int{
 	"clear.chat": 7,
 	"emoteonly":  7,
 	"permit":     7,
+	"warn":       7,
 }
 
 type moderationDaysState int
@@ -217,17 +218,6 @@ func moderationActionError(ctx context.Context, env *platform.Env, worker, messa
 	moderationLog(ctx, env, platform.LogLevelError, worker, message, fields, platform.LogDestinationBoth, channelID)
 }
 
-func moderationNow(env *platform.Env) time.Time {
-	if env != nil && env.Clock != nil {
-		return env.Clock.Now()
-	}
-	return time.Now()
-}
-
-func moderationNowMs(env *platform.Env) int64 {
-	return moderationNow(env).UnixMilli()
-}
-
 func moderationTruthyString(value any) string {
 	if !Truthy(value) {
 		return ""
@@ -374,17 +364,7 @@ func moderationRoleExpiration(now time.Time, days int64) (time.Time, map[string]
 }
 
 func moderationMarshalJSON(value any) ([]byte, error) {
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return nil, err
-	}
-	out := buffer.Bytes()
-	if len(out) > 0 && out[len(out)-1] == '\n' {
-		out = out[:len(out)-1]
-	}
-	return append([]byte(nil), out...), nil
+	return wire.MarshalJSON(value)
 }
 
 func moderationDecodeJSON(body []byte) (any, error) {
@@ -487,37 +467,11 @@ func moderationRandomBase36(length int) string {
 }
 
 func moderationCacheClient(ctx context.Context, env *platform.Env, caller string) (redis.UniversalClient, error) {
-	if env == nil || env.Cache == nil {
-		return nil, errors.New("cache adapter is not configured")
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	client, err := env.Cache.Client(ctx, caller)
-	if err != nil {
-		return nil, err
-	}
-	if client == nil {
-		return nil, errors.New("cache client is unavailable")
-	}
-	return client, nil
+	return openCacheClient(ctx, env, caller, "cache adapter is not configured", "cache client is unavailable")
 }
 
 func moderationDatabase(ctx context.Context, env *platform.Env, caller string) (*mongo.Database, error) {
-	if env == nil || env.Mongo == nil {
-		return nil, errors.New("MongoDB adapter is not configured")
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	db, err := env.Mongo.Database(ctx, caller)
-	if err != nil {
-		return nil, err
-	}
-	if db == nil {
-		return nil, errors.New("MongoDB database is unavailable")
-	}
-	return db, nil
+	return openMongoDatabase(ctx, env, caller, "MongoDB adapter is not configured", "MongoDB database is unavailable")
 }
 
 func moderationQuery(pairs ...string) url.Values {
@@ -534,11 +488,10 @@ func moderationInt64Pointer(value int64) *int64 {
 }
 
 func moderationRuneSlice(text string, max int) string {
-	if max < 0 || utf8.RuneCountInString(text) <= max {
+	if max < 0 {
 		return text
 	}
-	runes := []rune(text)
-	return string(runes[:max])
+	return doc.LimitRunes(text, max)
 }
 
 func moderationJSArraySpliceRemove(values []string, index int) []string {

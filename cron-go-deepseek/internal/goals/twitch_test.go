@@ -286,6 +286,64 @@ func TestTwitchGoalPermissionViewsWidgetsAndStreamElements(t *testing.T) {
 	}
 }
 
+func TestTwitchGoalVisibilityDeadlineComparison(t *testing.T) {
+	// Baseline visibleTwitchGoals: now - Date.parse(endedAt) < ENDED_VISIBLE_MS.
+	// Missing or unparseable endedAt yields NaN, so the ended goal is hidden.
+	endedAt := twitchISO(1000)
+	endedMs := twitchTestNow + 1000
+	const visibleMs = int64(2 * 3_600_000)
+
+	goal := func(ended *string) TwitchGoal {
+		return TwitchGoal{
+			ID:        "g1",
+			Type:      "follow",
+			StartedAt: twitchISO(-3_600_000),
+			Phase:     TwitchGoalPhaseEnded,
+			EndedAt:   ended,
+		}
+	}
+	state := func(ended *string) *StoredTwitchGoals {
+		return &StoredTwitchGoals{Goals: []TwitchGoal{goal(ended)}}
+	}
+
+	valid := state(ptrString(endedAt))
+	if got := len(VisibleTwitchGoals(valid, endedMs)); got != 1 {
+		t.Fatalf("visible at endedAt = %d, want 1", got)
+	}
+	if got := len(VisibleTwitchGoals(valid, endedMs+visibleMs-1)); got != 1 {
+		t.Fatalf("visible 1ms before deadline = %d, want 1", got)
+	}
+	if got := len(VisibleTwitchGoals(valid, endedMs+visibleMs)); got != 0 {
+		t.Fatalf("visible at exact deadline = %d, want 0", got)
+	}
+	if got := len(VisibleTwitchGoals(valid, endedMs+visibleMs+1)); got != 0 {
+		t.Fatalf("visible after deadline = %d, want 0", got)
+	}
+
+	// Missing, empty and unparseable endedAt values (including invalid UTF-8).
+	for name, endedAtValue := range map[string]*string{
+		"nil":     nil,
+		"empty":   ptrString(""),
+		"invalid": ptrString("not-a-timestamp"),
+		"badUTF8": ptrString("2026-11-07T12:00:00.000Z\xff"),
+	} {
+		if got := len(VisibleTwitchGoals(state(endedAtValue), endedMs)); got != 0 {
+			t.Fatalf("%s endedAt must hide goal: %d visible", name, got)
+		}
+	}
+
+	// Active goals are always visible regardless of deadline.
+	active := &StoredTwitchGoals{Goals: []TwitchGoal{{
+		ID:        "g2",
+		Type:      "follow",
+		StartedAt: twitchISO(-3_600_000),
+		Phase:     TwitchGoalPhaseActive,
+	}}}
+	if got := len(VisibleTwitchGoals(active, endedMs+visibleMs+1)); got != 1 {
+		t.Fatalf("active visible = %d, want 1", got)
+	}
+}
+
 func TestTwitchReviewCasesAndStale(t *testing.T) {
 	row := func(current float64) TwitchGoalObservation {
 		observation, err := ParseHelixGoal(twitchRaw(current, map[string]any{"created_at": twitchISO(-3_600_000)}))

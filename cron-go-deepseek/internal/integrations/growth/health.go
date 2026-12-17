@@ -3,11 +3,11 @@ package growth
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 	"time"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/wire"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -153,7 +153,7 @@ func healthIso(t *time.Time) *string {
 	if t == nil {
 		return nil
 	}
-	s := t.UTC().Format("2006-01-02T15:04:05.000Z")
+	s := wire.FormatISO(*t)
 	return &s
 }
 
@@ -201,14 +201,7 @@ func healthMapValue(m bson.M, key string) any {
 }
 
 func healthIDString(v any) string {
-	switch id := v.(type) {
-	case string:
-		return id
-	case nil:
-		return ""
-	default:
-		return fmt.Sprint(id)
-	}
+	return doc.IDString(v)
 }
 
 // GrowthHealthReport mirrors growthHealth(options) from health.ts.
@@ -401,7 +394,7 @@ func GrowthHealthReport(ctx context.Context, options GrowthHealthOptions) (Growt
 		}
 		commercial = append(commercial, GrowthHealthCommercial{
 			Source:       source,
-			CutoffAt:     cutoff.UTC().Format("2006-01-02T15:04:05.000Z"),
+			CutoffAt:     wire.FormatISO(*cutoff),
 			LastScanAt:   healthIso(scan),
 			Accepted:     healthCountValue(healthMapValue(totals, "accepted")),
 			Deduplicated: healthCountValue(healthMapValue(totals, "deduplicated")),
@@ -413,7 +406,7 @@ func GrowthHealthReport(ctx context.Context, options GrowthHealthOptions) (Growt
 	}
 
 	return GrowthHealth{
-		AsOf:       nowTime.Format("2006-01-02T15:04:05.000Z"),
+		AsOf:       wire.FormatISO(nowTime),
 		Producers:  producers,
 		Queues:     queues,
 		Commercial: commercial,

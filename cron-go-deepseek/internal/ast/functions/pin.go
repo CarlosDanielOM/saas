@@ -331,7 +331,7 @@ func pinCreateHandler(ctx context.Context, call *ast.Call, args []ast.Value) (as
 	if message == "" {
 		return "Usage: $(pin.create [duration] message) or $(pin [duration] message)", nil
 	}
-	sendResult := moderationSendTwitchChatMessage(ctx, call.Env, astContext.BroadcasterID, message)
+	sendResult := chatSendTwitchChatMessage(ctx, call.Env, astContext.BroadcasterID, message)
 	if sendResult.Error {
 		moderationLog(ctx, call.Env, platform.LogLevelError, "pin.create", "pin.create failed", map[string]any{
 			"function":  "pin.create",
@@ -342,10 +342,7 @@ func pinCreateHandler(ctx context.Context, call *ast.Call, args []ast.Value) (as
 		}, platform.LogDestinationBoth, astContext.BroadcasterID)
 		return fmt.Sprintf("pin.create: Failed to send message - %s", sendResult.Message), nil
 	}
-	messageID := ""
-	if sendResult.Data != nil {
-		messageID = sendResult.Data.MessageID
-	}
+	messageID := sendResult.MessageID
 	if messageID == "" {
 		moderationLog(ctx, call.Env, platform.LogLevelError, "pin.create", "pin.create failed", map[string]any{
 			"function":  "pin.create",

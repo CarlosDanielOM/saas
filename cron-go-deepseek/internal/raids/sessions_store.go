@@ -3,7 +3,6 @@ package raids
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -11,6 +10,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
 )
 
 type MongoSessionStore struct {
@@ -26,13 +26,13 @@ type MongoSessionStore struct {
 
 func NewMongoSessionStore(db *mongo.Database) *MongoSessionStore {
 	return &MongoSessionStore{
-		sessions:  journaledCollection(db, SessionCollection),
-		followers: journaledCollection(db, FollowerCollection),
-		requests:  journaledCollection(db, RequestCollection),
+		sessions:  platform.JournaledCollection(db, SessionCollection),
+		followers: platform.JournaledCollection(db, FollowerCollection),
+		requests:  platform.JournaledCollection(db, RequestCollection),
 		users:     db.Collection(UsersCollection),
 		settings:  db.Collection(SettingsCollection),
-		actions:   journaledCollection(db, ActionCollection),
-		controls:  journaledCollection(db, ControlCollection),
+		actions:   platform.JournaledCollection(db, ActionCollection),
+		controls:  platform.JournaledCollection(db, ControlCollection),
 		events:    db.Collection(DomainEventCollection),
 	}
 }
@@ -50,7 +50,7 @@ func parseRaidSession(m bson.M) *RaidSession {
 		RaiderName:      doc.String(m, "raiderName"),
 		Viewers:         doc.Float(m, "viewers"),
 		StartedAt:       doc.Time(m, "startedAt"),
-		EndedAt:         optionalMapTime(m, "endedAt"),
+		EndedAt:         doc.OptionalTime(m, "endedAt"),
 		CaptureUntil:    doc.Time(m, "captureUntil"),
 		RetentionHours:  doc.Float(m, "retentionHours"),
 		ExpiresAt:       doc.Time(m, "expiresAt"),
@@ -61,20 +61,6 @@ func parseRaidSession(m bson.M) *RaidSession {
 		ManualRequestID: doc.String(m, "manualRequestID"),
 	}
 	return session
-}
-
-func stringArray(value any) []string {
-	arr := doc.Array(value)
-	if arr == nil {
-		return nil
-	}
-	out := make([]string, 0, len(arr))
-	for _, item := range arr {
-		if s, ok := item.(string); ok {
-			out = append(out, s)
-		}
-	}
-	return out
 }
 
 func parseRaidFollower(m bson.M) RaidFollower {
@@ -91,8 +77,8 @@ func parseRaidFollower(m bson.M) RaidFollower {
 		Name:               doc.String(m, "name"),
 		FollowedAt:         doc.Time(m, "followedAt"),
 		RecordedAt:         doc.Time(m, "recordedAt"),
-		QueuedRequestIDs:   stringArray(m["queuedRequestIDs"]),
-		EligibleRequestIDs: stringArray(m["eligibleRequestIDs"]),
+		QueuedRequestIDs:   doc.StringSlice(m["queuedRequestIDs"]),
+		EligibleRequestIDs: doc.StringSlice(m["eligibleRequestIDs"]),
 		PurgeAt:            doc.Time(m, "purgeAt"),
 	}
 }
@@ -122,9 +108,9 @@ func parseRaidRequest(m bson.M) *RaidRequest {
 		ExpiresAt:            doc.Time(m, "expiresAt"),
 		PurgeAt:              doc.Time(m, "purgeAt"),
 		Status:               doc.String(m, "status"),
-		LockedUntil:          optionalMapTime(m, "lockedUntil"),
+		LockedUntil:          doc.OptionalTime(m, "lockedUntil"),
 		LeaseToken:           doc.String(m, "leaseToken"),
-		NextAttemptAt:        optionalMapTime(m, "nextAttemptAt"),
+		NextAttemptAt:        doc.OptionalTime(m, "nextAttemptAt"),
 	}
 }
 
@@ -265,21 +251,9 @@ func (s *MongoSessionStore) FindSessionForBackfill(ctx context.Context, now time
 	return parseRaidSession(out), nil
 }
 
-func (s *MongoSessionStore) existsSession(ctx context.Context, filter bson.M) (bool, error) {
-	var out bson.M
-	err := s.sessions.FindOne(ctx, filter, options.FindOne().SetProjection(bson.M{"_id": 1})).Decode(&out)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
 func (s *MongoSessionStore) ExistsSessionRetentionWiden(ctx context.Context, now time.Time) (bool, error) {
 	cutoff := time.UnixMilli(now.UnixMilli() - 72*3600_000).UTC()
-	return s.existsSession(ctx, bson.M{
+	return platform.Exists(ctx, s.sessions, bson.M{
 		"retentionHours": bson.M{"$lt": 72},
 		"expiresAt":      bson.M{"$gt": now},
 		"startedAt":      bson.M{"$gt": cutoff},
@@ -287,26 +261,7 @@ func (s *MongoSessionStore) ExistsSessionRetentionWiden(ctx context.Context, now
 }
 
 func (s *MongoSessionStore) ExistsSessionBackfill(ctx context.Context, now time.Time) (bool, error) {
-	return s.existsSession(ctx, bson.M{"backfillDone": false, "expiresAt": bson.M{"$gt": now}})
-}
-
-func formatObjectID(value any) string {
-	switch x := value.(type) {
-	case bson.ObjectID:
-		return x.Hex()
-	case *bson.ObjectID:
-		if x != nil {
-			return x.Hex()
-		}
-		return ""
-	case string:
-		return x
-	default:
-		if value == nil {
-			return ""
-		}
-		return fmt.Sprintf("%v", value)
-	}
+	return platform.Exists(ctx, s.sessions, bson.M{"backfillDone": false, "expiresAt": bson.M{"$gt": now}})
 }
 
 func (s *MongoSessionStore) FindBackfillEvents(ctx context.Context, channelID string, startedAt, backfillUntil time.Time, cursor string, limit int) ([]BackfillEvent, error) {
@@ -339,7 +294,7 @@ func (s *MongoSessionStore) FindBackfillEvents(ctx context.Context, channelID st
 	events := make([]BackfillEvent, 0, len(docs))
 	for _, m := range docs {
 		event := BackfillEvent{
-			ID:          formatObjectID(m["_id"]),
+			ID:          doc.IDString(m["_id"]),
 			EventKey:    doc.String(m, "eventKey"),
 			OccurredAt:  doc.Time(m, "occurredAt"),
 			JournaledAt: doc.Time(m, "journaledAt"),
@@ -421,18 +376,8 @@ func (s *MongoSessionStore) AddEligibleRequest(ctx context.Context, followerID, 
 }
 
 func (s *MongoSessionStore) ExistsFollowerInSession(ctx context.Context, sessionID, channelID, userID string) (bool, error) {
-	var out bson.M
-	err := s.followers.FindOne(ctx,
-		bson.M{"sessionID": sessionID, "channelID": channelID, "userID": userID},
-		options.FindOne().SetProjection(bson.M{"_id": 1}),
-	).Decode(&out)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
+	return platform.Exists(ctx, s.followers,
+		bson.M{"sessionID": sessionID, "channelID": channelID, "userID": userID})
 }
 
 func (s *MongoSessionStore) AddEligibleRequestsToWindow(ctx context.Context, channelID, sessionID string, from, to time.Time, requestID string) error {
@@ -614,42 +559,20 @@ func (s *MongoSessionStore) ReleaseRequestLease(ctx context.Context, id, token s
 }
 
 func (s *MongoSessionStore) ExistsReadyAuthorizing(ctx context.Context, now time.Time) (bool, error) {
-	var out bson.M
-	err := s.requests.FindOne(ctx,
-		bson.M{
-			"status":      "authorizing",
-			"requestedAt": bson.M{"$lte": time.UnixMilli(now.UnixMilli() - 10000).UTC()},
-			"expiresAt":   bson.M{"$gt": now},
-		},
-		options.FindOne().SetProjection(bson.M{"_id": 1}),
-	).Decode(&out)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
+	return platform.Exists(ctx, s.requests, bson.M{
+		"status":      "authorizing",
+		"requestedAt": bson.M{"$lte": time.UnixMilli(now.UnixMilli() - 10000).UTC()},
+		"expiresAt":   bson.M{"$gt": now},
+	})
 }
 
 func (s *MongoSessionStore) ExistsReadyModerationRequest(ctx context.Context, now time.Time) (bool, error) {
-	var out bson.M
-	err := s.requests.FindOne(ctx,
-		bson.M{
-			"status":        bson.M{"$in": []string{"pending", "active"}},
-			"nextAttemptAt": bson.M{"$lte": now},
-			"lockedUntil":   bson.M{"$lte": now},
-			"expiresAt":     bson.M{"$gt": now},
-		},
-		options.FindOne().SetProjection(bson.M{"_id": 1}),
-	).Decode(&out)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
+	return platform.Exists(ctx, s.requests, bson.M{
+		"status":        bson.M{"$in": []string{"pending", "active"}},
+		"nextAttemptAt": bson.M{"$lte": now},
+		"lockedUntil":   bson.M{"$lte": now},
+		"expiresAt":     bson.M{"$gt": now},
+	})
 }
 
 func (s *MongoSessionStore) FindSettings(ctx context.Context, channelID string) (DefenseSettings, error) {

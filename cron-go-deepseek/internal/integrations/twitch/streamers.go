@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"sort"
 	"strconv"
 	"time"
@@ -16,6 +15,7 @@ import (
 
 	"dimacron/internal/doc"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -230,10 +230,7 @@ func planCacheFenceKey(id string) string {
 }
 
 func planCacheVersion(at time.Time, key string) string {
-	if at.IsZero() || key == "" {
-		return ""
-	}
-	return fmt.Sprintf("%013d:%s", at.UnixMilli(), key)
+	return platform.PlanCacheVersion(at, key)
 }
 
 func boolCacheString(value bool) string {
@@ -408,7 +405,7 @@ func checkPlanAccounts(ctx context.Context, cache redis.UniversalClient, account
 	keys = append(keys, planAccountsKey)
 	publishValue := ""
 	if publish {
-		encoded, err := marshalJSONNoEscape(accounts)
+		encoded, err := wire.MarshalJSON(accounts)
 		if err != nil {
 			return false, err
 		}

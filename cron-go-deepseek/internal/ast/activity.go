@@ -4,14 +4,20 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"math"
 	"regexp"
 	"strings"
 	"time"
 
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
 	"dimacron/internal/collections"
 	"dimacron/internal/doc"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 // ActivityInput is one owner activity-log row input.
@@ -37,9 +43,63 @@ type ActivityRecorder interface {
 	Record(ctx context.Context, input ActivityInput) error
 }
 
+// ActivityLogEnabled mirrors activity_log.ts enabled(): only the exact value
+// "false" disables recording.
+func ActivityLogEnabled(env *platform.Env) bool {
+	if env == nil || env.Vars == nil {
+		return true
+	}
+	return env.Vars.Get("ACTIVITY_LOG_ENABLED") != "false"
+}
+
+// activityStore is the two-step persistence boundary for one activity row:
+// verify the channel still has a Twitch account, then insert the row.
+type activityStore interface {
+	channelHasAccount(ctx context.Context, channelID string) (bool, error)
+	insertActivity(ctx context.Context, row map[string]any) error
+}
+
+type mongoActivityStore struct {
+	env *platform.Env
+}
+
+func (s mongoActivityStore) channelHasAccount(ctx context.Context, channelID string) (bool, error) {
+	if s.env == nil || s.env.Mongo == nil {
+		return false, errors.New("ast: mongo unavailable for activity account check")
+	}
+	database, err := s.env.Mongo.Database(ctx, "ASTActivity")
+	if err != nil {
+		return false, err
+	}
+	var raw bson.M
+	filter := bson.M{"accounts": bson.M{"$elemMatch": bson.M{"type": "twitch", "id": channelID}}}
+	err = database.Collection("users").FindOne(ctx, filter, options.FindOne().SetProjection(bson.M{"_id": 1})).Decode(&raw)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s mongoActivityStore) insertActivity(ctx context.Context, row map[string]any) error {
+	if s.env == nil || s.env.Mongo == nil {
+		return errors.New("ast: mongo unavailable for activity write")
+	}
+	database, err := s.env.Mongo.Database(ctx, "ASTActivity")
+	if err != nil {
+		return err
+	}
+	_, err = database.Collection(collections.ActivityLogs).InsertOne(ctx, row)
+	return err
+}
+
 // MongoActivityRecorder writes activity_logs rows through platform.Mongo.
 type MongoActivityRecorder struct {
 	Env *platform.Env
+	// store is an optional offline test seam; production uses mongoActivityStore.
+	store activityStore
 }
 
 // NewMongoActivityRecorder creates the default activity recorder.
@@ -212,7 +272,7 @@ func BuildActivityRow(input ActivityInput, now time.Time) map[string]any {
 	if !activityKinds[input.Kind] {
 		return nil
 	}
-	name := strings.TrimSpace(doc.LimitRunes(input.Name, 100))
+	name := wire.TrimSpace(doc.LimitRunes(input.Name, 100))
 	if name == "" {
 		return nil
 	}
@@ -270,7 +330,14 @@ func BuildActivityRow(input ActivityInput, now time.Time) map[string]any {
 }
 
 func (r *MongoActivityRecorder) Record(ctx context.Context, input ActivityInput) error {
-	if r == nil || r.Env == nil || r.Env.Mongo == nil {
+	if r == nil || r.Env == nil {
+		return nil
+	}
+	if !ActivityLogEnabled(r.Env) {
+		return nil
+	}
+	store := r.store
+	if store == nil && r.Env.Mongo == nil {
 		return nil
 	}
 	if ctx == nil {
@@ -284,12 +351,22 @@ func (r *MongoActivityRecorder) Record(ctx context.Context, input ActivityInput)
 	if row == nil {
 		return nil
 	}
-	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 1500*time.Millisecond)
-	defer cancel()
-	database, err := r.Env.Mongo.Database(writeCtx, "ASTActivity")
-	if err != nil {
-		return err
+	if store == nil {
+		store = mongoActivityStore{env: r.Env}
 	}
-	_, err = database.Collection(collections.ActivityLogs).InsertOne(writeCtx, row)
-	return err
+	channelID, _ := row["channelID"].(string)
+	if channelID != "" {
+		lookupCtx, cancelLookup := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		keep, err := store.channelHasAccount(lookupCtx, channelID)
+		cancelLookup()
+		if err != nil {
+			return err
+		}
+		if !keep {
+			return nil
+		}
+	}
+	writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), 1500*time.Millisecond)
+	defer cancelWrite()
+	return store.insertActivity(writeCtx, row)
 }

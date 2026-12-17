@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -10,6 +11,8 @@ import (
 
 	"dimacron/checks/lab"
 )
+
+var streamEventsubErrorLogKeyRE = regexp.MustCompile(`^logger:twitch:global:error:[0-9]+-[0-9a-z]{4}$`)
 
 func init() {
 	lab.Register("eventsub-reconciliation", streamEventsubReconciliationCase)
@@ -44,6 +47,17 @@ func streamEventsubScanKeys(ctx context.Context, s *lab.Suite, pattern string) (
 			return keys, nil
 		}
 	}
+}
+
+func streamEventsubRequireNoCacheLogs(ctx context.Context, s *lab.Suite, label string) error {
+	keys, err := streamEventsubScanKeys(ctx, s, "logger:twitch:*")
+	if err != nil {
+		return fmt.Errorf("%s: scan cache logs: %w", label, err)
+	}
+	if len(keys) != 0 {
+		return fmt.Errorf("%s: wrote unexpected cache log keys %v", label, keys)
+	}
+	return nil
 }
 
 func streamEventsubRequireDryRunConfig(ctx context.Context, s *lab.Suite, env map[string]string, want map[string]any, label string) error {
@@ -208,7 +222,7 @@ func streamEventsubDisabledAndDryRunCase(ctx context.Context, s *lab.Suite) erro
 	if err := streamRequireCount(ctx, s, streamEventsubsCollection, bson.M{}, 0, "eventsub dry-run must not write eventsubs"); err != nil {
 		return err
 	}
-	return nil
+	return streamEventsubRequireNoCacheLogs(ctx, s, "eventsub dry-run")
 }
 
 func streamEventsubInvalidConfigCase(ctx context.Context, s *lab.Suite) error {
@@ -258,7 +272,7 @@ func streamEventsubInvalidConfigCase(ctx context.Context, s *lab.Suite) error {
 	if err := streamRequireCount(ctx, s, streamEventsubsCollection, bson.M{}, 0, "eventsub invalid config no writes"); err != nil {
 		return err
 	}
-	return nil
+	return streamEventsubRequireNoCacheLogs(ctx, s, "eventsub invalid config")
 }
 
 func streamEventsubLockBusyCase(ctx context.Context, s *lab.Suite) error {
@@ -301,7 +315,7 @@ func streamEventsubLockBusyCase(ctx context.Context, s *lab.Suite) error {
 	if ttl > 0 {
 		return fmt.Errorf("busy lock gained an expiry ttl of %s", ttl)
 	}
-	return nil
+	return streamEventsubRequireNoCacheLogs(ctx, s, "eventsub lock busy")
 }
 
 func streamEventsubFailureReleasesLockCase(ctx context.Context, s *lab.Suite) error {
@@ -331,33 +345,60 @@ func streamEventsubFailureReleasesLockCase(ctx context.Context, s *lab.Suite) er
 	if exists != 0 {
 		return fmt.Errorf("failed eventsub pass left the worker lock behind")
 	}
-	keys, err := streamEventsubScanKeys(ctx, s, "logger:twitch:global:error:*")
+	keys, err := streamEventsubScanKeys(ctx, s, "logger:twitch:*")
 	if err != nil {
 		return fmt.Errorf("scan eventsub cache logs: %w", err)
 	}
-	if len(keys) == 0 {
-		return fmt.Errorf("failed eventsub pass wrote no error log to the cache logger")
+	if len(keys) != 1 {
+		return fmt.Errorf("failed eventsub pass wrote %d cache logger keys, want 1: %v", len(keys), keys)
 	}
-	foundLog := false
-	for _, key := range keys {
-		value, getErr := s.Redis.Get(ctx, key).Result()
-		if getErr != nil {
-			return fmt.Errorf("read cache log %s: %w", key, getErr)
-		}
-		if strings.Contains(value, "EventSub reconciliation failed") && strings.Contains(value, "Unable to list EventSub subscriptions") {
-			foundLog = true
-			ttl, ttlErr := s.Redis.TTL(ctx, key).Result()
-			if ttlErr != nil {
-				return fmt.Errorf("read cache log ttl: %w", ttlErr)
-			}
-			if ttl <= 0 {
-				return fmt.Errorf("cache log %s has no TTL (%s)", key, ttl)
-			}
-			break
-		}
+	key := keys[0]
+	if !streamEventsubErrorLogKeyRE.MatchString(key) {
+		return fmt.Errorf("cache error log key %q does not match logger:twitch:global:error:<ms>-<id>", key)
 	}
-	if !foundLog {
-		return fmt.Errorf("cache logger keys %v did not contain the expected failure entry", keys)
+	value, err := s.Redis.Get(ctx, key).Result()
+	if err != nil {
+		return fmt.Errorf("read cache log %s: %w", key, err)
+	}
+	if err := streamRequireUTF8(value, "eventsub cache error log value"); err != nil {
+		return err
+	}
+	entry, err := streamParseJSONObject(value)
+	if err != nil {
+		return fmt.Errorf("cache error log %s: %w", key, err)
+	}
+	if err := streamRequireStringField(entry, "level", "error", "cache error log"); err != nil {
+		return err
+	}
+	if err := streamRequireStringField(entry, "platform", "twitch", "cache error log"); err != nil {
+		return err
+	}
+	if timestamp, ok := streamString(entry["timestamp"]); !ok || strings.TrimSpace(timestamp) == "" {
+		return fmt.Errorf("cache error log timestamp = %#v, want non-empty string", entry["timestamp"])
+	}
+	if _, exists := entry["channelId"]; exists {
+		return fmt.Errorf("default cache error log unexpectedly carries channelId = %#v", entry["channelId"])
+	}
+	data := streamMap(entry["data"])
+	if data == nil {
+		return fmt.Errorf("cache error log data is not an object: %#v", entry["data"])
+	}
+	if err := streamRequireStringField(data, "worker", "eventsub_reconciliation", "cache error log data"); err != nil {
+		return err
+	}
+	if err := streamRequireStringField(data, "message", "EventSub reconciliation failed", "cache error log data"); err != nil {
+		return err
+	}
+	errorText, ok := streamString(data["error"])
+	if !ok || !strings.Contains(errorText, "Unable to list EventSub subscriptions without an app token and client ID") {
+		return fmt.Errorf("cache error log data.error = %#v, want the reconciliation failure reason", data["error"])
+	}
+	ttl, err := s.Redis.TTL(ctx, key).Result()
+	if err != nil {
+		return fmt.Errorf("read cache log ttl: %w", err)
+	}
+	if ttl <= 6*24*time.Hour || ttl > 7*24*time.Hour {
+		return fmt.Errorf("cache log %s TTL = %s, want just over 6d and at most 7d", key, ttl)
 	}
 	if err := streamRequireCount(ctx, s, streamEventsubsCollection, bson.M{}, 0, "eventsub failure must not write eventsubs"); err != nil {
 		return err

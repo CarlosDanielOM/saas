@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"dimacron/internal/mongoindexes"
 	"dimacron/internal/platform"
 
 	"go.mongodb.org/mongo-driver/v2/event"
@@ -19,14 +20,17 @@ import (
 const (
 	defaultCallerName = "unknown"
 	cleanupTimeout    = 2 * time.Second
+	indexSetupTimeout = 15 * time.Second
+	dryRunError       = "mongo: dry-run does not connect"
 )
 
 // mongoRuntime isolates the driver operations so offline tests can exercise
 // connection lifecycle, caller logging and failure handling without a server.
 type mongoRuntime struct {
-	dial       func(ctx context.Context, uri string, monitor *event.CommandMonitor) (*mongo.Client, error)
-	ping       func(ctx context.Context, client *mongo.Client) error
-	disconnect func(ctx context.Context, client *mongo.Client) error
+	dial          func(ctx context.Context, uri string, monitor *event.CommandMonitor) (*mongo.Client, error)
+	ping          func(ctx context.Context, client *mongo.Client) error
+	disconnect    func(ctx context.Context, client *mongo.Client) error
+	createIndexes func(ctx context.Context, db *mongo.Database, scope mongoindexes.Scope) error
 }
 
 type connection struct {
@@ -34,9 +38,16 @@ type connection struct {
 	dbName string
 }
 
+type indexSetupState struct {
+	done  chan struct{}
+	ready bool
+	err   error
+}
+
 // Client implements platform.Mongo with one process-wide lazy connection.
-// New performs no I/O; the first Database call connects. A failed attempt is
-// forgotten so the next call retries.
+// New performs no I/O; the first Database call connects and lazily ensures the
+// caller's schema indexes. A failed connection or index setup is forgotten so
+// the next call retries.
 type Client struct {
 	env     *platform.Env
 	runtime mongoRuntime
@@ -44,6 +55,9 @@ type Client struct {
 	mu         sync.Mutex
 	connection *connection
 	connecting chan struct{}
+
+	indexMu sync.Mutex
+	indexes map[string]*indexSetupState
 }
 
 // New returns a lazy MongoDB client adapter for env.
@@ -55,14 +69,30 @@ func New(env *platform.Env) *Client {
 }
 
 // Database returns the database named by MONGO_URI. The caller name is kept in
-// the connection success/failure logs.
+// the connection success/failure logs. On the first use of a caller it lazily
+// creates that caller's Mongoose schema indexes, coalescing concurrent setup
+// and retrying after errors. Dry-run invocations never connect or index.
 func (c *Client) Database(ctx context.Context, caller string) (*mongo.Database, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if c.env != nil && platform.HasArg(c.env.Args, "--dry-run") {
+		return nil, errors.New(dryRunError)
+	}
 	if caller == "" {
 		caller = defaultCallerName
 	}
+	db, err := c.database(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.ensureCallerIndexes(ctx, caller, db); err != nil {
+		return nil, err
+	}
+	return db, nil
+}
+
+func (c *Client) database(ctx context.Context, caller string) (*mongo.Database, error) {
 	for {
 		c.mu.Lock()
 		if conn := c.connection; conn != nil {
@@ -97,6 +127,68 @@ func (c *Client) Database(ctx context.Context, caller string) (*mongo.Database, 
 			return nil, err
 		}
 		return conn.client.Database(conn.dbName), nil
+	}
+}
+
+func (c *Client) ensureCallerIndexes(ctx context.Context, caller string, db *mongo.Database) error {
+	scope := mongoindexes.ForCaller(caller)
+	if scope.Empty() || c.runtime.createIndexes == nil {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for {
+		c.indexMu.Lock()
+		if c.indexes == nil {
+			c.indexes = make(map[string]*indexSetupState)
+		}
+		if state, exists := c.indexes[caller]; exists {
+			if state.ready {
+				c.indexMu.Unlock()
+				return nil
+			}
+			wait := state.done
+			c.indexMu.Unlock()
+			select {
+			case <-wait:
+				c.indexMu.Lock()
+				ready, err := state.ready, state.err
+				c.indexMu.Unlock()
+				if ready {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				continue
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		state := &indexSetupState{done: make(chan struct{})}
+		c.indexes[caller] = state
+		c.indexMu.Unlock()
+
+		setupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), indexSetupTimeout)
+		err := c.runtime.createIndexes(setupCtx, db, scope)
+		cancel()
+
+		c.indexMu.Lock()
+		if err == nil {
+			state.ready = true
+			state.err = nil
+		} else {
+			state.err = err
+			delete(c.indexes, caller)
+		}
+		close(state.done)
+		c.indexMu.Unlock()
+
+		if err != nil {
+			return err
+		}
+		return nil
 	}
 }
 
@@ -184,10 +276,15 @@ func (c *Client) connect(ctx context.Context, caller string) (*connection, error
 
 func defaultRuntime() mongoRuntime {
 	return mongoRuntime{
-		dial:       dialMongo,
-		ping:       pingMongo,
-		disconnect: disconnectMongo,
+		dial:          dialMongo,
+		ping:          pingMongo,
+		disconnect:    disconnectMongo,
+		createIndexes: ensureMongoIndexes,
 	}
+}
+
+func ensureMongoIndexes(ctx context.Context, db *mongo.Database, scope mongoindexes.Scope) error {
+	return mongoindexes.Ensure(ctx, db, scope)
 }
 
 func dialMongo(ctx context.Context, uri string, monitor *event.CommandMonitor) (*mongo.Client, error) {

@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"dimacron/internal/wire"
+
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -78,12 +80,12 @@ func followDefenseStringOrEmpty(value any) string {
 		if number == 0 || math.IsNaN(number) {
 			return ""
 		}
-		return followDefenseFormatNumber(number)
+		return wire.FormatNumber(number)
 	case float64:
 		if typed == 0 || math.IsNaN(typed) {
 			return ""
 		}
-		return followDefenseFormatNumber(typed)
+		return wire.FormatNumber(typed)
 	case json.Number:
 		number, err := typed.Float64()
 		if err != nil {
@@ -92,7 +94,7 @@ func followDefenseStringOrEmpty(value any) string {
 		if number == 0 || math.IsNaN(number) {
 			return ""
 		}
-		return followDefenseFormatNumber(number)
+		return wire.FormatNumber(number)
 	case bson.Decimal128:
 		number, err := strconv.ParseFloat(typed.String(), 64)
 		if err != nil {
@@ -101,7 +103,7 @@ func followDefenseStringOrEmpty(value any) string {
 		if number == 0 || math.IsNaN(number) {
 			return ""
 		}
-		return followDefenseFormatNumber(number)
+		return wire.FormatNumber(number)
 	default:
 		return fmt.Sprint(value)
 	}
@@ -140,7 +142,7 @@ func followDefenseNumber(value any) float64 {
 		}
 		return 0
 	case string:
-		trimmed := trimSpaceString(typed)
+		trimmed := wire.TrimSpace(typed)
 		if trimmed == "" {
 			return 0
 		}
@@ -206,40 +208,4 @@ func followDefenseNumber(value any) float64 {
 	default:
 		return math.NaN()
 	}
-}
-
-// followDefenseFormatNumber follows ECMAScript Number::toString's decimal
-// threshold (decimal notation for 1e-6 <= |x| < 1e21, otherwise exponent).
-func followDefenseFormatNumber(value float64) string {
-	if math.IsNaN(value) {
-		return "NaN"
-	}
-	if math.IsInf(value, 1) {
-		return "Infinity"
-	}
-	if math.IsInf(value, -1) {
-		return "-Infinity"
-	}
-	if value == 0 {
-		return "0"
-	}
-	absolute := math.Abs(value)
-	if absolute >= 1e-6 && absolute < 1e21 {
-		return strconv.FormatFloat(value, 'f', -1, 64)
-	}
-	encoded := strconv.FormatFloat(value, 'e', -1, 64)
-	index := strings.IndexByte(encoded, 'e')
-	if index < 0 {
-		return encoded
-	}
-	mantissa, exponent := encoded[:index], encoded[index+1:]
-	sign := ""
-	if strings.HasPrefix(exponent, "+") || strings.HasPrefix(exponent, "-") {
-		sign, exponent = exponent[:1], exponent[1:]
-	}
-	exponent = strings.TrimLeft(exponent, "0")
-	if exponent == "" {
-		exponent = "0"
-	}
-	return mantissa + "e" + sign + exponent
 }

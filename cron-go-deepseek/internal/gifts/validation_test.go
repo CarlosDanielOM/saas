@@ -380,6 +380,56 @@ func TestCheckoutClosedUnpaidBoundaries(t *testing.T) {
 	}
 }
 
+func TestIdentityValidationRejectsFormattedObjectIDAndTrimsUTF8Whitespace(t *testing.T) {
+	gift, user, order := testGiftForValidation()
+	order.Customer.ExternalID = testStringPtr("ObjectID(\"" + user.ID.Hex() + "\")")
+	if err := ValidateGiftOrder(order, gift, user, false); err == nil ||
+		err.Error() != "Gift paid order identity or payment mismatch" {
+		t.Fatalf("formatted order owner err = %v", err)
+	}
+	checkout := GiftCheckout{
+		ID:                 "checkout-1",
+		URL:                "https://polar.sh/checkout/checkout-1",
+		ClientSecret:       "secret",
+		Status:             "open",
+		ProductID:          testStringPtr(gift.ProductID),
+		CustomerID:         testStringPtr(user.PolarSHCustomerID),
+		CustomerExternalID: testStringPtr(user.ID.Hex()),
+		Amount:             testFloatPtr(100),
+		DiscountAmount:     testFloatPtr(0),
+		TotalAmount:        testFloatPtr(100),
+		Currency:           "usd",
+		Metadata:           map[string]any{"gift_id": gift.ID, "source": GiftSourcePurchase},
+	}
+	if err := requireCheckout(checkout, gift, user, false); err != nil {
+		t.Fatalf("valid hex checkout owner rejected: %v", err)
+	}
+	checkout.CustomerExternalID = testStringPtr("ObjectID(\"" + user.ID.Hex() + "\")")
+	if err := requireCheckout(checkout, gift, user, false); err == nil ||
+		err.Error() != "Gift checkout identity mismatch" {
+		t.Fatalf("formatted checkout owner err = %v", err)
+	}
+	payload, err := customerPayload(user)
+	external, _ := payload["external_customer_id"].(string)
+	if err != nil || external != user.ID.Hex() || strings.Contains(external, "ObjectID") {
+		t.Fatalf("customerPayload external id = %q err=%v", external, err)
+	}
+
+	pair := GiftPackPairs[0]
+	paid, free := validPairProducts(pair)
+	paid.Name = " \ufeff "
+	validated, err := ValidateGiftPair(paid, free)
+	if err != nil || validated.Offer.Name != "Gift credits" {
+		t.Fatalf("BOM blank product name = %q err=%v", validated.Offer.Name, err)
+	}
+	client := New(&platform.Env{Vars: platform.MapVars{
+		"BILLING_ALLOWED_REDIRECT_HOSTS": "domdimabot.com, \ufeffexample.test",
+	}})
+	if parsed, err := client.redirectURL("https://example.test/return", "BILLING_RETURN_URL"); err != nil || parsed.Host != "example.test" {
+		t.Fatalf("BOM padded redirect host = %v err=%v", parsed, err)
+	}
+}
+
 func TestCustomerPayloadAndRedirectURL(t *testing.T) {
 	_, user, _ := testGiftForValidation()
 	payload, err := customerPayload(user)

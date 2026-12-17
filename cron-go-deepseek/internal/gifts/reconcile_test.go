@@ -81,6 +81,76 @@ func TestGetGiftCreditGrantPagesAndRejectsUnconfirmed(t *testing.T) {
 	}
 }
 
+func TestGetGiftCreditGrantRequiresEveryPermanentConfirmationField(t *testing.T) {
+	h := newGiftHarness(t)
+	grantedAt := h.clock.Now().UTC().Format(time.RFC3339Nano)
+	makeGrant := func() GiftGrant {
+		return GiftGrant{
+			ID:         "grant-1",
+			OrderID:    testStringPtr("order-1"),
+			CustomerID: "cust-1",
+			BenefitID:  "benefit-1",
+			IsGranted:  true,
+			GrantedAt:  testStringPtr(grantedAt),
+			Benefit: GiftGrantBenefit{
+				ID:   "benefit-1",
+				Type: "meter_credit",
+				Properties: &GiftBenefitProperties{
+					MeterID:  AICreditsMeterID,
+					Units:    testFloatPtr(40000),
+					Rollover: testBoolPtr(true),
+				},
+			},
+		}
+	}
+	const missing = "Gift grant permanent credit confirmation is missing"
+	cases := []struct {
+		name   string
+		mutate func(*GiftGrant)
+	}{
+		{"missing granted_at", func(g *GiftGrant) { g.GrantedAt = nil }},
+		{"empty granted_at", func(g *GiftGrant) { g.GrantedAt = testStringPtr("") }},
+		{"invalid granted_at", func(g *GiftGrant) { g.GrantedAt = testStringPtr("not-a-date") }},
+		{"benefit id", func(g *GiftGrant) { g.Benefit.ID = "other" }},
+		{"benefit type", func(g *GiftGrant) { g.Benefit.Type = "usage" }},
+		{"benefit properties missing", func(g *GiftGrant) { g.Benefit.Properties = nil }},
+		{"meter id", func(g *GiftGrant) { g.Benefit.Properties.MeterID = "other" }},
+		{"units missing", func(g *GiftGrant) { g.Benefit.Properties.Units = nil }},
+		{"units wrong", func(g *GiftGrant) { g.Benefit.Properties.Units = testFloatPtr(250000) }},
+		{"rollover missing", func(g *GiftGrant) { g.Benefit.Properties.Rollover = nil }},
+		{"rollover false", func(g *GiftGrant) { g.Benefit.Properties.Rollover = testBoolPtr(false) }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			grant := makeGrant()
+			tc.mutate(&grant)
+			h.provider.listGrants = func(context.Context, string, int) (GiftGrantPage, error) {
+				return GiftGrantPage{Items: []GiftGrant{grant}, Pagination: GiftPagination{MaxPage: testFloatPtr(1)}}, nil
+			}
+			if _, err := h.client.GetGiftCreditGrant(context.Background(), "order-1", "cust-1", "benefit-1", 40000); err == nil || err.Error() != missing {
+				t.Fatalf("err = %v, want %q", err, missing)
+			}
+		})
+	}
+	revoked := makeGrant()
+	revoked.IsGranted = false
+	revoked.IsRevoked = true
+	h.provider.listGrants = func(context.Context, string, int) (GiftGrantPage, error) {
+		return GiftGrantPage{Items: []GiftGrant{revoked}, Pagination: GiftPagination{MaxPage: testFloatPtr(1)}}, nil
+	}
+	if _, err := h.client.GetGiftCreditGrant(context.Background(), "order-1", "cust-1", "benefit-1", 40000); err == nil || err.Error() != "Gift credit grant was revoked" {
+		t.Fatalf("ungranted revoked err = %v", err)
+	}
+	h.provider.listGrants = func(context.Context, string, int) (GiftGrantPage, error) {
+		other := makeGrant()
+		other.OrderID = testStringPtr("other-order")
+		return GiftGrantPage{Items: []GiftGrant{other}, Pagination: GiftPagination{MaxPage: testFloatPtr(1)}}, nil
+	}
+	if grant, err := h.client.GetGiftCreditGrant(context.Background(), "order-1", "cust-1", "benefit-1", 40000); err != nil || grant != nil {
+		t.Fatalf("nonmatching last page = %+v err=%v", grant, err)
+	}
+}
+
 func TestRecoverGiftCheckoutAndOrderBounds(t *testing.T) {
 	h := newGiftHarness(t)
 	matching := func(id string) GiftCheckout {

@@ -2,8 +2,6 @@ package clips
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -14,7 +12,16 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
+
+// varsOrOS returns vars or the process environment when unset.
+func varsOrOS(vars platform.Vars) platform.Vars {
+	if vars != nil {
+		return vars
+	}
+	return platform.OSVars{}
+}
 
 // CloneTime returns a copy of a time pointer.
 func CloneTime(value *time.Time) *time.Time {
@@ -35,7 +42,7 @@ func NormalizeValue(value any) string {
 	if !ok {
 		return ""
 	}
-	return strings.TrimSpace(text)
+	return wire.TrimSpace(text)
 }
 
 // JSTruthy mirrors JavaScript truthiness for decoded JSON values.
@@ -119,7 +126,7 @@ func JSNumber(value any) float64 {
 		}
 		return parsed
 	case string:
-		trimmed := strings.TrimSpace(typed)
+		trimmed := wire.TrimSpace(typed)
 		if trimmed == "" {
 			return 0
 		}
@@ -187,28 +194,12 @@ func FirstTruthyData(data map[string]any, keys ...string) any {
 // FormatJSNumber mirrors JS String(number) for the finite timestamp/duration
 // values used by this worker.
 func FormatJSNumber(value float64) string {
-	if math.IsNaN(value) {
-		return "NaN"
-	}
-	if math.IsInf(value, 1) {
-		return "Infinity"
-	}
-	if math.IsInf(value, -1) {
-		return "-Infinity"
-	}
-	if value == 0 {
-		return "0"
-	}
-	abs := math.Abs(value)
-	if abs >= 1e-6 && abs < 1e21 {
-		return strconv.FormatFloat(value, 'f', -1, 64)
-	}
-	return strconv.FormatFloat(value, 'g', -1, 64)
+	return wire.FormatNumber(value)
 }
 
 // ParseJSDateMillis mirrors Date.parse for the ISO strings used in queue jobs.
 func ParseJSDateMillis(value string) float64 {
-	text := strings.TrimSpace(value)
+	text := wire.TrimSpace(value)
 	if text == "" {
 		return math.NaN()
 	}
@@ -223,42 +214,12 @@ func ParseJSDateMillis(value string) float64 {
 // MarshalJSONNoEscape marshals a value without HTML escaping and without the
 // trailing newline added by json.Encoder.
 func MarshalJSONNoEscape(value any) ([]byte, error) {
-	var builder strings.Builder
-	encoder := json.NewEncoder(&builder)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return nil, err
-	}
-	output := builder.String()
-	output = strings.TrimSuffix(output, "\n")
-	return []byte(output), nil
+	return wire.MarshalJSON(value)
 }
 
 // NewUUID returns a random RFC 4122 version 4 UUID in lowercase form.
 func NewUUID() string {
-	var bytes [16]byte
-	if _, err := rand.Read(bytes[:]); err != nil {
-		// crypto/rand failures are unrecoverable in practice; fall back to a
-		// deterministic time-derived token rather than an empty path segment.
-		now := uint64(time.Now().UnixNano())
-		for i := 0; i < 8; i++ {
-			bytes[i] = byte(now >> (8 * i))
-			bytes[8+i] = byte(now >> (8 * (7 - i)))
-		}
-	}
-	bytes[6] = (bytes[6] & 0x0f) | 0x40
-	bytes[8] = (bytes[8] & 0x3f) | 0x80
-	var output [36]byte
-	hex.Encode(output[0:8], bytes[0:4])
-	output[8] = '-'
-	hex.Encode(output[9:13], bytes[4:6])
-	output[13] = '-'
-	hex.Encode(output[14:18], bytes[6:8])
-	output[18] = '-'
-	hex.Encode(output[19:23], bytes[8:10])
-	output[23] = '-'
-	hex.Encode(output[24:36], bytes[10:16])
-	return string(output[:])
+	return wire.UUIDv4()
 }
 
 func newObjectIDHex() string {

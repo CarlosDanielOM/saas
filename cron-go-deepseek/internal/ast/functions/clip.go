@@ -233,7 +233,7 @@ func twitchRequestClip(ctx context.Context, env *platform.Env, channelID, stream
 		clipID = twitchGenerateRandomClipID()
 	}
 	clipData.ClipID = clipID
-	clipData.Timestamp = twitchNowMillis(env)
+	clipData.Timestamp = platform.Now(env).UnixMilli()
 	encoded, err := twitchEncodeJSONNoEscape(clipData)
 	if err != nil {
 		return twitchAPIResult{Err: true, Message: "Internal server error"}
@@ -254,7 +254,7 @@ func twitchRequestClip(ctx context.Context, env *platform.Env, channelID, stream
 	}
 	if autoProcess {
 		envelope := clipData
-		envelope.Timestamp = twitchNowMillis(env)
+		envelope.Timestamp = platform.Now(env).UnixMilli()
 		publishEncoded, encodeErr := twitchEncodeJSONNoEscape(envelope)
 		if encodeErr != nil {
 			return twitchAPIResult{Err: true, Message: "Internal server error"}
@@ -426,7 +426,7 @@ func twitchShowClip(ctx context.Context, env *platform.Env, channelID string, cl
 		ProfileImage:  twitchStringField(streamerData, "profile_image_url"),
 		Description:   twitchStringField(streamerData, "description"),
 		StreamerColor: streamerColor,
-		Timestamp:     twitchNowMillis(env),
+		Timestamp:     platform.Now(env).UnixMilli(),
 	}
 	_ = twitchRequestClip(ctx, env, channelID, twitchStringField(streamerData, "login"), request, sendToQueue)
 }

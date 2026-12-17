@@ -2,10 +2,12 @@ package widgets
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
 )
 
 const (
@@ -150,19 +152,11 @@ func ptrInt64(value int64) *int64    { return &value }
 func ptrBool(value bool) *bool       { return &value }
 
 func copyStringPtr(value *string) *string {
-	if value == nil {
-		return nil
-	}
-	copied := *value
-	return &copied
+	return platform.CopyPointer(value)
 }
 
 func copyInt64Ptr(value *int64) *int64 {
-	if value == nil {
-		return nil
-	}
-	copied := *value
-	return &copied
+	return platform.CopyPointer(value)
 }
 
 func copyStringSlice(values []string) []string {
@@ -935,12 +929,7 @@ func ParseConfig(input any) (Config, error) {
 }
 
 func allowedKey(key string, allowed ...string) bool {
-	for _, candidate := range allowed {
-		if candidate == key {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(allowed, key)
 }
 
 func docMap(value any) map[string]any { return doc.Map(value) }

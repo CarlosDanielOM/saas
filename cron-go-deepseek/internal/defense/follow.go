@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 
+	"dimacron/internal/doc"
 	"dimacron/internal/platform"
 )
 
@@ -14,7 +15,7 @@ import (
 // It validates the stable event identity, records raid membership, checks the
 // moderation horizon and completion receipt, then runs detection once.
 func (s *Service) ProcessDurableFollowDefenseFollow(ctx context.Context, follow FollowPayload) error {
-	occurredAtMs, ok := parseFollowDate(follow.FollowedAt)
+	occurredAtMs, ok := doc.ParseJSDateMs(follow.FollowedAt)
 	if follow.EventID == "" || !ok {
 		return errors.New("Invalid durable follow identity or occurrence time")
 	}
@@ -87,7 +88,13 @@ func (s *Service) sendDefenseMessage(ctx context.Context, channelID string, sett
 	if s.actions == nil || state == nil {
 		return errors.New("follow defense actions are not configured")
 	}
-	eventID := firstNonEmpty(state.TriggerEventID, state.ManualEventID, state.Version)
+	eventID := state.TriggerEventID
+	if eventID == "" {
+		eventID = state.ManualEventID
+	}
+	if eventID == "" {
+		eventID = state.Version
+	}
 	if eventID == "" {
 		eventID = fmt.Sprintf("%d", state.ModeStartedAt)
 	}
@@ -114,7 +121,7 @@ func (s *Service) transitionMode(
 	}
 	startedAt := now
 	if moderationTruthy(follow) {
-		parsed, ok := parseFollowDate(follow.FollowedAt)
+		parsed, ok := doc.ParseJSDateMs(follow.FollowedAt)
 		if !ok {
 			return nil, errors.New("Invalid follow occurrence time")
 		}
@@ -262,7 +269,7 @@ func (s *Service) banTrackedFollows(
 				continue
 			}
 			if waveStartedAt != nil {
-				followedAtMs, ok := parseFollowDate(payload.FollowedAt)
+				followedAtMs, ok := doc.ParseJSDateMs(payload.FollowedAt)
 				if !ok || followedAtMs < *waveStartedAt {
 					continue
 				}
@@ -277,7 +284,11 @@ func (s *Service) banTrackedFollows(
 }
 
 func (s *Service) handleFollowEvent(ctx context.Context, follow FollowPayload, recordedSession *RaidSession, sessionProvided bool) error {
-	settings, err := s.store.Settings(ctx, follow.ChannelID, firstNonEmpty(follow.ChannelName, follow.ChannelLogin))
+	fallbackChannel := follow.ChannelName
+	if fallbackChannel == "" {
+		fallbackChannel = follow.ChannelLogin
+	}
+	settings, err := s.store.Settings(ctx, follow.ChannelID, fallbackChannel)
 	if err != nil {
 		return err
 	}
@@ -289,7 +300,7 @@ func (s *Service) handleFollowEvent(ctx context.Context, follow FollowPayload, r
 	if durable && *follow.ModerationExpiresAt <= now {
 		return nil
 	}
-	followedAtMs, ok := parseFollowDate(follow.FollowedAt)
+	followedAtMs, ok := doc.ParseJSDateMs(follow.FollowedAt)
 	score := now
 	if ok {
 		score = followedAtMs
@@ -549,8 +560,8 @@ func (s *Service) ProcessFollowDefenseQueue(ctx context.Context) (int, error) {
 			}
 			continue
 		}
-		parsedValue, parsed := parseJSONAny(raw)
-		if !parsed || !jsTruthy(parsedValue) {
+		parsedValue, parsed := doc.ParseJSONAny(raw)
+		if !parsed || !platform.JSTruthy(parsedValue) {
 			if err := s.store.QueueAck(ctx, eventID); err != nil {
 				return processed, err
 			}

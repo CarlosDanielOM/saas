@@ -43,13 +43,6 @@ type moderationEmoteModeBody struct {
 	EmoteMode bool `json:"emote_mode"`
 }
 
-type moderationChatMessageBody struct {
-	BroadcasterID string `json:"broadcaster_id"`
-	SenderID      string `json:"sender_id"`
-	Message       string `json:"message"`
-	ForSourceOnly bool   `json:"for_source_only"`
-}
-
 type moderationTwitchRead struct {
 	Object  map[string]any
 	Error   string
@@ -65,7 +58,7 @@ func moderationHelix(ctx context.Context, env *platform.Env, auth platform.Twitc
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return env.Twitch.Helix(ctx, auth, method, path, query, body)
+	return twitchDirectHelix(ctx, env.Twitch, auth, method, path, query, body)
 }
 
 func moderationAuthError(err error) (*twitchint.AuthError, bool) {
@@ -295,13 +288,13 @@ func moderationMarshalModeratorsCache(cache moderationModeratorsCache) (string, 
 
 func moderationCacheGetString(ctx context.Context, client redis.UniversalClient, key string) (string, bool, error) {
 	value, err := client.Get(ctx, key).Result()
+	if err == nil {
+		return value, true, nil
+	}
 	if errors.Is(err, redis.Nil) {
 		return "", false, nil
 	}
-	if err != nil {
-		return "", false, err
-	}
-	return value, true, nil
+	return "", false, err
 }
 
 func moderationCacheHSetMapping(ctx context.Context, client redis.UniversalClient, key string, mapping []moderationLoginMapping) error {
@@ -708,7 +701,8 @@ func moderationBanRateLimitHeaders(header http.Header, nowMs int64) (remaining, 
 			if ms < 0 {
 				ms = 0
 			}
-			retryAfterMs = &ms
+			msValue := float64(ms)
+			retryAfterMs = &msValue
 		}
 	}
 	return remaining, resetAt, retryAfterMs
@@ -743,7 +737,7 @@ func moderationBan(ctx context.Context, env *platform.Env, channelID, userID, mo
 		}, platform.LogDestinationConsole, channelID)
 		return moderationBanResult{Error: true, Message: moderationInternalErr, Type: "error"}
 	}
-	remaining, resetAt, retryAfter := moderationBanRateLimitHeaders(response.Header, moderationNowMs(env))
+	remaining, resetAt, retryAfter := moderationBanRateLimitHeaders(response.Header, platform.Now(env).UnixMilli())
 	object := moderationDecodeJSONOrEmpty(response.Body)
 	if object == nil {
 		return moderationBanResult{Error: true, Message: moderationInternalErr, Type: "error"}
@@ -827,74 +821,22 @@ func moderationWarnUser(ctx context.Context, env *platform.Env, channelID, userI
 }
 
 func moderationSendTwitchChatMessage(ctx context.Context, env *platform.Env, channelID, message string) moderationSendChatResult {
-	body := moderationChatMessageBody{
-		BroadcasterID: channelID,
-		SenderID:      moderationBotAccountID,
-		Message:       message,
-		ForSourceOnly: true,
+	result := chatSendTwitchChatMessage(ctx, env, channelID, message)
+	out := moderationSendChatResult{
+		Error:   result.Error,
+		Message: result.Message,
+		Status:  result.Status,
+		Type:    result.Type,
 	}
-	response, err := moderationHelix(ctx, env, platform.TwitchAuth{Kind: platform.TwitchAuthApp}, http.MethodPost, "chat/messages", nil, body)
-	if err != nil {
-		if _, ok := moderationAuthError(err); ok {
-			return moderationSendChatResult{Error: true, Message: "Failed to get Twitch app token", Status: 500, Type: "error"}
+	if result.Raw != nil || result.MessageID != "" || result.IsSent != nil {
+		data := &moderationSentChatData{
+			MessageID: result.MessageID,
+			IsSent:    result.IsSent,
+			Raw:       result.Raw,
 		}
-		return moderationSendChatResult{Error: true, Message: "Error sending Twitch chat message", Status: 500, Type: "error"}
+		out.Data = data
 	}
-	object, ok := moderationDecodeObject(response.Body)
-	if !ok {
-		return moderationSendChatResult{Error: true, Message: "Error sending Twitch chat message", Status: 500, Type: "error"}
-	}
-	if response.Status < 200 || response.Status >= 300 {
-		message := "undefined"
-		if raw, exists := object["message"]; exists && raw != nil {
-			message = ValueString(raw)
-		}
-		return moderationSendChatResult{
-			Error:   true,
-			Message: message,
-			Status:  response.Status,
-			Type:    moderationErrorField(object),
-		}
-	}
-	rawData, dataExists := object["data"]
-	if !dataExists || rawData == nil {
-		return moderationSendChatResult{Error: true, Message: "Error sending Twitch chat message", Status: 500, Type: "error"}
-	}
-	var dataOut *moderationSentChatData
-	var first map[string]any
-	if items := doc.Array(object, "data"); len(items) > 0 {
-		if item, ok := items[0].(map[string]any); ok {
-			first = item
-		}
-	}
-	if first != nil {
-		dataOut = &moderationSentChatData{
-			MessageID: doc.String(first, "message_id"),
-			Raw:       first,
-		}
-		if isSentRaw, exists := first["is_sent"]; exists {
-			if value, ok := isSentRaw.(bool); ok {
-				copy := value
-				dataOut.IsSent = &copy
-			}
-		}
-	}
-	if dataOut != nil && dataOut.IsSent != nil && !*dataOut.IsSent {
-		return moderationSendChatResult{
-			Error:   true,
-			Message: "Message held for moderation review by Twitch",
-			Status:  response.Status,
-			Type:    "held_for_moderation",
-			Data:    dataOut,
-		}
-	}
-	return moderationSendChatResult{
-		Error:   false,
-		Message: "Message sent",
-		Status:  response.Status,
-		Type:    "success",
-		Data:    dataOut,
-	}
+	return out
 }
 
 func moderationChannelName(ctx context.Context, env *platform.Env, astContext *ast.Context) string {
@@ -937,10 +879,7 @@ func moderationScheduleEmoteDisable(ctx context.Context, env *platform.Env, chan
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	clock := platform.Clock(platform.RealClock{})
-	if env != nil && env.Clock != nil {
-		clock = env.Clock
-	}
+	clock := platform.ClockOf(env)
 	var timer <-chan time.Time
 	if delay > 0 {
 		timer = clock.After(delay)
@@ -956,7 +895,7 @@ func moderationScheduleEmoteDisable(ctx context.Context, env *platform.Env, chan
 		if ctx.Err() != nil {
 			return
 		}
-		_, _ = moderationSetOnlyEmotes(ctx, env, channelID, false)
+		_ = moderationSetOnlyEmotes(ctx, env, channelID, false)
 	}()
 }
 
@@ -973,7 +912,7 @@ func moderationPermitUsage() string {
 }
 
 func moderationPermitLoginPattern(login string) bool {
-	if len(login) < 1 || len(login) > 25 {
+	if login == "" || len(login) > 25 {
 		return false
 	}
 	for index := 0; index < len(login); index++ {
@@ -1067,7 +1006,7 @@ func moderationGrantPermit(ctx context.Context, env *platform.Env, channelID str
 	if login != nil && *login != "" {
 		key = moderationPermitUserKey(channelID, *login)
 	}
-	expiresAt := moderationNowMs(env) + seconds*1000
+	expiresAt := platform.Now(env).UnixMilli() + seconds*1000
 	return client.Set(ctx, key, fmt.Sprintf("%d", expiresAt), time.Duration(seconds)*time.Second).Err()
 }
 

@@ -767,9 +767,14 @@ func (s *Service) Pass(ctx context.Context) (platform.Outcome, error) {
 	now := s.now()
 	if !s.nextReconcileAt.IsZero() && !now.Before(s.nextReconcileAt) {
 		s.nextReconcileAt = now.Add(s.cfg.ReconciliationInterval)
-		if err := s.reconcileRecoverable(ctx); err != nil {
+		enqueued, err := s.reconcileRecoverable(ctx)
+		if err != nil {
 			s.log(ctx, platform.LogLevelError, "Clip recommendation reconciliation failed", map[string]any{
 				"error": err.Error(),
+			}, "")
+		} else if enqueued > 0 {
+			s.log(ctx, platform.LogLevelInfo, "Queued clip recommendation recovery jobs", map[string]any{
+				"enqueued": enqueued,
 			}, "")
 		}
 		if s.lockLost.Load() || s.stopped.Load() {

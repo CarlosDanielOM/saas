@@ -1,11 +1,7 @@
 package gifts
 
 import (
-	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -16,6 +12,7 @@ import (
 
 	"dimacron/internal/platform"
 	"dimacron/internal/polarhttp"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -61,7 +58,7 @@ func giftPolarRequest(ctx context.Context, env *platform.Env, method, path strin
 	}
 	err := polarhttp.Do(ctx, polarhttp.Request{
 		Method: method, Path: path, Body: body, Headers: headers, Out: out,
-		Vars: envVars(env), Doer: doer, Timeout: polarTimeout,
+		Vars: platform.VarsOf(env), Doer: doer, Timeout: polarTimeout,
 		TokenError: "Gift provider is not configured", RejectRedirects: true,
 	})
 	if err == nil {
@@ -79,13 +76,13 @@ func giftPolarRequest(ctx context.Context, env *platform.Env, method, path strin
 
 func (p *polarProvider) GetProduct(ctx context.Context, productID string) (GiftProduct, error) {
 	var product GiftProduct
-	err := giftPolarRequest(ctx, p.env, http.MethodGet, "/v1/products/"+encodeURIComponent(productID), nil, nil, &product)
+	err := giftPolarRequest(ctx, p.env, http.MethodGet, "/v1/products/"+wire.EncodeURIComponent(productID), nil, nil, &product)
 	return product, err
 }
 
 func (p *polarProvider) GetCustomer(ctx context.Context, customerID string) (map[string]any, error) {
 	var customer map[string]any
-	err := giftPolarRequest(ctx, p.env, http.MethodGet, "/v1/customers/"+encodeURIComponent(customerID), nil, nil, &customer)
+	err := giftPolarRequest(ctx, p.env, http.MethodGet, "/v1/customers/"+wire.EncodeURIComponent(customerID), nil, nil, &customer)
 	if customer == nil {
 		customer = map[string]any{}
 	}
@@ -94,7 +91,7 @@ func (p *polarProvider) GetCustomer(ctx context.Context, customerID string) (map
 
 func (p *polarProvider) GetCustomerState(ctx context.Context, customerID string) (map[string]any, error) {
 	var state map[string]any
-	err := giftPolarRequest(ctx, p.env, http.MethodGet, "/v1/customers/"+encodeURIComponent(customerID)+"/state", nil, nil, &state)
+	err := giftPolarRequest(ctx, p.env, http.MethodGet, "/v1/customers/"+wire.EncodeURIComponent(customerID)+"/state", nil, nil, &state)
 	if state == nil {
 		state = map[string]any{}
 	}
@@ -113,12 +110,12 @@ func (p *polarProvider) CreateCheckout(ctx context.Context, idempotencyKey strin
 
 func (p *polarProvider) GetCheckout(ctx context.Context, checkoutID string) (GiftCheckout, error) {
 	var checkout GiftCheckout
-	err := giftPolarRequest(ctx, p.env, http.MethodGet, "/v1/checkouts/"+encodeURIComponent(checkoutID), nil, nil, &checkout)
+	err := giftPolarRequest(ctx, p.env, http.MethodGet, "/v1/checkouts/"+wire.EncodeURIComponent(checkoutID), nil, nil, &checkout)
 	return checkout, err
 }
 
 func (p *polarProvider) ConfirmCheckout(ctx context.Context, clientSecret string) error {
-	return giftPolarRequest(ctx, p.env, http.MethodPost, "/v1/checkouts/client/"+encodeURIComponent(clientSecret)+"/confirm", map[string]any{}, nil, nil)
+	return giftPolarRequest(ctx, p.env, http.MethodPost, "/v1/checkouts/client/"+wire.EncodeURIComponent(clientSecret)+"/confirm", map[string]any{}, nil, nil)
 }
 
 func (p *polarProvider) ListCheckouts(ctx context.Context, productID, externalCustomerID string, page int) (GiftCheckoutPage, error) {
@@ -135,7 +132,7 @@ func (p *polarProvider) ListCheckouts(ctx context.Context, productID, externalCu
 
 func (p *polarProvider) GetOrder(ctx context.Context, orderID string) (GiftOrder, error) {
 	var order GiftOrder
-	err := giftPolarRequest(ctx, p.env, http.MethodGet, "/v1/orders/"+encodeURIComponent(orderID), nil, nil, &order)
+	err := giftPolarRequest(ctx, p.env, http.MethodGet, "/v1/orders/"+wire.EncodeURIComponent(orderID), nil, nil, &order)
 	return order, err
 }
 
@@ -201,7 +198,7 @@ func ValidateGiftPair(paid, free GiftProduct) (ValidatedGiftPair, error) {
 		benefit.Properties.Rollover == nil || *benefit.Properties.Rollover != true {
 		return ValidatedGiftPair{}, errors.New("Gift pack must grant the configured permanent credits")
 	}
-	name := strings.TrimSpace(paid.Name)
+	name := wire.TrimSpace(paid.Name)
 	if name == "" {
 		name = "Gift credits"
 	}
@@ -358,79 +355,4 @@ func isSafeInteger(value float64) bool {
 		return false
 	}
 	return math.Abs(value) <= 9007199254740991
-}
-
-func envVars(env *platform.Env) platform.Vars {
-	if env != nil && env.Vars != nil {
-		return env.Vars
-	}
-	return platform.OSVars{}
-}
-
-// marshalJSON matches JSON.stringify's unescaped HTML characters and emits
-// native UTF-8 bytes without UTF-16 surrogate emulation.
-func marshalJSON(value any) ([]byte, error) {
-	var buf bytes.Buffer
-	encoder := json.NewEncoder(&buf)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
-}
-
-// encodeURIComponent percent-encodes UTF-8 bytes and keeps the unreserved set
-// including !'()* that encodeURIComponent does not escape.
-func encodeURIComponent(value string) string {
-	const hexDigits = "0123456789ABCDEF"
-	var out strings.Builder
-	for i := 0; i < len(value); i++ {
-		ch := value[i]
-		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
-			ch == '-' || ch == '_' || ch == '.' || ch == '!' || ch == '~' || ch == '*' || ch == '\'' || ch == '(' || ch == ')' {
-			out.WriteByte(ch)
-			continue
-		}
-		out.WriteByte('%')
-		out.WriteByte(hexDigits[ch>>4])
-		out.WriteByte(hexDigits[ch&0x0f])
-	}
-	return out.String()
-}
-
-func metadataString(metadata map[string]any, key string) (string, bool) {
-	if metadata == nil {
-		return "", false
-	}
-	value, ok := metadata[key]
-	if !ok {
-		return "", false
-	}
-	text, ok := value.(string)
-	return text, ok
-}
-
-func ptrString(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
-}
-
-func itoa(value int) string {
-	return strconv.Itoa(value)
-}
-
-func newUUID() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		now := time.Now().UnixNano()
-		for i := 0; i < 8; i++ {
-			b[i] = byte(now >> (8 * i))
-		}
-	}
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	h := hex.EncodeToString(b[:])
-	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
 }

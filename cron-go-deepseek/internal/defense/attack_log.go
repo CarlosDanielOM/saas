@@ -8,6 +8,7 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
+	"dimacron/internal/doc"
 	"dimacron/internal/wire"
 )
 
@@ -34,7 +35,7 @@ func (s *Service) buildTrackedFollowsForLog(ctx context.Context, channelID strin
 		if err != nil {
 			return nil, err
 		}
-		followedAtMs, ok := parseFollowDate(follow.FollowedAt)
+		followedAtMs, ok := doc.ParseJSDateMs(follow.FollowedAt)
 		if !ok {
 			return nil, errors.New("Invalid follow occurrence time in attack log")
 		}

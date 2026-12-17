@@ -8,7 +8,6 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 
 	"dimacron/internal/defense"
 	"dimacron/internal/doc"
@@ -27,29 +26,21 @@ type store struct {
 	raidRequests  *mongo.Collection
 }
 
-func journaledCollection(db *mongo.Database, name string) *mongo.Collection {
-	journal := true
-	return db.Collection(name, options.Collection().SetWriteConcern(&writeconcern.WriteConcern{W: 1, Journal: &journal}))
-}
-
 func newStore(env *platform.Env, db *mongo.Database) *store {
 	return &store{
 		env:           env,
 		db:            db,
-		actions:       journaledCollection(db, defense.ActionCollection),
-		controls:      journaledCollection(db, defense.ActionControlCollection),
+		actions:       platform.JournaledCollection(db, defense.ActionCollection),
+		controls:      platform.JournaledCollection(db, defense.ActionControlCollection),
 		settings:      db.Collection(defense.ActionSettingsCollection),
-		attackLogs:    journaledCollection(db, defense.ActionAttackLogCollection),
-		raidFollowers: journaledCollection(db, defense.ActionRaidFollowerCollection),
-		raidRequests:  journaledCollection(db, defense.ActionRaidRequestCollection),
+		attackLogs:    platform.JournaledCollection(db, defense.ActionAttackLogCollection),
+		raidFollowers: platform.JournaledCollection(db, defense.ActionRaidFollowerCollection),
+		raidRequests:  platform.JournaledCollection(db, defense.ActionRaidRequestCollection),
 	}
 }
 
 func (s *store) Now() time.Time {
-	if s.env != nil && s.env.Clock != nil {
-		return s.env.Clock.Now()
-	}
-	return time.Now()
+	return platform.Now(s.env)
 }
 
 func (s *store) RetainControl(ctx context.Context, channelID string, expiresAt time.Time) error {
@@ -203,26 +194,14 @@ func (s *store) CancelledThrough(ctx context.Context, channelID string) (int64, 
 	return defense.ActionCancelledThrough(ctx, s.db, channelID)
 }
 
-func (s *store) exists(ctx context.Context, collection *mongo.Collection, filter bson.M) (bool, error) {
-	var raw bson.M
-	err := collection.FindOne(ctx, filter, options.FindOne().SetProjection(bson.M{"_id": 1})).Decode(&raw)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
 func (s *store) RaidFollowerExists(ctx context.Context, channelID, sessionID, userID string) (bool, error) {
-	return s.exists(ctx, s.raidFollowers, bson.M{
+	return platform.Exists(ctx, s.raidFollowers, bson.M{
 		"channelID": channelID, "sessionID": sessionID, "userID": userID,
 	})
 }
 
 func (s *store) RaidRequestActive(ctx context.Context, requestID string, authorizedAt time.Time) (bool, error) {
-	return s.exists(ctx, s.raidRequests, bson.M{
+	return platform.Exists(ctx, s.raidRequests, bson.M{
 		"_id": requestID, "status": bson.M{"$ne": "cancelled"}, "requestedAt": authorizedAt.UTC(),
 	})
 }

@@ -1,5 +1,6 @@
 {
   "TZ": "UTC",
+  "GOMAXPROCS": "1",
   "MONGO_URI": "mongodb://mongo:27017/cron_go_lab",
   "DRAGONFLY_HOST": "redis",
   "DRAGONFLY_PORT": "6379",

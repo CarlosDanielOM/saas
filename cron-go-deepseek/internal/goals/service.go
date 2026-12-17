@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
@@ -503,14 +504,7 @@ func (c *Client) ChangeTwitchGoalRule(ctx context.Context, channelID, goalType s
 		return err
 	}
 	if rule != nil {
-		allowed := false
-		for _, candidate := range TwitchGoalTypesFor(plan) {
-			if candidate == rule.Type {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
+		if !slices.Contains(TwitchGoalTypesFor(plan), rule.Type) {
 			return goalError("plan_required", "Actions on Twitch Bits and cheerer goals require Premium", 403)
 		}
 	}

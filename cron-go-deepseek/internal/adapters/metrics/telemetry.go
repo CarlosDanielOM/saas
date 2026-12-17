@@ -122,38 +122,38 @@ func newTelemetry(env *platform.Env) *telemetry {
 		flushDuration: flushTimeout,
 		interval:      sampleInterval,
 	}
-	if env != nil && env.Cache != nil {
-		t.loadClient = func(ctx context.Context) (telemetryCache, error) {
-			client, err := env.Cache.Client(ctx, telemetryCaller)
-			if err != nil {
-				return nil, err
-			}
-			if client == nil {
-				return nil, errNoCache
-			}
-			return telemetryCacheFunc(func(ctx context.Context, script string, keys []string, args ...any) error {
-				return client.Eval(ctx, script, keys, args...).Err()
-			}), nil
-		}
-	} else {
-		t.loadClient = func(context.Context) (telemetryCache, error) {
+	// Resolve env.Cache lazily on each flush so adapters constructed before the
+	// process-wide cache client is attached still emit telemetry.
+	t.loadClient = func(ctx context.Context) (telemetryCache, error) {
+		if env == nil || env.Cache == nil {
 			return nil, errNoCache
 		}
+		client, err := env.Cache.Client(ctx, telemetryCaller)
+		if err != nil {
+			return nil, err
+		}
+		if client == nil {
+			return nil, errNoCache
+		}
+		return telemetryCacheFunc(func(ctx context.Context, script string, keys []string, args ...any) error {
+			return client.Eval(ctx, script, keys, args...).Err()
+		}), nil
 	}
 	return t
 }
 
 func telemetryEnabled(env *platform.Env) bool {
-	if env == nil || env.Vars == nil {
+	if env == nil {
 		return false
 	}
+	vars := platform.VarsOf(env)
 	if platform.HasArg(env.Args, "--dry-run") {
 		return false
 	}
-	if env.Vars.Get("OBSERVABILITY_DISABLED") == "true" {
+	if vars.Get("OBSERVABILITY_DISABLED") == "true" {
 		return false
 	}
-	host := env.Vars.Get("DRAGONFLY_HOST")
+	host := vars.Get("DRAGONFLY_HOST")
 	return wire.TrimSpace(host) != ""
 }
 

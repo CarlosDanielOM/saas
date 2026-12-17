@@ -4,9 +4,12 @@ import (
 	"errors"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"unicode/utf8"
+
+	"dimacron/internal/wire"
 )
 
 // Twitch Creator Goals constants mirror goals/twitch.ts.
@@ -47,12 +50,7 @@ func IsTwitchGoalType(value any) bool {
 	if !ok {
 		return false
 	}
-	for _, typ := range TWITCH_GOAL_TYPES {
-		if string(typ) == text {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(TWITCH_GOAL_TYPES, TwitchGoalType(text))
 }
 
 // IsPremiumTwitchGoalType reports whether typ is a Premium-gated Twitch goal type.
@@ -211,7 +209,7 @@ func twitchTime(value any) (string, error) {
 	if !ok || !utf8.ValidString(text) || runeLength(text) > 40 || !twitchGoalTimePrefix.MatchString(text) {
 		return "", failTwitch("Invalid Twitch goal time")
 	}
-	if _, ok := parseJSTimeMs(text); !ok {
+	if _, ok := wire.ParseJSTimeMs(text); !ok {
 		return "", failTwitch("Invalid Twitch goal time")
 	}
 	return text, nil
@@ -234,10 +232,8 @@ func parseTwitchGoalType(value any) (TwitchGoalType, error) {
 	if text == "follower" {
 		text = "follow"
 	}
-	for _, typ := range TWITCH_GOAL_TYPES {
-		if string(typ) == text {
-			return typ, nil
-		}
+	if slices.Contains(TWITCH_GOAL_TYPES, TwitchGoalType(text)) {
+		return TwitchGoalType(text), nil
 	}
 	return "", failTwitch("Unknown Twitch goal type")
 }
@@ -426,7 +422,7 @@ func pruneTwitchGoals(goals []TwitchGoal, now int64) []TwitchGoal {
 		if timestamp == nil {
 			continue
 		}
-		ms, ok := parseJSTimeMs(*timestamp)
+		ms, ok := wire.ParseJSTimeMs(*timestamp)
 		if !ok {
 			// now - NaN < keep is false.
 			continue
@@ -479,10 +475,8 @@ func ReduceTwitchGoalEvent(stored *StoredTwitchGoals, next TwitchGoalObservation
 	if state == nil {
 		state = emptyStoredTwitchGoals()
 	}
-	for _, known := range state.Receipts {
-		if known == receipt {
-			return nil
-		}
+	if slices.Contains(state.Receipts, receipt) {
+		return nil
 	}
 	goals := make([]TwitchGoal, len(state.Goals))
 	for i, goal := range state.Goals {
@@ -727,11 +721,11 @@ func TwitchGoalViews(stored *StoredTwitchGoals, now int64) []TwitchGoalView {
 	for _, goal := range visible {
 		var endedAt *int64
 		if optionalTruthy(goal.EndedAt) {
-			if ms, ok := parseJSTimeMs(*goal.EndedAt); ok {
+			if ms, ok := wire.ParseJSTimeMs(*goal.EndedAt); ok {
 				endedAt = &ms
 			}
 		}
-		startedAt, _ := parseJSTimeMs(goal.StartedAt)
+		startedAt, _ := wire.ParseJSTimeMs(goal.StartedAt)
 		views = append(views, TwitchGoalView{
 			ID:          goal.ID,
 			Type:        goal.Type,

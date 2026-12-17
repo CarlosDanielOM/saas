@@ -15,7 +15,7 @@ import (
 
 // chatTrim mirrors String.prototype.trim: Go's Unicode whitespace plus the BOM.
 func chatTrim(value string) string {
-	return trimSpaceString(value)
+	return wire.TrimSpace(value)
 }
 
 // chatLimitRunes returns a byte prefix containing at most max runes without

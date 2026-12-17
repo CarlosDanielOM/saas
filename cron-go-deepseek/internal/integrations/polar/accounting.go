@@ -8,6 +8,7 @@ import (
 
 	"dimacron/internal/doc"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const aiUsageSchemaVersion = 1
@@ -89,7 +90,7 @@ func optionalText(value any) string {
 		if v == 0 || math.IsNaN(v) || math.IsInf(v, 0) {
 			return ""
 		}
-		return formatJSNumber(v)
+		return wire.FormatNumber(v)
 	case float32:
 		return optionalText(float64(v))
 	case int:
@@ -132,48 +133,6 @@ func optionalText(value any) string {
 	}
 }
 
-func optionalFinite(value any) (float64, bool) {
-	var number float64
-	switch v := value.(type) {
-	case float64:
-		number = v
-	case float32:
-		number = float64(v)
-	case int:
-		number = float64(v)
-	case int8:
-		number = float64(v)
-	case int16:
-		number = float64(v)
-	case int32:
-		number = float64(v)
-	case int64:
-		number = float64(v)
-	case uint:
-		number = float64(v)
-	case uint8:
-		number = float64(v)
-	case uint16:
-		number = float64(v)
-	case uint32:
-		number = float64(v)
-	case uint64:
-		number = float64(v)
-	case json.Number:
-		parsed, err := strconv.ParseFloat(string(v), 64)
-		if err != nil {
-			return 0, false
-		}
-		number = parsed
-	default:
-		return 0, false
-	}
-	if math.IsNaN(number) || math.IsInf(number, 0) {
-		return 0, false
-	}
-	return number, true
-}
-
 func rawTruthyString(value any) bool {
 	if s, ok := value.(string); ok {
 		return s != ""
@@ -188,7 +147,7 @@ func createUsageContext(reason string, input map[string]any) usageContext {
 	classified := classifyLegacyReason(reason)
 	entryID := optionalText(doc.Get(input, "entryId"))
 	if entryID == "" {
-		entryID = "aiu_" + newUUID()
+		entryID = "aiu_" + wire.UUIDv4()
 	}
 	requestID := optionalText(doc.Get(input, "requestId"))
 	if requestID == "" {
@@ -229,7 +188,7 @@ func createUsageContext(reason string, input map[string]any) usageContext {
 		channelID:      optionalText(doc.Get(input, "channelID")),
 		resourceID:     optionalText(doc.Get(input, "resourceId")),
 	}
-	if quantity, ok := optionalFinite(doc.Get(input, "quantity")); ok {
+	if quantity, ok := platform.FiniteNumber(doc.Get(input, "quantity")); ok {
 		context.quantity = &quantity
 	}
 	if unit, ok := doc.Get(input, "unit").(string); ok && unit != "" {
@@ -296,11 +255,11 @@ func buildAccountingMetadata(usage platform.AIUsage) map[string]any {
 		if usage.ProviderCostUSD != nil {
 			costUSD = *usage.ProviderCostUSD
 		}
-		amountValue := jsRound(costUSD*100*1e10) / 1e10
-		amountValue = truncateNumberString(formatJSNumber(amountValue), 17)
+		amountValue := platform.RoundJS(costUSD*100*1e10) / 1e10
+		amountValue = truncateNumberString(wire.FormatNumber(amountValue), 17)
 
-		creditCents := jsRound(costUSD*100*1e8) / 1e8
-		creditCents = truncateNumberString(formatJSNumber(creditCents), 12)
+		creditCents := platform.RoundJS(costUSD*100*1e8) / 1e8
+		creditCents = truncateNumberString(wire.FormatNumber(creditCents), 12)
 		credits := int64(math.Ceil(creditCents * 1000))
 
 		vendor := "unknown"
@@ -335,7 +294,7 @@ func buildAccountingMetadata(usage platform.AIUsage) map[string]any {
 		}
 	} else if usage.ProviderCostUSD != nil {
 		costUSD := *usage.ProviderCostUSD
-		cents := jsRound(costUSD*100*1e8) / 1e8
+		cents := platform.RoundJS(costUSD*100*1e8) / 1e8
 		credits := usage.Credits
 		if credits < 0 {
 			credits = 0
@@ -355,12 +314,24 @@ func buildAccountingMetadata(usage platform.AIUsage) map[string]any {
 		}
 	} else {
 		// Fixed-price charge with no provider cost: `cost` is our price in USD
-		// derived from the streamer credits (1 credit = $0.00001).
-		costUSD := jsRound((float64(usage.Credits)/1000)*1e8) / 1e10
+		// derived from the streamer credits (1 credit = $0.00001). When the
+		// caller supplies the exact price in cents, preserve its unrounded USD
+		// cost and derive the billed ceil credits from it, as the TS generic
+		// branch does. Non-finite exact prices keep the integer fallback.
+		priceCents := float64(usage.Credits) / 1000
+		billedCredits := usage.Credits
+		if usage.FixedPriceCents != nil {
+			fixedPriceCents := *usage.FixedPriceCents
+			if !math.IsNaN(fixedPriceCents) && !math.IsInf(fixedPriceCents, 0) {
+				priceCents = fixedPriceCents
+				billedCredits = int64(math.Ceil(priceCents * 1000))
+			}
+		}
+		costUSD := platform.RoundJS(priceCents*1e8) / 1e10
 		metadata = map[string]any{
 			"cost":     costUSD,
 			"currency": "usd",
-			"credits":  usage.Credits,
+			"credits":  billedCredits,
 			"reason":   usage.Reason,
 		}
 	}

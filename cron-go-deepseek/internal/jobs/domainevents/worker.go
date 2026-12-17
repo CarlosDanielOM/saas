@@ -66,11 +66,11 @@ func Run(ctx context.Context, env *platform.Env) error {
 	if err != nil {
 		return err
 	}
-	once := hasArg(env.Args, "--once")
+	once := platform.HasArg(env.Args, "--once")
 	dryRun := dryRunJSON(cfg, definition.Consumer, hasConsumer, once)
 
 	if hasConsumer {
-		if hasArg(env.Args, "--dry-run") {
+		if platform.HasArg(env.Args, "--dry-run") {
 			return platform.Run(ctx, env, platform.Spec{
 				Name:        workerLogName,
 				Prefix:      workerPrefix,
@@ -133,6 +133,9 @@ func runParent(ctx context.Context, env *platform.Env, cfg Config, dryRun string
 			runner.store = NewMongoStore(db, runner.clock)
 			if runner.store == nil {
 				return nil, errors.New("Mongo database is required")
+			}
+			if err := runner.store.InitDeliveryIndex(setupCtx); err != nil {
+				return nil, err
 			}
 			if !runner.once {
 				if err := runner.startSupervisor(); err != nil {
@@ -345,6 +348,9 @@ func runConsumerChild(ctx context.Context, env *platform.Env, cfg Config, defini
 			store := NewMongoStore(db, clockOf(setupEnv.Clock))
 			if store == nil {
 				return nil, errors.New("Mongo database is required")
+			}
+			if err := store.InitDeliveryIndex(setupCtx); err != nil {
+				return nil, err
 			}
 			handlers := buildHandlers(setupEnv)
 			handler = handlers[definition.Consumer]

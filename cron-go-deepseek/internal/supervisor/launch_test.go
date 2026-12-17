@@ -44,11 +44,13 @@ func TestResolveWorkerLaunchArgsAndEnvRestrictions(t *testing.T) {
 		"DUP=second",
 	}
 	cases := []struct {
-		name string
-		want map[string]bool
+		name  string
+		count int
+		want  map[string]bool
 	}{
 		{
-			name: "growth-commercial",
+			name:  "growth-commercial",
+			count: 8,
 			want: map[string]bool{
 				"GROWTH_BUSINESS_KEY": true,
 				"GROWTH_HMAC_KEY":     true,
@@ -57,7 +59,8 @@ func TestResolveWorkerLaunchArgsAndEnvRestrictions(t *testing.T) {
 			},
 		},
 		{
-			name: "growth-delivery",
+			name:  "growth-delivery",
+			count: 7,
 			want: map[string]bool{
 				"GROWTH_BUSINESS_KEY": false,
 				"GROWTH_HMAC_KEY":     false,
@@ -66,7 +69,8 @@ func TestResolveWorkerLaunchArgsAndEnvRestrictions(t *testing.T) {
 			},
 		},
 		{
-			name: "timer",
+			name:  "timer",
+			count: 6,
 			want: map[string]bool{
 				"GROWTH_BUSINESS_KEY": false,
 				"GROWTH_HMAC_KEY":     true,
@@ -86,8 +90,8 @@ func TestResolveWorkerLaunchArgsAndEnvRestrictions(t *testing.T) {
 			t.Errorf("%s: args = %v, want %v", tc.name, spec.args, wantArgs)
 		}
 		env := parseEnvMap(t, spec.env)
-		if len(env) != 9 {
-			t.Errorf("%s: env has %d keys, want 9: %v", tc.name, len(env), env)
+		if len(env) != tc.count {
+			t.Errorf("%s: env has %d keys, want %d: %v", tc.name, len(env), tc.count, env)
 		}
 		if env["PATH"] != "/usr/bin" {
 			t.Errorf("%s: PATH = %q", tc.name, env["PATH"])

@@ -289,7 +289,7 @@ func (s *Service) processTimerTick(ctx context.Context, channelID string, timer 
 }
 
 func (s *Service) log(ctx context.Context, level, message string, fields map[string]any, opt platform.LogOptions) {
-	if s.deps == nil || s.deps.Log == nil {
+	if s.deps == nil {
 		return
 	}
 	s.deps.Log(ctx, level, message, fields, opt)

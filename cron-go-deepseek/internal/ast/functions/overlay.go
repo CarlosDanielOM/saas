@@ -2,6 +2,7 @@ package functions
 
 import (
 	"context"
+	"errors"
 
 	"dimacron/internal/ast"
 	twitchint "dimacron/internal/integrations/twitch"
@@ -151,6 +152,9 @@ func overlayAccountToken(ctx context.Context, env *platform.Env, channel string)
 		if provider, ok := env.Twitch.(overlayTokenProvider); ok && provider != nil {
 			return provider.GetAccountTokenByID(ctx, channel, "twitch", "")
 		}
+	}
+	if env == nil || env.Cache == nil {
+		return "", errors.New("overlay: cache client is not configured")
 	}
 	client := twitchint.New(env)
 	return client.GetAccountTokenByID(ctx, channel, "twitch", "")

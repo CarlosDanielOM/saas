@@ -3,6 +3,8 @@ package activationreminder
 import (
 	"fmt"
 	"strings"
+
+	"dimacron/internal/platform"
 )
 
 // The activation reminder template is a native Go port of
@@ -220,7 +222,7 @@ func renderActivationReminder(streamerName, activationLink, language, theme stri
 		colorScheme = "dark"
 	}
 
-	escapedLink := escapeHTML(activationLink)
+	escapedLink := platform.EscapeHTML(activationLink)
 
 	var out strings.Builder
 	out.WriteString(`<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">`)
@@ -234,7 +236,7 @@ func renderActivationReminder(streamerName, activationLink, language, theme stri
 	out.WriteString(`;-webkit-text-size-adjust:100%;">`)
 
 	// Preview preheader (hidden by mail clients, skipped by plain-text render).
-	fmt.Fprintf(&out, `<div data-skip-in-text="true" style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0">%s</div>`, escapeHTML(copyText.preview))
+	fmt.Fprintf(&out, `<div data-skip-in-text="true" style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0">%s</div>`, platform.EscapeHTML(copyText.preview))
 
 	out.WriteString(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:`)
 	out.WriteString(p.bg)
@@ -270,11 +272,11 @@ func renderActivationReminder(streamerName, activationLink, language, theme stri
 	out.WriteString(p.line)
 	out.WriteString(`;padding:30px 36px 28px;">`)
 	// Kicker.
-	fmt.Fprintf(&out, `<p style="margin:0 0 10px;font-size:12px;line-height:16px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:%s;"><span style="color:%s;font-size:14px;">●</span>&nbsp; %s</p>`, p.kicker, p.live, escapeHTML(copyText.kicker))
+	fmt.Fprintf(&out, `<p style="margin:0 0 10px;font-size:12px;line-height:16px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:%s;"><span style="color:%s;font-size:14px;">●</span>&nbsp; %s</p>`, p.kicker, p.live, platform.EscapeHTML(copyText.kicker))
 	// Title.
-	fmt.Fprintf(&out, `<p class="lf-title" style="margin:0;font-size:28px;line-height:36px;font-weight:800;letter-spacing:-0.01em;color:%s;">%s</p>`, p.fg, escapeHTML(copyText.title(streamerName)))
+	fmt.Fprintf(&out, `<p class="lf-title" style="margin:0;font-size:28px;line-height:36px;font-weight:800;letter-spacing:-0.01em;color:%s;">%s</p>`, p.fg, platform.EscapeHTML(copyText.title(streamerName)))
 	// Lead.
-	fmt.Fprintf(&out, `<p style="margin:12px 0 0;font-size:16px;line-height:25px;color:%s;">%s</p>`, p.muted, escapeHTML(copyText.lead))
+	fmt.Fprintf(&out, `<p style="margin:12px 0 0;font-size:16px;line-height:25px;color:%s;">%s</p>`, p.muted, platform.EscapeHTML(copyText.lead))
 	out.WriteString(`</td></tr>`)
 
 	// Body.
@@ -282,67 +284,42 @@ func renderActivationReminder(streamerName, activationLink, language, theme stri
 
 	// Primary button.
 	out.WriteString(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tbody><tr><td style="padding:8px 0 4px;">`)
-	fmt.Fprintf(&out, `<a href="%s" class="lf-btn" target="_blank" style="background-color:%s;color:#ffffff;border-radius:12px;padding:15px 26px;font-size:16px;line-height:20px;font-weight:700;text-decoration:none;font-family:%s;display:inline-block;">%s&nbsp;&nbsp;→</a>`, escapedLink, emailPrimaryColor, emailFontFamily, escapeHTML(copyText.button))
+	fmt.Fprintf(&out, `<a href="%s" class="lf-btn" target="_blank" style="background-color:%s;color:#ffffff;border-radius:12px;padding:15px 26px;font-size:16px;line-height:20px;font-weight:700;text-decoration:none;font-family:%s;display:inline-block;">%s&nbsp;&nbsp;→</a>`, escapedLink, emailPrimaryColor, emailFontFamily, platform.EscapeHTML(copyText.button))
 	out.WriteString(`</td></tr></tbody></table>`)
 
 	// Unlock list.
 	out.WriteString(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tbody><tr><td style="padding-top:26px;">`)
-	fmt.Fprintf(&out, `<p style="margin:0 0 10px;font-size:12px;line-height:16px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:%s;">%s</p>`, p.faint, escapeHTML(copyText.unlockLabel))
+	fmt.Fprintf(&out, `<p style="margin:0 0 10px;font-size:12px;line-height:16px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:%s;">%s</p>`, p.faint, platform.EscapeHTML(copyText.unlockLabel))
 	for _, item := range copyText.unlocks {
 		out.WriteString(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:8px;"><tbody><tr>`)
 		fmt.Fprintf(&out, `<td width="26" valign="top" style="width:26px;vertical-align:top;"><p style="margin:0;font-size:15px;line-height:22px;font-weight:800;color:%s;">✓</p></td>`, p.ok)
-		fmt.Fprintf(&out, `<td valign="top" style="vertical-align:top;"><p style="margin:0;font-size:15px;line-height:22px;color:%s;">%s</p></td>`, p.fg, escapeHTML(item))
+		fmt.Fprintf(&out, `<td valign="top" style="vertical-align:top;"><p style="margin:0;font-size:15px;line-height:22px;color:%s;">%s</p></td>`, p.fg, platform.EscapeHTML(item))
 		out.WriteString(`</tr></tbody></table>`)
 	}
 	out.WriteString(`</td></tr></tbody></table>`)
 
 	// Expired-link and raw fallback section.
 	fmt.Fprintf(&out, `<table role="presentation" width="100%%" cellpadding="0" cellspacing="0" border="0"><tbody><tr><td style="border-top:1px solid %s;padding-top:6px;">`, p.line)
-	fmt.Fprintf(&out, `<p style="margin:14px 0 0;font-size:13px;line-height:20px;color:%s;">%s</p>`, p.muted, escapeHTML(copyText.expired))
-	fmt.Fprintf(&out, `<p style="margin:14px 0 0;font-size:12px;line-height:18px;color:%s;word-break:break-all;">%s <a href="%s" style="color:%s;text-decoration:underline;">%s</a></p>`, p.faint, escapeHTML(copyText.fallback), escapedLink, p.accentTxt, escapedLink)
+	fmt.Fprintf(&out, `<p style="margin:14px 0 0;font-size:13px;line-height:20px;color:%s;">%s</p>`, p.muted, platform.EscapeHTML(copyText.expired))
+	fmt.Fprintf(&out, `<p style="margin:14px 0 0;font-size:12px;line-height:18px;color:%s;word-break:break-all;">%s <a href="%s" style="color:%s;text-decoration:underline;">%s</a></p>`, p.faint, platform.EscapeHTML(copyText.fallback), escapedLink, p.accentTxt, escapedLink)
 	out.WriteString(`</td></tr></tbody></table>`)
 
 	out.WriteString(`</td></tr></tbody></table>`) // end card
 
 	// Note under card.
-	fmt.Fprintf(&out, `<p style="margin:20px 8px 0;font-size:13px;line-height:20px;color:%s;text-align:center;">%s</p>`, p.faint, escapeHTML(copyText.note))
+	fmt.Fprintf(&out, `<p style="margin:20px 8px 0;font-size:13px;line-height:20px;color:%s;text-align:center;">%s</p>`, p.faint, platform.EscapeHTML(copyText.note))
 
 	// Footer.
 	out.WriteString(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tbody><tr><td style="padding:22px 8px 0;text-align:center;">`)
-	fmt.Fprintf(&out, `<p style="margin:0 0 6px;font-size:13px;line-height:20px;color:%s;"><strong style="color:%s;">DomDimaBot</strong> · %s</p>`, p.muted, p.fg, escapeHTML(footer.tagline))
+	fmt.Fprintf(&out, `<p style="margin:0 0 6px;font-size:13px;line-height:20px;color:%s;"><strong style="color:%s;">DomDimaBot</strong> · %s</p>`, p.muted, p.fg, platform.EscapeHTML(footer.tagline))
 	footerLinkStyle := fmt.Sprintf("color:%s;text-decoration:underline;", p.muted)
-	fmt.Fprintf(&out, `<p style="margin:0 0 10px;font-size:13px;line-height:20px;color:%s;"><a href="%s" style="%s">%s</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="%s" style="%s">%s</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="%s" style="%s">%s</a></p>`, p.muted, emailSiteURL, footerLinkStyle, escapeHTML(footer.dashboard), docsURL(lang, ""), footerLinkStyle, escapeHTML(footer.help), emailDiscordURL, footerLinkStyle, escapeHTML(footer.discord))
-	fmt.Fprintf(&out, `<p style="margin:0;font-size:12px;line-height:18px;color:%s;">%s</p>`, p.faint, escapeHTML(footer.why))
+	fmt.Fprintf(&out, `<p style="margin:0 0 10px;font-size:13px;line-height:20px;color:%s;"><a href="%s" style="%s">%s</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="%s" style="%s">%s</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="%s" style="%s">%s</a></p>`, p.muted, emailSiteURL, footerLinkStyle, platform.EscapeHTML(footer.dashboard), docsURL(lang, ""), footerLinkStyle, platform.EscapeHTML(footer.help), emailDiscordURL, footerLinkStyle, platform.EscapeHTML(footer.discord))
+	fmt.Fprintf(&out, `<p style="margin:0;font-size:12px;line-height:18px;color:%s;">%s</p>`, p.faint, platform.EscapeHTML(footer.why))
 	out.WriteString(`</td></tr></tbody></table>`)
 
 	out.WriteString(`</td></tr></tbody></table>`)
 	out.WriteString(`</td></tr></tbody></table>`)
 	out.WriteString(`</td></tr></tbody></table>`)
 	out.WriteString(`</body></html>`)
-	return out.String()
-}
-
-func escapeHTML(value string) string {
-	if !strings.ContainsAny(value, `&<>"'`) {
-		return value
-	}
-	var out strings.Builder
-	out.Grow(len(value) + 16)
-	for i := 0; i < len(value); i++ {
-		switch value[i] {
-		case '&':
-			out.WriteString("&amp;")
-		case '<':
-			out.WriteString("&lt;")
-		case '>':
-			out.WriteString("&gt;")
-		case '"':
-			out.WriteString("&quot;")
-		case '\'':
-			out.WriteString("&#x27;")
-		default:
-			out.WriteByte(value[i])
-		}
-	}
 	return out.String()
 }

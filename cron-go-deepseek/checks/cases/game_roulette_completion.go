@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"dimacron/checks/lab"
 )
@@ -200,14 +198,10 @@ func gameRouletteCompletionCase(ctx context.Context, s *lab.Suite) error {
 		}
 
 		// Conflicting dueAt index makes startup fail with exit 1 before any writes.
-		g.dropCollection("roulette_channels")
-		_, err := g.s.DB.Collection("roulette_channels").Indexes().CreateOne(g.ctx, mongo.IndexModel{
-			Keys:    bson.D{{Key: "_id", Value: 1}},
-			Options: options.Index().SetName("dueAt_1"),
-		})
-		if err != nil {
-			g.fail("seed conflicting index: %v", err)
-		}
+		gameRouletteSeedConflictingIndex(g, gameRouletteDueAtIndexName)
 		g.runOnce(1)
+		if got := g.count("roulette_channels", bson.M{}); got != 0 {
+			g.fail("startup failure created %d roulette docs", got)
+		}
 	})
 }

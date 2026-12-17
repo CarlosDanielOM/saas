@@ -65,6 +65,19 @@ func GetMemoryPolicyViolation(memoryType, risk, subjectScope string, policy Memo
 	return ""
 }
 
+// memoryRecordSelectable is shared by channel-context recall and explicit
+// recall: both require a confirmed, unexpired record from the same channel
+// that passes the channel memory policy.
+func memoryRecordSelectable(record MemoryValidationRecord, channelID string, policy MemoryPolicySettings, now time.Time) bool {
+	if record.ChannelID != channelID || record.Status != MemoryStatusConfirmed {
+		return false
+	}
+	if record.ExpiresAt != nil && !record.ExpiresAt.After(now) {
+		return false
+	}
+	return GetMemoryPolicyViolation(record.Type, record.Risk, record.SubjectScope, policy) == ""
+}
+
 // SelectValidatedChannelMemories mirrors selectValidatedChannelMemories.
 func SelectValidatedChannelMemories(params struct {
 	ChannelID  string
@@ -78,24 +91,21 @@ func SelectValidatedChannelMemories(params struct {
 	if now.IsZero() {
 		now = time.Now()
 	}
+	if params.Limit <= 0 {
+		return []ValidatedMemoryContextItem{}
+	}
 	byID := make(map[string]MemoryValidationRecord, len(params.Records))
 	for _, record := range params.Records {
 		byID[record.MemoryID] = record
 	}
 	limit := params.Limit
-	if limit < 0 {
-		limit = 0
-	}
 	out := make([]ValidatedMemoryContextItem, 0, minInt(len(params.Candidates), limit))
 	for _, candidate := range params.Candidates {
+		if len(out) >= limit {
+			break
+		}
 		record, found := byID[candidate.MemoryID]
-		if !found || record.ChannelID != params.ChannelID || record.Status != MemoryStatusConfirmed {
-			continue
-		}
-		if record.ExpiresAt != nil && !record.ExpiresAt.After(now) {
-			continue
-		}
-		if GetMemoryPolicyViolation(record.Type, record.Risk, record.SubjectScope, params.Policy) != "" {
+		if !found || !memoryRecordSelectable(record, params.ChannelID, params.Policy, now) {
 			continue
 		}
 		subjectUsername := ""
@@ -110,9 +120,6 @@ func SelectValidatedChannelMemories(params struct {
 			SubjectUsername: subjectUsername,
 			Score:           candidate.Score,
 		})
-		if len(out) >= limit {
-			break
-		}
 	}
 	return out
 }
@@ -129,25 +136,19 @@ func SelectValidatedRecallMemories(params struct {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	limit := params.Limit
-	if limit < 0 {
-		limit = 0
+	if params.Limit <= 0 {
+		return []MemoryValidationRecord{}
 	}
+	limit := params.Limit
 	out := make([]MemoryValidationRecord, 0, minInt(len(params.Records), limit))
 	for _, record := range params.Records {
-		if record.ChannelID != params.ChannelID || record.Status != MemoryStatusConfirmed {
-			continue
-		}
-		if record.ExpiresAt != nil && !record.ExpiresAt.After(now) {
-			continue
-		}
-		if GetMemoryPolicyViolation(record.Type, record.Risk, record.SubjectScope, params.Policy) != "" {
-			continue
-		}
-		out = append(out, record)
 		if len(out) >= limit {
 			break
 		}
+		if !memoryRecordSelectable(record, params.ChannelID, params.Policy, now) {
+			continue
+		}
+		out = append(out, record)
 	}
 	return out
 }

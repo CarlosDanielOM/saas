@@ -172,6 +172,106 @@ func decodeLine(t *testing.T, line string) map[string]any {
 	return value
 }
 
+type lateLogCacheClient struct {
+	redis.UniversalClient
+	mu      sync.Mutex
+	records []cacheRecord
+}
+
+func (c *lateLogCacheClient) Set(ctx context.Context, key string, value interface{}, expiration time.Duration) *redis.StatusCmd {
+	cmd := redis.NewStatusCmd(ctx, "set", key, value, expiration)
+	text, ok := value.(string)
+	if !ok {
+		cmd.SetErr(errors.New("cache value is not a string"))
+		return cmd
+	}
+	c.mu.Lock()
+	c.records = append(c.records, cacheRecord{key: key, value: text, ttl: expiration})
+	c.mu.Unlock()
+	cmd.SetVal("OK")
+	return cmd
+}
+
+func (c *lateLogCacheClient) all() []cacheRecord {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]cacheRecord(nil), c.records...)
+}
+
+type lateLogCacheAdapter struct {
+	mu      sync.Mutex
+	client  redis.UniversalClient
+	callers []string
+}
+
+func (a *lateLogCacheAdapter) Client(_ context.Context, caller string) (redis.UniversalClient, error) {
+	a.mu.Lock()
+	a.callers = append(a.callers, caller)
+	client := a.client
+	a.mu.Unlock()
+	return client, nil
+}
+
+func (a *lateLogCacheAdapter) snapshotCallers() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.callers...)
+}
+
+func TestLoggerResolvesCacheAttachedAfterConstruction(t *testing.T) {
+	clock := &testClock{now: time.UnixMilli(1793100600000)}
+	env := &platform.Env{Clock: clock}
+	instance, out, errOut := newTestLogger(t, env)
+	if instance.loadCache == nil {
+		t.Fatal("New did not install a lazy cache loader")
+	}
+	if errOut.Len() != 0 || out.Len() != 0 {
+		t.Fatal("New performed log I/O")
+	}
+
+	client := &lateLogCacheClient{}
+	adapter := &lateLogCacheAdapter{client: client}
+	// Attach the process-wide cache client only after the logger adapter was
+	// constructed, matching cmd/cron wiring and TypeScript module loading order.
+	env.Cache = adapter
+	err := instance.Log(context.Background(), "error", "w", "fallo ñandú 😀", map[string]any{
+		"function": "fixture.run", "password": "TOPSECRET", "periodToken": "2026-W51",
+	}, platform.LogOptions{})
+	if err != nil {
+		t.Fatalf("late-bound cache log error: %v", err)
+	}
+	records := client.all()
+	if len(records) != 1 {
+		t.Fatalf("late-bound cache records=%d, want 1", len(records))
+	}
+	if !strings.HasPrefix(records[0].key, "logger:twitch:global:error:") || records[0].ttl != 7*24*time.Hour {
+		t.Fatalf("late-bound cache key/ttl wrong: key=%q ttl=%s", records[0].key, records[0].ttl)
+	}
+	if strings.Contains(records[0].value, "TOPSECRET") || !strings.Contains(records[0].value, `"periodToken":"2026-W51"`) {
+		t.Fatalf("late-bound cache value redaction wrong: %s", records[0].value)
+	}
+	if callers := adapter.snapshotCallers(); len(callers) != 1 || callers[0] != "logger" {
+		t.Fatalf("late-bound cache callers=%v, want [logger]", callers)
+	}
+	if !utf8.ValidString(records[0].value) || !utf8.ValidString(out.String()) || !utf8.ValidString(errOut.String()) {
+		t.Fatal("late-bound log output is not valid UTF-8")
+	}
+	if errOut.Len() == 0 || out.Len() != 0 {
+		t.Fatalf("late-bound error console stream wrong: stdout=%q stderr=%q", out.String(), errOut.String())
+	}
+}
+
+func TestLoggerWithoutAttachedCacheReportsCacheFailure(t *testing.T) {
+	instance, out, errOut := newTestLogger(t, &platform.Env{Clock: &testClock{now: time.UnixMilli(1793100600000)}})
+	err := instance.Log(context.Background(), "info", "w", "m", nil, platform.LogOptions{})
+	if !errors.Is(err, errCacheSink) {
+		t.Fatalf("missing cache error = %v, want errCacheSink", err)
+	}
+	if out.Len() == 0 || errOut.Len() != 0 {
+		t.Fatalf("missing cache still wrote console wrong: stdout=%q stderr=%q", out.String(), errOut.String())
+	}
+}
+
 func TestNewIsLazyAndCacheOnlyOnCacheDestination(t *testing.T) {
 	cache := &countingCache{}
 	clock := &testClock{now: time.UnixMilli(1793100600000)}
@@ -421,6 +521,77 @@ func TestUTF8PreservedAndBoundedRedaction(t *testing.T) {
 	}
 }
 
+func TestPeriodTokenAllowlistIsExactAndValidated(t *testing.T) {
+	valid := []string{"2026-W01", "2026-W51", "2020-W53", "2026-01", "2026-12"}
+	for _, token := range valid {
+		out := sanitizeMap(map[string]any{
+			"periodToken": token,
+			"nested":      map[string]any{"periodToken": token},
+			"strings":     map[string]string{"periodToken": token},
+		}, 0)
+		if out["periodToken"] != token {
+			t.Fatalf("valid periodToken %q redacted: %#v", token, out["periodToken"])
+		}
+		nested := out["nested"].(map[string]any)
+		if nested["periodToken"] != token {
+			t.Fatalf("nested valid periodToken %q redacted: %#v", token, nested["periodToken"])
+		}
+		stringsMap := out["strings"].(map[string]any)
+		if stringsMap["periodToken"] != token {
+			t.Fatalf("map[string]string valid periodToken %q redacted: %#v", token, stringsMap["periodToken"])
+		}
+	}
+
+	invalid := []string{
+		"", "2026-W00", "2026-W54", "2026-W99", "2026-00", "2026-13",
+		"2026-0a", "2026-W5x", "2026-W5", "2026-3", " 2026-W51", "2026-W51 ", "2026-W51\nsecret",
+		"2026-W51:secret", "secret-token", "ñandú-漢字", "\xff",
+	}
+	for _, token := range invalid {
+		out := sanitizeMap(map[string]any{"periodToken": token}, 0)
+		if out["periodToken"] != "[redacted]" {
+			t.Fatalf("invalid periodToken %q was not redacted: %#v", token, out["periodToken"])
+		}
+		outStrings := sanitizeValue(map[string]string{"periodToken": token}, 0).(map[string]any)
+		if outStrings["periodToken"] != "[redacted]" {
+			t.Fatalf("map[string]string invalid periodToken %q was not redacted: %#v", token, outStrings["periodToken"])
+		}
+	}
+	for _, value := range []any{202651, 2026.03, true, nil, []any{"2026-W51"}, map[string]any{"periodToken": "2026-W51"}} {
+		out := sanitizeMap(map[string]any{"periodToken": value}, 0)
+		if out["periodToken"] != "[redacted]" {
+			t.Fatalf("non-string periodToken %#v was not redacted: %#v", value, out["periodToken"])
+		}
+	}
+
+	// The narrow exception never relaxes arbitrary token or token-like keys.
+	fields := map[string]any{
+		"periodToken":       "2026-W51",
+		"token":             "secret-token",
+		"access_token":      "secret-access",
+		"refreshToken":      "secret-refresh",
+		"period_token":      "2026-W51",
+		"PeriodToken":       "2026-W51",
+		"periodtoken":       "2026-W51",
+		"otherPeriodToken":  "2026-W51",
+		"myToken":           "secret-my",
+		"periodTokenSecret": "secret-period",
+		"safe":              "visible",
+	}
+	sanitized := sanitizeMap(fields, 0)
+	if sanitized["periodToken"] != "2026-W51" {
+		t.Fatalf("exact periodToken not preserved: %#v", sanitized["periodToken"])
+	}
+	for _, key := range []string{"token", "access_token", "refreshToken", "period_token", "PeriodToken", "periodtoken", "otherPeriodToken", "myToken", "periodTokenSecret"} {
+		if sanitized[key] != "[redacted]" {
+			t.Fatalf("sensitive key %q was not redacted: %#v", key, sanitized[key])
+		}
+	}
+	if sanitized["safe"] != "visible" {
+		t.Fatalf("unrelated safe field changed: %#v", sanitized["safe"])
+	}
+}
+
 func TestSensitiveKeyNormalizationAndMalformedTruncation(t *testing.T) {
 	if got := normalizeSensitiveKey(" Proxy.Authorization "); got != "proxyauthorization" {
 		t.Fatalf("normalizeSensitiveKey = %q", got)
@@ -504,5 +675,160 @@ func TestCacheConsoleFailuresAndTelemetryRecorder(t *testing.T) {
 	}
 	if telOut.Len() != 0 || telErr.Len() == 0 {
 		t.Fatalf("warn console stream wrong: stdout=%q stderr=%q", telOut.String(), telErr.String())
+	}
+}
+
+type contextLogCall struct {
+	ctx         context.Context
+	trace       platform.Trace
+	hasTrace    bool
+	contextChan string
+	level       string
+	data        map[string]any
+	channel     string
+}
+
+type preferenceMetrics struct {
+	mu           sync.Mutex
+	legacyCalls  int
+	contextCalls []contextLogCall
+}
+
+func (m *preferenceMetrics) Observe(string, string, float64, string, string) {}
+
+func (m *preferenceMetrics) Batch(string, string, int, time.Duration, bool, map[string]float64) {}
+
+func (m *preferenceMetrics) Health(string, map[string]any, *time.Duration) {}
+
+func (m *preferenceMetrics) Close(context.Context) error { return nil }
+
+func (m *preferenceMetrics) RecordLog(level string, data map[string]any, channel string) {
+	m.mu.Lock()
+	m.legacyCalls++
+	m.mu.Unlock()
+}
+
+func (m *preferenceMetrics) RecordLogContext(ctx context.Context, level string, data map[string]any, channel string) {
+	trace, hasTrace := platform.TraceFromContext(ctx)
+	dataCopy := make(map[string]any, len(data))
+	for key, value := range data {
+		dataCopy[key] = value
+	}
+	m.mu.Lock()
+	m.contextCalls = append(m.contextCalls, contextLogCall{
+		ctx:         ctx,
+		trace:       trace,
+		hasTrace:    hasTrace,
+		contextChan: platform.ChannelFromContext(ctx),
+		level:       level,
+		data:        dataCopy,
+		channel:     channel,
+	})
+	m.mu.Unlock()
+}
+
+func (m *preferenceMetrics) snapshot() (int, []contextLogCall) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.legacyCalls, append([]contextLogCall(nil), m.contextCalls...)
+}
+
+func TestContextLogRecorderReceivesCallerContextAndNoDoubleReporting(t *testing.T) {
+	clock := &testClock{now: time.UnixMilli(1793100600000)}
+	metrics := &preferenceMetrics{}
+	instance, out, errOut := newTestLogger(t, &platform.Env{Clock: clock, Metrics: metrics})
+	instance.loadCache = func(context.Context) (cacheWriter, error) {
+		t.Fatal("console log unexpectedly touched cache")
+		return nil, nil
+	}
+
+	trace := platform.Trace{
+		TraceID: strings.Repeat("a", 32),
+		SpanID:  strings.Repeat("b", 16),
+		Sampled: true,
+		Channel: "canal_1",
+	}
+	ctx := platform.WithTrace(context.Background(), trace)
+	fields := map[string]any{
+		"function": "fixture.run",
+		"data":     "héllo 😀 世界",
+		"password": "TOPSECRET",
+	}
+	err := instance.Log(ctx, "error", "w", "fallo 😀", fields, platform.LogOptions{
+		Destination: "console",
+		ChannelID:   "owner-123",
+	})
+	if err != nil {
+		t.Fatalf("context log: %v", err)
+	}
+	legacyCalls, calls := metrics.snapshot()
+	if legacyCalls != 0 {
+		t.Fatalf("legacy RecordLog called %d times; context capability must not double-report", legacyCalls)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("context RecordLogContext calls=%d, want 1", len(calls))
+	}
+	call := calls[0]
+	if call.ctx == nil || !call.hasTrace || call.trace != trace || call.contextChan != "canal_1" {
+		t.Fatalf("caller context not forwarded intact: ctxNil=%v trace=%+v has=%v channel=%q", call.ctx == nil, call.trace, call.hasTrace, call.contextChan)
+	}
+	if call.level != "error" || call.channel != "owner-123" {
+		t.Fatalf("recorder metadata wrong: level=%q channel=%q", call.level, call.channel)
+	}
+	if call.data["worker"] != "w" || call.data["message"] != "fallo 😀" || call.data["data"] != "héllo 😀 世界" || call.data["password"] != "[redacted]" {
+		t.Fatalf("recorder payload wrong: %v", call.data)
+	}
+	if strings.Contains(out.String()+errOut.String(), "TOPSECRET") || errOut.Len() == 0 {
+		t.Fatalf("console output wrong: stdout=%q stderr=%q", out.String(), errOut.String())
+	}
+}
+
+func TestContextLogRecorderNilContextAndChannelFallbackAttribution(t *testing.T) {
+	clock := &testClock{now: time.UnixMilli(1793100600000)}
+	metrics := &preferenceMetrics{}
+	instance, _, _ := newTestLogger(t, &platform.Env{Clock: clock, Metrics: metrics})
+	instance.loadCache = func(context.Context) (cacheWriter, error) {
+		t.Fatal("console log unexpectedly touched cache")
+		return nil, nil
+	}
+
+	channelCtx := platform.WithChannel(context.Background(), "canal_2")
+	for _, tc := range []struct {
+		name        string
+		ctx         context.Context
+		channelOpt  string
+		wantChannel string
+		wantCtxChan string
+	}{
+		{name: "nil context", ctx: nil, channelOpt: "", wantChannel: "", wantCtxChan: ""},
+		{name: "context channel fallback", ctx: channelCtx, channelOpt: "", wantChannel: "", wantCtxChan: "canal_2"},
+		{name: "explicit channel wins", ctx: channelCtx, channelOpt: "owner-456", wantChannel: "owner-456", wantCtxChan: "canal_2"},
+	} {
+		err := instance.Log(tc.ctx, "warn", "w", "m", map[string]any{"function": "fixture"}, platform.LogOptions{
+			Destination: "console",
+			ChannelID:   tc.channelOpt,
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+	}
+	legacyCalls, calls := metrics.snapshot()
+	if legacyCalls != 0 || len(calls) != 3 {
+		t.Fatalf("recorder calls legacy=%d context=%d, want 0/3", legacyCalls, len(calls))
+	}
+	if calls[0].ctx == nil {
+		t.Fatal("nil caller context was passed through instead of a safe context")
+	}
+	for i, want := range []struct {
+		channel   string
+		contextCh string
+	}{
+		{"", ""},
+		{"", "canal_2"},
+		{"owner-456", "canal_2"},
+	} {
+		if calls[i].channel != want.channel || calls[i].contextChan != want.contextCh {
+			t.Fatalf("call %d channel=%q contextChannel=%q, want %q/%q", i, calls[i].channel, calls[i].contextChan, want.channel, want.contextCh)
+		}
 	}
 }

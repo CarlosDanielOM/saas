@@ -87,16 +87,12 @@ var _ domain.WidgetActionsDeps = (*Client)(nil)
 // New returns a Client backed by env's shared platform clients. It implements
 // domain.WidgetActionsDeps and performs no I/O until a method is called.
 func New(env *platform.Env) *Client {
-	clock := platform.Clock(platform.RealClock{})
-	if env != nil && env.Clock != nil {
-		clock = env.Clock
-	}
 	return &Client{
 		env:   env,
 		store: NewMongoStore(env),
 		polls: newTwitchPollSource(env),
 		rng:   defaultRandom,
-		clock: clock,
+		clock: platform.ClockOf(env),
 	}
 }
 

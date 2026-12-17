@@ -22,6 +22,7 @@ import (
 	"dimacron/internal/ast"
 	twitchint "dimacron/internal/integrations/twitch"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -33,15 +34,8 @@ const (
 	chatChannelTTSSettingsColl = "channel_tts_settings"
 )
 
-func chatEnvVars(env *platform.Env) platform.Vars {
-	if env != nil && env.Vars != nil {
-		return env.Vars
-	}
-	return platform.OSVars{}
-}
-
 func chatEnvVar(env *platform.Env, key string) string {
-	return chatEnvVars(env).Get(key)
+	return platform.VarsOf(env).Get(key)
 }
 
 func chatTrimJS(value string) string {
@@ -75,48 +69,15 @@ func chatNormalizeWhitespace(text string) string {
 }
 
 func chatMarshalJSONNoEscape(value any) ([]byte, error) {
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return nil, err
-	}
-	out := buffer.Bytes()
-	if len(out) > 0 && out[len(out)-1] == '\n' {
-		out = out[:len(out)-1]
-	}
-	return append([]byte(nil), out...), nil
+	return wire.MarshalJSON(value)
 }
 
 func chatInternalAPIBase(env *platform.Env) string {
-	if configured := chatEnvVar(env, "INTERNAL_API_URL"); configured != "" {
-		return configured
-	}
-	if chatEnvVar(env, "NODE_ENV") == "production" {
-		return "http://dima-server:3000"
-	}
-	if chatEnvVar(env, "ENVIRONMENT") == "production" {
-		return chatMediaPublicAPIBase
-	}
-	return "http://localhost:3000"
+	return internalAPIBase(env)
 }
 
 func chatEncodeURIComponent(value string) string {
-	const hexDigits = "0123456789ABCDEF"
-	var builder strings.Builder
-	builder.Grow(len(value))
-	for i := 0; i < len(value); i++ {
-		ch := value[i]
-		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
-			strings.IndexByte("-_.!~*'()", ch) >= 0 {
-			builder.WriteByte(ch)
-			continue
-		}
-		builder.WriteByte('%')
-		builder.WriteByte(hexDigits[ch>>4])
-		builder.WriteByte(hexDigits[ch&0x0f])
-	}
-	return builder.String()
+	return wire.EncodeURIComponent(value)
 }
 
 func chatDoRequest(
@@ -182,17 +143,7 @@ func chatDecodeJSONMap(body []byte) (map[string]any, bool) {
 }
 
 func chatJSONFieldString(source map[string]any, key string) string {
-	if source == nil {
-		return ""
-	}
-	value, exists := source[key]
-	if !exists || value == nil {
-		return ""
-	}
-	if text, ok := value.(string); ok {
-		return text
-	}
-	return ValueString(value)
+	return jsonFieldString(source, key)
 }
 
 func chatJSONFieldNumber(source map[string]any, key string) (float64, bool) {
@@ -310,6 +261,13 @@ func chatActivityEnabled(env *platform.Env) bool {
 	return chatEnvVar(env, "ACTIVITY_LOG_ENABLED") != "false"
 }
 
+// newChatActivityRecorder is the shared recorder factory. Tests may replace it
+// with an offline fake; production always uses the Mongo recorder with its
+// enabled and deleted-account guards.
+var newChatActivityRecorder = func(env *platform.Env) ast.ActivityRecorder {
+	return ast.NewMongoActivityRecorder(env)
+}
+
 // chatRecordActivity queues one owner activity row best-effort; failures never
 // change a function result.
 func chatRecordActivity(ctx context.Context, env *platform.Env, input ast.ActivityInput) {
@@ -322,7 +280,10 @@ func chatRecordActivity(ctx context.Context, env *platform.Env, input ast.Activi
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	recorder := ast.NewMongoActivityRecorder(env)
+	recorder := newChatActivityRecorder(env)
+	if recorder == nil {
+		return
+	}
 	_ = recorder.Record(ctx, input)
 }
 
@@ -385,20 +346,7 @@ func chatMongoTruthyID(value any) (any, bool) {
 }
 
 func chatMongoDatabase(ctx context.Context, env *platform.Env, caller string) (*mongo.Database, error) {
-	if env == nil || env.Mongo == nil {
-		return nil, errors.New("mongo adapter is not configured")
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	database, err := env.Mongo.Database(ctx, caller)
-	if err != nil {
-		return nil, err
-	}
-	if database == nil {
-		return nil, errors.New("mongo database is unavailable")
-	}
-	return database, nil
+	return openMongoDatabase(ctx, env, caller, "mongo adapter is not configured", "mongo database is unavailable")
 }
 
 func chatFormatNumber(value float64) string {

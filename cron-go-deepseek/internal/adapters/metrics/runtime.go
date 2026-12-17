@@ -49,7 +49,9 @@ func parseStatmRSS(contents string, pageSize uint64) (uint64, bool) {
 }
 
 // processName maps the Go env onto the TS process labels the admin page reads:
-// workers report as <prefix>.worker, the supervisor as cron.index.
+// workers report as <prefix>.worker, the supervisor as cron.index. The TS
+// baseline also emits event_loop_p99_ms from monitorEventLoopDelay; Go has no
+// event loop, so that gauge is intentionally not fabricated here.
 func processName(env *platform.Env) string {
 	if env == nil {
 		return "unknown.worker"

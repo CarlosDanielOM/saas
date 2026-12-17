@@ -107,9 +107,13 @@ func TestChatAnnounceHandler(t *testing.T) {
 	twitch.handler = func(chatTestTwitchCall) (platform.HelixResponse, error) {
 		return platform.HelixResponse{Status: http.StatusForbidden, Body: []byte(`{"error":"Forbidden","message":"Fixture denied"}`)}, nil
 	}
-	value, err = chatAnnounceHandler(ctx, call, []ast.Value{"announcement", "blue", "Keep me"})
+	value, err = chatAnnounceHandler(ctx, call, []ast.Value{"blue", "Keep me"})
 	if err != nil || value != "Keep me" {
 		t.Fatalf("failed announce = %#v, %v", value, err)
+	}
+	value, err = chatAnnounceHandler(ctx, call, []ast.Value{"announcement", "blue", "Keep me"})
+	if err != nil || value != "announcement blue Keep me" {
+		t.Fatalf("failed announce with non-color first word = %#v, %v", value, err)
 	}
 	twitch.handler = func(chatTestTwitchCall) (platform.HelixResponse, error) {
 		return platform.HelixResponse{}, errors.New("network down")
@@ -202,6 +206,20 @@ func TestChatShoutoutHandler(t *testing.T) {
 			}
 		}
 	}
+
+	// Bot credential failures keep the baseline 403 permission result.
+	twitch.handler = func(chatTestTwitchCall) (platform.HelixResponse, error) {
+		return platform.HelixResponse{}, &twitchint.AuthError{
+			Kind:    platform.TwitchAuthBot,
+			Status:  403,
+			Message: "Bot's account does not have the permissions required",
+		}
+	}
+	result := chatSendShoutout(ctx, env, "chan", "42")
+	if !result.Error || result.Status != 403 || result.Type != "error" ||
+		result.Message != "Bot's account does not have the permissions required" {
+		t.Fatalf("shoutout auth failure = %+v", result)
+	}
 }
 
 func TestChatSendHandlerAndBotActivity(t *testing.T) {
@@ -276,16 +294,16 @@ func TestChatSendHandlerAndBotActivity(t *testing.T) {
 		t.Fatalf("missing arg chat.send = %#v", value)
 	}
 
-	sent := chatBotMessageActivity("100", "hola ñ", chatSendResult{Outcome: "sent", MessageID: "tw-1", DurationMs: 12}, chatEnvNow(env))
+	sent := chatBotMessageActivity("100", "hola ñ", chatSendResult{Outcome: "sent", MessageID: "tw-1", DurationMs: 12}, platform.Now(env))
 	if sent.Kind != "bot_message" || sent.Name != "bot" || sent.Outcome != "ok" || sent.Ref != "tw-1" ||
 		sent.Text != "hola ñ" || sent.DurationMs != 12 || sent.Data["origin"] != "bot" || sent.Data["messageId"] != "tw-1" {
 		t.Fatalf("sent activity = %+v", sent)
 	}
-	held := chatBotMessageActivity("100", "risky", chatSendResult{Outcome: "held", MessageID: "tw-3", TwitchMessage: "Held by AutoMod", HTTPStatus: 200}, chatEnvNow(env))
+	held := chatBotMessageActivity("100", "risky", chatSendResult{Outcome: "held", MessageID: "tw-3", TwitchMessage: "Held by AutoMod", HTTPStatus: 200}, platform.Now(env))
 	if held.Outcome != "blocked" || held.Reason != "held_for_moderation" || held.Data["twitchMessage"] != "Held by AutoMod" {
 		t.Fatalf("held activity = %+v", held)
 	}
-	rejected := chatBotMessageActivity("100", "hello", chatSendResult{Outcome: "rejected", HTTPStatus: 403, TwitchMessage: "denied"}, chatEnvNow(env))
+	rejected := chatBotMessageActivity("100", "hello", chatSendResult{Outcome: "rejected", HTTPStatus: 403, TwitchMessage: "denied"}, platform.Now(env))
 	if rejected.Outcome != "failed" || rejected.Reason != "twitch_rejected" || rejected.Data["httpStatus"] != 403 {
 		t.Fatalf("rejected activity = %+v", rejected)
 	}

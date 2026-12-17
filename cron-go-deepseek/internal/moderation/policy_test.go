@@ -49,6 +49,45 @@ func TestFoldTextAndVariationTermNativeUTF8(t *testing.T) {
 	}
 }
 
+func TestCanonicalUnicodeNormalizationAndECMAScriptWhitespace(t *testing.T) {
+	if got := FoldText("Ά"); got != "α" {
+		t.Fatalf("FoldText(Ά) = %q", got)
+	}
+	if got := FoldText("Й"); got != "и" {
+		t.Fatalf("FoldText(Й) = %q", got)
+	}
+	if got := FoldText("ệ"); got != "e" {
+		t.Fatalf("FoldText(ệ) = %q", got)
+	}
+	if got := VariationTerm("α\u0301"); got != "ά" {
+		t.Fatalf("VariationTerm Greek composition = %q", got)
+	}
+	if got := VariationTerm("가"); got != "가" {
+		t.Fatalf("VariationTerm Hangul composition = %q", got)
+	}
+	if got := VariationTerm("\uFEFF Café\u00A0\tRINN\u00A0"); got != "café rinn" {
+		t.Fatalf("VariationTerm whitespace = %q", got)
+	}
+	if got := TrimJS("\u0085ñandú\u0085"); got != "\u0085ñandú\u0085" {
+		t.Fatalf("TrimJS NEL = %q", got)
+	}
+	if got := VariationTerm("\u0085Café\u0085"); got != "\u0085café\u0085" {
+		t.Fatalf("VariationTerm NEL = %q", got)
+	}
+	if jsSpace('\u0085') || !jsSpace('\uFEFF') || !jsSpace('\u00A0') {
+		t.Fatal("JavaScript whitespace classification mismatch")
+	}
+	if len(FindBlacklistMatches("bad\uFEFFword", []string{"bad word"}, nil)) == 0 {
+		t.Fatal("blacklist phrase did not treat BOM as JavaScript whitespace")
+	}
+	if len(FindBlacklistMatches("bad\u0085word", []string{"bad word"}, nil)) != 0 {
+		t.Fatal("blacklist phrase treated NEL as whitespace")
+	}
+	if len(FindBlacklistMatches("bad\u00A0word", []string{"\uFEFFbad word"}, nil)) == 0 {
+		t.Fatal("blacklist phrase did not trim term BOM or match NBSP")
+	}
+}
+
 func TestAdvancedRuleValidationAndUnicodeMatches(t *testing.T) {
 	patterns, semantic, err := ParseAdvancedRule(map[string]any{
 		"type": "blacklist",

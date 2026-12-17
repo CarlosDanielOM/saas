@@ -3,11 +3,11 @@ package creditgifts
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"dimacron/internal/doc"
 	"dimacron/internal/gifts"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 // processor is the bounded gift-stage operation one worker pass needs.
@@ -50,6 +50,6 @@ func errorMessage(err error) string {
 	if err == nil {
 		return ""
 	}
-	text := strings.TrimSpace(err.Error())
+	text := wire.TrimSpace(err.Error())
 	return doc.LimitBytes(text, 500)
 }

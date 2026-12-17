@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
 	"dimacron/internal/wire"
 )
 
@@ -360,16 +361,9 @@ func parseISOString(s string) (time.Time, bool) {
 	return t, true
 }
 
-func jsRound(value float64) float64 {
-	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return value
-	}
-	return math.Floor(value + 0.5)
-}
-
 func rounded(value float64, places int) float64 {
 	multiplier := math.Pow10(places)
-	return jsRound(value*multiplier) / multiplier
+	return platform.RoundJS(value*multiplier) / multiplier
 }
 
 func newUUID() string {

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"dimacron/internal/wire"
 )
 
 func TestGetAppTokenFetchesFormAndCachesTTL(t *testing.T) {
@@ -199,7 +201,7 @@ func TestRefreshTwitchTokenPermanentFailureInvalidatesAndCachesFailure(t *testin
 	if err := json.Unmarshal([]byte(raw), &record); err != nil {
 		t.Fatalf("decode failure record: %v", err)
 	}
-	if record["timestamp"] != isoTimestamp(clock.Now()) || record["userID"] != "42" ||
+	if record["timestamp"] != wire.FormatISO(clock.Now()) || record["userID"] != "42" ||
 		record["failureKind"] != RefreshKindPermanentFailure ||
 		record["failureReason"] != "Invalid refresh token | invalid_grant" ||
 		record["status"] != float64(400) || record["responseBody"] != "" ||

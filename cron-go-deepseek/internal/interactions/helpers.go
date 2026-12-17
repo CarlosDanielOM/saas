@@ -6,7 +6,6 @@ import (
 	"math"
 	"regexp"
 	"strconv"
-	"time"
 	"unicode/utf8"
 
 	"dimacron/internal/doc"
@@ -30,26 +29,6 @@ func validateText(value any, max int, message string) (string, error) {
 	return text, nil
 }
 
-func parseJSTimeMs(value string) (int64, bool) {
-	if value == "" || !utf8.ValidString(value) {
-		return 0, false
-	}
-	layouts := []string{
-		time.RFC3339Nano,
-		time.RFC3339,
-		"2006-01-02T15:04:05.999999999Z0700",
-		"2006-01-02T15:04:05Z0700",
-		"2006-01-02T15:04Z07:00",
-	}
-	for _, layout := range layouts {
-		parsed, err := time.Parse(layout, value)
-		if err == nil {
-			return parsed.UnixMilli(), true
-		}
-	}
-	return 0, false
-}
-
 func validateTimestamp(value any, max int, textMessage, timeMessage string) (string, error) {
 	text, err := validateText(value, max, textMessage)
 	if err != nil {
@@ -58,7 +37,7 @@ func validateTimestamp(value any, max int, textMessage, timeMessage string) (str
 	if !timestampPrefixPattern.MatchString(text) {
 		return "", errors.New(timeMessage)
 	}
-	if _, ok := parseJSTimeMs(text); !ok {
+	if _, ok := wire.ParseJSTimeMs(text); !ok {
 		return "", errors.New(timeMessage)
 	}
 	return text, nil

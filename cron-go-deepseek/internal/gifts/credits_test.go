@@ -4,6 +4,10 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"dimacron/internal/billing"
+	"dimacron/internal/domain"
+	"dimacron/internal/wire"
 )
 
 func TestBuildAiCreditsDataFromMeterAddsGiftPackToFreeAllowance(t *testing.T) {
@@ -36,22 +40,22 @@ func TestBuildAiCreditsDataFromMeterAddsGiftPackToFreeAllowance(t *testing.T) {
 }
 
 func TestIncludesPolarPlanCreditsAndCacheVersion(t *testing.T) {
-	if !includesPolarPlanCredits(nil) {
+	if !billing.IncludesPolarPlanCredits(nil) {
 		t.Fatal("missing subscriptions should include plan credits")
 	}
-	if includesPolarPlanCredits([]any{}) {
+	if billing.IncludesPolarPlanCredits([]any{}) {
 		t.Fatal("empty subscriptions should not include plan credits")
 	}
-	if !includesPolarPlanCredits([]any{map[string]any{"product_id": productPremiumID}}) ||
-		!includesPolarPlanCredits([]any{map[string]any{"productId": productProID}}) {
+	if !billing.IncludesPolarPlanCredits([]any{map[string]any{"product_id": billing.ProductPremiumID}}) ||
+		!billing.IncludesPolarPlanCredits([]any{map[string]any{"productId": billing.ProductProID}}) {
 		t.Fatal("paid subscription should include plan credits")
 	}
 	at := time.Date(2026, 12, 17, 12, 0, 0, 123000000, time.UTC)
 	want := fmt.Sprintf("%013d:event-😀", at.UnixMilli())
-	if got := planCacheVersion(&at, "event-😀"); got != want {
+	if got := domain.PolarPlanCacheVersion(&at, "event-😀"); got != want {
 		t.Fatalf("planCacheVersion = %q, want %q", got, want)
 	}
-	if got := planCacheVersion(nil, "x"); got != "" {
+	if got := domain.PolarPlanCacheVersion(nil, "x"); got != "" {
 		t.Fatalf("empty version = %q", got)
 	}
 }
@@ -68,7 +72,7 @@ func TestParseCachedCreditsPreservesPlanVersionAndStatus(t *testing.T) {
 	if _, _, ok := parseCachedCredits(`{"version":3,"used":"x","limit":1}`); ok {
 		t.Fatal("non-number used should be ignored")
 	}
-	if got := defaultISO(time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)); got != "2026-12-17T12:00:00.000Z" {
-		t.Fatalf("defaultISO = %q", got)
+	if got := wire.FormatISO(time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)); got != "2026-12-17T12:00:00.000Z" {
+		t.Fatalf("FormatISO = %q", got)
 	}
 }

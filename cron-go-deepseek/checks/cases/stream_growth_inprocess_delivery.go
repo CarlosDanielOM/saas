@@ -33,6 +33,7 @@ var streamGrowthInProcessDeliveryOutboxIDs = []string{
 }
 
 func streamGrowthInProcessDelivery(ctx context.Context, s *lab.Suite) error {
+	streamGrowthRememberInProcessSecrets(s)
 	if err := streamGrowthInProcessDeliveryStrictURL(ctx, s); err != nil {
 		return err
 	}

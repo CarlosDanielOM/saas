@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"dimacron/internal/wire"
 )
 
 const (
@@ -342,7 +344,7 @@ func (c *Client) settleTwitchGoals(
 		} else if goal.EndedAt != nil {
 			atText = *goal.EndedAt
 		}
-		atMs, ok := parseJSTimeMs(atText)
+		atMs, ok := wire.ParseJSTimeMs(atText)
 		if !ok || atMs < action.ArmedAt {
 			continue
 		}

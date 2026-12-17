@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"math"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 
+	"dimacron/internal/billing"
 	"dimacron/internal/doc"
+	"dimacron/internal/domain"
+	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -23,12 +26,9 @@ const (
 	aiCreditsCacheKeyFormat      = "twitch:%s:ai:credits"
 	aiCreditsExhaustKeyFormat    = "twitch:%s:ai:exhaust"
 	legacyAiCreditsExhaustFormat = "%s:ai:exhaust"
-	aiCreditsFreeLimit           = 25000
-	aiCreditsPremiumLimit        = 200000
-	aiCreditsProLimit            = 800000
-	productFreeID                = "fccf0669-adab-447d-89c8-d77d8b83bea5"
-	productPremiumID             = "55c8d1d0-5cb8-405c-bcf2-d8dbb9ba0134"
-	productProID                 = "1468eea1-7ad0-40d2-b828-4d4cd6b4abdc"
+	aiCreditsFreeLimit           = billing.AICreditsFreeLimit
+	aiCreditsPremiumLimit        = billing.AICreditsPremiumLimit
+	aiCreditsProLimit            = billing.AICreditsProLimit
 )
 
 // Exact ACCEPT_PLAN_CREDITS_SCRIPT from plan_cache_fence.ts.
@@ -76,27 +76,6 @@ type wireAiCreditsData struct {
 	PlanVersion   string  `json:"__polar_plan_version"`
 }
 
-func includesPolarPlanCredits(subscriptions []any) bool {
-	if subscriptions == nil {
-		return true
-	}
-	for _, subscription := range subscriptions {
-		product := doc.Get(subscription, "product_id")
-		if product == nil {
-			product = doc.Get(subscription, "productId")
-		}
-		id, ok := product.(string)
-		if !ok {
-			continue
-		}
-		switch id {
-		case productFreeID, productPremiumID, productProID:
-			return true
-		}
-	}
-	return false
-}
-
 func aiCreditLimitForPlan(planTier string) float64 {
 	switch planTier {
 	case "premium":
@@ -129,7 +108,7 @@ func numberFromAny(value any) (float64, bool) {
 	case uint64:
 		return float64(v), true
 	case string:
-		trimmed := strings.TrimSpace(v)
+		trimmed := wire.TrimSpace(v)
 		if trimmed == "" {
 			return 0, true
 		}
@@ -151,19 +130,12 @@ func finiteNumberOr(value any, fallback float64) float64 {
 	return number
 }
 
-func jsRound(value float64) float64 {
-	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return value
-	}
-	return math.Floor(value + 0.5)
-}
-
 // BuildAiCreditsDataFromMeter mirrors buildAiCreditsDataFromMeter in
 // billing.ts. The meter includesPlanCredits flag distinguishes plan allowance
 // from purchased/gifted packs on Free accounts.
 func BuildAiCreditsDataFromMeter(meter map[string]any, planTier string, includesPlanCredits bool, updatedAt string) AiCreditsData {
 	if updatedAt == "" {
-		updatedAt = defaultISO(time.Now())
+		updatedAt = wire.FormatISO(time.Now())
 	}
 	polarLimit := 0.0
 	creditedUnits := 0.0
@@ -192,17 +164,17 @@ func BuildAiCreditsDataFromMeter(meter map[string]any, planTier string, includes
 	} else if consumedFinite {
 		used = math.Max(0, consumedUnits)
 	}
-	roundedUsed := math.Max(0, jsRound(used))
+	roundedUsed := math.Max(0, platform.RoundJS(used))
 	remainingFromPolar := 0.0
 	if balanceFinite {
-		remainingFromPolar = math.Max(0, jsRound(balanceValue))
+		remainingFromPolar = math.Max(0, platform.RoundJS(balanceValue))
 	}
 	freePack := planTier == "free" && !includesPlanCredits && creditedUnits > 0
 	limitBase := planLimit
 	if freePack {
 		limitBase = planLimit + creditedUnits
 	}
-	limit := math.Max(0, jsRound(math.Max(math.Max(limitBase, polarLimit), math.Max(creditedUnits, remainingFromPolar))))
+	limit := math.Max(0, platform.RoundJS(math.Max(math.Max(limitBase, polarLimit), math.Max(creditedUnits, remainingFromPolar))))
 	remaining := limit - roundedUsed
 	if balanceValue > 0 {
 		remaining = math.Max(limit-roundedUsed, remainingFromPolar)
@@ -228,17 +200,6 @@ func BuildAiCreditsDataFromMeter(meter map[string]any, planTier string, includes
 		data.Status = "exhausted"
 	}
 	return data
-}
-
-func defaultISO(now time.Time) string {
-	return now.UTC().Format("2006-01-02T15:04:05.000Z")
-}
-
-func planCacheVersion(at *time.Time, key string) string {
-	if at == nil || key == "" {
-		return ""
-	}
-	return fmt.Sprintf("%013d:%s", at.UnixMilli(), key)
 }
 
 func unavailableAiCredits(updatedAt string) AiCreditsData {
@@ -280,7 +241,7 @@ func parseCachedCredits(raw string) (AiCreditsData, string, bool) {
 	}
 	updatedAt, _ := document["updatedAt"].(string)
 	if updatedAt == "" {
-		updatedAt = defaultISO(time.Now())
+		updatedAt = wire.FormatISO(time.Now())
 	}
 	hasCreditPack := jsTruthy(document["hasCreditPack"])
 	planVersion, _ := document[planCacheVersionField].(string)
@@ -314,10 +275,10 @@ func evalResultIsOne(result any) bool {
 	case float64:
 		return value == 1
 	case string:
-		parsed, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+		parsed, err := strconv.ParseInt(wire.TrimSpace(value), 10, 64)
 		return err == nil && parsed == 1
 	case []byte:
-		parsed, err := strconv.ParseInt(strings.TrimSpace(string(value)), 10, 64)
+		parsed, err := strconv.ParseInt(wire.TrimSpace(string(value)), 10, 64)
 		return err == nil && parsed == 1
 	default:
 		return false
@@ -363,7 +324,7 @@ func (c *Client) acceptPlanCredits(ctx context.Context, cache redis.UniversalCli
 }
 
 func (c *Client) getAiCredits(ctx context.Context, user User, channelID string, requireVerified bool) (AiCreditsData, error) {
-	nowText := defaultISO(c.now())
+	nowText := wire.FormatISO(platform.Now(c.env))
 	cache, err := c.cacheClient(ctx, "getAiCredits")
 	if err != nil {
 		return AiCreditsData{}, err
@@ -409,7 +370,7 @@ func (c *Client) getAiCredits(ctx context.Context, user User, channelID string, 
 			} else if current == nil {
 				currentErr = errors.New("missing owner")
 			} else {
-				version = planCacheVersion(current.PolarPlanEventAt, current.PolarPlanEventKey)
+				version = domain.PolarPlanCacheVersion(current.PolarPlanEventAt, current.PolarPlanEventKey)
 				if version < fence {
 					currentErr = errors.New("stale plan")
 				} else {
@@ -440,12 +401,12 @@ func (c *Client) getAiCredits(ctx context.Context, user User, channelID string, 
 							break
 						}
 					}
-					payload = BuildAiCreditsDataFromMeter(meterMap, currentUser.PlanTier, includesPolarPlanCredits(activeSubscriptions), nowText)
+					payload = BuildAiCreditsDataFromMeter(meterMap, currentUser.PlanTier, billing.IncludesPolarPlanCredits(activeSubscriptions), nowText)
 					if requireVerified && !foundMeter {
 						payload.Available = false
 						payload.Status = "unavailable"
 					}
-					wire := wireAiCreditsData{
+					wirePayload := wireAiCreditsData{
 						Version:       payload.Version,
 						Used:          payload.Used,
 						HasCreditPack: payload.HasCreditPack,
@@ -457,7 +418,7 @@ func (c *Client) getAiCredits(ctx context.Context, user User, channelID string, 
 						Status:        payload.Status,
 						PlanVersion:   version,
 					}
-					raw, marshalErr := marshalJSON(wire)
+					raw, marshalErr := wire.MarshalJSON(wirePayload)
 					if marshalErr == nil {
 						accepted, acceptErr := c.acceptPlanCredits(ctx, cache, channelID, payload, version, string(raw), "write")
 						if acceptErr == nil && accepted {
@@ -522,7 +483,7 @@ func (c *Client) refreshRecipientCredits(ctx context.Context, gift *Gift) error 
 	if gift == nil {
 		return errors.New("Gift delivery failed")
 	}
-	matched, err := c.store.UpdateUserCustomerMapping(ctx, gift.RecipientID, gift.RecipientCustomerID, c.now())
+	matched, err := c.store.UpdateUserCustomerMapping(ctx, gift.RecipientID, gift.RecipientCustomerID, platform.Now(c.env))
 	if err != nil {
 		return err
 	}

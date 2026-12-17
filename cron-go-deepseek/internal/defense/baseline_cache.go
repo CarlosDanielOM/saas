@@ -28,11 +28,7 @@ func GetDefenseBaseline(ctx context.Context, env *platform.Env, channelID string
 	if env == nil || env.Cache == nil {
 		return nil, errors.New("defense baseline cache is not configured")
 	}
-	now := time.Now()
-	if env.Clock != nil {
-		now = env.Clock.Now()
-	}
-	return GetDefenseBaselineFromCache(ctx, env.Cache, now, channelID)
+	return GetDefenseBaselineFromCache(ctx, env.Cache, platform.Now(env), channelID)
 }
 
 // GetDefenseBaselineFromCache is the cache-only implementation of getDefenseBaseline.

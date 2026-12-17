@@ -8,21 +8,16 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
 )
-
-func actionJournaledCollection(db *mongo.Database, name string) *mongo.Collection {
-	journal := true
-	return db.Collection(name, options.Collection().SetWriteConcern(&writeconcern.WriteConcern{W: 1, Journal: &journal}))
-}
 
 // ActionRetainControl is retainControl(channelID, expiresAt): insert the
 // schema defaults and raise pendingUntil atomically, tolerating a duplicate
 // concurrent insert.
 func ActionRetainControl(ctx context.Context, db *mongo.Database, channelID string, expiresAt time.Time) error {
-	controls := actionJournaledCollection(db, ActionControlCollection)
+	controls := platform.JournaledCollection(db, ActionControlCollection)
 	epoch := ActionEpoch()
 	defaults := bson.M{
 		"cancelledThrough": epoch,
@@ -42,29 +37,6 @@ func ActionRetainControl(ctx context.Context, db *mongo.Database, channelID stri
 		_, err = controls.UpdateOne(ctx, bson.M{"_id": channelID}, bson.M{"$max": bson.M{"pendingUntil": expiresAt.UTC()}})
 	}
 	return err
-}
-
-func actionOptionalTime(raw bson.M, key string) *time.Time {
-	value := doc.Get(raw, key)
-	if value == nil {
-		return nil
-	}
-	switch typed := value.(type) {
-	case time.Time:
-		copied := typed
-		return &copied
-	case *time.Time:
-		if typed == nil {
-			return nil
-		}
-		copied := *typed
-		return &copied
-	case bson.DateTime:
-		copied := typed.Time()
-		return &copied
-	default:
-		return nil
-	}
 }
 
 // ActionFromDocument decodes a lean follow_defense_actions document.
@@ -90,7 +62,7 @@ func actionFromDoc(raw bson.M) *ActionDocument {
 		Message:        doc.String(raw, "message"),
 		Mode:           doc.String(raw, "mode"),
 		AuthorizedAt:   doc.Time(raw, "authorizedAt"),
-		FollowedAt:     actionOptionalTime(raw, "followedAt"),
+		FollowedAt:     doc.OptionalTime(raw, "followedAt"),
 		Status:         doc.String(raw, "status"),
 		NextAttemptAt:  doc.Time(raw, "nextAttemptAt"),
 		LockedUntil:    doc.Time(raw, "lockedUntil"),
@@ -99,7 +71,7 @@ func actionFromDoc(raw bson.M) *ActionDocument {
 		Failures:       int(doc.Int(raw, "failures")),
 		LastStatus:     int(doc.Int(raw, "lastStatus")),
 		LastMessage:    doc.String(raw, "lastMessage"),
-		CompletedAt:    actionOptionalTime(raw, "completedAt"),
+		CompletedAt:    doc.OptionalTime(raw, "completedAt"),
 		ExpiresAt:      doc.Time(raw, "expiresAt"),
 		PurgeAt:        doc.Time(raw, "purgeAt"),
 		AuditPending:   doc.Bool(raw, "auditPending"),
@@ -111,7 +83,7 @@ func actionFromDoc(raw bson.M) *ActionDocument {
 
 // ActionCancelledThrough ports followDefenseCancelledThrough(channelID).
 func ActionCancelledThrough(ctx context.Context, db *mongo.Database, channelID string) (int64, error) {
-	controls := actionJournaledCollection(db, ActionControlCollection)
+	controls := platform.JournaledCollection(db, ActionControlCollection)
 	var raw bson.M
 	err := controls.FindOne(ctx, bson.M{"_id": channelID}).Decode(&raw)
 	if errors.Is(err, mongo.ErrNoDocuments) {
@@ -120,7 +92,7 @@ func ActionCancelledThrough(ctx context.Context, db *mongo.Database, channelID s
 	if err != nil {
 		return 0, err
 	}
-	value := actionOptionalTime(raw, "cancelledThrough")
+	value := doc.OptionalTime(raw, "cancelledThrough")
 	if value == nil {
 		return 0, nil
 	}
@@ -129,8 +101,8 @@ func ActionCancelledThrough(ctx context.Context, db *mongo.Database, channelID s
 
 // ActionCancel port of cancelFollowDefenseActions(channelID).
 func ActionCancel(ctx context.Context, db *mongo.Database, channelID string, now time.Time) error {
-	controls := actionJournaledCollection(db, ActionControlCollection)
-	actions := actionJournaledCollection(db, ActionCollection)
+	controls := platform.JournaledCollection(db, ActionControlCollection)
+	actions := platform.JournaledCollection(db, ActionCollection)
 	if err := ActionRetainControl(ctx, db, channelID, ActionEpoch()); err != nil {
 		return err
 	}
@@ -151,7 +123,7 @@ func ActionCancel(ctx context.Context, db *mongo.Database, channelID string, now
 
 // ActionCounts ports getFollowDefenseActionCounts(channelID).
 func ActionCounts(ctx context.Context, db *mongo.Database, channelID string) (map[string]int64, error) {
-	actions := actionJournaledCollection(db, ActionCollection)
+	actions := platform.JournaledCollection(db, ActionCollection)
 	pipeline := bson.A{
 		bson.D{{Key: "$match", Value: bson.D{{Key: "channelID", Value: channelID}, {Key: "kind", Value: ActionKindBan}}}},
 		bson.D{{Key: "$group", Value: bson.D{
@@ -182,7 +154,7 @@ func ActionCounts(ctx context.Context, db *mongo.Database, channelID string) (ma
 
 // ActionDurableBanResult ports getDurableFollowDefenseBanResult(channelID,eventID).
 func ActionDurableBanResult(ctx context.Context, db *mongo.Database, channelID, eventID string) (*ActionBanResult, error) {
-	actions := actionJournaledCollection(db, ActionCollection)
+	actions := platform.JournaledCollection(db, ActionCollection)
 	var raw bson.M
 	err := actions.FindOne(ctx, bson.M{"_id": DefenseActionID(channelID, eventID)}).Decode(&raw)
 	if errors.Is(err, mongo.ErrNoDocuments) {
@@ -200,7 +172,7 @@ func ActionDurableBanResult(ctx context.Context, db *mongo.Database, channelID, 
 
 // ActionRefreshLogActions ports refreshFollowDefenseLogActions(channelID,eventIDs).
 func ActionRefreshLogActions(ctx context.Context, db *mongo.Database, channelID string, eventIDs []string, now time.Time) error {
-	actions := actionJournaledCollection(db, ActionCollection)
+	actions := platform.JournaledCollection(db, ActionCollection)
 	_, err := actions.UpdateMany(ctx,
 		bson.M{"channelID": channelID, "eventID": bson.M{"$in": eventIDs}, "kind": ActionKindBan},
 		bson.M{"$set": bson.M{"auditPending": true, "updatedAt": now.UTC()}})
@@ -222,7 +194,7 @@ type ActionRaidSession struct {
 // the latest session starting at/before at that has not been purged and covers
 // the follow instant before completion/capture boundary.
 func ActionFindRaidSession(ctx context.Context, db *mongo.Database, channelID string, atMs int64, now time.Time) (*ActionRaidSession, error) {
-	sessions := actionJournaledCollection(db, ActionRaidSessionCollection)
+	sessions := platform.JournaledCollection(db, ActionRaidSessionCollection)
 	at := ActionTruncMSToTime(atMs)
 	var raw bson.M
 	err := sessions.FindOne(ctx, bson.M{
@@ -237,7 +209,7 @@ func ActionFindRaidSession(ctx context.Context, db *mongo.Database, channelID st
 		return nil, err
 	}
 	capture := doc.Time(raw, "captureUntil")
-	ended := actionOptionalTime(raw, "endedAt")
+	ended := doc.OptionalTime(raw, "endedAt")
 	if atMs > capture.UnixMilli() {
 		return nil, nil
 	}
@@ -264,8 +236,8 @@ func ActionTruncMSToTime(ms int64) time.Time {
 // ActionReconcileLogs ports reconcileFollowDefenseActionLogs(): repair up to
 // 100 attack-log tracked-follow rows from durable action receipts.
 func ActionReconcileLogs(ctx context.Context, db *mongo.Database, now time.Time) error {
-	actions := actionJournaledCollection(db, ActionCollection)
-	attacks := actionJournaledCollection(db, ActionAttackLogCollection)
+	actions := platform.JournaledCollection(db, ActionCollection)
+	attacks := platform.JournaledCollection(db, ActionAttackLogCollection)
 	cursor, err := actions.Find(ctx, bson.M{"auditPending": true}, options.Find().SetLimit(100))
 	if err != nil {
 		return err

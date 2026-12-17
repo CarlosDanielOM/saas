@@ -1,12 +1,12 @@
 package ledger
 
 import (
-	"math"
 	"strconv"
 	"strings"
 	"time"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
 	"dimacron/internal/wire"
 )
 
@@ -26,40 +26,7 @@ func NormalizeString(value string) string {
 }
 
 func jsTruthy(value any) bool {
-	switch typed := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return typed
-	case string:
-		return typed != ""
-	case int:
-		return typed != 0
-	case int8:
-		return typed != 0
-	case int16:
-		return typed != 0
-	case int32:
-		return typed != 0
-	case int64:
-		return typed != 0
-	case uint:
-		return typed != 0
-	case uint8:
-		return typed != 0
-	case uint16:
-		return typed != 0
-	case uint32:
-		return typed != 0
-	case uint64:
-		return typed != 0
-	case float32:
-		return typed != 0 && !math.IsNaN(float64(typed))
-	case float64:
-		return typed != 0 && !math.IsNaN(typed)
-	default:
-		return true
-	}
+	return platform.JSTruthy(value)
 }
 
 // IsTruthy reports JavaScript truthiness for decoded JSON/BSON values.

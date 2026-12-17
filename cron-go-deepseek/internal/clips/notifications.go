@@ -192,28 +192,7 @@ func encodeURIComponentJS(value string) string {
 }
 
 func escapeHTMLEmail(value string) string {
-	if !strings.ContainsAny(value, `&<>"'`) {
-		return value
-	}
-	var out strings.Builder
-	out.Grow(len(value) + 16)
-	for index := 0; index < len(value); index++ {
-		switch value[index] {
-		case '&':
-			out.WriteString("&amp;")
-		case '<':
-			out.WriteString("&lt;")
-		case '>':
-			out.WriteString("&gt;")
-		case '"':
-			out.WriteString("&quot;")
-		case '\'':
-			out.WriteString("&#x27;")
-		default:
-			out.WriteByte(value[index])
-		}
-	}
-	return out.String()
+	return platform.EscapeHTML(value)
 }
 
 // RenderClipEmailPayload renders the native Go port of

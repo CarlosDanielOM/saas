@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"dimacron/internal/wire"
 )
 
 type fakeSignCall struct {
@@ -231,7 +233,7 @@ func TestSweepSuccessPersonalizesSpanishEmailAndMarksSent(t *testing.T) {
 	if sent.to != "user-ñ😀@example.test" || sent.subject != "Te falta un paso: activa tu DomDimaBot" {
 		t.Fatalf("unexpected send %+v", sent)
 	}
-	encodedToken := encodeURIComponent("signed-" + objectID.Hex() + "-Inactive_ñ😀")
+	encodedToken := wire.EncodeURIComponent("signed-" + objectID.Hex() + "-Inactive_ñ😀")
 	wantLink := "https://api.example.test/email/auth?token=" + encodedToken
 	if strings.Count(sent.html, wantLink) < 3 {
 		t.Fatalf("HTML missing personalized encoded link %q", wantLink)
@@ -248,7 +250,7 @@ func TestSweepSuccessPersonalizesSpanishEmailAndMarksSent(t *testing.T) {
 	}
 
 	starting, ok := deps.findLog("Starting activation reminder sweep")
-	if !ok || starting.level != "info" || starting.fields["reminderDays"] != int64(3) || starting.fields["cutoffDate"] != isoMillis(now.AddDate(0, 0, -3)) {
+	if !ok || starting.level != "info" || starting.fields["reminderDays"] != int64(3) || starting.fields["cutoffDate"] != wire.FormatISO(now.AddDate(0, 0, -3)) {
 		t.Fatalf("starting log %+v ok=%v", starting, ok)
 	}
 	found, ok := deps.findLog("Found users needing activation reminder")
@@ -311,7 +313,7 @@ func TestSweepFallbacksSkipsAndEnglishDefault(t *testing.T) {
 	if !strings.Contains(first.html, "Inactivo_ñ😀, your bot isn’t in your chat yet") {
 		t.Fatal("first send missing inactive account name fallback")
 	}
-	encodedFirst := encodeURIComponent("signed-u1-Inactivo_ñ😀")
+	encodedFirst := wire.EncodeURIComponent("signed-u1-Inactivo_ñ😀")
 	if !strings.Contains(first.html, "https://api.example.test/email/auth?token="+encodedFirst) {
 		t.Fatal("first send missing encoded token link")
 	}
@@ -322,7 +324,7 @@ func TestSweepFallbacksSkipsAndEnglishDefault(t *testing.T) {
 	if !strings.Contains(second.html, "Streamer, your bot isn’t in your chat yet") {
 		t.Fatal("second send missing Streamer fallback")
 	}
-	if !strings.Contains(second.html, encodeURIComponent("signed-u3-")) {
+	if !strings.Contains(second.html, wire.EncodeURIComponent("signed-u3-")) {
 		t.Fatal("second send missing empty-login token link")
 	}
 	skipLog, ok := deps.findLog("Skipping user with no email")

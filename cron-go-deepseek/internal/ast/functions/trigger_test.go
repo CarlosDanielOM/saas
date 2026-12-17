@@ -100,7 +100,7 @@ func TestChatSendTriggerHTTPAndTokens(t *testing.T) {
 	twitch := &chatTestTwitch{token: "streamer-token"}
 	env := &platform.Env{Twitch: twitch, HTTP: doer, Vars: platform.MapVars{}}
 	triggerData := map[string]any{
-		"triggerId": "a".repeat(24),
+		"triggerId": strings.Repeat("a", 24),
 		"name":      "airhorn",
 		"url":       "https://example.com/alert.mp3",
 		"mediaType": "audio/mpeg",
@@ -118,7 +118,7 @@ func TestChatSendTriggerHTTPAndTokens(t *testing.T) {
 		t.Fatalf("HTTP request = %s %s auth=%q ct=%q", capturedMethod, capturedURL, capturedAuth, capturedContentType)
 	}
 	if capturedBody["queue"] != true || capturedBody["name"] != "airhorn" || capturedBody["url"] != "https://example.com/alert.mp3" ||
-		capturedBody["volume"] != float64(40) || capturedBody["triggerId"] != "a".repeat(24) {
+		capturedBody["volume"] != float64(40) || capturedBody["triggerId"] != strings.Repeat("a", 24) {
 		t.Fatalf("body = %#v", capturedBody)
 	}
 	if firedBy, ok := capturedBody["firedBy"].(map[string]any); !ok || firedBy["login"] != "ada" {

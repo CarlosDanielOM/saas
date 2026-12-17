@@ -96,6 +96,8 @@ type Env struct {
 	Twitch       Twitch
 	Polar        Polar
 	Growth       Growth
+	restore      restoreState
+	ai           aiLifecycle
 }
 
 func (e *Env) envVars() Vars {

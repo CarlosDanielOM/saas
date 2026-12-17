@@ -2,16 +2,14 @@ package gifts
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"strings"
-	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"dimacron/internal/domain"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 var _ domain.CreditGiftsDeps = (*Client)(nil)
@@ -43,20 +41,6 @@ func New(env *platform.Env) *Client {
 	return client
 }
 
-func (c *Client) vars() platform.Vars {
-	if c != nil && c.env != nil && c.env.Vars != nil {
-		return c.env.Vars
-	}
-	return platform.OSVars{}
-}
-
-func (c *Client) now() time.Time {
-	if c != nil && c.env != nil && c.env.Clock != nil {
-		return c.env.Clock.Now()
-	}
-	return time.Now()
-}
-
 func (c *Client) logError(ctx context.Context, message string, fields map[string]any) {
 	if c == nil || c.env == nil || c.env.Log == nil {
 		return
@@ -84,7 +68,7 @@ func recipientView(user *User) (GiftRecipient, error) {
 
 // FindGiftRecipient mirrors findGiftRecipient.
 func (c *Client) FindGiftRecipient(ctx context.Context, login string) (GiftRecipient, error) {
-	trimmed := strings.TrimSpace(login)
+	trimmed := wire.TrimSpace(login)
 	trimmed = strings.TrimPrefix(trimmed, "@")
 	normalized := strings.ToLower(trimmed)
 	if !loginExactExpr.MatchString(normalized) {
@@ -102,7 +86,7 @@ func (c *Client) FindGiftRecipient(ctx context.Context, login string) (GiftRecip
 
 // SearchGiftRecipients mirrors searchGiftRecipients.
 func (c *Client) SearchGiftRecipients(ctx context.Context, query string, buyer User) ([]GiftRecipient, error) {
-	trimmed := strings.TrimSpace(query)
+	trimmed := wire.TrimSpace(query)
 	trimmed = strings.TrimPrefix(trimmed, "@")
 	normalized := strings.ToLower(trimmed)
 	if !loginSearchExpr.MatchString(normalized) {
@@ -201,7 +185,7 @@ func (c *Client) CreateCreditGiftCheckout(ctx context.Context, request GiftCheck
 	if !validPack {
 		return CheckoutResponse{}, requestError("Invalid gift purchase", 400)
 	}
-	if request.User.ID.String() == request.RecipientID {
+	if request.User.ID.Hex() == request.RecipientID {
 		return CheckoutResponse{}, requestError("Choose another channel to receive the gift", 400)
 	}
 	recipient, err := c.store.FindUserByID(ctx, recipientOID)
@@ -220,8 +204,7 @@ func (c *Client) CreateCreditGiftCheckout(ctx context.Context, request GiftCheck
 		return CheckoutResponse{}, requestError("A bot account is required", 403)
 	}
 	recipientAccount := TwitchAccount(recipient)
-	hash := sha256.Sum256([]byte(request.User.ID.String() + ":" + strings.ToLower(request.RequestID)))
-	id := hex.EncodeToString(hash[:])
+	id := wire.SHA256Hex([]byte(request.User.ID.Hex() + ":" + strings.ToLower(request.RequestID)))
 	success, err := c.redirectURL(request.SuccessURL, "BILLING_SUCCESS_URL")
 	if err != nil {
 		return CheckoutResponse{}, err
@@ -244,7 +227,7 @@ func (c *Client) CreateCreditGiftCheckout(ctx context.Context, request GiftCheck
 	if err := c.verifyGiftCustomer(ctx, *recipient); err != nil {
 		return CheckoutResponse{}, err
 	}
-	now := c.now()
+	now := platform.Now(c.env)
 	setOnInsert := bson.M{
 		"buyerId":                 request.User.ID,
 		"recipientId":             recipient.ID,
@@ -272,7 +255,7 @@ func (c *Client) CreateCreditGiftCheckout(ctx context.Context, request GiftCheck
 	if gift == nil {
 		return CheckoutResponse{}, errors.New("Gift reservation missing")
 	}
-	if gift.ProductID != request.ProductID || gift.RecipientID.String() != request.RecipientID {
+	if gift.ProductID != request.ProductID || gift.RecipientID.Hex() != request.RecipientID {
 		return CheckoutResponse{}, requestError("A gift request cannot change recipient or pack; start a new gift", 409)
 	}
 	if gift.PaidAt != nil {
@@ -306,7 +289,7 @@ func (c *Client) CreateCreditGiftCheckout(ctx context.Context, request GiftCheck
 			"metadata": map[string]any{
 				"source":               GiftSourcePurchase,
 				"gift_id":              id,
-				"recipient_id":         gift.RecipientID.String(),
+				"recipient_id":         gift.RecipientID.Hex(),
 				"credits":              gift.Credits,
 				"rollover":             true,
 				"no_automatic_refunds": true,
@@ -333,7 +316,7 @@ func (c *Client) CreateCreditGiftCheckout(ctx context.Context, request GiftCheck
 	if checkout.Status != "open" {
 		return CheckoutResponse{}, requestError("This checkout is no longer open; check the gift delivery status", 409)
 	}
-	if err := c.store.SetPurchaseCheckout(ctx, id, checkout.ID, checkout.URL, ptrString(checkout.CustomerID), c.now()); err != nil {
+	if err := c.store.SetPurchaseCheckout(ctx, id, checkout.ID, checkout.URL, ptrString(checkout.CustomerID), platform.Now(c.env)); err != nil {
 		return CheckoutResponse{}, err
 	}
 	gift.CheckoutID = checkout.ID
@@ -380,5 +363,5 @@ func (c *Client) acceptCreditGiftPaidOrder(ctx context.Context, orderID string) 
 	if err := ValidateGiftOrder(order, clone, *buyer, false); err != nil {
 		return err
 	}
-	return c.store.AcceptPaidOrder(ctx, gift.ID, order, c.now())
+	return c.store.AcceptPaidOrder(ctx, gift.ID, order, platform.Now(c.env))
 }

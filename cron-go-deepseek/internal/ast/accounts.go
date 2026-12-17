@@ -2,82 +2,66 @@ package ast
 
 import (
 	"context"
-	"strings"
 
-	"go.mongodb.org/mongo-driver/v2/bson"
-
+	"dimacron/internal/integrations/twitch"
 	"dimacron/internal/platform"
 )
+
+// twitchAccountGetter is the shared Twitch account lookup contract. The
+// integration implementation owns the plan cache version fence and hydrates
+// missing or stale cache entries from Mongo.
+type twitchAccountGetter interface {
+	GetTwitchAccountByID(ctx context.Context, id string) (*twitch.Account, error)
+}
 
 type defaultAccountLookup struct {
 	env *platform.Env
 }
 
-// NewDefaultAccountLookup resolves channel accounts through the platform
-// cache hash (accounts:twitch:<id>:data) and Mongo users fallback.
+// NewDefaultAccountLookup resolves channel accounts through the shared Twitch
+// account lookup instead of reading its cache hash directly.
 func NewDefaultAccountLookup(env *platform.Env) AccountLookup {
 	return &defaultAccountLookup{env: env}
+}
+
+func (l *defaultAccountLookup) accountGetter() twitchAccountGetter {
+	if l != nil && l.env != nil && l.env.Twitch != nil {
+		if lookup, ok := l.env.Twitch.(twitchAccountGetter); ok {
+			return lookup
+		}
+	}
+	var env *platform.Env
+	if l != nil {
+		env = l.env
+	}
+	return twitch.New(env)
 }
 
 func (l *defaultAccountLookup) GetTwitchAccount(ctx context.Context, channelID string) (*AccountInfo, error) {
 	if l == nil || l.env == nil || channelID == "" {
 		return nil, nil
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if l.env.Cache != nil {
-		client, err := l.env.Cache.Client(ctx, "ASTAccount")
-		if err == nil && client != nil {
-			values, err := client.HGetAll(ctx, "accounts:twitch:"+channelID+":data").Result()
-			if err == nil && values != nil && values["id"] != "" {
-				return &AccountInfo{
-					ID:       values["id"],
-					Name:     values["name"],
-					PlanTier: normalizePlan(Plan(values["plan_tier"])),
-				}, nil
-			}
-		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-	}
-	if l.env.Mongo == nil {
-		return nil, nil
-	}
-	database, err := l.env.Mongo.Database(ctx, "ASTAccount")
+	account, err := l.accountGetter().GetTwitchAccountByID(ctx, channelID)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		// The shared lookup and the baseline getTwitchAccountById log failures
+		// and return null; callers fall back to the free plan.
 		return nil, nil
 	}
-	var user struct {
-		PlanTier string `bson:"plan_tier"`
-		Accounts []struct {
-			ID   string `bson:"id"`
-			Name string `bson:"name"`
-			Type string `bson:"type"`
-		} `bson:"accounts"`
+	if account == nil {
+		return nil, nil
 	}
-	filter := bson.M{"accounts": bson.M{"$elemMatch": bson.M{"id": channelID, "type": "twitch"}}}
-	if err := database.Collection("users").FindOne(ctx, filter).Decode(&user); err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if strings.Contains(err.Error(), "no documents") {
-			return nil, nil
-		}
-		return nil, err
-	}
-	for _, account := range user.Accounts {
-		if account.Type == "twitch" && account.ID == channelID {
-			return &AccountInfo{
-				ID:       account.ID,
-				Name:     account.Name,
-				PlanTier: normalizePlan(Plan(user.PlanTier)),
-			}, nil
-		}
-	}
-	return nil, nil
+	return &AccountInfo{
+		ID:       account.ID,
+		Name:     account.Name,
+		PlanTier: normalizePlan(Plan(account.PlanTier)),
+	}, nil
 }

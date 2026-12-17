@@ -12,7 +12,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"go.mongodb.org/mongo-driver/v2/bson"
+
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 type decodedIngestRequest struct {
@@ -234,6 +237,78 @@ func TestSendAIUsageFixedVoiceMetadataReceiptAndDebit(t *testing.T) {
 	}
 	if _, exists := redisClient.lists[aiUsageQueueKey("channel")]; exists {
 		t.Fatalf("channel queue not trimmed after successful flush")
+	}
+	if len(logger.entries) != 0 {
+		t.Fatalf("unexpected logs: %#v", logger.entries)
+	}
+}
+
+func TestSendAIUsageBSONDReceiptFromMongoPreservesDetails(t *testing.T) {
+	env, redisClient, httpClient, _, logger := defaultTestEnv()
+	seedAICredits(t, redisClient, "channel", 1000, 0)
+	httpClient.setHandler(okIngest(`{"inserted":1,"duplicates":0}`))
+	client := New(env)
+	cost := 0.00041
+	characters := int64(32)
+	delivery, err := client.SendAIUsage(context.Background(), platform.AIUsage{
+		CustomerID:      "customer",
+		ChannelID:       "channel",
+		EntryID:         "entry-bson",
+		Reason:          "tts_fish",
+		ProviderCostUSD: &cost,
+		Credits:         48,
+		Characters:      &characters,
+		Usage: map[string]any{
+			"requestId":    "request-bson",
+			"source":       "chat",
+			"provider":     "fish",
+			"resourceType": "speech",
+			"resourceId":   "speech-bson",
+			"receipt": bson.D{
+				{Key: "voice", Value: "Voix-é-語-😀"},
+				{Key: "model", Value: "fish-audio/drama-3"},
+				{Key: "costUsd", Value: 0.00041},
+				{Key: "actor", Value: bson.D{
+					{Key: "id", Value: "123456789"},
+					{Key: "login", Value: "viewer_1"},
+					{Key: "name", Value: "Zoë 日本語 😀"},
+				}},
+			},
+		},
+	})
+	if err != nil || !delivery.Recorded || delivery.Queued || delivery.Message != "" {
+		t.Fatalf("delivery = %+v err = %v", delivery, err)
+	}
+	calls := httpClient.recorded()
+	if len(calls) != 1 || !utf8.Valid(calls[0].Body) {
+		t.Fatalf("calls = %d body valid UTF-8 = %v", len(calls), len(calls) == 1 && utf8.Valid(calls[0].Body))
+	}
+	var request decodedIngestRequest
+	if err := json.Unmarshal(calls[0].Body, &request); err != nil {
+		t.Fatalf("decode request: %v", err)
+	}
+	if len(request.Events) != 1 {
+		t.Fatalf("events = %d", len(request.Events))
+	}
+	metadata := request.Events[0].Metadata
+	if metadata["cost"] != 0.00041 || metadata["_cost"].(map[string]any)["amount"] != 0.041 ||
+		metadata["credits"] != float64(48) || metadata["reason"] != "tts_fish" {
+		t.Fatalf("metadata accounting = %#v", metadata)
+	}
+	if _, hasModel := metadata["model"]; hasModel {
+		t.Fatalf("voice metadata must not include model: %#v", metadata)
+	}
+	receipts := receiptEntries(t, redisClient)
+	if len(receipts) != 1 {
+		t.Fatalf("receipts = %d", len(receipts))
+	}
+	receipt := receipts[0]
+	if receipt["voice"] != "Voix-é-語-😀" || receipt["model"] != "fish-audio/drama-3" ||
+		receipt["actorId"] != "123456789" || receipt["actorLogin"] != "viewer_1" || receipt["actorName"] != "Zoë 日本語 😀" {
+		t.Fatalf("receipt details = %#v", receipt)
+	}
+	if receipt["costUsd"] != 0.00041 || receipt["credits"] != float64(48) {
+		t.Fatalf("receipt accounting = %#v", receipt)
 	}
 	if len(logger.entries) != 0 {
 		t.Fatalf("unexpected logs: %#v", logger.entries)
@@ -921,7 +996,7 @@ func TestSendAIUsageCacheModerationChargeCreditsFalse(t *testing.T) {
 		receipt["requestId"] != "request-é" || receipt["unit"] != "tokens" || receipt["quantity"] != float64(150) {
 		t.Fatalf("included receipt details = %#v", receipt)
 	}
-	if receipt["occurredAt"] != formatISO(clock.now) || receipt["enqueuedAt"] != formatISO(clock.now) || receipt["adjustmentType"] != nil {
+	if receipt["occurredAt"] != wire.FormatISO(clock.now) || receipt["enqueuedAt"] != wire.FormatISO(clock.now) || receipt["adjustmentType"] != nil {
 		t.Fatalf("included receipt timestamps = %#v", receipt)
 	}
 	if len(redisClient.evalCalls) != 0 {

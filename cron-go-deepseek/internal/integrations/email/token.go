@@ -1,7 +1,6 @@
 package email
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 // ActivationClaims is the verified payload of an activation email JWT.
@@ -43,7 +43,7 @@ const (
 // activationSecret returns the configured signing secret or the development
 // fallback, mirroring getSecret without logging.
 func activationSecret(env *platform.Env) string {
-	secret := envVars(env).Get(emailAuthSecret)
+	secret := platform.VarsOf(env).Get(emailAuthSecret)
 	if secret == "" {
 		return developmentSecret
 	}
@@ -54,7 +54,7 @@ func activationSecret(env *platform.Env) string {
 // `{sub, login, iat, exp}` with EMAIL_AUTH_JWT_SECRET, warning and falling back
 // to the development secret when it is unset. The clock comes from env.Clock.
 func SignActivationToken(ctx context.Context, env *platform.Env, userID, twitchLogin string) string {
-	secret := envVars(env).Get(emailAuthSecret)
+	secret := platform.VarsOf(env).Get(emailAuthSecret)
 	if secret == "" {
 		secret = developmentSecret
 		if env != nil && env.Log != nil {
@@ -77,9 +77,9 @@ func SignActivationToken(ctx context.Context, env *platform.Env, userID, twitchL
 // and instant. Header and payload keys keep jsonwebtoken's insertion order and
 // JSON.stringify's unescaped UTF-8 output.
 func SignActivationTokenAt(secret string, now time.Time, userID, twitchLogin string) string {
-	headerJSON, _ := marshalNoEscape(jwtHeader{Alg: activationAlgorithm, Typ: activationTokenType})
+	headerJSON, _ := wire.MarshalJSON(jwtHeader{Alg: activationAlgorithm, Typ: activationTokenType})
 	issuedAt := now.Unix()
-	payloadJSON, _ := marshalNoEscape(activationPayload{
+	payloadJSON, _ := wire.MarshalJSON(activationPayload{
 		Sub:   userID,
 		Login: twitchLogin,
 		Iat:   issuedAt,
@@ -92,16 +92,6 @@ func SignActivationTokenAt(secret string, now time.Time, userID, twitchLogin str
 	_, _ = mac.Write([]byte(signingInput))
 	signaturePart := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	return signingInput + "." + signaturePart
-}
-
-func marshalNoEscape(value any) ([]byte, error) {
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n")), nil
 }
 
 // VerifyActivationToken verifies a token produced by SignActivationTokenAt.

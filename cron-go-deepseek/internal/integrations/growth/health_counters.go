@@ -77,10 +77,7 @@ func growthAddCount(n int64) int64 {
 }
 
 func growthEnvNowMs(env *platform.Env) int64 {
-	if env != nil && env.Clock != nil {
-		return env.Clock.Now().UnixMilli()
-	}
-	return time.Now().UnixMilli()
+	return platform.Now(env).UnixMilli()
 }
 
 func newHealthCounters(deps healthCounterDeps) *healthCounters {

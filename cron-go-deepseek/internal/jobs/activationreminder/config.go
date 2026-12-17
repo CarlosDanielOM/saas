@@ -1,8 +1,6 @@
 package activationreminder
 
 import (
-	"bytes"
-	"encoding/json"
 	"time"
 
 	"dimacron/internal/platform"
@@ -122,20 +120,9 @@ type dryRunConfig struct {
 // baseline quirk that ACTIVATION_REMINDER_RUN_ON_START prints
 // "false (default)" while the runtime default is true.
 func dryRunText(env *platform.Env, cfg Config) string {
-	vars := platform.VarsOf(env)
-	rawOr := func(key, fallback string) string {
-		if value := vars.Get(key); value != "" {
-			return value
-		}
-		return fallback
-	}
 	mode := "scheduler"
 	if cfg.RunOnce {
 		mode = "once"
-	}
-	nodeEnv := vars.Get("NODE_ENV")
-	if nodeEnv == "" {
-		nodeEnv = "undefined"
 	}
 	value := dryRunConfig{
 		Mode:   mode,
@@ -153,20 +140,13 @@ func dryRunText(env *platform.Env, cfg Config) string {
 		},
 		Keys: dryRunKeys{LockKey: cfg.LockKey},
 		Environment: dryRunEnvironment{
-			NodeEnv:       nodeEnv,
-			LockTTL:       rawOr("ACTIVATION_REMINDER_LOCK_TTL_SECONDS", "3600 (default)"),
-			LockRetry:     rawOr("ACTIVATION_REMINDER_LOCK_RETRY_MS", "10000 (default)"),
-			ReminderDays:  rawOr("ACTIVATION_REMINDER_DAYS", "3 (default)"),
-			BatchSize:     rawOr("ACTIVATION_REMINDER_BATCH_SIZE", "50 (default)"),
-			RunOnStartRaw: rawOr("ACTIVATION_REMINDER_RUN_ON_START", "false (default)"),
+			NodeEnv:       platform.EnvOr(env, "NODE_ENV", "undefined"),
+			LockTTL:       platform.EnvOr(env, "ACTIVATION_REMINDER_LOCK_TTL_SECONDS", "3600 (default)"),
+			LockRetry:     platform.EnvOr(env, "ACTIVATION_REMINDER_LOCK_RETRY_MS", "10000 (default)"),
+			ReminderDays:  platform.EnvOr(env, "ACTIVATION_REMINDER_DAYS", "3 (default)"),
+			BatchSize:     platform.EnvOr(env, "ACTIVATION_REMINDER_BATCH_SIZE", "50 (default)"),
+			RunOnStartRaw: platform.EnvOr(env, "ACTIVATION_REMINDER_RUN_ON_START", "false (default)"),
 		},
 	}
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(value); err != nil {
-		return "{}"
-	}
-	return string(bytes.TrimSuffix(buffer.Bytes(), []byte("\n")))
+	return platform.PrettyJSON(value)
 }

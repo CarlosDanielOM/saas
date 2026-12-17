@@ -15,18 +15,9 @@ import (
 // Users.findOne({ accounts: { $elemMatch: { type: platform, id: broadcasterId } } })
 // then accounts.find(account => account.type === 'twitch')?.id.
 func overlayFindLinkedOwner(ctx context.Context, env *platform.Env, platformName, broadcasterID string) (bool, string, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if env == nil || env.Mongo == nil {
-		return false, "", errors.New("overlay: mongo unavailable")
-	}
-	database, err := env.Mongo.Database(ctx, "overlay-control")
+	database, err := openMongoDatabase(ctx, env, "overlay-control", "overlay: mongo unavailable", "overlay: mongo database unavailable")
 	if err != nil {
 		return false, "", err
-	}
-	if database == nil {
-		return false, "", errors.New("overlay: mongo database unavailable")
 	}
 	var raw bson.M
 	err = database.Collection("users").FindOne(ctx, bson.M{

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
 	"dimacron/internal/wire"
 )
 
@@ -384,7 +385,7 @@ func BuildAiUsageSummary(transactions []AiUsageTransaction, window AiUsageWindow
 	for _, category := range categoryList {
 		percentage := 0.0
 		if totalSpentCredits > 0 {
-			percentage = jsRound((category.credits/totalSpentCredits)*10_000) / 100
+			percentage = platform.RoundJS((category.credits/totalSpentCredits)*10_000) / 100
 		}
 		categoryRows = append(categoryRows, SummaryCategory{
 			Category: category.category, Credits: category.credits,
@@ -401,7 +402,7 @@ func BuildAiUsageSummary(transactions []AiUsageTransaction, window AiUsageWindow
 	dayCount := len(window.Days)
 	average := 0.0
 	if dayCount > 0 {
-		average = jsRound((totalSpentCredits/float64(dayCount))*100) / 100
+		average = platform.RoundJS((totalSpentCredits/float64(dayCount))*100) / 100
 	}
 	return AiUsageSummary{
 		SchemaVersion:            AIUsageReceiptSchemaVersion,

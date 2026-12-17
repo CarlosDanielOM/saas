@@ -21,18 +21,6 @@ var twitchRomanInstallments = []string{
 	"xxx", "xxxi", "xxxii", "xxxiii", "xxxiv", "xxxv", "xxxvi", "xxxvii", "xxxviii", "xxxix",
 }
 
-func twitchAsciiDigits(value string) bool {
-	if value == "" {
-		return false
-	}
-	for i := 0; i < len(value); i++ {
-		if value[i] < '0' || value[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 func twitchNormalizeDigits(token string) string {
 	number, ok := twitchNumber(token)
 	if !ok {
@@ -82,7 +70,7 @@ func twitchCategoryTokens(title string) []string {
 		}
 		if roman > 0 {
 			tokens[index] = fmt.Sprintf("%d", roman)
-		} else if twitchAsciiDigits(token) {
+		} else if asciiDigits(token) {
 			tokens[index] = twitchNormalizeDigits(token)
 		}
 	}
@@ -99,7 +87,7 @@ func twitchCategoryQueries(query string) []string {
 	romanTokens := make([]string, len(tokens))
 	hasNumber := false
 	for i, token := range tokens {
-		if twitchAsciiDigits(token) {
+		if asciiDigits(token) {
 			hasNumber = true
 			number, ok := twitchNumber(token)
 			if ok && number >= 0 && number < float64(len(twitchRomanInstallments)) {
@@ -116,7 +104,7 @@ func twitchCategoryQueries(query string) []string {
 	roman := strings.Join(romanTokens, " ")
 	nonNumeric := make([]string, 0, len(tokens))
 	for _, token := range tokens {
-		if !twitchAsciiDigits(token) {
+		if !asciiDigits(token) {
 			nonNumeric = append(nonNumeric, token)
 		}
 	}
@@ -152,13 +140,13 @@ func twitchCategoryMatchScore(query, title string) int64 {
 	}
 	numbers := make([]string, 0)
 	for _, token := range requested {
-		if twitchAsciiDigits(token) {
+		if asciiDigits(token) {
 			numbers = append(numbers, token)
 		}
 	}
 	candidateNumbers := make([]string, 0)
 	for _, token := range candidate {
-		if twitchAsciiDigits(token) {
+		if asciiDigits(token) {
 			candidateNumbers = append(candidateNumbers, token)
 		}
 	}
@@ -176,7 +164,7 @@ func twitchCategoryMatchScore(query, title string) int64 {
 	for _, token := range requested {
 		found := -1
 		for i, word := range remaining {
-			if word == token || (!twitchAsciiDigits(token) && strings.HasPrefix(word, token)) {
+			if word == token || (!asciiDigits(token) && strings.HasPrefix(word, token)) {
 				found = i
 				break
 			}

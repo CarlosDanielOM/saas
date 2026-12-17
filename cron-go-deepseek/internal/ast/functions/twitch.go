@@ -28,22 +28,12 @@ type twitchTargetCacheEntry struct {
 	value map[string]any
 }
 
-func twitchSharedReads(ctx *ast.Context) map[string]any {
-	if ctx == nil {
-		return nil
-	}
-	if ctx.SharedReads == nil {
-		ctx.SharedReads = make(map[string]any)
-	}
-	return ctx.SharedReads
-}
-
 func twitchTargetUser(ctx context.Context, call *ast.Call, value any) map[string]any {
 	login := twitchNormalizeTarget(value)
 	if login == "" || call == nil || call.Context == nil {
 		return nil
 	}
-	reads := twitchSharedReads(call.Context)
+	reads := sharedReads(call.Context)
 	key := "twitch:target:user:" + login
 	if reads != nil {
 		if cached, ok := reads[key]; ok {
@@ -74,7 +64,7 @@ func twitchTargetChannel(ctx context.Context, call *ast.Call, value any) map[str
 	if id == "" {
 		return nil
 	}
-	reads := twitchSharedReads(call.Context)
+	reads := sharedReads(call.Context)
 	key := "twitch:target:channel:" + id
 	if reads != nil {
 		if cached, ok := reads[key]; ok {

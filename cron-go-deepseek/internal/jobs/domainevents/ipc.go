@@ -23,13 +23,6 @@ const (
 	childRoleValue = "1"
 )
 
-func varsOf(env *platform.Env) platform.Vars {
-	if env != nil && env.Vars != nil {
-		return env.Vars
-	}
-	return platform.OSVars{}
-}
-
 func setEnvironment(entries []string, key, value string) []string {
 	prefix := key + "="
 	out := make([]string, 0, len(entries)+1)
@@ -53,6 +46,10 @@ func spawnChildProcess(env *platform.Env, cfg Config, once bool, consumer string
 	if err != nil {
 		return nil, err
 	}
+	// ExtraFiles duplicates the child end onto fd 3 after exec, so neither
+	// socket end may leak into the child at its original descriptor.
+	syscall.CloseOnExec(fds[0])
+	syscall.CloseOnExec(fds[1])
 	parentFile := os.NewFile(uintptr(fds[0]), "domain-events-ipc-parent")
 	childFile := os.NewFile(uintptr(fds[1]), "domain-events-ipc-child")
 	if parentFile == nil || childFile == nil {
@@ -132,8 +129,11 @@ func (p *processChild) OnExit(handler func(ChildExit)) {
 	p.readyOnce.Do(func() { close(p.ready) })
 }
 
+// readLoop owns closing the socket. It decodes until EOF so every frame the
+// child wrote before exiting is delivered before waitLoop announces OnExit.
 func (p *processChild) readLoop() {
 	defer close(p.readDone)
+	defer func() { _ = p.file.Close() }()
 	<-p.ready
 	decoder := json.NewDecoder(p.file)
 	for {
@@ -174,8 +174,9 @@ func (p *processChild) waitLoop() {
 		}
 	}
 	<-p.ready
+	// Wait for the read loop to drain buffered final frames and close the
+	// socket before reporting the exit to the supervisor.
 	<-p.readDone
-	_ = p.file.Close()
 	p.mu.Lock()
 	handler := p.onExit
 	p.mu.Unlock()
@@ -222,7 +223,7 @@ type childIPC struct {
 }
 
 func openChildIPC(env *platform.Env) (*childIPC, error) {
-	vars := varsOf(env)
+	vars := platform.VarsOf(env)
 	if vars.Get(childRoleEnv) != childRoleValue {
 		return nil, errors.New("--consumer requires a supervised IPC child")
 	}

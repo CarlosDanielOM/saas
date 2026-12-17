@@ -110,7 +110,7 @@ func (c *Client) ProcessFollow(ctx context.Context, follow domain.FollowDefenseF
 	if db == nil {
 		return errors.New("defense events: Mongo database is not available")
 	}
-	clock := clockOf(c.env)
+	clock := platform.ClockOf(c.env)
 	actions := newActionQueue(db, clock)
 	baseline := &baselineProvider{env: c.env}
 	backend, err := defense.NewPlatformBackend(defense.StoreDependencies{

@@ -18,6 +18,7 @@ import (
 
 	"dimacron/internal/doc"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -208,16 +209,6 @@ func (c *Client) Request(ctx context.Context, method, path string, body any) (an
 	return c.do(ctx, method, path, body)
 }
 
-func encodeJSON(value any) ([]byte, error) {
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n")), nil
-}
-
 func (c *Client) do(ctx context.Context, method, path string, body any) (any, error) {
 	if c == nil || c.doer == nil {
 		return nil, &RequestError{Name: "TypeError", Message: "http client is not configured"}
@@ -227,7 +218,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (any, er
 	}
 	var payload io.Reader
 	if body != nil {
-		encoded, err := encodeJSON(body)
+		encoded, err := wire.MarshalJSON(body)
 		if err != nil {
 			return nil, &RequestError{Name: "TypeError", Message: err.Error()}
 		}

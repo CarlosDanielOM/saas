@@ -61,10 +61,7 @@ func openStore(ctx context.Context, env *platform.Env, cfg Config) (*store, erro
 }
 
 func (s *store) Now() time.Time {
-	if s.env != nil && s.env.Clock != nil {
-		return s.env.Clock.Now()
-	}
-	return time.Now()
+	return platform.Now(s.env)
 }
 
 func (s *store) AcquireLock(ctx context.Context, token string, ttl time.Duration) (bool, error) {
@@ -166,10 +163,7 @@ func (s *store) RecoverAvailability(ctx context.Context) error {
 func (s *store) StartAvailabilityRecovery(interval time.Duration) func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	clock := platform.Clock(platform.RealClock{})
-	if s.env != nil && s.env.Clock != nil {
-		clock = s.env.Clock
-	}
+	clock := platform.ClockOf(s.env)
 	go func() {
 		defer close(done)
 		for {

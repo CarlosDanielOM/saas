@@ -7,8 +7,9 @@ import (
 	"math"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
+
+	"dimacron/internal/wire"
 )
 
 // Shared serialization helpers used by both the runtime and commercial growth
@@ -22,25 +23,13 @@ type wireField struct {
 	value any
 }
 
-func jsonStringBytes(s string) ([]byte, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(s); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
-}
-
 // MarshalJSONString returns JSON with HTML escaping disabled for wire bodies.
 func MarshalJSONString(v any) (string, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
+	encoded, err := wire.MarshalJSON(v)
+	if err != nil {
 		return "", err
 	}
-	return strings.TrimSuffix(buf.String(), "\n"), nil
+	return string(encoded), nil
 }
 
 // marshalWireFields writes whitelisted fields in fixed insertion order,
@@ -52,16 +41,16 @@ func marshalWireFields(fields []wireField) ([]byte, error) {
 		if i > 0 {
 			buf.WriteByte(',')
 		}
-		key, err := jsonStringBytes(field.key)
+		key, err := wire.MarshalJSON(field.key)
 		if err != nil {
 			return nil, err
 		}
 		var value []byte
 		switch typed := field.value.(type) {
 		case string:
-			value, err = jsonStringBytes(typed)
+			value, err = wire.MarshalJSON(typed)
 		default:
-			value, err = json.Marshal(field.value)
+			value, err = wire.MarshalJSON(field.value)
 		}
 		if err != nil {
 			return nil, err
@@ -170,7 +159,25 @@ func growthIntIn(field string, value any, min, max int64) (int64, error) {
 
 func formatWireTimestamp(t time.Time) string {
 	// JS Date.toISOString() always uses millisecond precision in UTC.
-	return t.UTC().Format("2006-01-02T15:04:05.000Z")
+	return wire.FormatISO(t)
+}
+
+func wireFieldGet(fields []wireField, key string) (any, bool) {
+	for _, field := range fields {
+		if field.key == key {
+			return field.value, true
+		}
+	}
+	return nil, false
+}
+
+func wireFieldString(fields []wireField, key string) (string, bool) {
+	value, ok := wireFieldGet(fields, key)
+	if !ok {
+		return "", false
+	}
+	text, ok := value.(string)
+	return text, ok
 }
 
 func parseWireTimestampString(value string) (string, bool) {

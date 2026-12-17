@@ -85,13 +85,6 @@ func logBootstrapFailure(ctx context.Context, env *platform.Env) {
 	_ = env.Log.Log(ctx, "error", "cron_supervisor", "Failed to bootstrap cron supervisor", map[string]any{}, platform.LogOptions{Destination: "console"})
 }
 
-func clockFor(env *platform.Env) platform.Clock {
-	if env != nil && env.Clock != nil {
-		return env.Clock
-	}
-	return platform.RealClock{}
-}
-
 func run(ctx context.Context, env *platform.Env, deps dependencies, defs []registry.Worker) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -108,7 +101,7 @@ func run(ctx context.Context, env *platform.Env, deps dependencies, defs []regis
 		env:      env,
 		ctx:      ctx,
 		deps:     deps,
-		clock:    clockFor(env),
+		clock:    platform.ClockOf(env),
 		children: make(map[*childHandle]struct{}),
 		restarts: make(map[*managedWorker]*restartEntry),
 	}

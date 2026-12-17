@@ -6,17 +6,12 @@ package streamevents
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"net/http"
-	"net/url"
 	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 
-	"dimacron/internal/doc"
 	"dimacron/internal/domain"
 	"dimacron/internal/platform"
 	"dimacron/internal/streams"
@@ -364,28 +359,9 @@ func mapPrerequisiteError(err error) error {
 }
 
 func currentStreamIsLive(ctx context.Context, env *platform.Env, channelID string) (bool, error) {
-	if env == nil || env.Twitch == nil {
-		return false, errors.New("Failed to get Twitch app token")
+	var client platform.Twitch
+	if env != nil {
+		client = env.Twitch
 	}
-	requestCtx, cancel := context.WithTimeout(handlerContext(ctx), 10*time.Second)
-	defer cancel()
-	query := url.Values{}
-	query.Set("user_id", channelID)
-	response, err := env.Twitch.Helix(requestCtx, platform.TwitchAuth{Kind: platform.TwitchAuthApp},
-		http.MethodGet, "streams", query, nil)
-	if err != nil {
-		return false, errors.New("Failed to get Twitch app token")
-	}
-	if response.Status < 200 || response.Status >= 300 {
-		return false, fmt.Errorf("Twitch streams lookup failed (%d)", response.Status)
-	}
-	var payload any
-	if err := json.Unmarshal(response.Body, &payload); err != nil {
-		return false, err
-	}
-	data := doc.Array(payload, "data")
-	if data == nil {
-		return false, errors.New("Invalid Twitch streams response")
-	}
-	return len(data) > 0, nil
+	return streams.CurrentStreamIsLive(handlerContext(ctx), client, channelID)
 }

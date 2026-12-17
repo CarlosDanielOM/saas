@@ -440,7 +440,7 @@ func (c *Client) resyncInteractionKindOnce(ctx context.Context, channel, kind st
 		startedAt, startedOK := event["started_at"].(string)
 		window, windowOK := jsonNumberValue(event["prediction_window"])
 		if startedOK && windowOK {
-			startedMs, startedValid := parseJSTimeMs(startedAt)
+			startedMs, startedValid := wire.ParseJSTimeMs(startedAt)
 			if !startedValid || math.IsNaN(window) || math.IsInf(window, 0) {
 				return errors.New("Invalid time value")
 			}

@@ -8,9 +8,9 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
 )
 
 // Collection names preserve the baseline Mongoose models and explicit
@@ -67,23 +67,16 @@ func newMongoStore(db *mongo.Database) *mongoStore {
 	return &mongoStore{db: db}
 }
 
-func durableGoalCollection(db *mongo.Database, name string) *mongo.Collection {
-	journal := true
-	return db.Collection(name, options.Collection().SetWriteConcern(&writeconcern.WriteConcern{
-		W: 1, Journal: &journal,
-	}))
-}
-
 func (s *mongoStore) goalSetCollection() *mongo.Collection {
-	return durableGoalCollection(s.db, ChannelGoalsCollection)
+	return platform.JournaledCollection(s.db, ChannelGoalsCollection)
 }
 
 func (s *mongoStore) contributionCollection() *mongo.Collection {
-	return durableGoalCollection(s.db, GoalContributionsCollection)
+	return platform.JournaledCollection(s.db, GoalContributionsCollection)
 }
 
 func (s *mongoStore) customReceiptCollection() *mongo.Collection {
-	return durableGoalCollection(s.db, GoalCustomReceiptsCollection)
+	return platform.JournaledCollection(s.db, GoalCustomReceiptsCollection)
 }
 
 func (s *mongoStore) FindUserPlan(ctx context.Context, channelID string) (string, bool, error) {

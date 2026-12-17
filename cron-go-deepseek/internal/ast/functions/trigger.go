@@ -337,7 +337,7 @@ func chatRecordTriggerSent(ctx context.Context, env *platform.Env, call *ast.Cal
 	}
 	first := true
 	if source != "" && call != nil && call.Context != nil {
-		reads := chatSharedReads(call.Context)
+		reads := sharedReads(call.Context)
 		key := "chat:trigger:run:" + source
 		if _, seen := reads[key]; seen {
 			first = false

@@ -34,11 +34,7 @@ func setup(ctx context.Context, env *platform.Env) (*platform.Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	var vars platform.Vars = platform.OSVars{}
-	if env.Vars != nil {
-		vars = env.Vars
-	}
-	client, err := objectstore.NewClient(vars, env.HTTP)
+	client, err := objectstore.NewClient(platform.VarsOf(env), env.HTTP)
 	if err != nil {
 		return nil, err
 	}
@@ -60,10 +56,7 @@ func setup(ctx context.Context, env *platform.Env) (*platform.Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now
-	if env.Clock != nil {
-		now = env.Clock.Now
-	}
+	now := platform.ClockOf(env).Now
 	monoStart := time.Now()
 	logFn := func(logCtx context.Context, message string, details any) {
 		if env.Log == nil {
@@ -167,7 +160,7 @@ func (s *objectStorage) Delete(ctx context.Context, keys []string) ([]string, er
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deleteKeysTimeout)
+	callCtx, cancel := platform.CleanupContext(ctx, deleteKeysTimeout)
 	defer cancel()
 	return s.client.DeleteKeys(callCtx, keys), nil
 }

@@ -224,6 +224,6 @@ func twitchSetVoiceHandler(ctx context.Context, call *ast.Call, args []ast.Value
 		})
 		return "Error: Unable to change the TTS voice right now.", nil
 	}
-	_, _ = twitchSendChatMessage(ctx, call.Env, call.Context.BroadcasterID, "TTS voice changed to "+label+".")
+	_ = chatSendTwitchChatMessage(ctx, call.Env, call.Context.BroadcasterID, "TTS voice changed to "+label+".")
 	return "", nil
 }

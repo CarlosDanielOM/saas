@@ -22,6 +22,7 @@ import (
 	"dimacron/internal/eventsub"
 	twitchint "dimacron/internal/integrations/twitch"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -510,7 +511,7 @@ func twitchEventSnapshot(typeName string, event map[string]any, now float64) *tw
 	if event == nil {
 		return nil
 	}
-	occurredAt := time.UnixMilli(int64(now)).UTC().Format("2006-01-02T15:04:05.000Z")
+	occurredAt := wire.FormatISO(time.UnixMilli(int64(now)))
 	state, err := twitchParseInteraction(typeName, event, occurredAt, "snapshot")
 	if err != nil {
 		return nil
@@ -970,7 +971,7 @@ func twitchFetchInteraction(ctx context.Context, env *platform.Env, channel, kin
 }
 
 func twitchRefreshInteraction(ctx context.Context, env *platform.Env, cache *twitchInteractionCache, channel, kind string, seen *twitchStoredInteraction) twitchInteractionSnapshot {
-	startedAt := float64(twitchNowMillis(env))
+	startedAt := float64(platform.Now(env).UnixMilli())
 	var snapshot twitchInteractionSnapshot
 	result := twitchFetchInteraction(ctx, env, channel, kind)
 	if result.Err {
@@ -1003,7 +1004,7 @@ func twitchRefreshInteraction(ctx context.Context, env *platform.Env, cache *twi
 	if !fed && snapshot.Status != "unavailable" {
 		twitchEnsureInteractionFed(ctx, env, cache, channel, kind)
 	}
-	ttl := twitchInteractionTTLSeconds(&snapshot, fed, float64(twitchNowMillis(env)))
+	ttl := twitchInteractionTTLSeconds(&snapshot, fed, float64(platform.Now(env).UnixMilli()))
 	seenGeneration := ""
 	if seen != nil {
 		seenGeneration = seen.Generation
@@ -1019,7 +1020,7 @@ func twitchRefreshInteraction(ctx context.Context, env *platform.Env, cache *twi
 }
 
 func twitchReadInteraction(ctx context.Context, env *platform.Env, channel, kind string) twitchInteractionSnapshot {
-	now := float64(twitchNowMillis(env))
+	now := float64(platform.Now(env).UnixMilli())
 	if channel == "" {
 		return twitchEmptyInteraction(kind, "unavailable", now)
 	}
@@ -1102,7 +1103,7 @@ func twitchClaimInteraction(ctx context.Context, env *platform.Env, channel, kin
 		"channelID":   channel,
 		"kind":        kind,
 		"disposition": disposition,
-		"at":          twitchNow(env),
+		"at":          platform.Now(env),
 	}
 	_, err = db.Collection("interaction_dispositions").InsertOne(ctx, document)
 	if err != nil {
@@ -1277,12 +1278,7 @@ func twitchActivateInteraction(ctx context.Context, env *platform.Env, channel, 
 	if token, tokenErr := twitchint.New(env).GetAccountTokenByID(ctx, channel, "twitch", ""); tokenErr != nil || token == "" {
 		return false
 	}
-	secret := ""
-	if env != nil && env.Vars != nil {
-		secret = env.Vars.Get("TWITCH_EVENTSUB_SECRET")
-	} else {
-		secret = platform.OSVars{}.Get("TWITCH_EVENTSUB_SECRET")
-	}
+	secret := platform.VarsOf(env).Get("TWITCH_EVENTSUB_SECRET")
 	if secret == "" {
 		return false
 	}

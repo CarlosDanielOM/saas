@@ -47,10 +47,7 @@ type Config struct {
 }
 
 func loadConfig(env *platform.Env) (Config, error) {
-	var vars platform.Vars = platform.OSVars{}
-	if env != nil && env.Vars != nil {
-		vars = env.Vars
-	}
+	vars := platform.VarsOf(env)
 	raw, present := vars.Lookup("MEDIA_OPTIMIZE_BACKFILL_LIMIT")
 	if !present {
 		return Config{}, nil

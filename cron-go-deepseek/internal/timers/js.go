@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"dimacron/internal/platform"
 	"dimacron/internal/wire"
 )
 
@@ -15,40 +16,7 @@ func TrimJSWhitespace(value string) string {
 
 // Truthy mirrors JavaScript truthiness for decoded JSON values.
 func Truthy(value any) bool {
-	switch typed := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return typed
-	case string:
-		return typed != ""
-	case float64:
-		return typed != 0 && !math.IsNaN(typed)
-	case float32:
-		return typed != 0 && !math.IsNaN(float64(typed))
-	case int:
-		return typed != 0
-	case int8:
-		return typed != 0
-	case int16:
-		return typed != 0
-	case int32:
-		return typed != 0
-	case int64:
-		return typed != 0
-	case uint:
-		return typed != 0
-	case uint8:
-		return typed != 0
-	case uint16:
-		return typed != 0
-	case uint32:
-		return typed != 0
-	case uint64:
-		return typed != 0
-	default:
-		return true
-	}
+	return platform.JSTruthy(value)
 }
 
 // ToJSNumber mirrors Number(value) for JSON-decoded scalar values.

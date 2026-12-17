@@ -2,13 +2,13 @@ package raids
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"dimacron/internal/doc"
 )
 
 const (
@@ -187,57 +187,7 @@ type ProjectStateResult struct {
 }
 
 func parseFollowDefenseState(raw string) *FollowDefenseState {
-	if raw == "" {
-		return nil
-	}
-	var value any
-	if err := json.Unmarshal([]byte(raw), &value); err != nil {
-		return nil
-	}
-	if !jsTruthy(value) {
-		return nil
-	}
-	if _, ok := value.(map[string]any); !ok {
-		return nil
-	}
-	var state FollowDefenseState
-	if err := json.Unmarshal([]byte(raw), &state); err != nil {
-		return nil
-	}
-	return &state
-}
-
-func evalResultPair(result any) (int64, string, error) {
-	var changed int64
-	var raw string
-	switch values := result.(type) {
-	case []any:
-		if len(values) > 0 {
-			switch n := values[0].(type) {
-			case int64:
-				changed = n
-			case int:
-				changed = int64(n)
-			case uint64:
-				changed = int64(n)
-			case string:
-				changed, _ = strconv.ParseInt(n, 10, 64)
-			case []byte:
-				changed, _ = strconv.ParseInt(string(n), 10, 64)
-			}
-		}
-		if len(values) > 1 {
-			switch s := values[1].(type) {
-			case string:
-				raw = s
-			case []byte:
-				raw = string(s)
-			}
-		}
-	default:
-		return 0, "", fmt.Errorf("unexpected Lua result type %T", result)
-	}
-	return changed, raw, nil
+	return doc.ParseStoredJSON[FollowDefenseState](raw)
 }
 
 // ProjectFollowDefenseState mirrors projectFollowDefenseState(channelID, mutation).
@@ -290,7 +240,7 @@ func ProjectFollowDefenseState(ctx context.Context, cache DefenseCache, channelI
 	if err != nil {
 		return ProjectStateResult{}, err
 	}
-	changed, raw, err := evalResultPair(result)
+	changed, raw, err := doc.EvalPair(result)
 	if err != nil {
 		return ProjectStateResult{}, err
 	}

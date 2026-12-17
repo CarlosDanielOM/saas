@@ -1,8 +1,6 @@
 package ast
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -11,6 +9,7 @@ import (
 	"time"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/wire"
 )
 
 // WidgetSignalsPerRun is how many widget signals one command run (including
@@ -268,8 +267,7 @@ func jsStringify(value any) string {
 }
 
 func sha256Hex(text string) string {
-	sum := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(sum[:])
+	return wire.SHA256Hex([]byte(text))
 }
 
 func safeEffectCounter(value int) bool {
@@ -285,7 +283,7 @@ func NextPetAction(effect *EffectContext, channelID string) (*PetAction, bool) {
 	}
 	current := state.next
 	state.next++
-	key := "pet:v1:" + sha256Hex(jsStringify([]any{state.path, current}))
+	key := "pet:v1:" + wire.SHA256Hex([]byte(jsStringify([]any{state.path, current})))
 	return &PetAction{
 		Origin:    cloneEffectOrigin(state.origin),
 		Actor:     cloneEffectActor(state.actor),
@@ -302,7 +300,7 @@ func NextGoalContribution(effect *EffectContext, channelID string) (*GoalContrib
 	}
 	current := state.goalNext
 	state.goalNext++
-	key := "goal:v1:" + sha256Hex(jsStringify([]any{state.path, current}))
+	key := "goal:v1:" + wire.SHA256Hex([]byte(jsStringify([]any{state.path, current})))
 	return &GoalContribution{
 		Origin:         cloneEffectOrigin(state.origin),
 		Actor:          cloneEffectActor(state.actor),
@@ -328,7 +326,7 @@ func NextWidgetSignal(effect *EffectContext, channelID string) (*WidgetSignal, s
 	state.budget.signals++
 	current := state.signalNext
 	state.signalNext++
-	key := "signal:v1:" + sha256Hex(jsStringify([]any{state.origin.ID, state.path, current}))
+	key := "signal:v1:" + wire.SHA256Hex([]byte(jsStringify([]any{state.origin.ID, state.path, current})))
 	return &WidgetSignal{
 		Origin:    cloneEffectOrigin(state.origin),
 		Actor:     cloneEffectActor(state.actor),

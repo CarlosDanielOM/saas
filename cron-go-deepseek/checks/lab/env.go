@@ -28,6 +28,7 @@ var (
 	reservedEnv = map[string]struct{}{
 		"PATH":               {},
 		"HOME":               {},
+		"GOMAXPROCS":         {},
 		"LANG":               {},
 		"LC_ALL":             {},
 		"TZ":                 {},
@@ -52,6 +53,16 @@ var (
 		"DRAGONFLY_PASSWORD": {},
 		"SAAS_TARGET":        {},
 	}
+
+	// proxyLookupNames are probed in lookup-based fixture tests. The live runner
+	// environment is additionally scanned from os.Environ so arbitrary casing is
+	// rejected too.
+	proxyLookupNames = []string{
+		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+		"http_proxy", "https_proxy", "all_proxy", "no_proxy",
+		"Http_Proxy", "Https_Proxy", "All_Proxy", "No_Proxy",
+		"PROXY", "proxy",
+	}
 )
 
 // fixtureConfig is the validated, sanitized infrastructure configuration read
@@ -71,11 +82,16 @@ func loadFixtureConfig(lookup lookupFunc) (fixtureConfig, error) {
 	if lookup == nil {
 		return fixtureConfig{}, fmt.Errorf("nil environment lookup")
 	}
+	for _, name := range proxyLookupNames {
+		if _, ok := lookup(name); ok {
+			return fixtureConfig{}, fmt.Errorf("proxy environment variable %s is not allowed in the fixture runner environment", name)
+		}
+	}
 	var cfg fixtureConfig
 
 	target, _ := lookup("SAAS_TARGET")
 	if target != Target {
-		return cfg, fmt.Errorf("SAAS_TARGET must be exactly %q (got %q)", Target, target)
+		return cfg, fmt.Errorf("SAAS_TARGET must be exactly %q", Target)
 	}
 
 	rawMongo, ok := lookup("MONGO_URI")
@@ -115,6 +131,26 @@ func loadFixtureConfig(lookup lookupFunc) (fixtureConfig, error) {
 	return cfg, nil
 }
 
+// validateRunnerProxyEnv rejects proxy variables inherited from the fixture
+// runner environment with case-insensitive key matching. Worker children never
+// inherit this environment; this also protects in-process supplemental checks.
+func validateRunnerProxyEnv(environ []string) error {
+	for _, entry := range environ {
+		key, _, _ := strings.Cut(entry, "=")
+		if isForbiddenProxyEnvKey(key) {
+			return fmt.Errorf("proxy environment variable %s is not allowed in the fixture runner environment", key)
+		}
+	}
+	return nil
+}
+
+// isForbiddenProxyEnvKey rejects HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY
+// and any other proxy override regardless of ASCII case.
+func isForbiddenProxyEnvKey(key string) bool {
+	upper := strings.ToUpper(key)
+	return upper == "PROXY" || upper == "NO_PROXY" || strings.HasSuffix(upper, "_PROXY")
+}
+
 // parseMongoURI validates the base Mongo URI and returns a canonical sanitized
 // copy: mongodb://mongo:27017/<validated-db> (plus any non-credential query).
 func parseMongoURI(raw string) (*url.URL, error) {
@@ -123,10 +159,12 @@ func parseMongoURI(raw string) (*url.URL, error) {
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("parse: %w", err)
+		// Do not echo the raw URI or net/url's error text, which can contain
+		// credentials or query secrets.
+		return nil, fmt.Errorf("invalid URI syntax")
 	}
 	if u.Scheme != "mongodb" {
-		return nil, fmt.Errorf("scheme must be exactly mongodb (not %q; mongodb+srv is forbidden)", u.Scheme)
+		return nil, fmt.Errorf("scheme must be exactly \"mongodb\" (mongodb+srv is forbidden)")
 	}
 	if u.Opaque != "" {
 		return nil, fmt.Errorf("opaque URI form is not allowed")
@@ -137,22 +175,33 @@ func parseMongoURI(raw string) (*url.URL, error) {
 	if u.Fragment != "" {
 		return nil, fmt.Errorf("fragments are not allowed in MONGO_URI")
 	}
+	if _, err := url.ParseQuery(u.RawQuery); err != nil {
+		// net/url leaves the query raw during Parse, so validate escapes here
+		// without echoing the malformed query text.
+		return nil, fmt.Errorf("invalid query syntax in MONGO_URI")
+	}
+	if strings.Contains(u.Host, ",") {
+		return nil, fmt.Errorf("multiple hosts are not allowed in MONGO_URI")
+	}
+	if strings.HasSuffix(u.Host, ":") {
+		return nil, fmt.Errorf("port must be %s", disposableMongoPort)
+	}
 	if strings.ToLower(u.Hostname()) != disposableMongoHost {
-		return nil, fmt.Errorf("host must be exactly %q (got %q)", disposableMongoHost, u.Hostname())
+		return nil, fmt.Errorf("host must be exactly %q", disposableMongoHost)
 	}
 	port := u.Port()
 	if port == "" {
 		port = disposableMongoPort
 	}
 	if port != disposableMongoPort {
-		return nil, fmt.Errorf("port must be %s (got %q)", disposableMongoPort, port)
+		return nil, fmt.Errorf("port must be %s", disposableMongoPort)
 	}
 	dbName := strings.TrimPrefix(u.Path, "/")
 	if dbName == "" {
 		return nil, fmt.Errorf("database name is required")
 	}
 	if strings.Contains(dbName, "/") {
-		return nil, fmt.Errorf("database name must not contain '/': %q", dbName)
+		return nil, fmt.Errorf("database name must not contain '/'")
 	}
 	if err := validateTestDBName(dbName); err != nil {
 		return nil, err
@@ -168,33 +217,30 @@ func parseMongoURI(raw string) (*url.URL, error) {
 
 func validateTestDBName(name string) error {
 	if !strings.HasPrefix(name, TestDBPrefix) {
-		return fmt.Errorf("test database %q must start with %q", name, TestDBPrefix)
+		return fmt.Errorf("test database name must start with %q", TestDBPrefix)
 	}
 	if !dbNameRE.MatchString(name) {
-		return fmt.Errorf("test database %q must match %s", name, dbNameRE.String())
+		return fmt.Errorf("test database name must match %s", dbNameRE.String())
 	}
 	return nil
 }
 
 func validateRedisHost(raw string) (string, error) {
-	host := strings.TrimSpace(raw)
-	if host == "" {
+	if raw == "" {
 		return "", fmt.Errorf("is required")
 	}
-	if host != disposableRedisHost {
-		return "", fmt.Errorf("must be exactly %q for the disposable redis:6379 fixture (got %q)", disposableRedisHost, host)
+	if raw != disposableRedisHost {
+		return "", fmt.Errorf("must be exactly %q for the disposable redis:6379 fixture", disposableRedisHost)
 	}
-	return host, nil
+	return raw, nil
 }
 
 func validateRedisPort(raw string) (string, error) {
-	port := strings.TrimSpace(raw)
-	if port == "" {
+	if raw == "" {
 		return disposableRedisPort, nil
 	}
-	n, err := strconv.Atoi(port)
-	if err != nil || n != 6379 {
-		return "", fmt.Errorf("must be %s (got %q)", disposableRedisPort, raw)
+	if raw != disposableRedisPort {
+		return "", fmt.Errorf("must be %s", disposableRedisPort)
 	}
 	return disposableRedisPort, nil
 }
@@ -224,6 +270,9 @@ func buildMongoURI(base *url.URL, dbName string) (string, error) {
 
 // validateEnvEntry checks the key/value shape and UTF-8 validity of one entry.
 func validateEnvEntry(key, value string) error {
+	if isForbiddenProxyEnvKey(key) {
+		return fmt.Errorf("environment variable %s is forbidden: proxy variables and proxy overrides are not allowed", key)
+	}
 	if !envNameRE.MatchString(key) {
 		return fmt.Errorf("environment variable name %q must match %s", key, envNameRE.String())
 	}
@@ -246,7 +295,9 @@ func validateEndpointValue(key, value string) error {
 	if strings.Contains(value, "://") || isURLKey(key) {
 		u, err := url.Parse(value)
 		if err != nil {
-			return fmt.Errorf("environment variable %s must be a valid absolute URL: %w", key, err)
+			// Never include the raw value: malformed URLs can contain credentials
+			// or query secrets.
+			return fmt.Errorf("environment variable %s must be a valid absolute URL", key)
 		}
 		if u.User != nil {
 			return fmt.Errorf("environment variable %s must not contain URL credentials", key)
@@ -257,10 +308,18 @@ func validateEndpointValue(key, value string) error {
 		switch strings.ToLower(u.Scheme) {
 		case "http", "https", "ws", "wss", "redis", "rediss":
 		default:
-			return fmt.Errorf("environment variable %s uses forbidden URL scheme %q", key, u.Scheme)
+			return fmt.Errorf("environment variable %s uses a forbidden URL scheme", key)
 		}
 		if !isLoopbackHost(u.Hostname()) {
-			return fmt.Errorf("environment variable %s must target loopback only (got host %q)", key, u.Hostname())
+			return fmt.Errorf("environment variable %s must target loopback only", key)
+		}
+		if strings.HasSuffix(u.Host, ":") {
+			return fmt.Errorf("environment variable %s must include a numeric loopback port", key)
+		}
+		if port := u.Port(); port != "" {
+			if err := validateLoopbackPort(port); err != nil {
+				return fmt.Errorf("environment variable %s %w", key, err)
+			}
 		}
 		return nil
 	}
@@ -269,15 +328,40 @@ func validateEndpointValue(key, value string) error {
 		if host == "" {
 			return nil
 		}
-		if h, _, err := net.SplitHostPort(host); err == nil {
+		if h, port, err := net.SplitHostPort(host); err == nil {
+			if err := validateLoopbackPort(port); err != nil {
+				return fmt.Errorf("environment variable %s %w", key, err)
+			}
 			host = h
+		} else if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+			host = strings.Trim(host, "[]")
+		} else if strings.ContainsAny(host, "[]") {
+			return fmt.Errorf("environment variable %s must be a bare loopback host", key)
+		} else if strings.Contains(host, ":") && strings.Count(host, ":") == 1 {
+			return fmt.Errorf("environment variable %s must be a bare loopback host", key)
 		}
-		if strings.ContainsAny(host, "/@ \t") {
-			return fmt.Errorf("environment variable %s must be a bare loopback host (got %q)", key, value)
+		if strings.ContainsAny(host, "/@ \t\r\n") {
+			return fmt.Errorf("environment variable %s must be a bare loopback host", key)
 		}
-		if !isLoopbackHost(strings.Trim(host, "[]")) {
-			return fmt.Errorf("environment variable %s must target loopback only (got %q)", key, value)
+		if !isLoopbackHost(host) {
+			return fmt.Errorf("environment variable %s must target loopback only", key)
 		}
+	}
+	return nil
+}
+
+func validateLoopbackPort(port string) error {
+	if port == "" {
+		return fmt.Errorf("must include a numeric loopback port")
+	}
+	for _, r := range port {
+		if r < '0' || r > '9' {
+			return fmt.Errorf("must include a numeric loopback port")
+		}
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return fmt.Errorf("port is out of range")
 	}
 	return nil
 }
@@ -307,11 +391,13 @@ func isLoopbackHost(host string) bool {
 }
 
 // baseEnvFor constructs the complete sanitized child environment for one
-// invocation. Nothing is inherited from the runner process.
+// invocation. Nothing is inherited from the runner process, including proxy
+// variables.
 func (s *Suite) baseEnvFor(worker string) map[string]string {
 	return map[string]string{
 		"PATH":             defaultPathValue,
 		"HOME":             "/tmp",
+		"GOMAXPROCS":       "1",
 		"LANG":             "C.UTF-8",
 		"LC_ALL":           "C.UTF-8",
 		"TZ":               "UTC",

@@ -453,6 +453,13 @@ func (s *MemoryService) CreateOrUpdateChannelMemory(ctx context.Context, input C
 	if channelID == "" || content == "" {
 		return MemoryOperationResult{Error: true, Message: "channelID and content are required"}
 	}
+	risk := input.Risk
+	if risk == "" {
+		risk = MemoryRiskLow
+	}
+	if validationError := ValidateChannelMemoryEnums(input.Type, risk); validationError != "" {
+		return MemoryOperationResult{Error: true, Message: validationError}
+	}
 	scope := "channel"
 	if input.Subject != nil && input.Subject.Scope == "user" {
 		scope = "user"
@@ -485,10 +492,6 @@ func (s *MemoryService) CreateOrUpdateChannelMemory(ctx context.Context, input C
 		return MemoryOperationResult{Error: false, Message: "Learning disabled for this channel"}
 	}
 	policy := resolveMemoryPolicy(personality)
-	risk := input.Risk
-	if risk == "" {
-		risk = MemoryRiskLow
-	}
 	policyViolation := GetMemoryPolicyViolation(input.Type, risk, scope, policy)
 	if policyViolation != "" && !input.BypassMemoryPolicy {
 		return MemoryOperationResult{Error: true, Message: policyViolation}
@@ -510,6 +513,13 @@ func (s *MemoryService) CreateOrUpdateChannelMemory(ctx context.Context, input C
 	if existing != nil {
 		if input.PreserveConfirmed && doc.String(existing, "status") == MemoryStatusConfirmed {
 			return MemoryOperationResult{Error: false, Memory: existing}
+		}
+		finalRisk := input.Risk
+		if finalRisk == "" {
+			finalRisk = doc.String(existing, "risk")
+		}
+		if validationError := ValidateChannelMemoryRisk(finalRisk); validationError != "" {
+			return MemoryOperationResult{Error: true, Message: validationError}
 		}
 		nextStatus := doc.String(existing, "status")
 		if input.ForceStatus != "" {
@@ -694,6 +704,16 @@ func (s *MemoryService) CreateOrUpdateChannelMemory(ctx context.Context, input C
 
 // UpdateChannelMemory mirrors updateChannelMemory.
 func (s *MemoryService) UpdateChannelMemory(ctx context.Context, input UpdateMemoryInput) MemoryOperationResult {
+	if input.Type != "" {
+		if validationError := ValidateChannelMemoryType(input.Type); validationError != "" {
+			return MemoryOperationResult{Error: true, Message: validationError}
+		}
+	}
+	if input.Risk != "" {
+		if validationError := ValidateChannelMemoryRisk(input.Risk); validationError != "" {
+			return MemoryOperationResult{Error: true, Message: validationError}
+		}
+	}
 	existing, findErr := s.store.FindMemoryByID(ctx, input.ChannelID, input.MemoryID)
 	if findErr != nil {
 		s.logStoreError(ctx, "updateChannelMemory", findErr, map[string]any{"channelID": input.ChannelID, "memoryID": input.MemoryID})
@@ -709,6 +729,9 @@ func (s *MemoryService) UpdateChannelMemory(ctx context.Context, input UpdateMem
 	risk := input.Risk
 	if risk == "" {
 		risk = doc.String(existing, "risk")
+	}
+	if validationError := ValidateChannelMemoryEnums(memoryType, risk); validationError != "" {
+		return MemoryOperationResult{Error: true, Message: validationError}
 	}
 	currentSubject := doc.Map(existing, "subject")
 	nextScope := "channel"
@@ -817,6 +840,9 @@ func (s *MemoryService) SetChannelMemoryStatus(ctx context.Context, input SetMem
 	}
 	if existing == nil {
 		return MemoryOperationResult{Error: true, Message: "Memory not found"}
+	}
+	if validationError := ValidateChannelMemoryEnums(doc.String(existing, "type"), doc.String(existing, "risk")); validationError != "" {
+		return MemoryOperationResult{Error: true, Message: validationError}
 	}
 	now := s.currentTime()
 	if input.Status == MemoryStatusConfirmed {

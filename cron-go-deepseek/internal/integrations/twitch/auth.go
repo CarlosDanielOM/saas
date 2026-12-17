@@ -18,6 +18,7 @@ import (
 
 	"dimacron/internal/doc"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -113,7 +114,7 @@ func (c *Client) getNewTwitchAppToken(ctx context.Context) (map[string]any, erro
 		}, platform.LogOptions{Destination: platform.LogDestinationConsole})
 		return nil, errors.New("Error getting new Twitch app token")
 	}
-	expiresIn, expiresOK := numberValue(doc.Get(payload, "expires_in"))
+	expiresIn, expiresOK := platform.NumberValue(doc.Get(payload, "expires_in"))
 	if !expiresOK || math.IsNaN(expiresIn) || math.IsInf(expiresIn, 0) || expiresIn <= 0 {
 		err := errors.New("invalid Twitch app token expires_in")
 		c.consoleError(ctx, "Error getting new Twitch app token internal error:", err)
@@ -156,7 +157,7 @@ func (c *Client) getAppToken(ctx context.Context) (string, error) {
 	if token == "" {
 		return fail(errors.New("Failed to get Twitch app token"))
 	}
-	expiresIn, ok := numberValue(payload["expires_in"])
+	expiresIn, ok := platform.NumberValue(payload["expires_in"])
 	if !ok || math.IsNaN(expiresIn) || math.IsInf(expiresIn, 0) || expiresIn <= 0 {
 		err := errors.New("invalid Twitch app token expires_in")
 		c.consoleError(ctx, "Error getting twitch app token:", err)
@@ -543,7 +544,7 @@ func (c *Client) refreshTwitchToken(ctx context.Context, refreshToken, userID st
 		}
 	}
 
-	hasOAuthError := responseStatus < 200 || responseStatus >= 300 || jsTruthy(doc.Get(payload, "error"))
+	hasOAuthError := responseStatus < 200 || responseStatus >= 300 || platform.JSTruthy(doc.Get(payload, "error"))
 	if hasOAuthError {
 		message := refreshFailureMessage(payload)
 		if message == "" {
@@ -585,7 +586,7 @@ func (c *Client) refreshTwitchToken(ctx context.Context, refreshToken, userID st
 			requestURL = oauthTokenURL
 		}
 		c.cacheOAuthTokenRefreshFailure(ctx, oauthTokenRefreshFailureRecord{
-			Timestamp:          isoTimestamp(c.now()),
+			Timestamp:          wire.FormatISO(c.now()),
 			UserID:             userID,
 			RefreshTokenPrefix: doc.LimitRunes(refreshToken, oauthRefreshTokenPrefixMaxRunes),
 			FailureKind:        failureKind,

@@ -53,13 +53,16 @@ func LoadConfig(vars platform.Vars) (Config, error) {
 		// s3.ts builds the public URL from S3_PUBLIC_URL or
 		// `https://${BUCKET}.${S3_REGION}.${S3_ENDPOINT}`. JavaScript
 		// interpolates an unset S3_ENDPOINT as "undefined"; path-style
-		// S3_ENDPOINT_URL deployments (including the media-optimize check)
+		// S3_ENDPOINT_URL deployments (including ops/checks/media-optimize-worker.mjs)
 		// often omit it. Do not reject startup for that case.
 		endpointPart := endpoint
 		if !endpointSet {
 			endpointPart = "undefined"
 		}
 		publicURL = "https://" + bucket + "." + region + "." + endpointPart
+	}
+	if _, err := parseSafeS3URL(publicURL, "S3 public URL"); err != nil {
+		return Config{}, err
 	}
 	return Config{
 		Region:         region,
@@ -78,15 +81,20 @@ func endpointURLFor(region, endpointURL, endpoint string) (*url.URL, error) {
 	if raw == "" {
 		raw = "https://" + region + "." + endpoint
 	}
+	return parseSafeS3URL(raw, "S3 endpoint")
+}
+
+func parseSafeS3URL(raw, label string) (*url.URL, error) {
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return nil, errors.New("S3 endpoint is not a valid URL")
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" || parsed.Opaque != "" {
+		return nil, errors.New(label + " is not a valid URL")
 	}
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return nil, errors.New("S3 endpoint must use http or https")
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return nil, errors.New(label + " must use http or https")
 	}
-	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return nil, errors.New("S3 endpoint must not include credentials, a query, or a fragment")
+	if parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.RawFragment != "" {
+		return nil, errors.New(label + " must not include credentials, a query, or a fragment")
 	}
 	return parsed, nil
 }

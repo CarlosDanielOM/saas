@@ -17,6 +17,7 @@ import (
 
 	"dimacron/internal/doc"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -155,13 +156,6 @@ type OpenRouterClient struct {
 	ReadFile func(path string) ([]byte, error)
 }
 
-func (c *OpenRouterClient) vars() platform.Vars {
-	if c != nil && c.Vars != nil {
-		return c.Vars
-	}
-	return platform.OSVars{}
-}
-
 func (c *OpenRouterClient) readFile(path string) ([]byte, error) {
 	if c != nil && c.ReadFile != nil {
 		return c.ReadFile(path)
@@ -220,7 +214,7 @@ func (c *OpenRouterClient) requestCompletion(
 	if err != nil {
 		return nil, err
 	}
-	apiKey := c.vars().Get("OPENROUTER_API_KEY")
+	apiKey := varsOrOS(c.Vars).Get("OPENROUTER_API_KEY")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("HTTP-Referer", "https://domdimabot.com")
@@ -291,7 +285,7 @@ func (c *OpenRouterClient) requestCompletion(
 	if !finishOK || finishReason != "stop" || !contentOK {
 		return nil, errors.New("Incomplete clip response")
 	}
-	trimmed := strings.TrimSpace(contentValue)
+	trimmed := wire.TrimSpace(contentValue)
 	fenced := fencedJSONPattern.FindStringSubmatch(trimmed)
 	if len(fenced) == 2 {
 		trimmed = fenced[1]
@@ -319,7 +313,7 @@ func callOpenRouter[T any](
 	if client == nil {
 		return zero, errors.New("OpenRouter client is not configured")
 	}
-	apiKey := client.vars().Get("OPENROUTER_API_KEY")
+	apiKey := varsOrOS(client.Vars).Get("OPENROUTER_API_KEY")
 	if apiKey == "" {
 		return zero, &PermanentRequestError{Message: "OPENROUTER_API_KEY is required for clip recommendations"}
 	}

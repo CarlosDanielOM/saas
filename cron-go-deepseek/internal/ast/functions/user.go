@@ -211,8 +211,9 @@ func getChattersForChannel(ctx context.Context, env *platform.Env, channelID str
 	query := url.Values{}
 	query.Set("broadcaster_id", channelID)
 	query.Set("moderator_id", "698614112")
-	response, err := env.Twitch.Helix(
+	response, err := twitchDirectHelix(
 		ctx,
+		env.Twitch,
 		platform.TwitchAuth{Kind: platform.TwitchAuthModerator},
 		"GET",
 		"chat/chatters",
@@ -258,15 +259,9 @@ func getChattersForChannel(ctx context.Context, env *platform.Env, channelID str
 }
 
 func loadRandomUserBlacklist(ctx context.Context, env *platform.Env, channelID string) ([]string, error) {
-	if env == nil || env.Mongo == nil {
-		return nil, errors.New("MongoDB adapter is not configured")
-	}
-	db, err := env.Mongo.Database(ctx, "AST parser")
+	db, err := openMongoDatabase(ctx, env, "AST parser", "MongoDB adapter is not configured", "MongoDB database is unavailable")
 	if err != nil {
 		return nil, err
-	}
-	if db == nil {
-		return nil, errors.New("MongoDB database is unavailable")
 	}
 	var doc struct {
 		Blacklist []string `bson:"blacklist"`

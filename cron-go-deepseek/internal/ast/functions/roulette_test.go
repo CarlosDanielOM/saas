@@ -369,6 +369,8 @@ func TestCommunityRouletteModelActionsAndSettle(t *testing.T) {
 	for _, op := range []string{"configure", "clear", "delete", "fill", "shuffle", "switch"} {
 		action := communityRouletteAction{Operation: op, Roulette: communityTestStringPointer("rueda")}
 		if op == "fill" {
+			// The AST function maps fill to a replacing import action.
+			action.Operation = "import"
 			action.Data = map[string]any{"replace": true, "items": []any{map[string]any{"label": "C"}}}
 		}
 		if op == "configure" {
@@ -378,6 +380,12 @@ func TestCommunityRouletteModelActionsAndSettle(t *testing.T) {
 			!strings.Contains(err.Error(), "Roulette is spinning") {
 			t.Fatalf("%s while spinning error = %v", op, err)
 		}
+	}
+	if _, err := communityRouletteApply(state, communityRouletteAction{
+		Operation: "fill",
+		Roulette:  communityTestStringPointer("rueda"),
+	}, now+1, nil, randZero); err == nil || !strings.Contains(err.Error(), "Unknown roulette action") {
+		t.Fatalf("unknown fill operation error = %v", err)
 	}
 	if _, err := communityRouletteApply(state, communityRouletteAction{
 		Operation: "add",

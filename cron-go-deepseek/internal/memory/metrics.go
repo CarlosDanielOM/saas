@@ -52,7 +52,7 @@ func RecordStreamMemoryJobMetric(ctx context.Context, env *platform.Env, input S
 	if env == nil || env.Cache == nil {
 		return
 	}
-	now := clockFor(env).Now()
+	now := platform.ClockOf(env).Now()
 	cache, err := env.Cache.Client(ctx, "BotRuntimeMetrics.StreamMemory")
 	if err != nil || cache == nil {
 		return
@@ -63,7 +63,7 @@ func RecordStreamMemoryJobMetric(ctx context.Context, env *platform.Env, input S
 	channelMinuteKey := prefix + ":stream_memory:job:channel:" + input.ChannelID + ":minute:" + bucket
 	cumulativeKey := prefix + ":stream_memory:job:cumulative"
 
-	latency := math.Max(0, roundJS(input.LatencyMS))
+	latency := math.Max(0, platform.RoundJS(input.LatencyMS))
 	status := input.Status
 	if status == "" {
 		status = "noop"
@@ -122,11 +122,11 @@ func RecordStreamMemoryActionMetric(ctx context.Context, env *platform.Env, inpu
 	if env == nil || env.Cache == nil {
 		return
 	}
-	count := math.Max(0, roundJS(input.Count))
+	count := math.Max(0, platform.RoundJS(input.Count))
 	if count <= 0 {
 		return
 	}
-	now := clockFor(env).Now()
+	now := platform.ClockOf(env).Now()
 	cache, err := env.Cache.Client(ctx, "BotRuntimeMetrics.StreamMemory")
 	if err != nil || cache == nil {
 		return

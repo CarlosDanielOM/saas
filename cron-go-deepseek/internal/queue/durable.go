@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"time"
 
+	"dimacron/internal/doc"
+
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -273,7 +275,7 @@ func (c *Client) claim(ctx context.Context, job Job, queueKey, owner string) (Cl
 				Status: ClaimStatusClaimed,
 				Job:    claimed.Payload,
 				Claim: &Claim{
-					IntentID: idString(claimed.ID),
+					IntentID: doc.IDString(claimed.ID),
 					QueueKey: queueKey,
 					Owner:    owner,
 					Token:    token,
@@ -302,8 +304,12 @@ func (c *Client) claim(ctx context.Context, job Job, queueKey, owner string) (Cl
 }
 
 func claimFilter(claim Claim, at time.Time) bson.M {
+	var intentID any = claim.IntentID
+	if id, ok := doc.ObjectIDFromValue(claim.IntentID); ok {
+		intentID = id
+	}
 	return bson.M{
-		"_id":        mongoID(claim.IntentID),
+		"_id":        intentID,
 		"queueKey":   claim.QueueKey,
 		"status":     StatusProcessing,
 		"owner":      claim.Owner,

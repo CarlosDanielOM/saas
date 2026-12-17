@@ -1,6 +1,9 @@
 package usage
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // AiUsageReceiptValidationError mirrors the validation error class.
 type AiUsageReceiptValidationError struct{ Message string }
@@ -65,10 +68,8 @@ func validAdjustmentType(value any) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	for _, candidate := range AdjustmentTypes {
-		if candidate == s {
-			return s, true
-		}
+	if slices.Contains(AdjustmentTypes, s) {
+		return s, true
 	}
 	return "", false
 }

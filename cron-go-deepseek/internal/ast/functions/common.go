@@ -7,9 +7,11 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
+	"dimacron/internal/ast"
+	"dimacron/internal/doc"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 // logAstError records one baseline console/logger error without logging
@@ -93,37 +95,7 @@ func ValueString(value any) string {
 // formatFloat mirrors the common JavaScript Number#toString cases (finite
 // integers without a trailing .0, -0 as "0", Infinity/NaN labels).
 func formatFloat(v float64) string {
-	switch {
-	case math.IsNaN(v):
-		return "NaN"
-	case math.IsInf(v, 1):
-		return "Infinity"
-	case math.IsInf(v, -1):
-		return "-Infinity"
-	case v == 0:
-		return "0"
-	}
-	abs := math.Abs(v)
-	if abs >= 1e-6 && abs < 1e21 {
-		return strconv.FormatFloat(v, 'f', -1, 64)
-	}
-	formatted := strconv.FormatFloat(v, 'e', -1, 64)
-	mantissa, exponent, found := strings.Cut(formatted, "e")
-	if !found {
-		return formatted
-	}
-	sign := "+"
-	if strings.HasPrefix(exponent, "-") {
-		sign = "-"
-		exponent = exponent[1:]
-	} else if strings.HasPrefix(exponent, "+") {
-		exponent = exponent[1:]
-	}
-	exponent = strings.TrimLeft(exponent, "0")
-	if exponent == "" {
-		exponent = "0"
-	}
-	return mantissa + "e" + sign + exponent
+	return wire.FormatNumber(v)
 }
 
 // JoinArgs mirrors args.slice(from).map(arg => String(arg ?? "")).join(" ").
@@ -474,5 +446,46 @@ func SanitizeAstInput(input any) string {
 
 // RuneLength returns the native UTF-8 rune count used by `length` and `slice`.
 func RuneLength(text string) int {
-	return utf8.RuneCountInString(text)
+	return doc.RuneLen(text)
+}
+
+// jsonFieldString extracts one field from a decoded JSON object using the
+// shared baseline conversion: missing or nil values become "", strings stay
+// literal, and other values use String(value).
+func jsonFieldString(source map[string]any, key string) string {
+	if source == nil {
+		return ""
+	}
+	value, exists := source[key]
+	if !exists || value == nil {
+		return ""
+	}
+	if text, ok := value.(string); ok {
+		return text
+	}
+	return ValueString(value)
+}
+
+// asciiDigits reports whether text is a non-empty run of ASCII digits.
+func asciiDigits(text string) bool {
+	if text == "" {
+		return false
+	}
+	for index := 0; index < len(text); index++ {
+		if text[index] < '0' || text[index] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// sharedReads returns the per-execution shared read cache, creating it lazily.
+func sharedReads(ctx *ast.Context) map[string]any {
+	if ctx == nil {
+		return nil
+	}
+	if ctx.SharedReads == nil {
+		ctx.SharedReads = make(map[string]any)
+	}
+	return ctx.SharedReads
 }

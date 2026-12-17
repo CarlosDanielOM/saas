@@ -1,7 +1,6 @@
 package queue
 
 import (
-	"fmt"
 	"time"
 
 	"dimacron/internal/doc"
@@ -98,33 +97,6 @@ func normalizeBSONValue(value any) any {
 	}
 }
 
-func documentID(m bson.M) any {
-	if m == nil {
-		return nil
-	}
-	return m["_id"]
-}
-
-func idString(id any) string {
-	switch typed := id.(type) {
-	case bson.ObjectID:
-		return typed.Hex()
-	case string:
-		return typed
-	case nil:
-		return ""
-	default:
-		return fmt.Sprint(typed)
-	}
-}
-
-func mongoID(id string) any {
-	if oid, err := bson.ObjectIDFromHex(id); err == nil {
-		return oid
-	}
-	return id
-}
-
 type intentDocument struct {
 	ID            any
 	JobID         string
@@ -144,7 +116,7 @@ type intentDocument struct {
 
 func decodeIntent(m bson.M) intentDocument {
 	out := intentDocument{
-		ID:            documentID(m),
+		ID:            doc.Get(m, "_id"),
 		JobID:         doc.String(m, "jobID"),
 		QueueKey:      doc.String(m, "queueKey"),
 		Status:        doc.String(m, "status"),

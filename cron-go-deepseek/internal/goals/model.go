@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"unicode/utf8"
+
+	"dimacron/internal/wire"
 )
 
 // GoalMetric, GoalMode, GoalPlan and GoalAction mirror goals/model.ts.
@@ -136,12 +139,7 @@ func GoalMetrics(plan GoalPlan) []GoalMetric {
 }
 
 func metricAllowed(plan GoalPlan, metric GoalMetric) bool {
-	for _, allowed := range GoalMetrics(plan) {
-		if allowed == metric {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(GoalMetrics(plan), metric)
 }
 
 // GoalLabel validates and trims a goal name (1-80 Unicode code points).
@@ -177,7 +175,7 @@ func parseGoalTimestamp(value any) (int64, error) {
 	if !ok || !utf8.ValidString(text) || !goalTimestampPattern.MatchString(text) {
 		return 0, goalError("invalid", "Expected a date with timezone")
 	}
-	ms, ok := parseJSTimeMs(text)
+	ms, ok := wire.ParseJSTimeMs(text)
 	if !ok {
 		return 0, goalError("invalid", "Expected a date with timezone")
 	}

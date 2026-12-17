@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -104,7 +105,7 @@ func (c *Client) cacheOAuthAPIFailure(ctx context.Context, record oauthAPIFailur
 	record.URL = sanitizeDiagnosticURL(record.URL)
 	record.Headers = sanitizeHeaders(record.Headers)
 	record.ResponseBody = ""
-	payload, err := marshalJSONNoEscape(record)
+	payload, err := wire.MarshalJSON(record)
 	if err != nil {
 		c.consoleError(ctx, "Failed to cache OAuth API failure:", err)
 		return
@@ -126,7 +127,7 @@ func (c *Client) cacheOAuthTokenRefreshFailure(ctx context.Context, record oauth
 	record.URL = sanitizeDiagnosticURL(record.URL)
 	record.ResponseBody = ""
 	record.RefreshTokenPrefix = doc.LimitRunes(record.RefreshTokenPrefix, oauthRefreshTokenPrefixMaxRunes)
-	payload, err := marshalJSONNoEscape(record)
+	payload, err := wire.MarshalJSON(record)
 	if err != nil {
 		c.consoleError(ctx, "Failed to cache OAuth token refresh failure:", err)
 		return

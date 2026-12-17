@@ -23,6 +23,7 @@ func IsRoleTag(value string) bool {
 }
 
 // CreateUserIdentity builds a role identity; everyone is always included.
+// Preserve input tag order and append everyone, matching the baseline Set.
 func CreateUserIdentity(level int, tags []string, userID, login string) UserIdentity {
 	present := make(map[string]bool, len(tags)+1)
 	ordered := make([]string, 0, len(tags)+1)
@@ -32,12 +33,12 @@ func CreateUserIdentity(level int, tags []string, userID, login string) UserIden
 			ordered = append(ordered, tag)
 		}
 	}
-	add("everyone")
 	for _, tag := range tags {
 		if IsRoleTag(tag) {
 			add(tag)
 		}
 	}
+	add("everyone")
 	identity := UserIdentity{Level: level, Tags: ordered}
 	if userID != "" {
 		identity.UserID = userID
@@ -60,7 +61,8 @@ func CreateDefaultIdentity() UserIdentity {
 
 // SerializeUserIdentity returns a copy of the serialized identity shape.
 func SerializeUserIdentity(identity UserIdentity) UserIdentity {
-	tags := append([]string(nil), identity.Tags...)
+	tags := make([]string, len(identity.Tags))
+	copy(tags, identity.Tags)
 	return UserIdentity{Level: identity.Level, Tags: tags, UserID: identity.UserID, Login: identity.Login}
 }
 
@@ -607,7 +609,7 @@ func CommandAllowed(permissionExpression any, legacyUserLevel any, identity User
 
 // CommandExecutionAllowed mirrors commands.handler.ts commandExecutionAllowed.
 func CommandExecutionAllowed(permissionExpression any, legacyUserLevel any, authorization *CommandExecutionAuthorization) bool {
-	if authorization == nil || authorization.Origin == "" {
+	if authorization == nil {
 		return false
 	}
 	if authorization.Origin == "authored" {

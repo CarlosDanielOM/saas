@@ -164,6 +164,59 @@ func TestSettleDueCASConflictRetriesAndBusyReturnsTypedError(t *testing.T) {
 	}
 }
 
+func TestSettleDueStorageFailureLeavesDueStateAndRecoversOnce(t *testing.T) {
+	ctx := context.Background()
+	clock := newFakeClock(2000)
+	store := newFakeStore()
+	dueState := EmptyState()
+	dueState["visible"] = true
+	dueState["hideAt"] = int64(1500)
+	dueState["history"] = bson.A{bson.M{"id": "old-draw-ñ😀"}}
+	store.put("ch", bson.M{
+		"revision": int64(0), "state": dueState, "dueAt": int64(1500),
+		"actions": bson.A{}, "actionDueAt": nil,
+	})
+	store.updateSettledErr = errors.New("validator rejected update")
+	result, err := SettleDue(ctx, store, clock)
+	if err == nil || err.Error() != "validator rejected update" || result.Changed != 0 {
+		t.Fatalf("failed settle = %#v err=%v", result, err)
+	}
+	failed := store.stored("ch")
+	failedState := doc.Map(failed, "state")
+	if doc.Int(failed, "revision") != 0 || doc.Int(failed, "dueAt") != 1500 ||
+		!doc.Bool(failedState, "visible") || doc.Int(failedState, "hideAt") != 1500 {
+		t.Fatalf("failed settle changed row: %#v", failed)
+	}
+	history := doc.Array(failedState, "history")
+	if len(history) != 1 || doc.String(doc.Map(history[0]), "id") != "old-draw-ñ😀" {
+		t.Fatalf("failed settle corrupted history: %#v", failedState["history"])
+	}
+
+	store.updateSettledErr = nil
+	recovered, err := SettleDue(ctx, store, clock)
+	if err != nil || recovered.Changed != 1 || recovered.Fetched != 1 || recovered.Ready {
+		t.Fatalf("recovered settle = %#v err=%v", recovered, err)
+	}
+	row := store.stored("ch")
+	stateAfter := doc.Map(row, "state")
+	if doc.Int(row, "revision") != 1 || row["dueAt"] != nil ||
+		doc.Bool(stateAfter, "visible") || stateAfter["hideAt"] != nil {
+		t.Fatalf("recovered row = %#v", row)
+	}
+	history = doc.Array(stateAfter, "history")
+	if len(history) != 1 || doc.String(doc.Map(history[0]), "id") != "old-draw-ñ😀" {
+		t.Fatalf("recovered history = %#v", stateAfter["history"])
+	}
+
+	replay, err := SettleDue(ctx, store, clock)
+	if err != nil || replay.Changed != 0 || replay.Fetched != 0 || replay.Ready {
+		t.Fatalf("replay settle = %#v err=%v", replay, err)
+	}
+	if doc.Int(store.stored("ch"), "revision") != 1 {
+		t.Fatalf("replay changed revision: %#v", store.stored("ch"))
+	}
+}
+
 func TestSnapshotLoadsMissingChannelAndDuplicateFirstWriteRace(t *testing.T) {
 	ctx := context.Background()
 	clock := newFakeClock(5000)

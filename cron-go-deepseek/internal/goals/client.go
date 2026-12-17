@@ -8,6 +8,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 // GoalActionExecutor delivers goal completion/failure actions. The job package
@@ -189,7 +190,7 @@ func (c *Client) ApplyChannelGoalEvent(
 				return err
 			}
 			if found {
-				createdMs, ok := parseJSTimeMs(createdAt)
+				createdMs, ok := wire.ParseJSTimeMs(createdAt)
 				if !ok || createdMs <= occurredAt.UnixMilli() {
 					return nil
 				}
@@ -236,7 +237,7 @@ func (c *Client) ApplyChannelGoalEvent(
 			if contribution == 0 {
 				continue
 			}
-			id := sha256Hex(goal.ID + ":" + eventKey)
+			id := wire.SHA256Hex([]byte(goal.ID + ":" + eventKey))
 			entry := Contribution{
 				Channel:    channelID,
 				Goal:       goal.ID,
@@ -364,7 +365,7 @@ func (c *Client) ApplyCustomGoalEvent(
 				continue
 			}
 			occurred := int64(storedReceipt.OccurredAt)
-			id := sha256Hex(goal.ID + ":" + eventKey)
+			id := wire.SHA256Hex([]byte(goal.ID + ":" + eventKey))
 			entry := Contribution{
 				Channel:    channelID,
 				Goal:       goal.ID,

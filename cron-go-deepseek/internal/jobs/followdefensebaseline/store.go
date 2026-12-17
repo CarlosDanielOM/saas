@@ -29,10 +29,7 @@ func newStore(env *platform.Env, db *mongo.Database) *store {
 }
 
 func (s *store) Now() time.Time {
-	if s.env != nil && s.env.Clock != nil {
-		return s.env.Clock.Now()
-	}
-	return time.Now()
+	return platform.Now(s.env)
 }
 
 func (s *store) workerClient(ctx context.Context) (redis.UniversalClient, error) {

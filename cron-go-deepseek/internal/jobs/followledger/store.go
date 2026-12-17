@@ -71,13 +71,6 @@ func (l engineLogger) Log(ctx context.Context, level, message string, fields map
 	logEvent(l.env, ctx, level, message, fields, "")
 }
 
-func clockOf(env *platform.Env) platform.Clock {
-	if env != nil && env.Clock != nil {
-		return env.Clock
-	}
-	return platform.RealClock{}
-}
-
 func logEvent(env *platform.Env, ctx context.Context, level, message string, fields map[string]any, channelID string) {
 	if env == nil || env.Log == nil {
 		return
@@ -95,7 +88,7 @@ func logEvent(env *platform.Env, ctx context.Context, level, message string, fie
 }
 
 func newStore(env *platform.Env, cache redis.UniversalClient, db *mongo.Database) *store {
-	clock := clockOf(env)
+	clock := platform.ClockOf(env)
 	mongoStore := ledger.NewMongoStore(db)
 	var syncStore ledger.SyncStore = mongoStore
 	if env != nil {

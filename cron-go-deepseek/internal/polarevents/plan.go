@@ -3,7 +3,6 @@ package polarevents
 import (
 	"context"
 	"errors"
-	"time"
 
 	"dimacron/internal/domain"
 	"dimacron/internal/usage"
@@ -67,19 +66,12 @@ func (c *Client) WritePolarPlan(
 		}
 	}
 	if current.PlanTier != input.PlanTier ||
-		!sameTimeMillis(current.PlanTierUntil, input.PlanUntil) ||
+		!domain.PolarEqualTimeMillis(current.PlanTierUntil, input.PlanUntil) ||
 		current.PlanEffectsPending {
 		return domain.PolarPlanWriteResult{}, errors.New(
 			"Polar plan projection lost ordering race to divergent or unfinished entitlement; retry fresh state")
 	}
 	return domain.PolarPlanWriteResult{Applied: false}, nil
-}
-
-func sameTimeMillis(a, b *time.Time) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return a.UnixMilli() == b.UnixMilli()
 }
 
 func (c *Client) AdjustUsageRetention(ctx context.Context, channelIDs []string, planTier string) error {

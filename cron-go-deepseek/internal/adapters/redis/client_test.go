@@ -48,15 +48,35 @@ type observation struct {
 	channel string
 }
 
+type observedSpan struct {
+	trace  platform.Trace
+	hasCtx bool
+	event  platform.SpanEvent
+}
+
 type fakeMetrics struct {
 	mu           sync.Mutex
 	observations []observation
+	spans        []observedSpan
 }
 
 func (m *fakeMetrics) Observe(kind, name string, value float64, outcome, channel string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.observations = append(m.observations, observation{kind: kind, name: name, value: value, outcome: outcome, channel: channel})
+}
+
+func (m *fakeMetrics) RecordSpan(ctx context.Context, event platform.SpanEvent) {
+	trace, ok := platform.TraceFromContext(ctx)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.spans = append(m.spans, observedSpan{trace: trace, hasCtx: ok, event: event})
+}
+
+func (m *fakeMetrics) spanSnapshot() []observedSpan {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]observedSpan(nil), m.spans...)
 }
 
 func (m *fakeMetrics) Batch(prefix, metric string, events int, d time.Duration, ok bool, phases map[string]float64) {
@@ -190,6 +210,22 @@ func TestCacheOptionsMatchesBaselineRules(t *testing.T) {
 	}
 	if !cacheConfigured(platform.MapVars{"DRAGONFLY_HOST": "redis"}) {
 		t.Fatal("redis host not reported configured")
+	}
+}
+
+func TestCacheOptionsUseProcessEnvWhenVarsNil(t *testing.T) {
+	t.Setenv("DRAGONFLY_HOST", " process-cache ")
+	t.Setenv("DRAGONFLY_PORT", "6380")
+	t.Setenv("DRAGONFLY_USERNAME", "")
+	t.Setenv("DRAGONFLY_PASSWORD", "")
+	for label, env := range map[string]*platform.Env{"nil env": nil, "empty vars": {}} {
+		opts, err := cacheOptions(env)
+		if err != nil {
+			t.Fatalf("%s cacheOptions error: %v", label, err)
+		}
+		if opts.Addr != "process-cache:6380" || opts.Username != "" || opts.Password != "" || opts.OnConnect != nil {
+			t.Fatalf("%s options = %+v, want process env endpoint without credentials", label, opts)
+		}
 	}
 }
 
@@ -559,5 +595,153 @@ func TestCacheInstrumentHook(t *testing.T) {
 	var nilHook *cacheInstrumentHook
 	if err := nilHook.ProcessHook(func(ctx context.Context, cmd redis.Cmder) error { return nil })(context.Background(), getHit); err != nil {
 		t.Fatalf("nil hook error: %v", err)
+	}
+}
+
+func TestCacheHookPropagatesChannelTraceAndSkipsOnlyTelemetryOrigin(t *testing.T) {
+	metrics := &fakeMetrics{}
+	hook := &cacheInstrumentHook{metrics: metrics}
+	process := hook.ProcessHook
+
+	traceCtx := platform.WithChannel(
+		platform.WithTrace(context.Background(), platform.Trace{
+			TraceID: strings.Repeat("a", 32),
+			SpanID:  strings.Repeat("b", 16),
+			Sampled: true,
+		}),
+		"Streamer_1",
+	)
+	hit := redis.NewStatusCmd(traceCtx, "get", "key")
+	if err := process(func(ctx context.Context, cmd redis.Cmder) error {
+		cmd.(*redis.StatusCmd).SetVal("value")
+		return nil
+	})(traceCtx, hit); err != nil {
+		t.Fatalf("normal command error: %v", err)
+	}
+	obs := metrics.snapshot()
+	if len(obs) != 2 || obs[0].channel != "Streamer_1" || obs[1].channel != "Streamer_1" {
+		t.Fatalf("normal command channel propagation wrong: %+v", obs)
+	}
+	spans := metrics.spanSnapshot()
+	if len(spans) != 1 {
+		t.Fatalf("normal command spans = %+v, want 1", spans)
+	}
+	if spans[0].event.Kind != "cache" || spans[0].event.Name != "get" || spans[0].event.Outcome != "ok" ||
+		spans[0].event.Channel != "Streamer_1" || !spans[0].hasCtx ||
+		spans[0].trace.TraceID != strings.Repeat("a", 32) || spans[0].trace.SpanID != strings.Repeat("b", 16) {
+		t.Fatalf("cache span context wrong: %+v", spans[0])
+	}
+
+	// The telemetry flush's own cache command carries a telemetry-origin
+	// context. It must skip instrumentation without suppressing later or
+	// concurrent normal commands, which keep their own context and channel.
+	originCtx := platform.WithTelemetryOrigin(platform.WithChannel(traceCtx, "Streamer_1"))
+	originCmd := redis.NewStatusCmd(originCtx, "set", "telemetry:key", "payload")
+	nextCalled := false
+	if err := process(func(ctx context.Context, cmd redis.Cmder) error {
+		nextCalled = true
+		return nil
+	})(originCtx, originCmd); err != nil {
+		t.Fatalf("origin command error: %v", err)
+	}
+	if !nextCalled {
+		t.Fatal("telemetry-origin command did not reach next hook")
+	}
+	if len(metrics.snapshot()) != 2 || len(metrics.spanSnapshot()) != 1 {
+		t.Fatalf("telemetry-origin command was instrumented: obs=%+v spans=%+v", metrics.snapshot(), metrics.spanSnapshot())
+	}
+
+	plainCtx := platform.WithChannel(context.Background(), "Streamer_2")
+	plainMiss := redis.NewStatusCmd(plainCtx, "hget", "hash", "field")
+	if err := process(func(ctx context.Context, cmd redis.Cmder) error {
+		return redis.Nil
+	})(plainCtx, plainMiss); !errors.Is(err, redis.Nil) {
+		t.Fatalf("plain miss error = %v, want redis.Nil", err)
+	}
+	obs = metrics.snapshot()
+	if len(obs) != 4 || obs[2].kind != "cache" || obs[2].channel != "Streamer_2" ||
+		obs[3].kind != "cache_lookup" || obs[3].outcome != "miss" || obs[3].channel != "Streamer_2" {
+		t.Fatalf("post-origin normal command wrong: %+v", obs)
+	}
+	spans = metrics.spanSnapshot()
+	if len(spans) != 2 || spans[1].event.Name != "hGet" || spans[1].event.Channel != "Streamer_2" || spans[1].hasCtx {
+		t.Fatalf("post-origin span wrong: %+v", spans)
+	}
+}
+
+func TestTelemetryOriginDoesNotSuppressConcurrentCacheObservation(t *testing.T) {
+	metrics := &fakeMetrics{}
+	hook := &cacheInstrumentHook{metrics: metrics}
+	process := hook.ProcessHook
+
+	originCtx := platform.WithTelemetryOrigin(context.Background())
+	originEntered := make(chan struct{})
+	releaseOrigin := make(chan struct{})
+	originDone := make(chan error, 1)
+	go func() {
+		cmd := redis.NewStatusCmd(originCtx, "eval", "script", 0)
+		originDone <- process(func(ctx context.Context, cmd redis.Cmder) error {
+			close(originEntered)
+			<-releaseOrigin
+			return nil
+		})(originCtx, cmd)
+	}()
+	<-originEntered
+
+	// A real cache observation owned by another goroutine keeps its own
+	// context and must not be dropped while the telemetry flush is in flight.
+	normalCtx := platform.WithChannel(
+		platform.WithTrace(context.Background(), platform.Trace{
+			TraceID: strings.Repeat("c", 32),
+			SpanID:  strings.Repeat("d", 16),
+			Sampled: true,
+		}),
+		"Streamer_3",
+	)
+	normal := redis.NewStatusCmd(normalCtx, "get", "key")
+	if err := process(func(ctx context.Context, cmd redis.Cmder) error {
+		cmd.(*redis.StatusCmd).SetVal("value")
+		return nil
+	})(normalCtx, normal); err != nil {
+		close(releaseOrigin)
+		t.Fatalf("concurrent normal command error: %v", err)
+	}
+	obs := metrics.snapshot()
+	spans := metrics.spanSnapshot()
+	if len(obs) != 2 || obs[0].channel != "Streamer_3" || obs[1].channel != "Streamer_3" {
+		close(releaseOrigin)
+		t.Fatalf("concurrent normal observations = %+v, want 2 with Streamer_3", obs)
+	}
+	if len(spans) != 1 || spans[0].event.Name != "get" || spans[0].event.Channel != "Streamer_3" ||
+		spans[0].trace.TraceID != strings.Repeat("c", 32) {
+		close(releaseOrigin)
+		t.Fatalf("concurrent normal span = %+v", spans)
+	}
+
+	close(releaseOrigin)
+	if err := <-originDone; err != nil {
+		t.Fatalf("origin command error: %v", err)
+	}
+	if len(metrics.snapshot()) != 2 || len(metrics.spanSnapshot()) != 1 {
+		t.Fatalf("origin flush command was instrumented: obs=%+v spans=%+v", metrics.snapshot(), metrics.spanSnapshot())
+	}
+}
+
+func TestTelemetryOriginConnectionIsSilent(t *testing.T) {
+	logs := &fakeLogger{}
+	env := &platform.Env{Name: "w", Vars: platform.MapVars{}, Log: logs}
+	c := New(env)
+	if _, err := c.Client(platform.WithTelemetryOrigin(context.Background()), "observability"); err == nil {
+		t.Fatal("expected missing host error")
+	}
+	if entries := logs.snapshot(); len(entries) != 0 {
+		t.Fatalf("telemetry-origin connection logged: %+v", entries)
+	}
+	if _, err := c.Client(context.Background(), "observability"); err == nil {
+		t.Fatal("expected missing host error")
+	}
+	entries := logs.snapshot()
+	if len(entries) != 1 || !strings.Contains(entries[0].message, "from observability") {
+		t.Fatalf("normal connection log missing: %+v", entries)
 	}
 }

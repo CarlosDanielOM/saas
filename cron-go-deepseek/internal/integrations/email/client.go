@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -48,16 +49,9 @@ type resendPayload struct {
 	To      []string `json:"to"`
 }
 
-func envVars(env *platform.Env) platform.Vars {
-	if env == nil || env.Vars == nil {
-		return platform.OSVars{}
-	}
-	return env.Vars
-}
-
 // ActivationBaseURL returns EMAIL_AUTH_BASE_URL or the baseline default.
 func ActivationBaseURL(env *platform.Env) string {
-	base := envVars(env).Get(emailAuthBaseEnv)
+	base := platform.VarsOf(env).Get(emailAuthBaseEnv)
 	if base == "" {
 		return defaultEmailAuth
 	}
@@ -65,12 +59,15 @@ func ActivationBaseURL(env *platform.Env) string {
 }
 
 // Message is one rendered transactional email. From overrides EMAIL_FROM
-// when non-empty. Text overrides the generated plain-text alternative when
-// non-nil; a nil Text derives it from HTML. IdempotencyKey is forwarded as
-// Resend's Idempotency-Key header when non-empty.
+// when non-empty. To is one recipient; Recipients supplies the persisted
+// multi-recipient list and takes precedence when non-empty. Text overrides the
+// generated plain-text alternative when non-nil; a nil Text derives it from
+// HTML. IdempotencyKey is forwarded as Resend's Idempotency-Key header when
+// non-empty.
 type Message struct {
 	From           string
 	To             string
+	Recipients     []string
 	Subject        string
 	HTML           string
 	Text           *string
@@ -93,15 +90,15 @@ func SendMessage(ctx context.Context, env *platform.Env, message Message) error 
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	vars := envVars(env)
+	vars := platform.VarsOf(env)
 
 	apiKey := vars.Get("RESEND_API_KEY")
 	if apiKey == "" {
 		return errors.New(notConfiguredMsg)
 	}
-	to := message.To
-	if to == "" {
-		return errors.New(noRecipientMsg)
+	recipients, err := resolveRecipients(message)
+	if err != nil {
+		return err
 	}
 	if env == nil || env.HTTP == nil {
 		return errors.New("email: HTTP client is not configured")
@@ -137,15 +134,12 @@ func SendMessage(ctx context.Context, env *platform.Env, message Message) error 
 		HTML:    message.HTML,
 		Subject: message.Subject,
 		Text:    text,
-		To:      []string{to},
+		To:      recipients,
 	}
-	var body bytes.Buffer
-	encoder := json.NewEncoder(&body)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(payload); err != nil {
+	encoded, err := wire.MarshalJSON(payload)
+	if err != nil {
 		return fmt.Errorf("email: encode request: %w", err)
 	}
-	encoded := bytes.TrimSuffix(body.Bytes(), []byte("\n"))
 
 	reqCtx, cancel := context.WithTimeout(ctx, resendTimeout)
 	defer cancel()
@@ -194,6 +188,24 @@ func SendMessage(ctx context.Context, env *platform.Env, message Message) error 
 		return errors.New(fetchFailedMsg)
 	}
 	return nil
+}
+
+// resolveRecipients applies the served contract: everything persisted in To
+// is sent, and an empty list or any blank recipient fails closed.
+func resolveRecipients(message Message) ([]string, error) {
+	recipients := message.Recipients
+	if len(recipients) == 0 {
+		if message.To == "" {
+			return nil, errors.New(noRecipientMsg)
+		}
+		recipients = []string{message.To}
+	}
+	for _, recipient := range recipients {
+		if recipient == "" {
+			return nil, errors.New(noRecipientMsg)
+		}
+	}
+	return append([]string(nil), recipients...), nil
 }
 
 // validHeaderValue rejects bytes net/http cannot send in a header value,

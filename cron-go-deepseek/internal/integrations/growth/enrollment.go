@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	httpx "dimacron/internal/adapters/http"
+	"dimacron/internal/wire"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -1076,7 +1077,7 @@ func (c *Client) PreferencesFor(ctx context.Context, ownerID string, snapshot an
 	var bodyReader io.Reader
 	if snapshot != nil {
 		method = http.MethodPut
-		encoded, err := json.Marshal(snapshot)
+		encoded, err := wire.MarshalJSON(snapshot)
 		if err != nil {
 			return 0, nil, err
 		}

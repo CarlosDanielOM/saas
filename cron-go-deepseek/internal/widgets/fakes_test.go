@@ -249,6 +249,7 @@ func (s *fakeStore) SavePoll(ctx context.Context, id, runID string, patch map[st
 			}
 		}
 	}
+	stored.Revision++
 	return nil
 }
 

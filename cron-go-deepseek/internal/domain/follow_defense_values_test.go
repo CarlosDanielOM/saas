@@ -5,6 +5,8 @@ import (
 	"math"
 	"testing"
 
+	"dimacron/internal/wire"
+
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -94,8 +96,8 @@ func TestFollowDefenseFormatNumberThresholds(t *testing.T) {
 		{math.NaN(), "NaN"},
 	}
 	for _, tc := range cases {
-		if got := followDefenseFormatNumber(tc.value); got != tc.want {
-			t.Fatalf("followDefenseFormatNumber(%v) = %q, want %q", tc.value, got, tc.want)
+		if got := wire.FormatNumber(tc.value); got != tc.want {
+			t.Fatalf("wire.FormatNumber(%v) = %q, want %q", tc.value, got, tc.want)
 		}
 	}
 }

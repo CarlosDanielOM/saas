@@ -1,14 +1,12 @@
 package defense
 
 import (
-	"encoding/json"
 	"math"
-	"strconv"
-	"strings"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
-	"dimacron/internal/wire"
+	"dimacron/internal/doc"
+	"dimacron/internal/platform"
 )
 
 // RuntimeSettings is the normalized follow-defense settings document used by
@@ -49,58 +47,58 @@ func defaultRuntimeSettings() RuntimeSettings {
 // NormalizeSettings mirrors normalizeSettings(channelID, channel, settings).
 // raw may be a bson.M/bson.D document from Mongo, a JSON-decoded map, or nil.
 func NormalizeSettings(channelID, channel string, raw any) RuntimeSettings {
-	doc := asDocument(raw)
+	document := asDocument(raw)
 	settings := defaultRuntimeSettings()
 	settings.ChannelID = channelID
 
-	channelValue := rawStringField(doc, "channel")
+	channelValue := rawStringField(document, "channel")
 	if channelValue != "" {
 		settings.Channel = channelValue
 	} else if channel != "" {
 		settings.Channel = channel
 	}
 
-	if value, ok := rawField(doc, "enabled"); ok && value != nil {
-		settings.Enabled = jsTruthy(value)
+	if value, ok := rawField(document, "enabled"); ok && value != nil {
+		settings.Enabled = platform.JSTruthy(value)
 	}
-	if value, ok := rawField(doc, "silentModeEnabled"); ok && value != nil {
-		settings.SilentModeEnabled = jsTruthy(value)
+	if value, ok := rawField(document, "silentModeEnabled"); ok && value != nil {
+		settings.SilentModeEnabled = platform.JSTruthy(value)
 	}
-	if value, ok := rawField(doc, "protectionModeEnabled"); ok && value != nil {
-		settings.ProtectionModeEnabled = jsTruthy(value)
+	if value, ok := rawField(document, "protectionModeEnabled"); ok && value != nil {
+		settings.ProtectionModeEnabled = platform.JSTruthy(value)
 	}
-	if value, ok := rawField(doc, "attackModeEnabled"); ok && value != nil {
-		settings.AttackModeEnabled = jsTruthy(value)
+	if value, ok := rawField(document, "attackModeEnabled"); ok && value != nil {
+		settings.AttackModeEnabled = platform.JSTruthy(value)
 	}
-	if value, ok := rawField(doc, "silentThresholdX"); ok {
+	if value, ok := rawField(document, "silentThresholdX"); ok {
 		settings.SilentThresholdX = toPositiveInteger(value, 10)
 	}
-	if value, ok := rawField(doc, "silentWindowYSeconds"); ok {
+	if value, ok := rawField(document, "silentWindowYSeconds"); ok {
 		settings.SilentWindowYSeconds = toPositiveInteger(value, 5)
 	}
-	if value, ok := rawField(doc, "protectionThresholdB"); ok {
+	if value, ok := rawField(document, "protectionThresholdB"); ok {
 		settings.ProtectionThresholdB = toPositiveInteger(value, 100)
 	}
-	if value, ok := rawField(doc, "attackThreshold"); ok && value != nil {
+	if value, ok := rawField(document, "attackThreshold"); ok && value != nil {
 		threshold := toPositiveInteger(value, 500)
 		settings.AttackThreshold = &threshold
 	}
-	if value, ok := rawField(doc, "silentDurationSeconds"); ok {
+	if value, ok := rawField(document, "silentDurationSeconds"); ok {
 		settings.SilentDurationSeconds = toPositiveInteger(value, 60)
 	}
-	if value, ok := rawField(doc, "baselineFollowsPerHour"); ok && value != nil {
+	if value, ok := rawField(document, "baselineFollowsPerHour"); ok && value != nil {
 		if parsed, ok := jsNumber(value); ok && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) {
 			settings.BaselineFollowsPerHour = &parsed
 		}
 	}
-	if value, ok := rawField(doc, "language"); ok {
+	if value, ok := rawField(document, "language"); ok {
 		if text, ok := value.(string); ok && text == "es" {
 			settings.Language = "es"
 		} else {
 			settings.Language = "en"
 		}
 	}
-	if value, ok := rawField(doc, "settingsVersion"); ok {
+	if value, ok := rawField(document, "settingsVersion"); ok {
 		settings.SettingsVersion = toPositiveInteger(value, 1)
 	}
 	return settings
@@ -112,15 +110,15 @@ func IsDisabledInCachedSettings(raw string) bool {
 	if raw == "" {
 		return false
 	}
-	value, ok := parseJSONAny(raw)
+	value, ok := doc.ParseJSONAny(raw)
 	if !ok {
 		return false
 	}
-	doc := asDocument(value)
-	if doc == nil {
+	document := asDocument(value)
+	if document == nil {
 		return false
 	}
-	enabled, ok := rawField(doc, "enabled")
+	enabled, ok := rawField(document, "enabled")
 	if !ok {
 		return false
 	}
@@ -185,136 +183,5 @@ func toPositiveInteger(value any, fallback int64) int64 {
 }
 
 func jsNumber(value any) (float64, bool) {
-	switch v := value.(type) {
-	case nil:
-		return 0, true
-	case bool:
-		if v {
-			return 1, true
-		}
-		return 0, true
-	case string:
-		trimmed := wire.TrimSpace(v)
-		if trimmed == "" {
-			return 0, true
-		}
-		lower := strings.ToLower(trimmed)
-		switch {
-		case strings.HasPrefix(lower, "0x"):
-			if parsed, err := strconv.ParseUint(trimmed[2:], 16, 64); err == nil {
-				return float64(parsed), true
-			}
-			return math.NaN(), false
-		case strings.HasPrefix(lower, "0b"):
-			if parsed, err := strconv.ParseUint(trimmed[2:], 2, 64); err == nil {
-				return float64(parsed), true
-			}
-			return math.NaN(), false
-		case strings.HasPrefix(lower, "0o"):
-			if parsed, err := strconv.ParseUint(trimmed[2:], 8, 64); err == nil {
-				return float64(parsed), true
-			}
-			return math.NaN(), false
-		case lower == "infinity" || lower == "+infinity":
-			return math.Inf(1), true
-		case lower == "-infinity":
-			return math.Inf(-1), true
-		}
-		parsed, err := strconv.ParseFloat(trimmed, 64)
-		if err != nil {
-			return math.NaN(), false
-		}
-		return parsed, true
-	case float64:
-		return v, true
-	case float32:
-		return float64(v), true
-	case int:
-		return float64(v), true
-	case int8:
-		return float64(v), true
-	case int16:
-		return float64(v), true
-	case int32:
-		return float64(v), true
-	case int64:
-		return float64(v), true
-	case uint:
-		return float64(v), true
-	case uint8:
-		return float64(v), true
-	case uint16:
-		return float64(v), true
-	case uint32:
-		return float64(v), true
-	case uint64:
-		return float64(v), true
-	case json.Number:
-		parsed, err := v.Float64()
-		if err != nil {
-			return math.NaN(), false
-		}
-		return parsed, true
-	case bson.Decimal128:
-		// BSON decimal values are not expected in settings, but mapping them
-		// through their canonical string keeps numeric handling explicit.
-		parsed, err := strconv.ParseFloat(v.String(), 64)
-		if err != nil {
-			return math.NaN(), false
-		}
-		return parsed, true
-	default:
-		return math.NaN(), false
-	}
-}
-
-func jsTruthy(value any) bool {
-	switch typed := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return typed
-	case string:
-		return typed != ""
-	case float64:
-		return typed != 0 && !math.IsNaN(typed)
-	case float32:
-		return typed != 0 && !math.IsNaN(float64(typed))
-	case int:
-		return typed != 0
-	case int8:
-		return typed != 0
-	case int16:
-		return typed != 0
-	case int32:
-		return typed != 0
-	case int64:
-		return typed != 0
-	case uint:
-		return typed != 0
-	case uint8:
-		return typed != 0
-	case uint16:
-		return typed != 0
-	case uint32:
-		return typed != 0
-	case uint64:
-		return typed != 0
-	case json.Number:
-		parsed, err := typed.Float64()
-		return err == nil && parsed != 0 && !math.IsNaN(parsed)
-	default:
-		return true
-	}
-}
-
-func parseJSONAny(raw string) (any, bool) {
-	if raw == "" {
-		return nil, false
-	}
-	var value any
-	if err := json.Unmarshal([]byte(raw), &value); err != nil {
-		return nil, false
-	}
-	return value, true
+	return doc.JSNumber(value)
 }

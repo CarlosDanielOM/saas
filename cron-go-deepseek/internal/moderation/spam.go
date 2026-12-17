@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"dimacron/internal/wire"
 )
 
 const (
@@ -283,5 +285,5 @@ func SemanticPolicyActive(settings *ChannelModerationSettings, decision *Moderat
 
 // ChatterMarkerID is the stable key for a channel/chatter marker.
 func ChatterMarkerID(channelID, userID string) string {
-	return sha256Hex(stringifyStrings([]string{channelID, userID}))
+	return wire.SHA256Hex([]byte(stringifyStrings([]string{channelID, userID})))
 }

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"dimacron/internal/wire"
 )
 
 const (
@@ -274,18 +276,22 @@ func FindBlacklistMatches(text string, terms []string, patterns []ModerationPatt
 	return matches
 }
 
-func joinPatternSources(entries []GeneratedVariation, overrides map[string]string, allowSpaces bool, mode VariationMode) string {
+func joinPatternSources(entries []GeneratedVariation, overrides map[string]string, allowSpaces bool, mode VariationMode) (string, error) {
 	parts := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		source := overrides[entry.Term]
-		if source == "" {
-			source = WithVariationSpacing(entry, allowSpaces, mode).Pattern.Source
+		source, overridden := overrides[entry.Term]
+		if !overridden {
+			compiled, err := WithVariationSpacing(entry, allowSpaces, mode)
+			if err != nil {
+				return "", err
+			}
+			source = compiled.Pattern.Source
 		}
 		parts = append(parts, `(?:`+source+`)`)
 	}
-	return `(?:` + strings.Join(parts, "|") + `)`
+	return `(?:` + strings.Join(parts, "|") + `)`, nil
 }
 
 func patternIDForSource(source string) string {
-	return "auto-all-" + sha256Hex(source)[:24]
+	return "auto-all-" + wire.SHA256Hex([]byte(source))[:24]
 }

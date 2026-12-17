@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"dimacron/internal/wire"
 )
 
 func TestHelixAppCachedTokenRequestShape(t *testing.T) {
@@ -118,7 +120,7 @@ func TestHelixApp401RetriesSameTokenAndCachesSanitizedFailure(t *testing.T) {
 		t.Fatalf("decode API failure: %v", err)
 	}
 	headers, _ := record["headers"].(map[string]any)
-	if record["timestamp"] != isoTimestamp(clock.Now()) || record["endpoint"] != "followers" ||
+	if record["timestamp"] != wire.FormatISO(clock.Now()) || record["endpoint"] != "followers" ||
 		record["url"] != "https://api.twitch.tv/helix/channels/followers" ||
 		record["method"] != http.MethodGet || record["clientId"] != "client-1" ||
 		record["responseStatus"] != float64(401) || record["responseBody"] != "" ||
@@ -308,10 +310,11 @@ func TestHelixStreamer401RefreshesTokenAndRetries(t *testing.T) {
 	}
 	client := New(env)
 	client.store = store
-	response, err := client.Helix(context.Background(), platformTwitchAuthStreamer("42", ""), http.MethodGet,
-		"channels/followers", url.Values{"broadcaster_id": {"42"}}, nil)
+	response, err := client.HelixWithOptions(context.Background(), platformTwitchAuthStreamer("42", ""), http.MethodGet,
+		"channels/followers", url.Values{"broadcaster_id": {"42"}}, nil,
+		HelixOptions{Worker: "follow_ledger", Operation: "fetch_followers_page", RequestMethod: http.MethodGet})
 	if err != nil {
-		t.Fatalf("Helix: %v", err)
+		t.Fatalf("HelixWithOptions: %v", err)
 	}
 	if response.Status != 200 || string(response.Body) != `{"data":[{"user_id":"7","user_name":"日本語😀"}]}` {
 		t.Fatalf("response = %+v body=%s", response, response.Body)
@@ -556,6 +559,64 @@ func TestHelixDisableRetriesReturns401WithoutRefreshOrDiagnostics(t *testing.T) 
 	}
 	if sleeps := clock.sleepValues(); len(sleeps) != 0 {
 		t.Fatalf("unexpected sleeps: %v", sleeps)
+	}
+	if len(store.updates) != 0 || len(store.invalidated) != 0 {
+		t.Fatalf("direct fetch mutated stored tokens: updates=%+v invalidated=%v", store.updates, store.invalidated)
+	}
+	hash := cache.hashes["accounts:twitch:42:data"]
+	if hash["access_token"] != "old-access" || hash["refresh_token"] != "old-refresh" ||
+		hash["has_permissions"] != "true" {
+		t.Fatalf("direct fetch changed account cache: %#v", hash)
+	}
+	for key := range cache.values {
+		if strings.HasPrefix(key, oauthAPIFailurePrefix) {
+			t.Fatalf("direct fetch unexpectedly cached OAuth API failure: %s", key)
+		}
+	}
+	for _, entry := range logger.snapshot() {
+		if strings.Contains(entry.message, "Twitch 401") {
+			t.Fatalf("direct fetch unexpectedly logged 401 retry handling: %+v", entry)
+		}
+	}
+}
+
+func TestHelixDefaultDirectFetchReturns401WithoutRefreshOrInvalidation(t *testing.T) {
+	env, clock, logger, doer, cache, _, store := newTestFixture()
+	seedAccountHash(cache, "twitch", "42", map[string]string{
+		"access_token":    "old-access",
+		"refresh_token":   "old-refresh",
+		"has_permissions": "true",
+	})
+	bodyText := `{"error":"Unauthorized","status":401,"message":"Invalid OAuth token"}`
+	doer.handler = func(req *http.Request, body []byte) (*http.Response, error) {
+		if req.URL.Host == "id.twitch.tv" {
+			t.Fatal("direct fetch must not attempt a token refresh")
+		}
+		return testResponse(401, bodyText), nil
+	}
+	client := New(env)
+	client.store = store
+	response, err := client.Helix(context.Background(), platformTwitchAuthStreamer("42", ""),
+		http.MethodGet, "users", url.Values{"login": {"ñandú"}}, nil)
+	if err != nil {
+		t.Fatalf("Helix: %v", err)
+	}
+	if response.Status != http.StatusUnauthorized || string(response.Body) != bodyText {
+		t.Fatalf("response = %+v", response)
+	}
+	if calls := len(doer.snapshot()); calls != 1 {
+		t.Fatalf("HTTP calls = %d, want 1", calls)
+	}
+	if sleeps := clock.sleepValues(); len(sleeps) != 0 {
+		t.Fatalf("unexpected sleeps: %v", sleeps)
+	}
+	if len(store.updates) != 0 || len(store.invalidated) != 0 {
+		t.Fatalf("direct fetch mutated stored tokens: updates=%+v invalidated=%v", store.updates, store.invalidated)
+	}
+	hash := cache.hashes["accounts:twitch:42:data"]
+	if hash["access_token"] != "old-access" || hash["refresh_token"] != "old-refresh" ||
+		hash["has_permissions"] != "true" {
+		t.Fatalf("direct fetch changed account cache: %#v", hash)
 	}
 	for key := range cache.values {
 		if strings.HasPrefix(key, oauthAPIFailurePrefix) {

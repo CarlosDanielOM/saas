@@ -68,8 +68,8 @@ func mediaNewS3Fake() *mediaS3Fake {
 }
 
 func (f *mediaS3Fake) close() {
-	if f != nil && f.server != nil {
-		f.server.Close()
+	if f != nil {
+		sharedCloseServer(f.server)
 	}
 }
 
@@ -250,6 +250,9 @@ func (f *mediaS3Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func mediaOptEnv(fake *mediaS3Fake, extra map[string]string) map[string]string {
+	// Matches ops/checks/media-optimize-worker.mjs and the pinned bb6f4075 TS
+	// worker env: path-style S3_ENDPOINT_URL + S3_BUCKET + S3_REGION, with no
+	// S3_ENDPOINT and no S3_PUBLIC_URL.
 	env := map[string]string{
 		"MEDIA_OPTIMIZE_ENABLED": "true",
 		"S3_ENDPOINT_URL":        fake.server.URL,
@@ -257,7 +260,6 @@ func mediaOptEnv(fake *mediaS3Fake, extra map[string]string) map[string]string {
 		"S3_SECRET_KEY":          "media-s3-secret",
 		"S3_BUCKET":              mediaOptBucket,
 		"S3_REGION":              "us-east-1",
-		"S3_PUBLIC_URL":          fake.server.URL + "/" + mediaOptBucket,
 	}
 	for key, value := range extra {
 		env[key] = value
@@ -292,10 +294,13 @@ func mediaOptRunCommand(ctx context.Context, name string, args ...string) (strin
 }
 
 func mediaOptGenerateBig(ctx context.Context, path string) error {
+	// Match ops/checks/media-optimize-worker.mjs: a 2 s over-limit input keeps
+	// the HEVC short-clip VBV burst/bitrate validation consistent with the
+	// baseline worker while still exercising all three constrained copies.
 	_, err := mediaOptRunCommand(ctx, "ffmpeg",
 		"-y", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "2",
-		"-f", "lavfi", "-i", "testsrc2=size=1440x1080:rate=60:duration=1",
-		"-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+		"-f", "lavfi", "-i", "testsrc2=size=1440x1080:rate=60:duration=2",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=2",
 		"-c:v", "libx264", "-preset", "ultrafast", "-b:v", "12M", "-pix_fmt", "yuv420p",
 		"-c:a", "aac", "-shortest", path)
 	return err
@@ -691,7 +696,6 @@ func mediaOptimizeBody(m *mediaCase) {
 	docA := m.requireDoc(mediaOptAssets, bson.M{"_id": legacyA}, "legacy A")
 	docB := m.requireDoc(mediaOptAssets, bson.M{"_id": legacyB}, "legacy B")
 	optA := mediaAsMap(docA["optimize"])
-	optB := mediaAsMap(docB["optimize"])
 	m.require(optA != nil && mediaString(optA["status"]) == "done", "backfill A optimize=%+v", optA)
 	m.require(docB["optimize"] == nil, "backfill B unexpectedly converted: %#v", docB["optimize"])
 	counter := m.requireDoc(mediaOptState, bson.M{"_id": "backfill"}, "backfill counter")

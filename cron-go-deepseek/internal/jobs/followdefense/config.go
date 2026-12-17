@@ -1,8 +1,6 @@
 package followdefense
 
 import (
-	"bytes"
-	"encoding/json"
 	"math"
 	"time"
 
@@ -43,13 +41,6 @@ type Config struct {
 	NodeEnv                string
 }
 
-func varsOf(env *platform.Env) platform.Vars {
-	if env != nil && env.Vars != nil {
-		return env.Vars
-	}
-	return platform.OSVars{}
-}
-
 func loadConfig(env *platform.Env) (Config, error) {
 	var maxDuration = time.Duration(math.MaxInt64)
 	interval, err := env.Duration("FOLLOW_DEFENSE_WORKER_INTERVAL_MS", defaultIntervalMs*time.Millisecond, minIntervalMs*time.Millisecond, maxDuration)
@@ -77,7 +68,7 @@ func loadConfig(env *platform.Env) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	vars := varsOf(env)
+	vars := platform.VarsOf(env)
 	lockKey := vars.Get("FOLLOW_DEFENSE_WORKER_LOCK_KEY")
 	if lockKey == "" {
 		lockKey = defaultLockKey
@@ -86,15 +77,11 @@ func loadConfig(env *platform.Env) (Config, error) {
 	if nodeEnv == "" {
 		nodeEnv = "development"
 	}
-	runOnce := false
+	var args []string
 	if env != nil {
-		for _, arg := range env.Args {
-			if arg == "--once" {
-				runOnce = true
-				break
-			}
-		}
+		args = env.Args
 	}
+	runOnce := platform.HasArg(args, "--once")
 	qb := int(queueBatch)
 	if qb < minQueueBatchSize {
 		qb = defaultQueueBatchSize
@@ -138,14 +125,5 @@ func dryRunText(config Config) string {
 	payload.Config.LockTTLSeconds = float64(config.LockTTL) / float64(time.Second)
 	payload.Config.LockRetryMs = float64(config.LockRetry) / float64(time.Millisecond)
 	payload.Config.NodeEnv = config.NodeEnv
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	encoder.SetIndent("", "  ")
-	_ = encoder.Encode(payload)
-	out := buffer.Bytes()
-	if len(out) > 0 && out[len(out)-1] == '\n' {
-		out = out[:len(out)-1]
-	}
-	return string(out)
+	return platform.PrettyJSON(payload)
 }

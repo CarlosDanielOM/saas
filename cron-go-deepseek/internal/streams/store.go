@@ -324,18 +324,7 @@ func (b *Backend) AddClosedOnlineReceipt(ctx context.Context, session *Session, 
 		filter["offline_summary_enqueued_at"] = nil
 		filter["offline_clips_completed_at"] = nil
 	}
-	update := bson.M{"$addToSet": bson.M{"applied_domain_event_keys": eventKey}}
-	if recoverSnapshot {
-		update["$set"] = bson.M{
-			"channel":                    channel,
-			"status":                     "live",
-			"ended_at":                   nil,
-			"last_seen_live_at":          now,
-			"consecutive_offline_checks": 0,
-			"updated_at":                 now,
-		}
-		update["$unset"] = bson.M{"closure_source": ""}
-	}
+	update := closedOnlineReceiptUpdate(channel, eventKey, recoverSnapshot, now)
 	result, err := collectionFor(b.sessionsDurable, b.collection(streamSessionsCollection)).UpdateOne(ctx, filter, update)
 	if err != nil {
 		return false, err
@@ -344,19 +333,7 @@ func (b *Backend) AddClosedOnlineReceipt(ctx context.Context, session *Session, 
 }
 
 func (b *Backend) TouchLiveSession(ctx context.Context, session *Session, channel, eventKey string, now time.Time) (bool, error) {
-	update := bson.M{
-		"$set": bson.M{
-			"channel":                    channel,
-			"last_seen_live_at":          now,
-			"consecutive_offline_checks": 0,
-			"status":                     "live",
-			"ended_at":                   nil,
-			"updated_at":                 now,
-		},
-	}
-	if eventKey != "" {
-		update["$addToSet"] = bson.M{"applied_domain_event_keys": eventKey}
-	}
+	update := touchLiveSessionUpdate(channel, eventKey, now)
 	result, err := collectionFor(b.sessionsDurable, b.collection(streamSessionsCollection)).UpdateOne(ctx,
 		bson.M{"_id": session.ID, "status": "live", "ended_at": nil}, update)
 	if err != nil {
@@ -366,30 +343,7 @@ func (b *Backend) TouchLiveSession(ctx context.Context, session *Session, channe
 }
 
 func (b *Backend) UpsertHistoricalSession(ctx context.Context, input HistoricalSessionInput) (bool, error) {
-	setOnInsert := bson.M{
-		"channelID":            input.ChannelID,
-		"stream_id":            input.StreamID,
-		"started_at":           input.StartedAt,
-		"ended_at":             input.EndedAt,
-		"status":               "orphaned",
-		"closure_source":       "superseded",
-		"channel":              input.Channel,
-		"peak_viewers":         0,
-		"average_viewers":      0,
-		"sample_count":         0,
-		"sample_total_viewers": 0,
-		"duration_minutes":     input.DurationMinutes,
-		"follows":              0,
-		"subs":                 0,
-		"bits":                 0,
-		"donations":            0,
-		"messages":             0,
-		"commands":             0,
-	}
-	update := bson.M{"$setOnInsert": setOnInsert}
-	if input.EventKey != "" {
-		update["$addToSet"] = bson.M{"applied_domain_event_keys": input.EventKey}
-	}
+	update := historicalSessionUpdate(input, b.now())
 	result, err := collectionFor(b.sessionsDurable, b.collection(streamSessionsCollection)).UpdateOne(ctx,
 		bson.M{"channelID": input.ChannelID, "stream_id": input.StreamID},
 		update, options.UpdateOne().SetUpsert(true))
@@ -402,13 +356,7 @@ func (b *Backend) UpsertHistoricalSession(ctx context.Context, input HistoricalS
 func (b *Backend) OrphanLiveSession(ctx context.Context, session *Session, startedAt time.Time) (bool, error) {
 	result, err := b.collection(streamSessionsCollection).UpdateOne(ctx,
 		bson.M{"_id": session.ID, "status": "live", "ended_at": nil},
-		bson.M{"$set": bson.M{
-			"ended_at":         startedAt,
-			"status":           "orphaned",
-			"closure_source":   "superseded",
-			"duration_minutes": getDurationMinutes(session.StartedAt, startedAt),
-			"updated_at":       b.now(),
-		}})
+		orphanLiveSessionUpdate(session, startedAt, b.now()))
 	if err != nil {
 		return false, err
 	}
@@ -422,37 +370,7 @@ func (b *Backend) CreateLiveSession(ctx context.Context, input CreateSessionInpu
 		"status":    input.FilterStatus,
 		"ended_at":  nullableTimeValue(input.FilterEndedAt),
 	}
-	setOnInsert := bson.M{
-		"channelID":            input.ChannelID,
-		"stream_id":            input.StreamID,
-		"started_at":           input.StartedAt,
-		"peak_viewers":         0,
-		"average_viewers":      0,
-		"sample_count":         0,
-		"sample_total_viewers": 0,
-		"duration_minutes":     0,
-		"follows":              0,
-		"subs":                 0,
-		"bits":                 0,
-		"donations":            0,
-		"messages":             0,
-		"commands":             0,
-	}
-	update := bson.M{
-		"$setOnInsert": setOnInsert,
-		"$set": bson.M{
-			"channel":                    input.Channel,
-			"status":                     "live",
-			"ended_at":                   nil,
-			"last_seen_live_at":          input.Now,
-			"consecutive_offline_checks": 0,
-			"updated_at":                 input.Now,
-		},
-		"$unset": bson.M{"closure_source": ""},
-	}
-	if input.EventKey != "" {
-		update["$addToSet"] = bson.M{"applied_domain_event_keys": input.EventKey}
-	}
+	update := createLiveSessionUpdate(input)
 	var raw bson.M
 	err := collectionFor(b.sessionsDurable, b.collection(streamSessionsCollection)).FindOneAndUpdate(ctx, filter, update,
 		options.FindOneAndUpdate().SetUpsert(true).SetReturnDocument(options.After)).Decode(&raw)
@@ -546,17 +464,7 @@ func (b *Backend) MarkSessionOffline(ctx context.Context, active *Session, ended
 	if eventKey != "" {
 		filter["applied_domain_event_keys"] = bson.M{"$ne": eventKey}
 	}
-	update := bson.M{"$set": bson.M{
-		"ended_at":                   endedAt,
-		"status":                     "offline",
-		"closure_source":             "eventsub",
-		"duration_minutes":           getDurationMinutes(active.StartedAt, endedAt),
-		"consecutive_offline_checks": 0,
-		"updated_at":                 b.now(),
-	}}
-	if eventKey != "" {
-		update["$addToSet"] = bson.M{"applied_domain_event_keys": eventKey}
-	}
+	update := markSessionOfflineUpdate(active, endedAt, eventKey, b.now())
 	result, err := collectionFor(b.sessionsDurable, b.collection(streamSessionsCollection)).UpdateOne(ctx, filter, update)
 	if err != nil {
 		return false, err
@@ -565,9 +473,10 @@ func (b *Backend) MarkSessionOffline(ctx context.Context, active *Session, ended
 }
 
 func (b *Backend) SetOfflineStepReceipt(ctx context.Context, sessionID bson.ObjectID, eventKey, step string, at time.Time) (bool, error) {
+	update := applyMongooseTimestamps(bson.M{"$set": bson.M{step: at}}, at, false)
 	result, err := collectionFor(b.sessionsDurable, b.collection(streamSessionsCollection)).UpdateOne(ctx,
 		bson.M{"_id": sessionID, "applied_domain_event_keys": eventKey},
-		bson.M{"$set": bson.M{step: at, "updated_at": at}})
+		update)
 	if err != nil {
 		return false, err
 	}
@@ -577,14 +486,14 @@ func (b *Backend) SetOfflineStepReceipt(ctx context.Context, sessionID bson.Obje
 func (b *Backend) IncrementLiveDonation(ctx context.Context, channelID string, amount float64) error {
 	_, err := b.collection(streamSessionsCollection).UpdateOne(ctx,
 		bson.M{"channelID": channelID, "status": "live", "ended_at": nil},
-		bson.M{"$inc": bson.M{"donations": amount}})
+		incrementSessionUpdate("donations", amount, "", b.now()))
 	return err
 }
 
 func (b *Backend) IncrementLiveCommand(ctx context.Context, channelID string, quantity float64) error {
 	_, err := b.collection(streamSessionsCollection).UpdateOne(ctx,
 		bson.M{"channelID": channelID, "status": "live", "ended_at": nil},
-		bson.M{"$inc": bson.M{"commands": quantity}})
+		incrementSessionUpdate("commands", quantity, "", b.now()))
 	return err
 }
 
@@ -592,7 +501,7 @@ func (b *Backend) IncrementLiveMessage(ctx context.Context, channelID string, qu
 	var raw bson.M
 	err := b.collection(streamSessionsCollection).FindOneAndUpdate(ctx,
 		bson.M{"channelID": channelID, "status": "live", "ended_at": nil},
-		bson.M{"$inc": bson.M{"messages": quantity}},
+		incrementSessionUpdate("messages", quantity, "", b.now()),
 		options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&raw)
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return nil, nil
@@ -639,10 +548,7 @@ func (b *Backend) IncrementSessionMetricKeyed(ctx context.Context, sessionID bso
 		"$or":                       bson.A{bson.M{"ended_at": nil}, bson.M{"ended_at": bson.M{"$gte": occurredAt}}},
 		"applied_domain_event_keys": bson.M{"$ne": eventKey},
 	}
-	update := bson.M{
-		"$inc":      bson.M{field: quantity},
-		"$addToSet": bson.M{"applied_domain_event_keys": eventKey},
-	}
+	update := incrementSessionUpdate(field, quantity, eventKey, b.now())
 	var raw bson.M
 	err := collectionFor(b.sessionsDurable, b.collection(streamSessionsCollection)).FindOneAndUpdate(ctx, filter, update,
 		options.FindOneAndUpdate().SetSort(bson.D{{Key: "started_at", Value: -1}}).
@@ -666,7 +572,7 @@ func (b *Backend) IncrementSessionMetricUnkeyed(ctx context.Context, channelID, 
 			bson.M{"ended_at": nil},
 			bson.M{"ended_at": bson.M{"$gte": occurredAt}},
 		},
-	}, bson.M{"$inc": bson.M{field: quantity}},
+	}, incrementSessionUpdate(field, quantity, "", b.now()),
 		options.FindOneAndUpdate().
 			SetSort(bson.D{{Key: "started_at", Value: -1}}).
 			SetReturnDocument(options.After).
@@ -727,9 +633,9 @@ func (b *Backend) RecordTimelineParticipant(ctx context.Context, channelID strin
 	if userID == "" || userID == BotAccountID || at.Before(startedAt) {
 		return nil
 	}
-	bucket := int64(math.Floor(float64(at.UnixMilli()-startedAt.UnixMilli()) / 300000))
+	bucket := math.Floor(float64(at.UnixMilli()-startedAt.UnixMilli()) / 300000)
 	_, err := b.collection(streamParticipantsCollection).UpdateOne(ctx,
-		bson.M{"channelID": channelID, "session_id": sessionID, "bucket": bucket, "user_id": userID},
+		bson.M{"channelID": channelID, "session_id": sessionID, "bucket": jsNumberBSON(bucket), "user_id": userID},
 		bson.M{"$setOnInsert": bson.M{"expiresAt": at.Add(90 * 24 * time.Hour)}},
 		options.UpdateOne().SetUpsert(true))
 	if err != nil && !isDuplicateKeyErr(err) {
@@ -737,7 +643,7 @@ func (b *Backend) RecordTimelineParticipant(ctx context.Context, channelID strin
 	}
 	_, err = b.collection(streamSessionsCollection).UpdateOne(ctx,
 		bson.M{"_id": sessionID, "channelID": channelID},
-		bson.M{"$min": bson.M{"chat_tracking_started_at": at}})
+		timelineTrackingUpdate(at, b.now()))
 	return err
 }
 
@@ -791,20 +697,20 @@ func (s *captureActivityStore) InsertStreamActivity(ctx context.Context, item ac
 		emotes = append(emotes, bson.D{
 			{Key: "key", Value: emote.Key},
 			{Key: "label", Value: emote.Label},
-			{Key: "count", Value: emote.Count},
+			{Key: "count", Value: jsNumberBSON(emote.Count)},
 		})
 	}
 	setOnInsert := bson.D{
 		{Key: "channelID", Value: item.ChannelID},
 		{Key: "session_id", Value: item.SessionID},
 		{Key: "occurredAt", Value: item.OccurredAt},
-		{Key: "offset", Value: item.Offset},
+		{Key: "offset", Value: jsNumberBSON(item.Offset)},
 		{Key: "kind", Value: item.Kind},
 		{Key: "actor", Value: item.Actor},
 		{Key: "actorLabel", Value: item.ActorLabel},
 		{Key: "key", Value: item.Key},
 		{Key: "label", Value: item.Label},
-		{Key: "value", Value: item.Value},
+		{Key: "value", Value: jsNumberBSON(item.Value)},
 		{Key: "outcome", Value: item.Outcome},
 		{Key: "emotes", Value: emotes},
 		{Key: "processed", Value: false},
@@ -873,7 +779,7 @@ func (b *Backend) RecordTimelineMoment(ctx context.Context, input TimelineMoment
 		bson.M{"$setOnInsert": bson.M{
 			"kind":       input.Kind,
 			"label":      label,
-			"value":      input.Value,
+			"value":      jsNumberBSON(input.Value),
 			"occurredAt": input.At,
 			"expiresAt":  input.At.Add(90 * 24 * time.Hour),
 		}}, options.UpdateOne().SetUpsert(true))
@@ -1234,19 +1140,7 @@ func (b *Backend) FindActiveLiveSessions(ctx context.Context) ([]Session, error)
 }
 
 func (b *Backend) CreateViewerSnapshot(ctx context.Context, snapshot ViewerSnapshot) error {
-	_, err := b.collection(streamViewerSnapshotsCollection).InsertOne(ctx, bson.M{
-		"channelID":   snapshot.ChannelID,
-		"session_id":  snapshot.SessionID,
-		"stream_id":   snapshot.StreamID,
-		"captured_at": snapshot.CapturedAt,
-		"viewers":     snapshot.Viewers,
-		"title":       snapshot.Title,
-		"game_name":   snapshot.GameName,
-		"messages":    snapshot.Messages,
-		"commands":    snapshot.Commands,
-		"created_at":  snapshot.CapturedAt,
-		"updated_at":  snapshot.CapturedAt,
-	})
+	_, err := b.collection(streamViewerSnapshotsCollection).InsertOne(ctx, viewerSnapshotDocument(snapshot, b.now()))
 	return err
 }
 
@@ -1256,16 +1150,7 @@ func (b *Backend) UpdateLiveSessionSample(ctx context.Context, input SampleUpdat
 		"status":    "live",
 		"ended_at":  nil,
 		"stream_id": input.SessionStreamID,
-	}, bson.M{"$set": bson.M{
-		"stream_id":                  input.LiveStreamID,
-		"sample_count":               input.SampleCount,
-		"sample_total_viewers":       input.SampleTotal,
-		"average_viewers":            input.Average,
-		"peak_viewers":               input.Peak,
-		"last_seen_live_at":          input.CapturedAt,
-		"consecutive_offline_checks": 0,
-		"updated_at":                 b.now(),
-	}})
+	}, liveSessionSampleUpdate(input, b.now()))
 	if err != nil {
 		return false, err
 	}
@@ -1279,7 +1164,7 @@ func (b *Backend) IncrementOfflineChecks(ctx context.Context, session *Session) 
 		"status":    "live",
 		"ended_at":  nil,
 		"stream_id": session.StreamID,
-	}, bson.M{"$inc": bson.M{"consecutive_offline_checks": 1}, "$set": bson.M{"updated_at": b.now()}},
+	}, offlineChecksUpdate(b.now()),
 		options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&raw)
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return nil, nil
@@ -1297,13 +1182,7 @@ func (b *Backend) CloseSnapshotSession(ctx context.Context, updated *Session, no
 		"ended_at":                   nil,
 		"stream_id":                  updated.StreamID,
 		"consecutive_offline_checks": updated.ConsecutiveOfflineChecks,
-	}, bson.M{"$set": bson.M{
-		"ended_at":         now,
-		"status":           "orphaned",
-		"closure_source":   "snapshot",
-		"duration_minutes": getDurationMinutes(updated.StartedAt, now),
-		"updated_at":       now,
-	}})
+	}, closeSnapshotSessionUpdate(updated, now))
 	if err != nil {
 		return false, err
 	}

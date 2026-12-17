@@ -3,6 +3,8 @@ package usage
 import (
 	"math"
 	"time"
+
+	"dimacron/internal/platform"
 )
 
 // AiCreditsSnapshot mirrors the fields of AiCreditsData used by pacing.
@@ -180,7 +182,7 @@ func BuildAiUsagePacing(input BuildPacingInput) *AiUsagePacing {
 		CurrentCycleAverageDailyCredits: rounded(currentCycleAverage, 2),
 		HistoricalAverageDailyCredits:   historicalAverage,
 		ForecastHistoryDays:             forecastHistoryDays,
-		ProjectedPeriodCredits:          jsRound(projectedPeriodCredits),
+		ProjectedPeriodCredits:          platform.RoundJS(projectedPeriodCredits),
 		ProjectedQuotaUsedPercent:       projectedQuotaUsedPercent,
 		ProjectedOverageCredits:         projectedOverageCredits,
 		RemainingPeriodDays:             rounded(remainingPeriodDays, 2),

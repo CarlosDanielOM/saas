@@ -10,12 +10,14 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 func receiptCostUSD(metadata map[string]any, receipt map[string]any) *float64 {
 	if receipt != nil {
 		if raw, exists := receipt["costUsd"]; exists {
-			if number, ok := optionalFinite(raw); ok && number >= 0 {
+			if number, ok := platform.FiniteNumber(raw); ok && number >= 0 {
 				return &number
 			}
 			return nil
@@ -199,7 +201,7 @@ func buildQueuedReceipt(context usageContext, channelID, customerID string, cred
 		"customerId":     customerID,
 		"id":             context.entryID,
 		"requestId":      requestID,
-		"occurredAt":     formatISO(now),
+		"occurredAt":     wire.FormatISO(now),
 		"entryKind":      context.entryKind,
 		"category":       safeReceiptCategory(context.category),
 		"operation":      context.operation,
@@ -254,8 +256,8 @@ func (c *Client) enqueueReceipt(ctx context.Context, cache redis.UniversalClient
 	for key, value := range receipt {
 		document[key] = value
 	}
-	document["enqueuedAt"] = formatISO(c.now())
-	body, err := marshalJSON(document)
+	document["enqueuedAt"] = wire.FormatISO(c.now())
+	body, err := wire.MarshalJSON(document)
 	if err != nil {
 		return err
 	}

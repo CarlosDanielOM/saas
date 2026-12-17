@@ -261,13 +261,17 @@ func (s *MongoStore) SaveState(ctx context.Context, id string, expectedRevision 
 	return result.ModifiedCount > 0, nil
 }
 
+func savePollUpdate(patch map[string]any) bson.M {
+	return bson.M{"$set": patch, "$inc": bson.M{"revision": 1}}
+}
+
 func (s *MongoStore) SavePoll(ctx context.Context, id, runID string, patch map[string]any) error {
 	coll, err := s.channels(ctx, "widgets")
 	if err != nil {
 		return err
 	}
 	filter := bson.M{"_id": id, "state.run.id": runID, "state.phase": "poll-starting"}
-	_, err = coll.UpdateOne(ctx, filter, bson.M{"$set": patch})
+	_, err = coll.UpdateOne(ctx, filter, savePollUpdate(patch))
 	return err
 }
 

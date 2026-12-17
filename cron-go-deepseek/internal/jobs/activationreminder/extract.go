@@ -8,6 +8,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
 )
 
 // firstInactiveAccount mirrors user.accounts?.find(acc => !acc.actived). The
@@ -20,7 +21,7 @@ func firstInactiveAccount(user map[string]any) bson.M {
 		if account == nil {
 			continue
 		}
-		if !jsTruthy(doc.Get(account, "actived")) {
+		if !platform.JSTruthy(doc.Get(account, "actived")) {
 			return account
 		}
 	}
@@ -36,7 +37,7 @@ func accountField(account bson.M, key string) any {
 
 func pickString(fallback string, values ...any) string {
 	for _, value := range values {
-		if jsTruthy(value) {
+		if platform.JSTruthy(value) {
 			return jsToString(value)
 		}
 	}
@@ -48,44 +49,6 @@ func userLanguage(user map[string]any) string {
 		return "es"
 	}
 	return "en"
-}
-
-func jsTruthy(value any) bool {
-	switch v := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return v
-	case string:
-		return v != ""
-	case int:
-		return v != 0
-	case int8:
-		return v != 0
-	case int16:
-		return v != 0
-	case int32:
-		return v != 0
-	case int64:
-		return v != 0
-	case uint:
-		return v != 0
-	case uint8:
-		return v != 0
-	case uint16:
-		return v != 0
-	case uint32:
-		return v != 0
-	case uint64:
-		return v != 0
-	case float32:
-		f := float64(v)
-		return f != 0 && !math.IsNaN(f)
-	case float64:
-		return v != 0 && !math.IsNaN(v)
-	default:
-		return true
-	}
 }
 
 func jsToString(value any) string {

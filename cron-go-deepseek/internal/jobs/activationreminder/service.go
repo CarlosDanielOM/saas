@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -101,7 +103,7 @@ func (s *Service) logScheduled(ctx context.Context) {
 	delay := delayToNextUTCMidnight(now)
 	s.deps.Log(ctx, "info", "Scheduled next activation reminder sweep", map[string]any{
 		"delayMs":      delay.Milliseconds(),
-		"nextRunAtUtc": isoMillis(now.Add(delay)),
+		"nextRunAtUtc": wire.FormatISO(now.Add(delay)),
 	})
 }
 
@@ -126,7 +128,7 @@ func (s *Service) RunSweep(ctx context.Context) (stats SweepStats, err error) {
 		return SweepStats{}, nil
 	}
 	defer func() {
-		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseLockTimeout)
+		releaseCtx, cancel := platform.CleanupContext(ctx, releaseLockTimeout)
 		defer cancel()
 		if releaseErr := s.deps.ReleaseLock(releaseCtx, token); releaseErr != nil && err == nil {
 			err = releaseErr
@@ -141,7 +143,7 @@ func (s *Service) sweepLocked(ctx context.Context) SweepStats {
 
 	s.deps.Log(ctx, "info", "Starting activation reminder sweep", map[string]any{
 		"reminderDays": s.cfg.ReminderDays,
-		"cutoffDate":   isoMillis(cutoff),
+		"cutoffDate":   wire.FormatISO(cutoff),
 	})
 
 	users, err := s.deps.FindUsers(ctx, cutoff, s.cfg.BatchSize)
@@ -227,7 +229,7 @@ func (s *Service) processUser(ctx context.Context, user map[string]any) userOutc
 		doc.Get(user, "name"),
 	)
 	token := s.deps.SignActivationToken(ctx, userID, twitchLogin)
-	activationLink := s.deps.ActivationBaseURL() + "?token=" + encodeURIComponent(token)
+	activationLink := s.deps.ActivationBaseURL() + "?token=" + wire.EncodeURIComponent(token)
 	language := userLanguage(user)
 	subject := activationReminderSubject(language)
 	html := renderActivationReminder(streamerName, activationLink, language, "")

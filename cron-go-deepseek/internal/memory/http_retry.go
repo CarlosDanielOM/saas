@@ -33,13 +33,6 @@ func (c *cancelReadCloser) Close() error {
 	return err
 }
 
-func clockFor(env *platform.Env) platform.Clock {
-	if env != nil && env.Clock != nil {
-		return env.Clock
-	}
-	return platform.RealClock{}
-}
-
 func sleepWithContext(ctx context.Context, clock platform.Clock, delay time.Duration) error {
 	if delay <= 0 {
 		return nil

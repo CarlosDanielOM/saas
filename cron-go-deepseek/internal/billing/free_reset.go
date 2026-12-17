@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
@@ -470,40 +471,7 @@ func externalIDMismatch(value any, userID string) bool {
 
 // jsTruthy matches JavaScript truthiness for decoded JSON values.
 func jsTruthy(value any) bool {
-	switch v := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return v
-	case string:
-		return v != ""
-	case float64:
-		return v != 0 && !math.IsNaN(v)
-	case float32:
-		return v != 0 && !math.IsNaN(float64(v))
-	case int:
-		return v != 0
-	case int8:
-		return v != 0
-	case int16:
-		return v != 0
-	case int32:
-		return v != 0
-	case int64:
-		return v != 0
-	case uint:
-		return v != 0
-	case uint8:
-		return v != 0
-	case uint16:
-		return v != 0
-	case uint32:
-		return v != 0
-	case uint64:
-		return v != 0
-	default:
-		return true
-	}
+	return platform.JSTruthy(value)
 }
 
 func seenKey(value any) string {

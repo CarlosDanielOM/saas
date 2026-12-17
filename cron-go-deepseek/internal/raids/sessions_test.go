@@ -53,6 +53,8 @@ type fakeSessionStore struct {
 	upsertFollower map[string]any
 	addEligible    []string
 	activateReq    []string
+	insertRequest  int
+	manualRequest  int
 	cancelFenced   int
 	releaseLease   int
 }
@@ -192,6 +194,16 @@ func (f *fakeSessionStore) FindCancelledThrough(ctx context.Context, channelID s
 	return 0, nil
 }
 
+func (f *fakeSessionStore) InsertRequest(ctx context.Context, id string, setOnInsert map[string]any) error {
+	f.insertRequest++
+	return nil
+}
+
+func (f *fakeSessionStore) SetSessionManualRequest(ctx context.Context, id, requestID string) error {
+	f.manualRequest++
+	return nil
+}
+
 func (f *fakeSessionStore) ExistsFollowerInSession(ctx context.Context, sessionID, channelID, userID string) (bool, error) {
 	if f.existsFollower != nil {
 		return f.existsFollower(ctx, sessionID, channelID, userID)
@@ -278,11 +290,13 @@ func (f *fakeSessionStore) WidenSessionRetention(ctx context.Context, id string,
 }
 
 type fakeDefenseCache struct {
-	values map[string]string
-	eval   func(ctx context.Context, script string, keys []string, args ...any) (any, error)
+	values    map[string]string
+	eval      func(ctx context.Context, script string, keys []string, args ...any) (any, error)
+	evalCalls int
 }
 
 func (c *fakeDefenseCache) Eval(ctx context.Context, script string, keys []string, args ...any) (any, error) {
+	c.evalCalls++
 	if c.eval != nil {
 		return c.eval(ctx, script, keys, args...)
 	}
@@ -514,6 +528,47 @@ func TestRequestRaidBansPlanEntitlements(t *testing.T) {
 	if !errors.As(err, &httpErr) || httpErr.Status != 403 ||
 		httpErr.Message != "Pro is required to ban individual raid followers from history" {
 		t.Fatalf("individual entitlement err = %#v", err)
+	}
+}
+
+func TestRequestRaidBansRejectsExpiredLiveStateWithoutWrites(t *testing.T) {
+	ctx := context.Background()
+	now := time.UnixMilli(1_800_000_000_000).UTC()
+	clock := fixedClock{now: now}
+	session := &RaidSession{
+		ID: "s1", ChannelID: "ch", StartedAt: now.Add(-time.Minute),
+		CaptureUntil: now.Add(time.Minute), ExpiresAt: now.Add(time.Hour),
+	}
+	for _, testCase := range []struct {
+		name      string
+		expiresAt int64
+	}{
+		{"expired", now.Add(-time.Millisecond).UnixMilli()},
+		{"expires-now-boundary", now.UnixMilli()},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			stateJSON := `{"mode":"attack","channelID":"ch","channelLogin":"c","channelName":"C","modeStartedAt":1,"burstStartedAt":1,"expiresAt":` +
+				formatJSInt(testCase.expiresAt) + `,"triggeredBy":"manual","lastTransitionReason":"manual_raid_session","lastUpdatedAt":1,"raidSessionID":"s1","raidRequestID":"req-old"}`
+			store := &fakeSessionStore{
+				findForRequest: func(context.Context, string, string, time.Time) (*RaidSession, error) {
+					return session, nil
+				},
+				findPlanTier: func(context.Context, string) (string, error) { return "free", nil },
+			}
+			cache := &fakeDefenseCache{values: map[string]string{
+				FollowDefenseKeys("ch").State: stateJSON,
+			}}
+			_, err := RequestRaidBans(ctx, store, cache, clock, "ch", "s1", "actor", "req-new", "", true, "live")
+			var httpErr *HTTPError
+			if !errors.As(err, &httpErr) || httpErr.Status != 409 ||
+				httpErr.Message != "Free channels can activate raid attack mode only while live protection is active" {
+				t.Fatalf("stale state error = %#v", err)
+			}
+			if store.insertRequest != 0 || store.manualRequest != 0 || cache.evalCalls != 0 || len(store.activateReq) != 0 {
+				t.Fatalf("stale authorization wrote: insert=%d manual=%d eval=%d activate=%v",
+					store.insertRequest, store.manualRequest, cache.evalCalls, store.activateReq)
+			}
+		})
 	}
 }
 

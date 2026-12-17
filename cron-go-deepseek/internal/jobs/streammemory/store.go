@@ -70,10 +70,10 @@ func newStore(ctx context.Context, env *platform.Env) (*store, error) {
 }
 
 func (s *store) Now() time.Time {
-	if s != nil && s.env != nil && s.env.Clock != nil {
-		return s.env.Clock.Now()
+	if s == nil {
+		return platform.Now(nil)
 	}
-	return time.Now()
+	return platform.Now(s.env)
 }
 
 func (s *store) log(ctx context.Context, level, worker, message string, fields map[string]any, opt platform.LogOptions) {
@@ -109,7 +109,7 @@ func (s *store) getQdrant() (*memory.QdrantClient, error) {
 	if s.qdrant != nil {
 		return s.qdrant, nil
 	}
-	vars := varsFor(s.env)
+	vars := platform.VarsOf(s.env)
 	client, err := memory.NewQdrantClient(vars, s.env.HTTP)
 	if err != nil {
 		return nil, err
@@ -268,7 +268,7 @@ func (s *store) GetStreamerIDs(ctx context.Context) ([]string, error) {
 }
 
 func (s *store) EnqueueMaintenanceJob(ctx context.Context, channelID, cadence, periodToken, requestedBy, reason string) (memory.EnqueueJobResult, error) {
-	return memory.EnqueueMemoryMaintenanceJob(ctx, s.queueClient, varsFor(s.env), s.Now(), memory.EnqueueMemoryMaintenanceJobInput{
+	return memory.EnqueueMemoryMaintenanceJob(ctx, s.queueClient, platform.VarsOf(s.env), s.Now(), memory.EnqueueMemoryMaintenanceJobInput{
 		ChannelID:   channelID,
 		Cadence:     cadence,
 		PeriodToken: periodToken,

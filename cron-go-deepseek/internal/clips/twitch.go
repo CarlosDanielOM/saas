@@ -8,10 +8,10 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 // TwitchVodInfo is the compact VOD identity returned by latest/by-id lookups.
@@ -64,7 +64,7 @@ func durationPart(pattern *regexp.Regexp, normalized string) float64 {
 
 // ParseTwitchDurationMinutes ports parseTwitchDurationMinutes.
 func ParseTwitchDurationMinutes(duration string) float64 {
-	normalized := strings.TrimSpace(duration)
+	normalized := wire.TrimSpace(duration)
 	if normalized == "" {
 		return 0
 	}
@@ -110,7 +110,7 @@ func toTwitchVodInfo(item twitchVideoAPIItem) TwitchVodInfo {
 func toTwitchVodSummary(item twitchVideoAPIItem) TwitchVodSummary {
 	return TwitchVodSummary{
 		ID:              item.ID,
-		Title:           strings.TrimSpace(item.Title),
+		Title:           wire.TrimSpace(item.Title),
 		URL:             item.URL,
 		Duration:        item.Duration,
 		DurationMinutes: ParseTwitchDurationMinutes(item.Duration),

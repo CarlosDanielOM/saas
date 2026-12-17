@@ -179,6 +179,13 @@ func (r *evalRun) evaluateTimer(node *FunctionNode, context *Context) (Value, er
 	if context.BroadcasterID == "" || context.Platform != "twitch" {
 		return fail("requires a Twitch channel")
 	}
+	body := &RootNode{Type: NodeRoot, Children: append([]Node(nil), node.Args[1:]...)}
+	// A timer scheduled from the LLM AST_PARSER tool loses the tool context
+	// when it fires. Block deferred AI-capable bodies at scheduling time while
+	// leaving streamer-authored timers untouched.
+	if IsAIToolExecutionContext(r.ctx) && (NodeContainsFunction(body, "ai") || NodeContainsCommandRef(body)) {
+		return fail("ai is not available from the AI tool")
+	}
 	savedEffect := context.EffectContext
 	context.EffectContext = nil
 	durationValue, err := r.eval(node.Args[0], context)
@@ -186,17 +193,8 @@ func (r *evalRun) evaluateTimer(node *FunctionNode, context *Context) (Value, er
 	if err != nil {
 		return nil, err
 	}
-	// Assignment expressions evaluate to the baseline empty string; when the
-	// duration argument is an assignment, use the value it just wrote so
-	// `$(timer %(seconds 5) hi)` schedules from the stored value.
-	if jsStringNullish(durationValue) == "" {
-		if setNode, ok := node.Args[0].(*SetVarNode); ok && setNode.Storage == StorageMemory {
-			stripped := stripVarPrefix(setNode.Name, setNode.Storage)
-			if value, ok := context.Variables[stripped]; ok {
-				durationValue = jsString(value)
-			}
-		}
-	}
+	// Assignment expressions evaluate to the baseline empty string, so they are
+	// rejected as a timer duration even though they mutate their variable.
 	seconds, ok := jsNumber(durationValue)
 	if !ok && math.IsNaN(seconds) {
 		return fail("seconds must be between 1 and " + strconv.Itoa(MaxTimerSeconds))
@@ -204,7 +202,6 @@ func (r *evalRun) evaluateTimer(node *FunctionNode, context *Context) (Value, er
 	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 1 || seconds > MaxTimerSeconds {
 		return fail("seconds must be between 1 and " + strconv.Itoa(MaxTimerSeconds))
 	}
-	body := &RootNode{Type: NodeRoot, Children: append([]Node(nil), node.Args[1:]...)}
 	err = scheduleAstTimer(r.ctx, r.env, r.clock, seconds, body, context)
 	if err != nil {
 		return fail("could not schedule timer")

@@ -435,8 +435,11 @@ func TestRunnerRecoveryRetriesBillingOnSameRecordThenNotifies(t *testing.T) {
 	if harness.notifier.calls != 1 || harness.notifier.channel != "streamer" || harness.store.rec.BillingStatus != "charged" {
 		t.Fatalf("notify = %d channel=%q billing=%q", harness.notifier.calls, harness.notifier.channel, harness.store.rec.BillingStatus)
 	}
-	if harness.previews.deleteCalls != 0 || harness.reportErr != 0 || harness.store.rec.ID != before.ID {
-		t.Fatalf("unexpected effects delete=%d report=%d", harness.previews.deleteCalls, harness.reportErr)
+	if harness.previews.deleteCalls != 0 || harness.reportErr != 0 || harness.store.rec.ID != before.ID ||
+		harness.store.findCalls != 1 || harness.store.createCalls != 0 || harness.store.rec.QueueJobID != before.QueueJobID {
+		t.Fatalf("unexpected effects delete=%d report=%d find=%d create=%d id=%s queueJobID=%s",
+			harness.previews.deleteCalls, harness.reportErr, harness.store.findCalls, harness.store.createCalls,
+			harness.store.rec.ID, harness.store.rec.QueueJobID)
 	}
 }
 
@@ -463,7 +466,6 @@ func TestRunnerRecoveryChargedFailedNotificationOnlyRetriesNotification(t *testi
 }
 
 func TestRunnerRecoveryRefusalsAndNoOpsAreSideEffectFree(t *testing.T) {
-	completed := time.Date(2026, 12, 17, 1, 1, 3, 0, time.UTC)
 	cases := []struct {
 		name       string
 		input      WorkflowInput
@@ -502,7 +504,7 @@ func TestRunnerRecoveryRefusalsAndNoOpsAreSideEffectFree(t *testing.T) {
 			rec.AnalysisCompletedAt = nil
 			rec.BillingStatus = "pending"
 			rec.QueueJobID = "queue-job-123"
-		}), expectFind: 1, wantStatus: "completed", message: "Clip recommendation job was already completed"},
+		}), expectFind: 1, wantError: true, wantStatus: "failed", message: "Recovery cannot restart an incomplete analysis"},
 		{name: "missing-owner", rec: recoveryRecommendation(nil), findNil: false, expectFind: 1, wantError: true, wantStatus: "failed", message: "User not found for channel"},
 	}
 	for _, tc := range cases {

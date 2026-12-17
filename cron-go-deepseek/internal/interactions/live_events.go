@@ -3,9 +3,11 @@ package interactions
 import (
 	"errors"
 	"math"
+	"slices"
 	"unicode/utf8"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/wire"
 )
 
 // HypeTrainEventTypes maps original EventSub hype-train types to canonical
@@ -273,8 +275,8 @@ func ParseHypeTrain(eventType string, raw map[string]any, occurredAt string) (*H
 }
 
 func liveTimeAfter(left, right string) bool {
-	leftMs, leftOK := parseJSTimeMs(left)
-	rightMs, rightOK := parseJSTimeMs(right)
+	leftMs, leftOK := wire.ParseJSTimeMs(left)
+	rightMs, rightOK := wire.ParseJSTimeMs(right)
 	if !leftOK || !rightOK {
 		return false
 	}
@@ -308,10 +310,8 @@ func ReduceHypeTrain(current *StoredHypeTrain, next *HypeTrain, occurredAt, rece
 	var currentReceipts []string
 	var cleared *HypeTrainCleared
 	if current != nil {
-		for _, existing := range current.Receipts {
-			if existing == receipt {
-				return nil
-			}
+		if slices.Contains(current.Receipts, receipt) {
+			return nil
 		}
 		old = current.Train
 		currentReceipts = current.Receipts
@@ -378,7 +378,7 @@ func ClearHypeTrain(current *StoredHypeTrain, at string) *StoredHypeTrain {
 }
 
 func jsParseMsValue(value string) float64 {
-	if ms, ok := parseJSTimeMs(value); ok {
+	if ms, ok := wire.ParseJSTimeMs(value); ok {
 		return float64(ms)
 	}
 	return math.NaN()
@@ -453,7 +453,7 @@ func HypeTrainOverdue(stored *StoredHypeTrain, now int64) bool {
 	if stored == nil || stored.Train == nil || stored.Train.Phase != "active" || stored.Train.ExpiresAt == nil {
 		return false
 	}
-	expiresMs, ok := parseJSTimeMs(*stored.Train.ExpiresAt)
+	expiresMs, ok := wire.ParseJSTimeMs(*stored.Train.ExpiresAt)
 	if !ok {
 		return false
 	}
@@ -481,10 +481,8 @@ func ParseAdBreak(raw map[string]any) (AdBreak, error) {
 func ReduceAdBreak(current *StoredAdBreak, next AdBreak, occurredAt, receipt string) *StoredAdBreak {
 	var currentReceipts []string
 	if current != nil {
-		for _, existing := range current.Receipts {
-			if existing == receipt {
-				return nil
-			}
+		if slices.Contains(current.Receipts, receipt) {
+			return nil
 		}
 		currentReceipts = current.Receipts
 		if !liveTimeAfter(next.StartedAt, current.Ad.StartedAt) {
@@ -515,7 +513,7 @@ func ParseAdSchedule(raw map[string]any, fetchedAt int64) (*AdSchedule, error) {
 		if text == nil {
 			return nil, nil
 		}
-		ms, ok := parseJSTimeMs(*text)
+		ms, ok := wire.ParseJSTimeMs(*text)
 		if !ok {
 			return nil, errors.New("Invalid live event timestamp")
 		}
@@ -576,7 +574,7 @@ func PublicAds(stored *StoredAdBreak, schedule *AdSchedule, now int64) map[strin
 	var active any
 	if stored != nil {
 		ad := stored.Ad
-		if startedMs, ok := parseJSTimeMs(ad.StartedAt); ok {
+		if startedMs, ok := wire.ParseJSTimeMs(ad.StartedAt); ok {
 			endsAt := startedMs + ad.Duration*1000
 			if now < endsAt {
 				active = map[string]any{

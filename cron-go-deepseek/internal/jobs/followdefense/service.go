@@ -25,10 +25,7 @@ type runner struct {
 }
 
 func newRunner(env *platform.Env, config Config, service *defense.Service) *runner {
-	nowMs := time.Now().UnixMilli()
-	if env != nil && env.Clock != nil {
-		nowMs = env.Clock.Now().UnixMilli()
-	}
+	nowMs := platform.Now(env).UnixMilli()
 	return &runner{
 		env:       env,
 		config:    config,
@@ -38,10 +35,7 @@ func newRunner(env *platform.Env, config Config, service *defense.Service) *runn
 }
 
 func (r *runner) nowMs() int64 {
-	if r.env != nil && r.env.Clock != nil {
-		return r.env.Clock.Now().UnixMilli()
-	}
-	return time.Now().UnixMilli()
+	return platform.Now(r.env).UnixMilli()
 }
 
 func (r *runner) logger() platform.Logger {

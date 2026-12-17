@@ -61,11 +61,7 @@ func Run(ctx context.Context, env *platform.Env) error {
 						"retryInMs": cfg.LockRetryMS,
 					}, platform.LogOptions{Destination: platform.LogDestinationConsole})
 				}
-				clock := platform.Clock(platform.RealClock{})
-				if env != nil && env.Clock != nil {
-					clock = env.Clock
-				}
-				if err := clock.Sleep(setupCtx, cfg.LockRetry); err != nil {
+				if err := platform.ClockOf(env).Sleep(setupCtx, cfg.LockRetry); err != nil {
 					return nil, err
 				}
 				if setupCtx.Err() != nil {
@@ -81,7 +77,7 @@ func Run(ctx context.Context, env *platform.Env) error {
 				if previousCleanup != nil {
 					previousCleanup()
 				}
-				releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(setupCtx), 5*time.Second)
+				releaseCtx, cancel := platform.CleanupContext(setupCtx, 5*time.Second)
 				defer cancel()
 				_ = st.ReleaseLock(releaseCtx, token)
 			}

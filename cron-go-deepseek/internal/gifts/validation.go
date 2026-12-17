@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 var (
@@ -22,71 +24,8 @@ func isUUID(value string) bool {
 	return uuidV4Pattern.MatchString(value)
 }
 
-func jsTruthy(value any) bool {
-	switch v := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return v
-	case string:
-		return v != ""
-	case float64:
-		return v != 0 && v == v
-	case float32:
-		return v != 0 && v == v
-	case int:
-		return v != 0
-	case int8:
-		return v != 0
-	case int16:
-		return v != 0
-	case int32:
-		return v != 0
-	case int64:
-		return v != 0
-	case uint:
-		return v != 0
-	case uint8:
-		return v != 0
-	case uint16:
-		return v != 0
-	case uint32:
-		return v != 0
-	case uint64:
-		return v != 0
-	default:
-		return true
-	}
-}
-
-func truthyStringPtr(value *string) bool {
-	return value != nil && *value != ""
-}
-
-func pointerStringEqual(value *string, expected string) bool {
-	return value != nil && *value == expected
-}
-
-func numberPtrEqual(value *float64, expected float64) bool {
-	return value != nil && *value == expected
-}
-
-func numberPtrNotEqual(value *float64, expected float64) bool {
-	if value == nil {
-		return true
-	}
-	return *value != expected
-}
-
-func numberPtrLteZero(value *float64) bool {
-	if value == nil {
-		return false
-	}
-	return *value <= 0
-}
-
 func parseJSTime(value string) (time.Time, bool) {
-	text := strings.TrimSpace(value)
+	text := wire.TrimSpace(value)
 	if text == "" {
 		return time.Time{}, false
 	}
@@ -260,7 +199,7 @@ func CheckoutClosedUnpaid(checkout GiftCheckout, now time.Time) bool {
 // redirectURL mirrors redirectUrl: HTTPS only, no embedded credentials, and
 // only allowlisted redirect hosts for billing return URLs.
 func (c *Client) redirectURL(raw, fallbackEnv string) (*url.URL, error) {
-	vars := c.vars()
+	vars := platform.VarsOf(c.env)
 	value := raw
 	if value == "" {
 		value = vars.Get(fallbackEnv)
@@ -287,7 +226,7 @@ func (c *Client) redirectURL(raw, fallbackEnv string) (*url.URL, error) {
 	}
 	allowed := make(map[string]bool)
 	for _, entry := range strings.Split(hostsRaw, ",") {
-		host := strings.ToLower(strings.TrimSpace(entry))
+		host := strings.ToLower(wire.TrimSpace(entry))
 		if host != "" {
 			allowed[host] = true
 		}
@@ -304,12 +243,4 @@ func (c *Client) redirectURL(raw, fallbackEnv string) (*url.URL, error) {
 		return nil, requestError("Invalid return URL", 400)
 	}
 	return parsed, nil
-}
-
-func formatISO(value *time.Time) *string {
-	if value == nil {
-		return nil
-	}
-	text := value.UTC().Format("2006-01-02T15:04:05.000Z")
-	return &text
 }

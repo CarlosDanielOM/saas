@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 // S3Client is a native SigV4 S3 transport over env.HTTP. It supports the
@@ -42,13 +43,6 @@ func NewS3Client(env *platform.Env) *S3Client {
 	return &S3Client{Doer: doer, Vars: vars, Now: time.Now}
 }
 
-func (c *S3Client) vars() platform.Vars {
-	if c != nil && c.Vars != nil {
-		return c.Vars
-	}
-	return platform.OSVars{}
-}
-
 func (c *S3Client) now() time.Time {
 	if c != nil && c.Now != nil {
 		return c.Now().UTC()
@@ -57,7 +51,7 @@ func (c *S3Client) now() time.Time {
 }
 
 func (c *S3Client) endpoint() (base string, pathStyle bool, err error) {
-	vars := c.vars()
+	vars := varsOrOS(c.Vars)
 	if endpointURL := strings.TrimSpace(vars.Get("S3_ENDPOINT_URL")); endpointURL != "" {
 		return strings.TrimRight(endpointURL, "/"), true, nil
 	}
@@ -81,7 +75,7 @@ func (c *S3Client) endpoint() (base string, pathStyle bool, err error) {
 }
 
 func (c *S3Client) objectURL(key string, forDelete bool) (string, error) {
-	vars := c.vars()
+	vars := varsOrOS(c.Vars)
 	bucket := vars.Get("S3_BUCKET")
 	if bucket == "" {
 		return "", errors.New("S3 bucket is not configured")
@@ -154,13 +148,8 @@ func hmacSHA256(key []byte, data string) []byte {
 	return mac.Sum(nil)
 }
 
-func sha256Hex(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
-
 func (c *S3Client) sign(req *http.Request, body []byte) error {
-	vars := c.vars()
+	vars := varsOrOS(c.Vars)
 	region := vars.Get("S3_REGION")
 	accessKey := vars.Get("S3_ACCESS_KEY")
 	secretKey := vars.Get("S3_SECRET_KEY")
@@ -170,7 +159,7 @@ func (c *S3Client) sign(req *http.Request, body []byte) error {
 	now := c.now()
 	amzDate := now.Format("20060102T150405Z")
 	dateStamp := now.Format("20060102")
-	payloadHash := sha256Hex(body)
+	payloadHash := wire.SHA256Hex(body)
 	req.Header.Set("X-Amz-Date", amzDate)
 	req.Header.Set("X-Amz-Content-Sha256", payloadHash)
 
@@ -212,7 +201,7 @@ func (c *S3Client) sign(req *http.Request, body []byte) error {
 		payloadHash,
 	}, "\n")
 	scope := dateStamp + "/" + region + "/s3/aws4_request"
-	stringToSign := "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + sha256Hex([]byte(canonicalRequest))
+	stringToSign := "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + wire.SHA256Hex([]byte(canonicalRequest))
 	signingKey := hmacSHA256([]byte("AWS4"+secretKey), dateStamp)
 	signingKey = hmacSHA256(signingKey, region)
 	signingKey = hmacSHA256(signingKey, "s3")
@@ -244,7 +233,7 @@ func (c *S3Client) do(ctx context.Context, req *http.Request, body []byte) (*htt
 
 // PublicObjectURL ports getS3PublicObjectUrl.
 func (c *S3Client) PublicObjectURL(key string) string {
-	vars := c.vars()
+	vars := varsOrOS(c.Vars)
 	if publicURL := vars.Get("S3_PUBLIC_URL"); publicURL != "" {
 		return publicURL + "/" + key
 	}
@@ -308,7 +297,7 @@ type deleteResultXML struct {
 
 // DeleteObjects deletes one batch of keys and returns any per-key errors.
 func (c *S3Client) DeleteObjects(ctx context.Context, keys []string) (*DeleteObjectsResult, error) {
-	vars := c.vars()
+	vars := varsOrOS(c.Vars)
 	bucket := vars.Get("S3_BUCKET")
 	if bucket == "" {
 		return nil, errors.New("S3 bucket is not configured")

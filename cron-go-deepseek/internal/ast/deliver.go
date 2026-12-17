@@ -3,12 +3,15 @@ package ast
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
 
 	"dimacron/internal/ast/state"
+	twitchint "dimacron/internal/integrations/twitch"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 // DeliveryMessage is a rendered message plus deferred command references.
@@ -49,8 +52,18 @@ type DefaultChatSender struct {
 }
 
 func (s *DefaultChatSender) SendChat(ctx context.Context, channelID, text string, options DeliveryOptions) (ChatSendResult, error) {
-	if s.Env == nil || s.Env.Twitch == nil {
-		return ChatSendResult{Error: true, Message: "Error sending Twitch chat message", Status: 500, Type: "error", Outcome: "exception"}, nil
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	noToken := ChatSendResult{
+		Error:   true,
+		Message: "Failed to get Twitch app token",
+		Status:  500,
+		Type:    "error",
+		Outcome: "no_token",
+	}
+	if s == nil || s.Env == nil || s.Env.Twitch == nil {
+		return noToken, nil
 	}
 	started := time.Now()
 	body := map[string]any{
@@ -64,6 +77,10 @@ func (s *DefaultChatSender) SendChat(ctx context.Context, channelID, text string
 	if err != nil {
 		if ctx.Err() != nil {
 			return ChatSendResult{}, ctx.Err()
+		}
+		var authErr *twitchint.AuthError
+		if errors.As(err, &authErr) {
+			return noToken, nil
 		}
 		return ChatSendResult{Error: true, Message: "Error sending Twitch chat message", Status: 500, Type: "error", Outcome: "exception", DurationMs: duration}, nil
 	}
@@ -173,9 +190,10 @@ func (d *DefaultDelivery) now() time.Time {
 }
 
 func (d *DefaultDelivery) recordActivity(ctx context.Context, input ActivityInput) {
-	if d == nil || d.Activity == nil {
+	if d == nil || d.Activity == nil || !ActivityLogEnabled(d.Env) {
 		return
 	}
+	defer func() { _ = recover() }()
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -294,7 +312,7 @@ func (d *DefaultDelivery) Deliver(ctx context.Context, channelID string, message
 	}
 	references := make([]CommandRef, len(message.CommandReferences))
 	copy(references, message.CommandReferences)
-	text := strings.TrimSpace(message.ParsedText)
+	text := wire.TrimSpace(message.ParsedText)
 	sentCount := 0
 	attempted := false
 
@@ -382,7 +400,7 @@ func (d *DefaultDelivery) Deliver(ctx context.Context, channelID string, message
 				return DeliveryResult{}, ctx.Err()
 			}
 			if !recorded {
-				record("failed", "error", strings.TrimSpace(err.Error()))
+				record("failed", "error", wire.TrimSpace(err.Error()))
 			}
 			continue
 		}
@@ -390,7 +408,7 @@ func (d *DefaultDelivery) Deliver(ctx context.Context, channelID string, message
 		if shouldRecord {
 			errorMessage := ""
 			if outcome == "failed" {
-				errorMessage = strings.TrimSpace(result.Message)
+				errorMessage = wire.TrimSpace(result.Message)
 			}
 			record(outcome, reason, errorMessage)
 		}
@@ -411,7 +429,7 @@ func (d *DefaultDelivery) Deliver(ctx context.Context, channelID string, message
 				return DeliveryResult{}, ctx.Err()
 			}
 			if !recorded {
-				record("failed", "error", strings.TrimSpace(err.Error()))
+				record("failed", "error", wire.TrimSpace(err.Error()))
 			}
 			continue
 		}

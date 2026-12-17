@@ -66,7 +66,7 @@ func billingTTSPendingRow(id bson.ObjectID, entryID string, occurredAt time.Time
 		"usage": bson.M{
 			"requestId": "request-" + entryID, "source": "chat", "provider": "fish",
 			"quantity": 32, "unit": "characters", "resourceType": "speech",
-			"resourceId": "speech-" + entryID, "model": "fish-audio/drama-3",
+			"resourceId": "speech-" + entryID,
 			"receipt": bson.M{
 				"model": "fish-audio/drama-3", "voice": "Voix-é-語-😀",
 				"actor": bson.M{"id": "123456789", "login": "viewer_1", "name": "Zoë 日本語 😀"},
@@ -293,7 +293,9 @@ func billingTestTTSUsageOutageAndFlush(ctx context.Context, s *lab.Suite) {
 	billingRequireString(metadata, "operation", "synthesize")
 	billingRequireString(metadata, "usage_source", "chat")
 	billingRequireString(metadata, "provider", "fish")
-	billingRequireString(metadata, "model", "fish-audio/drama-3")
+	// Parked voice rows keep the model only in their receipt details; the
+	// Polar event keeps its voice shape without a model field.
+	billingRequireAbsent(metadata, "model")
 	billingRequireString(metadata, "channel_id", billingTTSChannel)
 	billingRequireNumber(metadata, "quantity", 32)
 	billingRequireString(metadata, "unit", "characters")

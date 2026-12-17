@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
-	"strings"
 	"time"
-	"unicode"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 // ChatLogsCollection is the Qdrant collection holding Twitch chat log points.
@@ -53,22 +53,13 @@ func RetentionCutoffUnix(tier RetentionTier, now time.Time) (int64, error) {
 	if !ok {
 		return 0, fmt.Errorf("unknown retention tier %q", string(tier))
 	}
-	nowSeconds := floorDiv(now.UnixMilli(), 1000)
+	nowSeconds := platform.FloorDiv(now.UnixMilli(), 1000)
 	return nowSeconds - days*86_400, nil
-}
-
-func floorDiv(value, divisor int64) int64 {
-	quotient := value / divisor
-	if value%divisor != 0 && (value < 0) != (divisor < 0) {
-		quotient--
-	}
-	return quotient
 }
 
 // NextUTCMidnight returns the next 00:00 UTC strictly after now.
 func NextUTCMidnight(now time.Time) time.Time {
-	utc := now.UTC()
-	return time.Date(utc.Year(), utc.Month(), utc.Day()+1, 0, 0, 0, 0, time.UTC)
+	return platform.NextUTCMidnight(now)
 }
 
 // UTCDay formats the UTC calendar day as YYYY-MM-DD.
@@ -217,22 +208,12 @@ func ListChatLogChannels(ctx context.Context, client RetentionClient, pageSize i
 func validChannels(raw []string) []string {
 	channels := make([]string, 0, len(raw))
 	for _, value := range raw {
-		if value != "" && trimJSWhitespace(value) == value {
+		if value != "" && wire.TrimSpace(value) == value {
 			channels = append(channels, value)
 		}
 	}
 	sort.Strings(channels)
 	return channels
-}
-
-// trimJSWhitespace mirrors String.prototype.trim's whitespace definition over
-// UTF-8 runes (including the BOM U+FEFF which Go's TrimSpace does not strip).
-func trimJSWhitespace(value string) string {
-	return strings.TrimFunc(value, isJSWhitespace)
-}
-
-func isJSWhitespace(r rune) bool {
-	return unicode.IsSpace(r) || r == '\uFEFF'
 }
 
 // ExpiredFilter builds the exact channel_id/timestamp filter used for counts

@@ -1,7 +1,6 @@
 package freecreditreset
 
 import (
-	"encoding/json"
 	"time"
 
 	"dimacron/internal/platform"
@@ -89,7 +88,7 @@ type dryRunOutput struct {
 }
 
 func dryRunJSON(cfg Config) string {
-	payload, err := json.MarshalIndent(dryRunOutput{
+	return platform.PrettyJSON(dryRunOutput{
 		Worker:  prefix,
 		Message: "Dry run mode - resolved configuration",
 		Config: dryRunConfig{
@@ -100,11 +99,7 @@ func dryRunJSON(cfg Config) string {
 			RunOnStart:     cfg.RunOnStart,
 			RunOnce:        cfg.RunOnce,
 		},
-	}, "", "  ")
-	if err != nil {
-		return "{}"
-	}
-	return string(payload)
+	})
 }
 
 type disabledOutput struct {
@@ -114,13 +109,9 @@ type disabledOutput struct {
 }
 
 func disabledJSON() string {
-	payload, err := json.MarshalIndent(disabledOutput{
+	return platform.PrettyJSON(disabledOutput{
 		Worker:  prefix,
 		Message: "Free credit reset worker disabled; FREE_CREDIT_RESET_ENABLED=false",
 		Enabled: false,
-	}, "", "  ")
-	if err != nil {
-		return "{}"
-	}
-	return string(payload)
+	})
 }

@@ -14,8 +14,10 @@ type BlacklistEvaluationResult struct {
 	HasMatch    bool
 }
 
-// jsWhitespaceClass matches the code points treated as whitespace by \s.
-const jsWhitespaceClass = `[\t\n\x{000B}\f\r \x{0085}\p{Z}]`
+// jsWhitespaceClass matches the code points treated as whitespace by
+// ECMAScript \s: Unicode Z categories plus ASCII whitespace and the BOM, but
+// not U+0085 NEL.
+const jsWhitespaceClass = `[\t\n\x{000B}\f\r\x{FEFF}\p{Z}]`
 
 func blacklistWhitespaceRuns(text string) string {
 	var out strings.Builder

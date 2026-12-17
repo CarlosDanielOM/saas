@@ -123,6 +123,9 @@ func RunWithOutput(ctx context.Context, w io.Writer) (retErr error) {
 	}
 	defer defaultRegistry.endRun()
 
+	if err := validateRunnerProxyEnv(os.Environ()); err != nil {
+		return fmt.Errorf("fixture environment: %w", err)
+	}
 	cfg, err := loadFixtureConfig(os.LookupEnv)
 	if err != nil {
 		return fmt.Errorf("fixture environment: %w", err)
@@ -153,8 +156,8 @@ func RunWithOutput(ctx context.Context, w io.Writer) (retErr error) {
 		workerStart := time.Now()
 		if err := ctx.Err(); err != nil {
 			for _, skipped := range expectedWorkers[index:] {
-				fmt.Fprintf(w, "FAIL %s (0s): %v\n", skipped, err)
-				failures = append(failures, &WorkerFailure{Worker: skipped, Err: err})
+				writeWorkerLine(w, skipped, 0, err, nil)
+				failures = append(failures, &WorkerFailure{Worker: skipped, Err: sanitizeWorkerError(err, nil)})
 				failed++
 			}
 			break
@@ -166,6 +169,9 @@ func RunWithOutput(ctx context.Context, w io.Writer) (retErr error) {
 		var testErr error
 		if setupErr != nil {
 			testErr = fmt.Errorf("fixture isolation setup: %w", setupErr)
+			if cleanupErr := cleanupIsolation(ctx, db, redisClient, dbName); cleanupErr != nil {
+				testErr = errors.Join(testErr, fmt.Errorf("fixture isolation cleanup: %w", cleanupErr))
+			}
 		} else {
 			testErr = invokeTest(ctx, worker, test, suite)
 			if cleanupErr := cleanupIsolation(ctx, db, redisClient, dbName); cleanupErr != nil {
@@ -176,17 +182,19 @@ func RunWithOutput(ctx context.Context, w io.Writer) (retErr error) {
 				}
 			}
 		}
+		secrets := suite.secretValues()
+		testErr = sanitizeWorkerError(testErr, secrets)
 		duration := time.Since(workerStart).Round(time.Millisecond)
 		if testErr == nil {
 			passed++
-			fmt.Fprintf(w, "ok %s (%s)\n", worker, duration)
+			writeWorkerLine(w, worker, duration, nil, nil)
 		} else {
 			failed++
 			failures = append(failures, &WorkerFailure{Worker: worker, Err: testErr})
-			fmt.Fprintf(w, "FAIL %s (%s): %v\n", worker, duration, testErr)
+			writeWorkerLine(w, worker, duration, testErr, secrets)
 		}
 	}
-	fmt.Fprintf(w, "%d passed, %d failed\n", passed, failed)
+	writeSummaryLine(w, passed, failed)
 
 	errs := make([]error, 0, len(failures)+1)
 	for _, failure := range failures {
@@ -206,7 +214,17 @@ func invokeTest(ctx context.Context, worker string, test testFunc, suite *Suite)
 			err = fmt.Errorf("panic in worker test %s: %v\n%s", worker, recovered, debug.Stack())
 		}
 	}()
-	return test(ctx, suite)
+	if err = test(ctx, suite); err != nil {
+		return err
+	}
+	total, runOnce := suite.executionAttempts()
+	if runOnce == 0 {
+		if total > 0 {
+			return fmt.Errorf("worker %s test only attempted --dry-run; requires a real %s --worker %s --once execution (supplemental in-process checks are not binary coverage)", worker, BinaryPath, worker)
+		}
+		return fmt.Errorf("worker %s test did not execute real %s --worker %s --once; supplemental in-process checks are not binary coverage", worker, BinaryPath, worker)
+	}
+	return nil
 }
 
 func connectFixture(ctx context.Context, cfg fixtureConfig) (*mongo.Client, *redis.Client, error) {

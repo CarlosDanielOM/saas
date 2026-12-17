@@ -8,9 +8,9 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
 )
 
 type MongoAnalyticsStore struct {
@@ -19,16 +19,11 @@ type MongoAnalyticsStore struct {
 	events  *mongo.Collection
 }
 
-func journaledCollection(db *mongo.Database, name string) *mongo.Collection {
-	journal := true
-	return db.Collection(name, options.Collection().SetWriteConcern(&writeconcern.WriteConcern{W: 1, Journal: &journal}))
-}
-
 func NewMongoAnalyticsStore(db *mongo.Database) *MongoAnalyticsStore {
 	return &MongoAnalyticsStore{
-		history: journaledCollection(db, HistoryCollection),
-		summary: journaledCollection(db, SummaryCollection),
-		events:  journaledCollection(db, DomainEventCollection),
+		history: platform.JournaledCollection(db, HistoryCollection),
+		summary: platform.JournaledCollection(db, SummaryCollection),
+		events:  platform.JournaledCollection(db, DomainEventCollection),
 	}
 }
 
@@ -91,18 +86,8 @@ func (s *MongoAnalyticsStore) RenewSummaryLease(ctx context.Context, id, owner s
 }
 
 func (s *MongoAnalyticsStore) AssertSummaryOwner(ctx context.Context, id, owner string, wallNow time.Time) (bool, error) {
-	var out bson.M
-	err := s.summary.FindOne(ctx,
-		bson.M{"_id": id, "owner": owner, "leaseUntil": bson.M{"$gt": wallNow}},
-		options.FindOne().SetProjection(bson.M{"_id": 1}),
-	).Decode(&out)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
+	return platform.Exists(ctx, s.summary,
+		bson.M{"_id": id, "owner": owner, "leaseUntil": bson.M{"$gt": wallNow}})
 }
 
 func (s *MongoAnalyticsStore) FindFollowDue(ctx context.Context, channelID string, rangeStart, now, repairBefore time.Time, limit int) ([]FollowDueRow, error) {
@@ -126,8 +111,8 @@ func (s *MongoAnalyticsStore) FindFollowDue(ctx context.Context, channelID strin
 		row := FollowDueRow{
 			ID:                doc.String(m, "_id"),
 			OccurredAt:        doc.Time(m, "occurredAt"),
-			FollowsComputedAt: optionalMapTime(m, "followsComputedAt"),
-			FollowWindowEnd:   optionalMapTime(m, "followWindowEnd"),
+			FollowsComputedAt: doc.OptionalTime(m, "followsComputedAt"),
+			FollowWindowEnd:   doc.OptionalTime(m, "followWindowEnd"),
 		}
 		if v, ok := m["followsAfter"]; ok && v != nil {
 			switch n := v.(type) {
@@ -237,15 +222,7 @@ func (s *MongoAnalyticsStore) HasPendingFollow(ctx context.Context, channelID st
 	if excludeIDs == nil {
 		filter["_id"] = bson.M{"$nin": []string{}}
 	}
-	var out bson.M
-	err := s.history.FindOne(queryCtx, filter, options.FindOne().SetProjection(bson.M{"_id": 1})).Decode(&out)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
+	return platform.Exists(queryCtx, s.history, filter)
 }
 
 func (s *MongoAnalyticsStore) ScanSourceRows(ctx context.Context, channelID string, now time.Time, add func(bson.Raw) error) error {

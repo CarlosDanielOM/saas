@@ -53,7 +53,7 @@ func newStore(env *platform.Env, cfg Config, db *mongo.Database, cache redis.Uni
 		qclient: queue.New(db, cache),
 		s3:      clips.NewS3Client(env),
 	}
-	vars := envVars(env)
+	vars := platform.VarsOf(env)
 	s.credits = &clips.CreditReader{
 		Cache:          &redisCreditCache{client: cache},
 		GetCurrentPlan: s.getCurrentPlan,
@@ -99,13 +99,6 @@ func newStore(env *platform.Env, cfg Config, db *mongo.Database, cache redis.Uni
 	return s
 }
 
-func envVars(env *platform.Env) platform.Vars {
-	if env != nil && env.Vars != nil {
-		return env.Vars
-	}
-	return platform.OSVars{}
-}
-
 func httpDoer(env *platform.Env) platform.Doer {
 	if env != nil && env.HTTP != nil {
 		return env.HTTP
@@ -135,7 +128,7 @@ func (s *store) renderClipEmail(ctx context.Context, input clips.RenderClipEmail
 	if ctx != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	from := envVars(s.env).Get("EMAIL_FROM")
+	from := platform.VarsOf(s.env).Get("EMAIL_FROM")
 	if from == "" {
 		from = defaultClipFrom
 	}
@@ -143,19 +136,18 @@ func (s *store) renderClipEmail(ctx context.Context, input clips.RenderClipEmail
 }
 
 func (s *store) sendRenderedEmail(ctx context.Context, payload *clips.NotificationPayload, idempotencyKey string) (clips.SendResult, error) {
-	_ = idempotencyKey
 	if payload == nil {
 		return clips.SendResult{Error: true, Message: "No recipient email provided"}, nil
 	}
-	if len(payload.To) == 0 {
-		return clips.SendResult{Error: true, Message: "No recipient email provided"}, nil
-	}
-	for _, recipient := range payload.To {
-		if recipient == "" {
-			return clips.SendResult{Error: true, Message: "No recipient email provided"}, nil
-		}
-	}
-	if err := email.Send(ctx, s.env, payload.To[0], payload.Subject, payload.HTML); err != nil {
+	text := payload.Text
+	if err := email.SendMessage(ctx, s.env, email.Message{
+		From:           payload.From,
+		Recipients:     payload.To,
+		Subject:        payload.Subject,
+		HTML:           payload.HTML,
+		Text:           &text,
+		IdempotencyKey: idempotencyKey,
+	}); err != nil {
 		return clips.SendResult{Error: true, Message: err.Error()}, nil
 	}
 	return clips.SendResult{Error: false, Message: "Email sent successfully"}, nil
@@ -374,6 +366,9 @@ func (t *redisClaimTransport) RecoverOne(ctx context.Context, owner string) (str
 	}
 	result, err := client.Eval(ctx, clips.ClipClaimRecoverLua, []string{t.lockKey, t.processingKey, t.queueKey}, owner).Result()
 	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return "", true, nil
+		}
 		return "", false, err
 	}
 	if result == nil {

@@ -3,13 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"dimacron/checks/lab"
@@ -55,19 +53,8 @@ func (a *activityCase) fail(format string, args ...any) {
 	panic(activityFailure(fmt.Sprintf(format, args...)))
 }
 
-func activityRunCase(ctx context.Context, s *lab.Suite, fn func(*activityCase)) (err error) {
-	a := &activityCase{ctx: ctx, s: s}
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			if failure, ok := recovered.(activityFailure); ok {
-				err = failure
-				return
-			}
-			panic(recovered)
-		}
-	}()
-	fn(a)
-	return nil
+func activityRunCase(ctx context.Context, s *lab.Suite, fn func(*activityCase)) error {
+	return sharedRunCase[*activityCase, activityFailure](&activityCase{ctx: ctx, s: s}, fn)
 }
 
 type activityTelemetryMetric struct {
@@ -105,17 +92,7 @@ func activityAssertDryRun(a *activityCase, expected string) {
 }
 
 func activityRunOnceExit(a *activityCase, wantExit int) lab.Result {
-	res, err := a.s.RunOnce(a.ctx, nil)
-	if err != nil {
-		a.fail("worker framework error: %v", err)
-	}
-	if res.TimedOut {
-		a.fail("worker timed out after %s", res.Duration)
-	}
-	if res.ExitCode != wantExit {
-		a.fail("worker exit=%d want=%d stdout=%s stderr=%s", res.ExitCode, wantExit, res.Stdout, res.Stderr)
-	}
-	return res
+	return sharedRunOnce(a.ctx, a.s, nil, wantExit, a.fail)
 }
 
 func activityClearTelemetry(a *activityCase) {
@@ -144,15 +121,9 @@ func activityCollectTelemetry(a *activityCase) []activityTelemetryMetric {
 }
 
 func activityMetricTotals(metrics []activityTelemetryMetric, kind, name, outcome string) (float64, int64) {
-	var sum float64
-	var count int64
-	for _, metric := range metrics {
-		if metric.Kind == kind && metric.Name == name && metric.Outcome == outcome {
-			sum += metric.Sum
-			count += metric.Count
-		}
-	}
-	return sum, count
+	return sharedMetricTotals(metrics, kind, name, outcome, func(metric activityTelemetryMetric) sharedMetricFields {
+		return sharedMetricFields{kind: metric.Kind, name: metric.Name, outcome: metric.Outcome, sum: metric.Sum, count: metric.Count}
+	})
 }
 
 func activityRequireMetric(a *activityCase, metrics []activityTelemetryMetric, kind, name, outcome string, wantSum float64) {
@@ -182,15 +153,7 @@ func activityRequireNoMetric(a *activityCase, metrics []activityTelemetryMetric,
 }
 
 func activityFindOptional(a *activityCase, collection string, filter any) (bson.M, bool) {
-	var doc bson.M
-	err := a.s.DB.Collection(collection).FindOne(a.ctx, filter).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return nil, false
-	}
-	if err != nil {
-		a.fail("find %s %v: %v", collection, filter, err)
-	}
-	return doc, true
+	return sharedFindOptional(a.ctx, a.s.DB, collection, filter, a.fail)
 }
 
 func activityRequireDoc(a *activityCase, collection string, filter any) bson.M {
@@ -217,31 +180,11 @@ func activityCreateWriteBlockingCollection(a *activityCase, name string) {
 }
 
 func activityMap(value any) map[string]any {
-	switch typed := value.(type) {
-	case bson.M:
-		return map[string]any(typed)
-	case map[string]any:
-		return typed
-	case bson.D:
-		out := make(map[string]any, len(typed))
-		for _, entry := range typed {
-			out[entry.Key] = entry.Value
-		}
-		return out
-	default:
-		return nil
-	}
+	return sharedAsMap(value)
 }
 
 func activityArray(value any) []any {
-	switch typed := value.(type) {
-	case bson.A:
-		return []any(typed)
-	case []any:
-		return typed
-	default:
-		return nil
-	}
+	return sharedAsArray(value)
 }
 
 func activityNumber(value any) float64 {
@@ -286,19 +229,7 @@ func activityBool(value any) bool {
 }
 
 func activityTime(value any) (time.Time, bool) {
-	switch typed := value.(type) {
-	case time.Time:
-		return typed.UTC(), true
-	case *time.Time:
-		if typed == nil {
-			return time.Time{}, false
-		}
-		return typed.UTC(), true
-	case bson.DateTime:
-		return typed.Time().UTC(), true
-	default:
-		return time.Time{}, false
-	}
+	return sharedUTCTime(value)
 }
 
 func activityRequireTime(a *activityCase, value any, label string) time.Time {
@@ -375,22 +306,13 @@ func activityJSON(a *activityCase, value any) string {
 }
 
 func activityInsertMany(a *activityCase, collection string, docs ...any) {
-	if len(docs) == 0 {
-		return
-	}
-	if _, err := a.s.DB.Collection(collection).InsertMany(a.ctx, docs); err != nil {
+	if err := sharedInsertMany(a.ctx, a.s.DB, collection, docs); err != nil {
 		a.fail("insert %d %s docs: %v", len(docs), collection, err)
 	}
 }
 
 func activityUpdateOne(a *activityCase, collection string, filter, update any) {
-	result, err := a.s.DB.Collection(collection).UpdateOne(a.ctx, filter, update)
-	if err != nil {
-		a.fail("update %s %v: %v", collection, filter, err)
-	}
-	if result.MatchedCount == 0 {
-		a.fail("update %s %v matched no document", collection, filter)
-	}
+	sharedUpdateOne(a.ctx, a.s.DB, collection, filter, update, a.fail)
 }
 
 func activityDeleteMany(a *activityCase, collection string, filter any) {
@@ -400,9 +322,5 @@ func activityDeleteMany(a *activityCase, collection string, filter any) {
 }
 
 func activityCount(a *activityCase, collection string, filter any) int64 {
-	count, err := a.s.DB.Collection(collection).CountDocuments(a.ctx, filter)
-	if err != nil {
-		a.fail("count %s %v: %v", collection, filter, err)
-	}
-	return count
+	return sharedCountOrFail(a.ctx, a.s.DB, collection, filter, a.fail)
 }

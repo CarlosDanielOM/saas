@@ -17,6 +17,7 @@ import (
 
 	httpx "dimacron/internal/adapters/http"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -197,8 +198,7 @@ func (c *Client) UploadTriggerFile(ctx context.Context, _ string, body []byte, m
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(body)
-	payloadHash := hex.EncodeToString(sum[:])
+	payloadHash := wire.SHA256Hex(body)
 	callCtx := httpx.WithBodyLimit(ctx, maxControlBodyBytes)
 	req, err := c.newRequest(callCtx, http.MethodPut, key, bytes.NewReader(body), payloadHash, requestHeaders{
 		contentType:   mimeType,

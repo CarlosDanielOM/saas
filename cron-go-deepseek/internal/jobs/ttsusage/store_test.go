@@ -7,6 +7,7 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
+	"dimacron/internal/doc"
 	"dimacron/internal/tts"
 )
 
@@ -53,6 +54,56 @@ func TestPendingFromDocReadsExactCollectionFields(t *testing.T) {
 	}
 	if row.Usage["source"] != "chat" || row.Usage["unit"] != "characters" || row.Usage["requestId"] != "request-utf" {
 		t.Fatalf("usage = %+v", row.Usage)
+	}
+}
+
+func TestPendingFromDocReadsMongoV2BSONDUsageReceipt(t *testing.T) {
+	occurred := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	raw := bson.M{
+		"_id":          "id-bson",
+		"entryId":      "entry-bson",
+		"channelID":    "900000777",
+		"customerId":   "customer-tts-usage",
+		"provider":     "fish",
+		"backend":      "fish-audio/drama-3",
+		"generationId": "gen-bson",
+		"bytes":        int32(41),
+		"characters":   int32(32),
+		"credits":      int32(48),
+		"usage": bson.D{
+			{Key: "requestId", Value: "request-é"},
+			{Key: "source", Value: "chat"},
+			{Key: "quantity", Value: int32(32)},
+			{Key: "unit", Value: "characters"},
+			{Key: "receipt", Value: bson.D{
+				{Key: "voice", Value: "Voix-é-語-😀"},
+				{Key: "model", Value: "fish-audio/drama-3"},
+				{Key: "actor", Value: bson.D{
+					{Key: "id", Value: "123456789"},
+					{Key: "login", Value: "viewer_1"},
+					{Key: "name", Value: "Zoë 日本語 😀"},
+				}},
+			}},
+		},
+		"occurredAt": occurred,
+		"attempts":   int32(1),
+		"queued":     false,
+	}
+	row := pendingFromDoc(raw)
+	if row.ID != "id-bson" || row.EntryID != "entry-bson" || row.Characters != 32 || row.Credits != 48 {
+		t.Fatalf("row = %+v", row)
+	}
+	if got := doc.String(row.Usage, "requestId"); got != "request-é" {
+		t.Fatalf("requestId = %q", got)
+	}
+	if got := doc.String(row.Usage, "receipt.voice"); got != "Voix-é-語-😀" {
+		t.Fatalf("voice = %q", got)
+	}
+	if got := doc.String(row.Usage, "receipt.model"); got != "fish-audio/drama-3" {
+		t.Fatalf("model = %q", got)
+	}
+	if got := doc.String(row.Usage, "receipt.actor.name"); got != "Zoë 日本語 😀" {
+		t.Fatalf("actor name = %q", got)
 	}
 }
 

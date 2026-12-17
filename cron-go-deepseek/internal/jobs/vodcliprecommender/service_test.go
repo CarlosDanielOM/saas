@@ -474,6 +474,26 @@ func TestServiceStaleMissingChannelFutureAndSuccessPaths(t *testing.T) {
 			t.Fatalf("retry = %#v", retry)
 		}
 	})
+	t.Run("near-future-not-before-requeues-with-delay", func(t *testing.T) {
+		h := newServiceHarness(now)
+		future := float64(now.Unix() + 3)
+		job := serviceJob(now.Add(-time.Minute), map[string]any{"vodUrl": "url", "notBeforeUnix": future})
+		raw := serializeForService(t, job)
+		h.transport.bmoveResults = []string{raw}
+		if _, err := h.svc.Pass(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if h.workflow.calls != 0 || len(h.durable.retryCalls) != 1 || len(h.transport.ackCalls) != 1 || h.durable.completeCalls != 0 {
+			t.Fatalf("near-future effects workflow=%d retry=%d ack=%d", h.workflow.calls, len(h.durable.retryCalls), len(h.transport.ackCalls))
+		}
+		retry := h.durable.retryCalls[0]
+		if !retry.due.Equal(now.Add(5*time.Second)) || retry.job.ID != "job-1" {
+			t.Fatalf("near-future retry = %#v want due %s", retry, now.Add(5*time.Second))
+		}
+		if got := retry.job.Data["notBeforeUnix"]; got != future {
+			t.Fatalf("near-future retry notBeforeUnix = %#v want %v", got, future)
+		}
+	})
 	t.Run("workflow-success-completes-then-acks", func(t *testing.T) {
 		h := newServiceHarness(now)
 		job := serviceJob(now.Add(-time.Minute), map[string]any{
@@ -513,8 +533,9 @@ func TestServiceWorkflowRetriesDeadLettersAndUncertainty(t *testing.T) {
 		if _, err := h.svc.Pass(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		if len(h.durable.retryCalls) != 1 || len(h.durable.deadCalls) != 0 || len(h.transport.ackCalls) != 1 || h.durable.completeCalls != 0 {
-			t.Fatalf("retryable effects retry=%d dead=%d ack=%d", len(h.durable.retryCalls), len(h.durable.deadCalls), len(h.transport.ackCalls))
+		if len(h.durable.retryCalls) != 1 || len(h.durable.deadCalls) != 0 || len(h.transport.ackCalls) != 1 || h.durable.completeCalls != 0 ||
+			len(h.transport.requeueCalls) != 0 {
+			t.Fatalf("retryable effects retry=%d dead=%d ack=%d transportRequeue=%d", len(h.durable.retryCalls), len(h.durable.deadCalls), len(h.transport.ackCalls), len(h.transport.requeueCalls))
 		}
 		retry := h.durable.retryCalls[0]
 		if retry.job.Data["attempt"] != 2.0 || !retry.due.Equal(now.Add(5*time.Second)) {
@@ -560,6 +581,29 @@ func TestServiceWorkflowRetriesDeadLettersAndUncertainty(t *testing.T) {
 		entry, ok := h.logger.find("error", "Clip job outcome uncertain")
 		if !ok || entry.Fields["jobID"] != "job-1" || entry.Fields["error"] != "boom after effect" {
 			t.Fatalf("uncertain log = %#v %v", entry, ok)
+		}
+	})
+	t.Run("retry-transition-loss-retains-transport", func(t *testing.T) {
+		h := newServiceHarness(now)
+		cfg := h.cfg
+		cfg.RunOnce = false
+		h.svc.cfg = cfg
+		job := serviceJob(now.Add(-time.Minute), map[string]any{"vodUrl": "url", "attempt": 1.0})
+		raw := serializeForService(t, job)
+		h.transport.bmoveResults = []string{raw}
+		h.workflow.result = clips.WorkflowResult{Error: true, Status: "failed", Message: "retry", Retryable: boolPtrTest(true)}
+		h.durable.retryFalse = true
+		outcome, err := h.svc.Pass(context.Background())
+		if err != nil || outcome.Events != 0 {
+			t.Fatalf("retry transition loss pass = %#v, %v", outcome, err)
+		}
+		if len(h.durable.retryCalls) != 1 || len(h.transport.ackCalls) != 0 || len(h.transport.requeueCalls) != 0 ||
+			h.lease.releaseCalls != 1 || h.stopCalls != 1 {
+			t.Fatalf("retry transition loss retry=%d ack=%d requeue=%d release=%d stop=%d",
+				len(h.durable.retryCalls), len(h.transport.ackCalls), len(h.transport.requeueCalls), h.lease.releaseCalls, h.stopCalls)
+		}
+		if _, ok := h.logger.find("error", "Claim or acknowledgement lost; retaining transport payload"); !ok {
+			t.Fatal("missing retry transition retained payload log")
 		}
 	})
 	t.Run("claim-transition-loss-retains-transport", func(t *testing.T) {
@@ -713,6 +757,33 @@ func TestServiceWorkflowAssertActiveFencesLockAndClaim(t *testing.T) {
 	}
 	if len(h2.durable.uncertainCalls) != 1 || !strings.Contains(h2.durable.uncertainCalls[0], "Clip Mongo claim lost") {
 		t.Fatalf("lost claim uncertain = %#v", h2.durable.uncertainCalls)
+	}
+}
+
+func TestServiceClaimBusyOrTerminalAcknowledgesWithoutReplay(t *testing.T) {
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	for _, status := range []string{queue.ClaimStatusBusy, queue.ClaimStatusTerminal} {
+		t.Run(status, func(t *testing.T) {
+			h := newServiceHarness(now)
+			job := serviceJob(now.Add(-time.Minute), map[string]any{"vodUrl": "url"})
+			raw := serializeForService(t, job)
+			h.transport.bmoveResults = []string{raw}
+			h.durable.claimResult = queue.ClaimResult{Status: status, Job: job}
+			outcome, err := h.svc.Pass(context.Background())
+			if err != nil || outcome.Events != 0 {
+				t.Fatalf("pass = %#v, %v", outcome, err)
+			}
+			if h.durable.claimCalls != 1 || h.workflow.calls != 0 || len(h.transport.ackCalls) != 1 ||
+				h.durable.completeCalls != 0 || len(h.durable.retryCalls) != 0 || len(h.durable.deadCalls) != 0 ||
+				len(h.durable.uncertainCalls) != 0 || len(h.transport.requeueCalls) != 0 {
+				t.Fatalf("replay effects claim=%d workflow=%d ack=%d complete=%d retry=%d dead=%d uncertain=%d requeue=%d",
+					h.durable.claimCalls, h.workflow.calls, len(h.transport.ackCalls), h.durable.completeCalls,
+					len(h.durable.retryCalls), len(h.durable.deadCalls), len(h.durable.uncertainCalls), len(h.transport.requeueCalls))
+			}
+			if len(h.transport.ackCalls) != 1 || h.transport.ackCalls[0] != raw {
+				t.Fatalf("ack payloads = %#v", h.transport.ackCalls)
+			}
+		})
 	}
 }
 

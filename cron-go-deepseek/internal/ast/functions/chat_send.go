@@ -19,11 +19,32 @@ type chatSendResult struct {
 	Message       string
 	Status        int
 	Type          string
+	Reason        string
 	Outcome       string
 	MessageID     string
 	TwitchMessage string
 	HTTPStatus    int
 	DurationMs    int64
+	Raw           map[string]any
+	IsSent        *bool
+	Origin        string
+	Actor         ast.Actor
+	ReplyTo       string
+}
+
+type chatDeliveryOptions struct {
+	Origin  string
+	Actor   ast.Actor
+	ReplyTo string
+}
+
+func chatDeliveryOrigin(origin string) string {
+	switch origin {
+	case "command", "timer", "alert", "ai", "moderation", "follow_defense", "redemption", "system", "bot":
+		return origin
+	default:
+		return "bot"
+	}
 }
 
 func chatAnnouncementColorToken(raw string) (string, string, bool) {
@@ -51,8 +72,9 @@ func chatSendAnnouncement(ctx context.Context, env *platform.Env, channelID, mes
 		Message string `json:"message"`
 		Color   string `json:"color"`
 	}{Message: message, Color: color}
-	response, err := env.Twitch.Helix(
+	response, err := twitchDirectHelix(
 		ctx,
+		env.Twitch,
 		platform.TwitchAuth{Kind: platform.TwitchAuthModerator},
 		http.MethodPost,
 		"chat/announcements",
@@ -154,24 +176,15 @@ type chatTargetUserCacheEntry struct {
 	User map[string]any
 }
 
-func chatSharedReads(ctx *ast.Context) map[string]any {
-	if ctx == nil {
-		return nil
-	}
-	if ctx.SharedReads == nil {
-		ctx.SharedReads = make(map[string]any)
-	}
-	return ctx.SharedReads
-}
-
 func chatLookupUserByLogin(ctx context.Context, env *platform.Env, login string) map[string]any {
 	if env == nil || env.Twitch == nil {
 		return nil
 	}
 	query := url.Values{}
 	query.Set("login", login)
-	response, err := env.Twitch.Helix(
+	response, err := twitchDirectHelix(
 		ctx,
+		env.Twitch,
 		platform.TwitchAuth{Kind: platform.TwitchAuthApp},
 		http.MethodGet,
 		"users",
@@ -214,7 +227,7 @@ func chatTargetUser(ctx context.Context, call *ast.Call, value any) map[string]a
 	if login == "" || call == nil || call.Context == nil {
 		return nil
 	}
-	reads := chatSharedReads(call.Context)
+	reads := sharedReads(call.Context)
 	key := "chat:shoutout:target-user:" + login
 	if reads != nil {
 		if cached, ok := reads[key]; ok {
@@ -240,11 +253,12 @@ func chatSendShoutout(ctx context.Context, env *platform.Env, channelID, streame
 		return chatSendResult{Error: true, Message: "Internal server error", Status: 500, Type: "error"}
 	}
 	query := url.Values{}
-	query.Append("from_broadcaster_id", channelID)
-	query.Append("to_broadcaster_id", streamerID)
-	query.Append("moderator_id", chatBotAccountID)
-	response, err := env.Twitch.Helix(
+	query.Set("from_broadcaster_id", channelID)
+	query.Set("to_broadcaster_id", streamerID)
+	query.Set("moderator_id", chatBotAccountID)
+	response, err := twitchDirectHelix(
 		ctx,
+		env.Twitch,
 		platform.TwitchAuth{Kind: platform.TwitchAuthModerator},
 		http.MethodPost,
 		"chat/shoutouts",
@@ -252,15 +266,24 @@ func chatSendShoutout(ctx context.Context, env *platform.Env, channelID, streame
 		nil,
 	)
 	if err != nil {
-		if ctx == nil || ctx.Err() == nil {
-			logAstError(ctx, env, platform.LogLevelError, "sendShoutout", "sendShoutout failed", map[string]any{
-				"function":    "sendShoutout",
-				"channelID":   channelID,
-				"streamerID":  streamerID,
-				"moderatorID": chatBotAccountID,
-				"error":       err.Error(),
-			})
+		if ctx != nil && ctx.Err() != nil {
+			return chatSendResult{Error: true, Message: "Internal server error", Status: 500, Type: "error"}
 		}
+		var authErr *twitchint.AuthError
+		if errors.As(err, &authErr) {
+			messageText := authErr.Message
+			if messageText == "" {
+				messageText = "Internal server error"
+			}
+			return chatSendResult{Error: true, Message: messageText, Status: 403, Type: "error"}
+		}
+		logAstError(ctx, env, platform.LogLevelError, "sendShoutout", "sendShoutout failed", map[string]any{
+			"function":    "sendShoutout",
+			"channelID":   channelID,
+			"streamerID":  streamerID,
+			"moderatorID": chatBotAccountID,
+			"error":       err.Error(),
+		})
 		return chatSendResult{Error: true, Message: "Internal server error", Status: 500, Type: "error"}
 	}
 	if response.Status != http.StatusNoContent {
@@ -327,7 +350,7 @@ func chatEventActorFromEventData(eventData map[string]any) ast.Actor {
 }
 
 func chatBotMessageActivity(channelID, message string, result chatSendResult, at time.Time) ast.ActivityInput {
-	origin := "bot"
+	origin := chatDeliveryOrigin(result.Origin)
 	outcome, reason := "ok", ""
 	switch result.Outcome {
 	case "sent":
@@ -349,6 +372,9 @@ func chatBotMessageActivity(channelID, message string, result chatSendResult, at
 	if result.MessageID != "" {
 		data["messageId"] = result.MessageID
 	}
+	if result.ReplyTo != "" {
+		data["replyTo"] = result.ReplyTo
+	}
 	if result.Outcome == "rejected" && result.HTTPStatus > 0 {
 		data["httpStatus"] = result.HTTPStatus
 	}
@@ -361,6 +387,7 @@ func chatBotMessageActivity(channelID, message string, result chatSendResult, at
 		ChannelID:  channelID,
 		Outcome:    outcome,
 		Reason:     reason,
+		Actor:      result.Actor,
 		Text:       message,
 		Ref:        result.MessageID,
 		DurationMs: result.DurationMs,
@@ -370,33 +397,35 @@ func chatBotMessageActivity(channelID, message string, result chatSendResult, at
 	}
 }
 
-func chatEnvNow(env *platform.Env) time.Time {
-	if env != nil && env.Clock != nil {
-		return env.Clock.Now()
-	}
-	return time.Now()
+func chatSendTwitchChatMessage(ctx context.Context, env *platform.Env, channelID, message string) chatSendResult {
+	return chatSendTwitchChatMessageWithDelivery(ctx, env, channelID, message, chatDeliveryOptions{})
 }
 
-func chatSendTwitchChatMessage(ctx context.Context, env *platform.Env, channelID, message string) chatSendResult {
+func chatSendTwitchChatMessageWithDelivery(ctx context.Context, env *platform.Env, channelID, message string, options chatDeliveryOptions) chatSendResult {
+	origin := chatDeliveryOrigin(options.Origin)
 	if chatTrimJS(message) == "" {
-		return chatSendResult{Error: false, Message: "AST message delivered", Status: 200, Type: "success", Outcome: "sent"}
-	}
-	started := chatEnvNow(env)
-	record := func(result chatSendResult) {
-		input := chatBotMessageActivity(channelID, message, result, chatEnvNow(env))
-		chatRecordActivity(ctx, env, input)
-	}
-	noToken := func(authErr *twitchint.AuthError) chatSendResult {
-		messageText := "Failed to get Twitch app token"
-		status := 500
-		if authErr != nil {
-			if authErr.Message != "" {
-				messageText = authErr.Message
-			}
-			if authErr.Status != 0 {
-				status = authErr.Status
-			}
+		return chatSendResult{
+			Error:   false,
+			Message: "AST message delivered",
+			Status:  200,
+			Type:    "success",
+			Outcome: "sent",
+			Origin:  origin,
+			Actor:   options.Actor,
+			ReplyTo: options.ReplyTo,
 		}
+	}
+	started := platform.Now(env)
+	record := func(result chatSendResult) chatSendResult {
+		result.Origin = origin
+		result.Actor = options.Actor
+		result.ReplyTo = options.ReplyTo
+		input := chatBotMessageActivity(channelID, message, result, platform.Now(env))
+		chatRecordActivity(ctx, env, input)
+		return result
+	}
+	noToken := func() chatSendResult {
+		messageText := "Failed to get Twitch app token"
 		logAstError(ctx, env, platform.LogLevelError, "sendTwitchChatMessage", "Failed to get Twitch app token", map[string]any{
 			"function":       "sendTwitchChatMessage.getAppToken",
 			"channelID":      channelID,
@@ -404,27 +433,27 @@ func chatSendTwitchChatMessage(ctx context.Context, env *platform.Env, channelID
 			"messagePreview": doc.LimitRunes(message, 120),
 			"error":          messageText,
 		})
-		result := chatSendResult{Error: true, Message: messageText, Status: status, Type: "error", Outcome: "no_token"}
-		record(result)
-		return result
+		return record(chatSendResult{
+			Error:   true,
+			Message: messageText,
+			Status:  500,
+			Type:    "error",
+			Reason:  messageText,
+			Outcome: "no_token",
+		})
 	}
 	if env == nil || env.Twitch == nil {
-		authErr := &twitchint.AuthError{Kind: platform.TwitchAuthApp, Status: 500, Message: "Failed to get Twitch app token"}
-		return noToken(authErr)
+		return noToken()
 	}
-	body := struct {
-		BroadcasterID string `json:"broadcaster_id"`
-		SenderID      string `json:"sender_id"`
-		Message       string `json:"message"`
-		ForSourceOnly bool   `json:"for_source_only"`
-	}{
-		BroadcasterID: channelID,
-		SenderID:      chatBotAccountID,
-		Message:       message,
-		ForSourceOnly: true,
+	body := map[string]any{
+		"broadcaster_id":  channelID,
+		"sender_id":       chatBotAccountID,
+		"message":         message,
+		"for_source_only": true,
 	}
-	response, err := env.Twitch.Helix(
+	response, err := twitchDirectHelix(
 		ctx,
+		env.Twitch,
 		platform.TwitchAuth{Kind: platform.TwitchAuthApp},
 		http.MethodPost,
 		"chat/messages",
@@ -434,9 +463,9 @@ func chatSendTwitchChatMessage(ctx context.Context, env *platform.Env, channelID
 	if err != nil {
 		var authErr *twitchint.AuthError
 		if errors.As(err, &authErr) {
-			return noToken(authErr)
+			return noToken()
 		}
-		duration := chatEnvNow(env).Sub(started).Milliseconds()
+		duration := platform.Now(env).Sub(started).Milliseconds()
 		errorText := ""
 		if err != nil {
 			errorText = err.Error()
@@ -448,20 +477,19 @@ func chatSendTwitchChatMessage(ctx context.Context, env *platform.Env, channelID
 			"messagePreview": doc.LimitRunes(message, 120),
 			"error":          errorText,
 		})
-		result := chatSendResult{
+		return record(chatSendResult{
 			Error:      true,
 			Message:    "Error sending Twitch chat message",
 			Status:     500,
 			Type:       "error",
+			Reason:     errorText,
 			Outcome:    "exception",
 			DurationMs: duration,
-		}
-		record(result)
-		return result
+		})
 	}
 	payload, ok := chatDecodeJSONMap(response.Body)
 	if !ok {
-		duration := chatEnvNow(env).Sub(started).Milliseconds()
+		duration := platform.Now(env).Sub(started).Milliseconds()
 		logAstError(ctx, env, platform.LogLevelError, "sendTwitchChatMessage", "Error sending Twitch chat message", map[string]any{
 			"function":       "sendTwitchChatMessage",
 			"channelID":      channelID,
@@ -469,18 +497,17 @@ func chatSendTwitchChatMessage(ctx context.Context, env *platform.Env, channelID
 			"messagePreview": doc.LimitRunes(message, 120),
 			"error":          "invalid Twitch response",
 		})
-		result := chatSendResult{
+		return record(chatSendResult{
 			Error:      true,
 			Message:    "Error sending Twitch chat message",
 			Status:     500,
 			Type:       "error",
+			Reason:     "invalid Twitch response",
 			Outcome:    "exception",
 			DurationMs: duration,
-		}
-		record(result)
-		return result
+		})
 	}
-	duration := chatEnvNow(env).Sub(started).Milliseconds()
+	duration := platform.Now(env).Sub(started).Milliseconds()
 	if response.Status < 200 || response.Status > 299 {
 		messageValue := chatJSONFieldString(payload, "message")
 		if messageValue == "" {
@@ -504,7 +531,7 @@ func chatSendTwitchChatMessage(ctx context.Context, env *platform.Env, channelID
 			"twitchMessage":  twitchMessage,
 			"tokenSource":    "appToken",
 		})
-		result := chatSendResult{
+		return record(chatSendResult{
 			Error:         true,
 			Message:       messageValue,
 			Status:        response.Status,
@@ -513,9 +540,7 @@ func chatSendTwitchChatMessage(ctx context.Context, env *platform.Env, channelID
 			TwitchMessage: twitchMessage,
 			HTTPStatus:    response.Status,
 			DurationMs:    duration,
-		}
-		record(result)
-		return result
+		})
 	}
 	var firstItem map[string]any
 	if rawData, okData := payload["data"].([]any); okData && len(rawData) > 0 {
@@ -530,6 +555,7 @@ func chatSendTwitchChatMessage(ctx context.Context, env *platform.Env, channelID
 			if drop, okDrop := firstItem["drop_reason"].(map[string]any); okDrop {
 				twitchMessage = chatJSONFieldString(drop, "message")
 			}
+			reason := "Twitch held the message for moderator review (is_sent=false). Bot account may be unverified, new, or triggering AutoMod holds in this channel."
 			logAstError(ctx, env, platform.LogLevelError, "sendTwitchChatMessage", "Twitch held the chat message for moderation", map[string]any{
 				"function":        "sendTwitchChatMessage.heldForModeration",
 				"channelID":       channelID,
@@ -538,28 +564,38 @@ func chatSendTwitchChatMessage(ctx context.Context, env *platform.Env, channelID
 				"httpStatus":      response.Status,
 				"twitchMessageId": messageID,
 				"twitchIsSent":    false,
+				"reason":          reason,
 				"tokenSource":     "appToken",
 			})
-			result := chatSendResult{
+			isSentValue := false
+			return record(chatSendResult{
 				Error:         true,
 				Message:       "Message held for moderation review by Twitch",
 				Status:        response.Status,
 				Type:          "held_for_moderation",
+				Reason:        reason,
 				Outcome:       "held",
 				MessageID:     messageID,
 				TwitchMessage: twitchMessage,
 				HTTPStatus:    response.Status,
 				DurationMs:    duration,
-			}
-			record(result)
-			return result
+				Raw:           firstItem,
+				IsSent:        &isSentValue,
+			})
 		}
 	}
 	messageID := ""
 	if firstItem != nil {
 		messageID = chatJSONFieldString(firstItem, "message_id")
 	}
-	result := chatSendResult{
+	var isSentValue *bool
+	if firstItem != nil {
+		if flag, okBool := firstItem["is_sent"].(bool); okBool {
+			copy := flag
+			isSentValue = &copy
+		}
+	}
+	return record(chatSendResult{
 		Error:      false,
 		Message:    "Message sent",
 		Status:     response.Status,
@@ -567,9 +603,9 @@ func chatSendTwitchChatMessage(ctx context.Context, env *platform.Env, channelID
 		Outcome:    "sent",
 		MessageID:  messageID,
 		DurationMs: duration,
-	}
-	record(result)
-	return result
+		Raw:        firstItem,
+		IsSent:     isSentValue,
+	})
 }
 
 func chatChatSendHandler(ctx context.Context, call *ast.Call, args []ast.Value) (ast.Value, error) {

@@ -107,7 +107,7 @@ func TestPollLaunchCreateFlowAndPollingAdvance(t *testing.T) {
 		t.Fatalf("poll calls = %d channels=%v ids=%v", h.polls.calls, h.polls.channels, h.polls.pollIDs)
 	}
 	doc := h.store.doc("123")
-	if doc.Revision != 1 || doc.State.Phase != PhasePolling || doc.State.Run.PollID == nil || *doc.State.Run.PollID != "poll-1" ||
+	if doc.Revision != 2 || doc.State.Phase != PhasePolling || doc.State.Run.PollID == nil || *doc.State.Run.PollID != "poll-1" ||
 		len(doc.State.Run.ChoiceIDs) != 5 || doc.State.Run.ChoiceIDs[0] != "c1" || doc.State.Run.PollEndsAt == nil ||
 		*doc.State.Run.PollEndsAt != 16000 || doc.State.NextAt == nil || *doc.State.NextAt != 1000 ||
 		doc.DueAt == nil || *doc.DueAt != 1000 || doc.State.Run.Error != nil {
@@ -129,7 +129,7 @@ func TestPollLaunchCreateFlowAndPollingAdvance(t *testing.T) {
 		t.Fatalf("polling tick query = calls %d ids %v", h.polls.calls, h.polls.pollIDs)
 	}
 	doc = h.store.doc("123")
-	if doc.Revision != 2 || doc.State.Phase != PhasePolling || doc.State.NextAt == nil || *doc.State.NextAt != 4000 ||
+	if doc.Revision != 3 || doc.State.Phase != PhasePolling || doc.State.NextAt == nil || *doc.State.NextAt != 4000 ||
 		doc.DueAt == nil || *doc.DueAt != 4000 || len(doc.State.Run.Votes) != 5 || doc.State.Run.Error != nil {
 		t.Fatalf("active polling tick doc = %+v", doc)
 	}
@@ -206,7 +206,7 @@ func TestPollLaunchFailuresTruncationAndExistingPoll(t *testing.T) {
 	}
 	doc := h.store.doc("123")
 	if doc.State.Phase != PhasePollError || doc.State.Run.Error == nil || *doc.State.Run.Error != "Error starting poll: Permiso denegado ñ😀" ||
-		doc.State.NextAt != nil || doc.DueAt != nil || doc.Revision != 0 || h.store.savePollCalls != 1 {
+		doc.State.NextAt != nil || doc.DueAt != nil || doc.Revision != 1 || h.store.savePollCalls != 1 {
 		t.Fatalf("poll-error doc = %+v", doc)
 	}
 
@@ -682,7 +682,7 @@ func TestExecuteActionsAndStartReplay(t *testing.T) {
 	}
 	doc = h3.store.doc("123")
 	if doc.State.Phase != PhasePolling || doc.State.Run.PollID == nil || *doc.State.Run.PollID != "poll-1" ||
-		doc.State.Run.Error != nil || doc.State.NextAt == nil || *doc.State.NextAt != 1000 || doc.Revision != 1 {
+		doc.State.Run.Error != nil || doc.State.NextAt == nil || *doc.State.NextAt != 1000 || doc.Revision != 2 {
 		t.Fatalf("retry-poll doc = %+v", doc.State)
 	}
 	h3.store.put("123", &Stored{Revision: 0, State: Initial()})

@@ -53,6 +53,13 @@ func mediaStreamMonthlyToken(now time.Time) string {
 	return fmt.Sprintf("%d-%02d", utc.Year(), int(utc.Month()))
 }
 
+func mediaRequireScheduledPeriodToken(m *mediaCase, entry mediaLogEntry, want, label string) {
+	value, present := entry.Data["periodToken"]
+	m.require(present, "%s log missing periodToken; log data=%+v", label, entry.Data)
+	got := mediaString(value)
+	m.require(got == want, "%s periodToken=%q want=%q", label, got, want)
+}
+
 // mediaHoldStreamMemoryBackground keeps the supervised background worker from
 // competing for the shared Redis queue key while this case drives its own
 // --once processes with a separate custom lock key.
@@ -156,11 +163,11 @@ func mediaStreamMemoryBody(m *mediaCase) {
 	m.require(m.number(monthly["utcDay"], "monthly day") == 1 && m.number(monthly["utcHour"], "monthly hour") == 0 && m.number(monthly["utcMinute"], "monthly minute") == 30,
 		"monthly defaults=%+v", monthly)
 	m.require(regexp.MustCompile(`^\d{4}-W\d{2}$`).MatchString(mediaString(weekly["currentPeriodToken"])),
-		"weekly token=%v", weekly["currentPeriodToken"])
+		"weekly currentPeriodToken=%v", weekly["currentPeriodToken"])
 	m.require(mediaString(weekly["currentPeriodToken"]) == mediaStreamWeeklyToken(dryStart) ||
-		mediaString(weekly["currentPeriodToken"]) == mediaStreamWeeklyToken(dryStart.Add(time.Second)), "weekly token=%v want %s", weekly["currentPeriodToken"], mediaStreamWeeklyToken(dryStart))
+		mediaString(weekly["currentPeriodToken"]) == mediaStreamWeeklyToken(dryStart.Add(time.Second)), "weekly currentPeriodToken=%v want=%s", weekly["currentPeriodToken"], mediaStreamWeeklyToken(dryStart))
 	m.require(mediaString(monthly["currentPeriodToken"]) == mediaStreamMonthlyToken(dryStart) ||
-		mediaString(monthly["currentPeriodToken"]) == mediaStreamMonthlyToken(dryStart.Add(time.Second)), "monthly token=%v want %s", monthly["currentPeriodToken"], mediaStreamMonthlyToken(dryStart))
+		mediaString(monthly["currentPeriodToken"]) == mediaStreamMonthlyToken(dryStart.Add(time.Second)), "monthly currentPeriodToken=%v want=%s", monthly["currentPeriodToken"], mediaStreamMonthlyToken(dryStart))
 	keys := mediaAsMap(defaultConfig["keys"])
 	m.require(keys != nil &&
 		mediaString(keys["LOCK_KEY"]) == mediaStreamDefaultLock &&
@@ -272,7 +279,7 @@ func mediaStreamMemoryBody(m *mediaCase) {
 	scheduled := mediaRequireLog(m, weeklyLogs, "Scheduled maintenance jobs for cadence")
 	m.require(mediaString(scheduled.Data["cadence"]) == "weekly", "scheduled cadence=%v", scheduled.Data["cadence"])
 	token := mediaStreamWeeklyToken(started)
-	m.require(mediaString(scheduled.Data["periodToken"]) == token, "scheduled token=%v want %s", scheduled.Data["periodToken"], token)
+	mediaRequireScheduledPeriodToken(m, scheduled, token, "weekly scheduled")
 	m.require(int(m.number(scheduled.Data["channels"], "scheduled channels")) == 2, "scheduled channels=%v", scheduled.Data["channels"])
 	m.require(int(m.number(scheduled.Data["enqueued"], "scheduled enqueued")) == 2, "scheduled enqueued=%v", scheduled.Data["enqueued"])
 	initialized := mediaRequireLogFor(m, weeklyLogs, "Stream memory worker initialized", "stream_memory")
@@ -421,7 +428,7 @@ func mediaStreamMemoryBody(m *mediaCase) {
 		monthlyScheduled := mediaRequireLog(m, monthlyLogs, "Scheduled maintenance jobs for cadence")
 		m.require(mediaString(monthlyScheduled.Data["cadence"]) == "monthly", "monthly cadence=%v", monthlyScheduled.Data["cadence"])
 		monthToken := mediaStreamMonthlyToken(monthlyStart)
-		m.require(mediaString(monthlyScheduled.Data["periodToken"]) == monthToken, "monthly token=%v want %s", monthlyScheduled.Data["periodToken"], monthToken)
+		mediaRequireScheduledPeriodToken(m, monthlyScheduled, monthToken, "monthly scheduled")
 		m.require(int(m.number(monthlyScheduled.Data["channels"], "monthly channels")) == 2 && int(m.number(monthlyScheduled.Data["enqueued"], "monthly enqueued")) == 2,
 			"monthly scheduled=%+v", monthlyScheduled.Data)
 		monthlyRaw, err := m.s.Redis.LRange(m.ctx, mediaStreamQueueKey, 0, -1).Result()
@@ -455,4 +462,9 @@ func mediaStreamMemoryBody(m *mediaCase) {
 				"monthly dedupeUntil=%s not ~31d", dedupeUntil)
 		}
 	}
+
+	// Supplementary IN-PROCESS injected check (not compiled CLI coverage):
+	// real stream-memory decider + Polar LLM usage billing over lab Redis/Mongo
+	// with a fake HTTP Doer. The mandatory /app/cron CLI cases above are kept.
+	mediaPolarStreamMemoryInjected(m)
 }

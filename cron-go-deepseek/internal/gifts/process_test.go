@@ -155,15 +155,96 @@ func (s *memoryStore) FindGiftForUser(_ context.Context, id string, userID bson.
 	return cloneGift(gift), nil
 }
 
-func (s *memoryStore) UpsertReservation(context.Context, string, bson.M, time.Time) error {
+func memoryNumber(value any) float64 {
+	switch v := value.(type) {
+	case float64:
+		return v
+	case float32:
+		return float64(v)
+	case int:
+		return float64(v)
+	case int64:
+		return float64(v)
+	default:
+		return 0
+	}
+}
+
+func (s *memoryStore) UpsertReservation(_ context.Context, id string, setOnInsert bson.M, now time.Time) error {
+	if existing := s.gifts[id]; existing != nil {
+		existing.UpdatedAt = now
+		return nil
+	}
+	gift := &Gift{ID: id, CreatedAt: now, UpdatedAt: now, NextAttemptAt: now}
+	for key, value := range setOnInsert {
+		switch key {
+		case "buyerId":
+			if parsed, ok := value.(bson.ObjectID); ok {
+				gift.BuyerID = parsed
+			}
+		case "recipientId":
+			if parsed, ok := value.(bson.ObjectID); ok {
+				gift.RecipientID = parsed
+			}
+		case "buyerLogin":
+			gift.BuyerLogin, _ = value.(string)
+		case "recipientLogin":
+			gift.RecipientLogin, _ = value.(string)
+		case "recipientName":
+			gift.RecipientName, _ = value.(string)
+		case "recipientChannelId":
+			gift.RecipientChannelID, _ = value.(string)
+		case "productId":
+			gift.ProductID, _ = value.(string)
+		case "fulfillmentProductId":
+			gift.FulfillmentProductID, _ = value.(string)
+		case "benefitId":
+			gift.BenefitID, _ = value.(string)
+		case "credits":
+			gift.Credits = memoryNumber(value)
+		case "priceAmount":
+			gift.PriceAmount = memoryNumber(value)
+		case "priceCurrency":
+			gift.PriceCurrency, _ = value.(string)
+		case "status":
+			gift.Status, _ = value.(string)
+		case "noRefundsAcknowledgedAt":
+			if parsed, ok := toTime(value); ok {
+				gift.NoRefundsAcknowledgedAt = parsed
+			}
+		case "nextAttemptAt":
+			if parsed, ok := toTime(value); ok {
+				gift.NextAttemptAt = parsed
+			}
+		}
+	}
+	s.gifts[id] = gift
 	return nil
 }
 
-func (s *memoryStore) ClaimPurchaseCreate(context.Context, string, time.Time) (bool, error) {
-	return false, nil
+func (s *memoryStore) ClaimPurchaseCreate(_ context.Context, id string, now time.Time) (bool, error) {
+	gift := s.gifts[id]
+	if gift == nil || gift.PurchaseCreateStartedAt != nil {
+		return false, nil
+	}
+	started := now
+	gift.PurchaseCreateStartedAt = &started
+	gift.UpdatedAt = now
+	return true, nil
 }
 
-func (s *memoryStore) SetPurchaseCheckout(context.Context, string, string, string, string, time.Time) error {
+func (s *memoryStore) SetPurchaseCheckout(_ context.Context, id, checkoutID, checkoutURL, buyerCustomerID string, now time.Time) error {
+	gift := s.gifts[id]
+	if gift == nil || gift.PaidAt != nil {
+		return nil
+	}
+	gift.CheckoutID = checkoutID
+	gift.CheckoutURL = checkoutURL
+	if buyerCustomerID != "" {
+		gift.BuyerCustomerID = buyerCustomerID
+	}
+	gift.NextAttemptAt = now
+	gift.UpdatedAt = now
 	return nil
 }
 
@@ -366,7 +447,14 @@ func newGiftHarness(t *testing.T) *giftHarness {
 	}
 	pair := GiftPackPairs[0]
 	paid, free := validPairProducts(pair)
-	env := &platform.Env{Clock: clock}
+	env := &platform.Env{
+		Clock: clock,
+		Vars: platform.MapVars{
+			"BILLING_ALLOWED_REDIRECT_HOSTS": "domdimabot.com,www.domdimabot.com",
+			"BILLING_SUCCESS_URL":            "https://domdimabot.com/credits?gift=return",
+			"BILLING_RETURN_URL":             "https://domdimabot.com/credits",
+		},
+	}
 	client := New(env)
 	store := &memoryStore{
 		clock: clock,
@@ -397,10 +485,10 @@ func newGiftHarness(t *testing.T) *giftHarness {
 	}
 	provider.getCustomer = func(_ context.Context, id string) (map[string]any, error) {
 		if id == testRecipientCustomer {
-			return map[string]any{"id": id, "external_id": recipient.ID.String(), "deleted_at": nil}, nil
+			return map[string]any{"id": id, "external_id": recipient.ID.Hex(), "deleted_at": nil}, nil
 		}
 		if id == testBuyerCustomer {
-			return map[string]any{"id": id, "external_id": buyer.ID.String(), "deleted_at": nil}, nil
+			return map[string]any{"id": id, "external_id": buyer.ID.Hex(), "deleted_at": nil}, nil
 		}
 		return map[string]any{}, nil
 	}
@@ -426,7 +514,7 @@ func (h *giftHarness) purchaseCheckoutFor(gift *Gift) GiftCheckout {
 		Status:             "open",
 		ProductID:          testStringPtr(gift.ProductID),
 		CustomerID:         testStringPtr(testBuyerCustomer),
-		CustomerExternalID: testStringPtr(h.buyer.ID.String()),
+		CustomerExternalID: testStringPtr(h.buyer.ID.Hex()),
 		Amount:             testFloatPtr(gift.PriceAmount),
 		DiscountAmount:     testFloatPtr(0),
 		TotalAmount:        testFloatPtr(gift.PriceAmount),
@@ -444,7 +532,7 @@ func (h *giftHarness) purchaseOrderFor(gift *Gift) GiftOrder {
 		ProductID:      gift.ProductID,
 		CheckoutID:     testStringPtr(gift.CheckoutID),
 		CustomerID:     testBuyerCustomer,
-		Customer:       GiftOrderCustomer{ID: testBuyerCustomer, ExternalID: testStringPtr(h.buyer.ID.String())},
+		Customer:       GiftOrderCustomer{ID: testBuyerCustomer, ExternalID: testStringPtr(h.buyer.ID.Hex())},
 		TotalAmount:    testFloatPtr(gift.PriceAmount + 8),
 		DiscountAmount: testFloatPtr(0),
 		RefundedAmount: testFloatPtr(0),
@@ -633,7 +721,7 @@ func TestProcessCreditGiftPaidFlowCreateConfirmGrantDeliverAnnounce(t *testing.T
 			Status:             "open",
 			ProductID:          testStringPtr(gift.FulfillmentProductID),
 			CustomerID:         testStringPtr(testRecipientCustomer),
-			CustomerExternalID: testStringPtr(h.recipient.ID.String()),
+			CustomerExternalID: testStringPtr(h.recipient.ID.Hex()),
 			Amount:             testFloatPtr(0),
 			DiscountAmount:     testFloatPtr(0),
 			TotalAmount:        testFloatPtr(0),
@@ -670,7 +758,7 @@ func TestProcessCreditGiftPaidFlowCreateConfirmGrantDeliverAnnounce(t *testing.T
 			ProductID:      gift.FulfillmentProductID,
 			CheckoutID:     testStringPtr("co_fulfill"),
 			CustomerID:     testRecipientCustomer,
-			Customer:       GiftOrderCustomer{ID: testRecipientCustomer, ExternalID: testStringPtr(h.recipient.ID.String())},
+			Customer:       GiftOrderCustomer{ID: testRecipientCustomer, ExternalID: testStringPtr(h.recipient.ID.Hex())},
 			TotalAmount:    testFloatPtr(0),
 			DiscountAmount: testFloatPtr(0),
 			RefundedAmount: testFloatPtr(0),
@@ -720,7 +808,7 @@ func TestProcessCreditGiftPaidFlowCreateConfirmGrantDeliverAnnounce(t *testing.T
 	if !stored.NextAttemptAt.Equal(h.clock.Now().Add(5 * time.Second)) {
 		t.Fatalf("after create next = %s, want +5s", stored.NextAttemptAt)
 	}
-	if createBody["customer_id"] != testRecipientCustomer || createBody["external_customer_id"] != h.recipient.ID.String() ||
+	if createBody["customer_id"] != testRecipientCustomer || createBody["external_customer_id"] != h.recipient.ID.Hex() ||
 		createBody["allow_discount_codes"] != false {
 		t.Fatalf("create body = %+v", createBody)
 	}
@@ -961,5 +1049,133 @@ func TestAcceptCreditGiftPaidOrderRecordsPaymentAndRevivesExpired(t *testing.T) 
 	}
 	if !stored.PaidAt.Equal(h.clock.Now()) || !stored.NextAttemptAt.Equal(h.clock.Now()) {
 		t.Fatalf("paidAt/nextAttemptAt = %v/%v", stored.PaidAt, stored.NextAttemptAt)
+	}
+}
+
+func TestProcessCreditGiftUnpaidPollingBoundaryAtThirtyMinutes(t *testing.T) {
+	h := newGiftHarness(t)
+	gift := h.newUnpaidGift(30 * time.Minute)
+	h.provider.listOrders = func(context.Context, string) (GiftOrderPage, error) {
+		return GiftOrderPage{Pagination: GiftPagination{MaxPage: testFloatPtr(1)}}, nil
+	}
+	h.provider.getCheckout = func(context.Context, string) (GiftCheckout, error) {
+		return h.purchaseCheckoutFor(gift), nil
+	}
+	claimed, err := h.client.ProcessCreditGift(context.Background())
+	if err != nil || !claimed {
+		t.Fatalf("claimed=%v err=%v", claimed, err)
+	}
+	if got := h.store.gifts[gift.ID].NextAttemptAt; !got.Equal(h.clock.Now().Add(5 * time.Minute)) {
+		t.Fatalf("age exactly 30m next = %s, want +5m", got)
+	}
+}
+
+func TestProcessCreditGiftPaidDuringPollReleasesForImmediateDelivery(t *testing.T) {
+	h := newGiftHarness(t)
+	gift := h.newUnpaidGift(time.Minute)
+	h.provider.listOrders = func(context.Context, string) (GiftOrderPage, error) {
+		return GiftOrderPage{Pagination: GiftPagination{MaxPage: testFloatPtr(1)}}, nil
+	}
+	h.provider.getCheckout = func(context.Context, string) (GiftCheckout, error) {
+		paidAt := h.clock.Now()
+		h.store.gifts[gift.ID].PaidAt = &paidAt
+		return h.purchaseCheckoutFor(gift), nil
+	}
+	claimed, err := h.client.ProcessCreditGift(context.Background())
+	if err != nil || !claimed {
+		t.Fatalf("claimed=%v err=%v", claimed, err)
+	}
+	stored := h.store.gifts[gift.ID]
+	if stored.PaidAt == nil {
+		t.Fatalf("webhook paidAt lost: %+v", stored)
+	}
+	if !stored.NextAttemptAt.Equal(h.clock.Now().Add(time.Second)) {
+		t.Fatalf("next after concurrent payment = %s, want +1s", stored.NextAttemptAt)
+	}
+}
+
+func TestProcessCreditGiftRecoversReservedPurchaseCheckout(t *testing.T) {
+	h := newGiftHarness(t)
+	gift := h.newUnpaidGift(10 * time.Minute)
+	gift.CheckoutID = ""
+	gift.CheckoutURL = ""
+	started := h.clock.Now().Add(-9 * time.Minute)
+	gift.PurchaseCreateStartedAt = &started
+	h.makeDue(gift.ID)
+	recovered := h.purchaseCheckoutFor(gift)
+	recovered.ID = "co_recovered"
+	recovered.URL = "https://polar.sh/checkout/co_recovered"
+	h.provider.listCheckouts = func(_ context.Context, productID, userID string, page int) (GiftCheckoutPage, error) {
+		if productID != gift.ProductID || userID != h.buyer.ID.Hex() || page != 1 {
+			t.Fatalf("recovery query product=%q user=%q page=%d", productID, userID, page)
+		}
+		return GiftCheckoutPage{Items: []GiftCheckout{recovered}, Pagination: GiftPagination{MaxPage: testFloatPtr(1)}}, nil
+	}
+	h.provider.listOrders = func(_ context.Context, checkoutID string) (GiftOrderPage, error) {
+		if checkoutID != "co_recovered" {
+			t.Fatalf("order lookup checkout = %q", checkoutID)
+		}
+		return GiftOrderPage{Pagination: GiftPagination{MaxPage: testFloatPtr(1)}}, nil
+	}
+	h.provider.getCheckout = func(_ context.Context, id string) (GiftCheckout, error) {
+		if id != "co_recovered" {
+			t.Fatalf("checkout lookup id = %q", id)
+		}
+		return recovered, nil
+	}
+	claimed, err := h.client.ProcessCreditGift(context.Background())
+	if err != nil || !claimed {
+		t.Fatalf("claimed=%v err=%v", claimed, err)
+	}
+	stored := h.store.gifts[gift.ID]
+	if stored.CheckoutID != "co_recovered" || stored.BuyerCustomerID != testBuyerCustomer ||
+		stored.Status != GiftStatusAwaitingPayment || !stored.NextAttemptAt.Equal(h.clock.Now().Add(30*time.Second)) {
+		t.Fatalf("recovered reservation state = %+v", stored)
+	}
+}
+
+func TestProcessCreditGiftRecoversUncertainFulfillmentCheckout(t *testing.T) {
+	h := newGiftHarness(t)
+	gift := h.newPaidGift(GiftStatusDelivering)
+	started := h.clock.Now().Add(-time.Minute)
+	gift.FulfillmentCreateStartedAt = &started
+	recovered := GiftCheckout{
+		ID:                 "co_fulfill_recovered",
+		URL:                "https://polar.sh/checkout/co_fulfill_recovered",
+		ClientSecret:       "secret_fulfill",
+		Status:             "succeeded",
+		ProductID:          testStringPtr(gift.FulfillmentProductID),
+		CustomerID:         testStringPtr(testRecipientCustomer),
+		CustomerExternalID: testStringPtr(h.recipient.ID.Hex()),
+		Amount:             testFloatPtr(0),
+		DiscountAmount:     testFloatPtr(0),
+		TotalAmount:        testFloatPtr(0),
+		Currency:           "usd",
+		Metadata: map[string]any{
+			"source":          GiftSourceFulfillment,
+			"gift_id":         gift.ID,
+			"parent_order_id": gift.PaidOrderID,
+		},
+	}
+	h.provider.listCheckouts = func(_ context.Context, productID, userID string, page int) (GiftCheckoutPage, error) {
+		if productID != gift.FulfillmentProductID || userID != h.recipient.ID.Hex() || page != 1 {
+			t.Fatalf("fulfillment recovery product=%q user=%q page=%d", productID, userID, page)
+		}
+		return GiftCheckoutPage{Items: []GiftCheckout{recovered}, Pagination: GiftPagination{MaxPage: testFloatPtr(1)}}, nil
+	}
+	claimed, err := h.client.ProcessCreditGift(context.Background())
+	if err != nil || !claimed {
+		t.Fatalf("claimed=%v err=%v", claimed, err)
+	}
+	stored := h.store.gifts[gift.ID]
+	if stored.Status != GiftStatusDelivering || stored.FulfillmentCheckoutID != "co_fulfill_recovered" ||
+		stored.RecipientCustomerID != testRecipientCustomer || stored.LastError != "" ||
+		!stored.NextAttemptAt.Equal(h.clock.Now().Add(5*time.Second)) {
+		t.Fatalf("recovered fulfillment state = %+v", stored)
+	}
+	for _, call := range h.provider.calls {
+		if strings.HasPrefix(call, "create:") {
+			t.Fatalf("uncertain fulfillment checkout was recreated: %v", h.provider.calls)
+		}
 	}
 }

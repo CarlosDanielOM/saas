@@ -13,6 +13,7 @@ import (
 
 	"dimacron/internal/doc"
 	"dimacron/internal/media"
+	"dimacron/internal/platform"
 )
 
 const (
@@ -27,14 +28,11 @@ type mongoStore struct {
 }
 
 func mongoContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	// Mirrors Mongoose { timeoutMS: 5000 }: store operations use their own
 	// bounded timeout and are not tied to the job's stopping signal, so a
 	// shutdown still commits lease refunds and cleanup; context values (tracing)
 	// are preserved.
-	return context.WithTimeout(context.WithoutCancel(ctx), mongoOpTimeout)
+	return platform.CleanupContext(ctx, mongoOpTimeout)
 }
 
 // newStore builds the Mongo optimize store and initializes the durable
@@ -305,56 +303,14 @@ func (s *mongoStore) Finish(ctx context.Context, job *ClaimedMedia, state Finish
 	return result.MatchedCount == 1, nil
 }
 
-func objectIDHex(value any) string {
-	switch id := value.(type) {
-	case bson.ObjectID:
-		return id.Hex()
-	case *bson.ObjectID:
-		if id != nil {
-			return id.Hex()
-		}
-	case string:
-		return id
-	}
-	return ""
-}
-
-func objectIDValue(value any) (bson.ObjectID, bool) {
-	switch id := value.(type) {
-	case bson.ObjectID:
-		return id, true
-	case *bson.ObjectID:
-		if id != nil {
-			return *id, true
-		}
-	}
-	return bson.ObjectID{}, false
-}
-
-func stringSliceValue(value any) []string {
-	items := doc.Array(value)
-	if items == nil {
-		return nil
-	}
-	out := make([]string, 0, len(items))
-	for _, item := range items {
-		if text, ok := item.(string); ok {
-			out = append(out, text)
-		}
-	}
-	return out
-}
-
 func variantKindSliceValue(value any) []media.VariantKind {
-	items := doc.Array(value)
+	items := doc.StringSlice(value)
 	if items == nil {
 		return nil
 	}
 	out := make([]media.VariantKind, 0, len(items))
-	for _, item := range items {
-		if text, ok := item.(string); ok {
-			out = append(out, media.VariantKind(text))
-		}
+	for _, text := range items {
+		out = append(out, media.VariantKind(text))
 	}
 	return out
 }
@@ -380,7 +336,7 @@ func nullableTimePointer(value any) *time.Time {
 
 func nullableStringPointer(value any) *string {
 	if text, ok := value.(string); ok {
-		return stringPointer(text)
+		return platform.Pointer(text)
 	}
 	return nil
 }
@@ -393,12 +349,12 @@ func decodeOptimizeState(raw any) MediaOptimizeState {
 	return MediaOptimizeState{
 		Status:        doc.String(optimize, "status"),
 		Version:       int(doc.Int(optimize, "version")),
-		Reasons:       stringSliceValue(doc.Get(optimize, "reasons")),
+		Reasons:       doc.StringSlice(doc.Get(optimize, "reasons")),
 		Attempts:      int(doc.Int(optimize, "attempts")),
 		NextAttemptAt: nullableTimePointer(doc.Get(optimize, "nextAttemptAt")),
 		Claim:         nullableStringPointer(doc.Get(optimize, "claim")),
 		LeaseUntil:    nullableTimePointer(doc.Get(optimize, "leaseUntil")),
-		PendingKeys:   stringSliceValue(doc.Get(optimize, "pendingKeys")),
+		PendingKeys:   doc.StringSlice(doc.Get(optimize, "pendingKeys")),
 		FailedKinds:   variantKindSliceValue(doc.Get(optimize, "failedKinds")),
 		LastError:     nullableStringPointer(doc.Get(optimize, "lastError")),
 		UpdatedAt:     doc.Time(optimize, "updatedAt"),
@@ -407,7 +363,7 @@ func decodeOptimizeState(raw any) MediaOptimizeState {
 
 func claimedMediaFromRow(row bson.M, token string) (*ClaimedMedia, error) {
 	idRaw := doc.Get(row, "_id")
-	id := objectIDHex(idRaw)
+	id := doc.ObjectIDHex(idRaw)
 	if id == "" {
 		return nil, errors.New("media asset has no ObjectID")
 	}
@@ -658,7 +614,7 @@ func (s *mongoStore) SweepDeletions(ctx context.Context, now time.Time, callback
 			break
 		}
 		idRaw := doc.Get(row, "_id")
-		idHex := objectIDHex(idRaw)
+		idHex := doc.ObjectIDHex(idRaw)
 		requestedAt, ok := deletionRecord(row)
 		if !ok {
 			malformed++
@@ -675,7 +631,7 @@ func (s *mongoStore) SweepDeletions(ctx context.Context, now time.Time, callback
 		completed := false
 		rowErr := func() error {
 			if doc.String(row, "scope") == "system" {
-				if selfID, ok := objectIDValue(idRaw); ok {
+				if selfID, ok := doc.ObjectIDValue(idRaw); ok {
 					other, err := s.hasOtherLiveThumbnailParent(ctx, selfID, idRaw)
 					if err != nil {
 						return err
@@ -688,7 +644,7 @@ func (s *mongoStore) SweepDeletions(ctx context.Context, now time.Time, callback
 			}
 			linked := false
 			var thumbnailID bson.ObjectID
-			if thumbnailNumber, ok := objectIDValue(doc.Get(row, "thumbnailAssetID")); ok {
+			if thumbnailNumber, ok := doc.ObjectIDValue(doc.Get(row, "thumbnailAssetID")); ok {
 				linked = true
 				thumbnailID = thumbnailNumber
 			}

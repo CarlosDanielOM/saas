@@ -72,10 +72,11 @@ func commercialRuntimeFor(client *Client) *commercialClientRuntime {
 }
 
 func (c *Client) commercialClock() func() time.Time {
-	if c != nil && c.env != nil && c.env.Clock != nil {
-		return c.env.Clock.Now
+	var env *platform.Env
+	if c != nil {
+		env = c.env
 	}
-	return time.Now
+	return platform.ClockOf(env).Now
 }
 
 func (c *Client) commercialEnsureStoreLocked(ctx context.Context, runtime *commercialClientRuntime) (*commercialMongoStore, error) {

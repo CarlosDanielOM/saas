@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"dimacron/internal/platform"
 
@@ -179,7 +178,7 @@ func cacheOptions(env *platform.Env) (*redis.Options, error) {
 	if host == "" {
 		return nil, errors.New("DRAGONFLY_HOST is not set; point it at the cache server (Valkey) host")
 	}
-	if !validBareHost(host) {
+	if !platform.ValidBareHost(host) {
 		return nil, errors.New("DRAGONFLY_HOST must be a bare host name or IP address; put the port in DRAGONFLY_PORT")
 	}
 	rawPort := strings.TrimSpace(vars.Get("DRAGONFLY_PORT"))
@@ -194,7 +193,7 @@ func cacheOptions(env *platform.Env) (*redis.Options, error) {
 	password := vars.Get("DRAGONFLY_PASSWORD")
 
 	opts := &redis.Options{
-		Addr:     net.JoinHostPort(normalizeCacheHost(host), strconv.Itoa(port)),
+		Addr:     net.JoinHostPort(platform.NormalizeBareHost(host), strconv.Itoa(port)),
 		Protocol: 2, // node-redis defaults to RESP2
 	}
 	if password != "" {
@@ -214,31 +213,6 @@ func cacheOptions(env *platform.Env) (*redis.Options, error) {
 		}
 	}
 	return opts, nil
-}
-
-func validBareHost(host string) bool {
-	if strings.ContainsAny(host, "/@") {
-		return false
-	}
-	for _, r := range host {
-		if unicode.IsSpace(r) {
-			return false
-		}
-	}
-	if strings.Count(host, ":") == 1 && !strings.HasPrefix(host, "[") {
-		return false
-	}
-	if strings.HasPrefix(host, "[") && !strings.HasSuffix(host, "]") {
-		return false
-	}
-	return true
-}
-
-func normalizeCacheHost(host string) string {
-	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
-		return host[1 : len(host)-1]
-	}
-	return host
 }
 
 func parseCachePort(raw string) (int, error) {
@@ -298,22 +272,23 @@ func (h *cacheInstrumentHook) ProcessHook(next redis.ProcessHook) redis.ProcessH
 			outcome = "error"
 		}
 		elapsed := float64(time.Since(started)) / float64(time.Millisecond)
-		h.metrics.Observe("cache", spanName, elapsed, outcome, "")
-		recordCacheSpan(ctx, h.metrics, started, elapsed, spanName, outcome)
+		channel := platform.ChannelFromContext(ctx)
+		h.metrics.Observe("cache", spanName, elapsed, outcome, channel)
+		recordCacheSpan(ctx, h.metrics, started, elapsed, spanName, outcome, channel)
 		if err == nil || nilReply {
 			if spanName == "get" || spanName == "hGet" {
 				lookup := "hit"
 				if nilReply {
 					lookup = "miss"
 				}
-				h.metrics.Observe("cache_lookup", spanName, 0, lookup, "")
+				h.metrics.Observe("cache_lookup", spanName, 0, lookup, channel)
 			}
 		}
 		return err
 	}
 }
 
-func recordCacheSpan(ctx context.Context, metrics platform.Metrics, started time.Time, elapsed float64, name, outcome string) {
+func recordCacheSpan(ctx context.Context, metrics platform.Metrics, started time.Time, elapsed float64, name, outcome, channel string) {
 	recorder, ok := metrics.(platform.SpanRecorder)
 	if !ok {
 		return
@@ -327,7 +302,7 @@ func recordCacheSpan(ctx context.Context, metrics platform.Metrics, started time
 		Kind:     "cache",
 		Name:     name,
 		Outcome:  outcome,
-		Channel:  platform.ChannelFromContext(ctx),
+		Channel:  channel,
 	})
 }
 

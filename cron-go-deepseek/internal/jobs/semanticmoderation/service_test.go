@@ -142,11 +142,11 @@ type fakeDeps struct {
 	markRecordedErr error
 	recordedIDs     []string
 
-	expireErr   error
-	expireCalls []time.Time
-	claimJob    *moderation.VariationJob
-	claimJobErr error
-	claimCalls  int
+	expireErr     error
+	expireCalls   []time.Time
+	claimJob      *moderation.VariationJob
+	claimJobErr   error
+	claimJobCalls int
 
 	planTier      string
 	planTierErr   error
@@ -267,7 +267,7 @@ func (d *fakeDeps) ExpireVariationJobs(_ context.Context, now time.Time) error {
 }
 
 func (d *fakeDeps) ClaimVariationJob(_ context.Context, _ time.Time) (*moderation.VariationJob, error) {
-	d.claimCalls++
+	d.claimJobCalls++
 	return d.claimJob, d.claimJobErr
 }
 
@@ -729,7 +729,7 @@ func TestProcessNextVariationJob(t *testing.T) {
 		deps := newFakeDeps()
 		clock := &testClock{now: testNow}
 		processed, err := testService(deps, clock).ProcessNextVariationJob(context.Background())
-		if err != nil || processed || len(deps.expireCalls) != 1 || deps.claimCalls != 1 {
+		if err != nil || processed || len(deps.expireCalls) != 1 || deps.claimJobCalls != 1 {
 			t.Fatalf("no job = %v %v", processed, err)
 		}
 	})
@@ -962,7 +962,11 @@ func TestRequestAndResolveVariations(t *testing.T) {
 	if err != nil || len(common.Entries) != 2 || common.AllowSpaces == nil || !*common.AllowSpaces {
 		t.Fatalf("common resolve = %+v %v", common, err)
 	}
-	for _, pattern := range moderation.RulePatterns(moderation.ModerationRule{Variations: &common}) {
+	patterns, err := moderation.RulePatterns(moderation.ModerationRule{Variations: &common})
+	if err != nil {
+		t.Fatalf("resolved common patterns: %v", err)
+	}
+	for _, pattern := range patterns {
 		if len(moderation.FindBlacklistMatches("f u c k", nil, []moderation.ModerationPattern{pattern})) == 0 {
 			t.Fatal("resolved common pattern did not match spaced text")
 		}
@@ -978,6 +982,25 @@ func TestRequestAndResolveVariations(t *testing.T) {
 	broad, err := testService(deps, clock).ResolveVariations(context.Background(), "ch", []string{"rinn"}, moderation.VariationBroad, nil, false)
 	if err != nil || len(broad.Entries) != 1 || broad.Entries[0].SymbolVersion != moderation.VariationSymbolVer {
 		t.Fatalf("broad resolve = %+v %v", broad, err)
+	}
+
+	base := []rune(strings.Repeat("il", 80))
+	spellings := make([]string, 0, 10)
+	for k := 1; k <= 10; k++ {
+		text := append([]rune(nil), base...)
+		text[k*5] = 'a'
+		spellings = append(spellings, string(text))
+	}
+	oversized := moderation.GeneratedVariation{
+		Term:      "rinn",
+		Spellings: spellings,
+		Pattern:   moderation.ModerationPattern{ID: "auto-test", Source: "(?:rinn)", Boundary: moderation.BoundaryWholeWord, IgnoreCase: true},
+		Version:   moderation.VariationVersion,
+	}
+	deps = newFakeDeps()
+	deps.saved = map[string]moderation.GeneratedVariation{"rinn": oversized}
+	if _, err := testService(deps, clock).ResolveVariations(context.Background(), "ch", []string{"rinn"}, moderation.VariationBroad, nil, true); err == nil || err.Error() != "Generated pattern is too long" {
+		t.Fatalf("oversized resolve error = %v", err)
 	}
 }
 

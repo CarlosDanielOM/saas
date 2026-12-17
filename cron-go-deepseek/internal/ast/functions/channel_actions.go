@@ -31,53 +31,6 @@ func twitchNullishString(source map[string]any, key, fallback string) string {
 	return ValueString(value)
 }
 
-func twitchSendChatMessage(ctx context.Context, env *platform.Env, channelID, message string) (bool, string) {
-	body := map[string]any{
-		"broadcaster_id":  channelID,
-		"sender_id":       twitchBotAccountID,
-		"message":         message,
-		"for_source_only": true,
-	}
-	response, err := twitchHelixCall(ctx, env, platform.TwitchAuth{Kind: platform.TwitchAuthApp}, http.MethodPost, "chat/messages", nil, body)
-	if err != nil {
-		twitchLog(ctx, env, platform.LogLevelError, "sendTwitchChatMessage", "sendTwitchChatMessage failed", map[string]any{
-			"channelID": channelID,
-			"sender_id": twitchBotAccountID,
-			"error":     err.Error(),
-		})
-		return false, "Error sending Twitch chat message"
-	}
-	if response.Status != 0 && (response.Status < 200 || response.Status > 299) {
-		payload, _ := twitchDecodeJSONObject(response.Body)
-		messageText := twitchMessageField(payload)
-		if messageText == "" {
-			messageText = "Error sending Twitch chat message"
-		}
-		twitchLog(ctx, env, platform.LogLevelError, "sendTwitchChatMessage", "sendTwitchChatMessage rejected", map[string]any{
-			"channelID":  channelID,
-			"sender_id":  twitchBotAccountID,
-			"httpStatus": response.Status,
-			"error":      messageText,
-		})
-		return false, messageText
-	}
-	payload, decodeErr := twitchDecodeJSONObject(response.Body)
-	if decodeErr != nil {
-		return true, ""
-	}
-	list := twitchArrayField(payload, "data")
-	if len(list) > 0 {
-		if item, ok := list[0].(map[string]any); ok {
-			if sent, exists := item["is_sent"]; exists {
-				if flag, isBool := sent.(bool); isBool && !flag {
-					return false, "Message held for moderation review by Twitch"
-				}
-			}
-		}
-	}
-	return true, ""
-}
-
 func twitchRaid(ctx context.Context, env *platform.Env, channelID, targetID string) twitchAPIResult {
 	query := url.Values{}
 	query.Set("from_broadcaster_id", channelID)

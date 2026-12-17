@@ -68,24 +68,28 @@ type fakeDeps struct {
 	deadLetters []string
 	lremCalls   int
 	evalCalls   []evalCall
+	evalCtxErrs []error
+	rpopCalls   int
+	rpopFn      func(ctx context.Context) (string, error)
 
-	claimResult   queue.ClaimResult
-	claimErr      error
-	claimFn       func(job queue.Job) (queue.ClaimResult, error)
-	claimCalls    []queue.Job
-	completeOK    bool
-	completeLog   []queue.Claim
-	retryCalls    []retryCall
-	deadCalls     []string
-	deadClaims    []queue.Claim
-	uncertainLog  []string
-	uncertainOK   bool
-	renewCalls    int
-	renewFail     bool
-	assertCalls   int
-	assertOK      bool
-	recoverCalls  int
-	recoverResult queue.RecoverResult
+	claimResult      queue.ClaimResult
+	claimErr         error
+	claimFn          func(job queue.Job) (queue.ClaimResult, error)
+	claimCalls       []queue.Job
+	completeOK       bool
+	completeLog      []queue.Claim
+	retryCalls       []retryCall
+	deadCalls        []string
+	deadClaims       []queue.Claim
+	uncertainLog     []string
+	uncertainCtxErrs []error
+	uncertainOK      bool
+	renewCalls       int
+	renewFail        bool
+	assertCalls      int
+	assertOK         bool
+	recoverCalls     int
+	recoverResult    queue.RecoverResult
 
 	streamers   []string
 	enqueueLog  []enqueueCall
@@ -136,8 +140,9 @@ func (f *fakeDeps) Dead(_ context.Context, claim queue.Claim, reason string) (bo
 	return true, nil
 }
 
-func (f *fakeDeps) Uncertain(_ context.Context, _ queue.Claim, reason string) (bool, error) {
+func (f *fakeDeps) Uncertain(ctx context.Context, _ queue.Claim, reason string) (bool, error) {
 	f.uncertainLog = append(f.uncertainLog, reason)
+	f.uncertainCtxErrs = append(f.uncertainCtxErrs, ctx.Err())
 	return f.uncertainOK, nil
 }
 
@@ -192,7 +197,11 @@ func (f *fakeDeps) BLMove(_ context.Context, _ string, _ string, _ time.Duration
 	return raw, nil
 }
 
-func (f *fakeDeps) RPopLPush(context.Context, string, string) (string, error) {
+func (f *fakeDeps) RPopLPush(ctx context.Context, _ string, _ string) (string, error) {
+	f.rpopCalls++
+	if f.rpopFn != nil {
+		return f.rpopFn(ctx)
+	}
 	return "", nil
 }
 
@@ -215,8 +224,9 @@ func (f *fakeDeps) LRem(context.Context, string, int64, string) (int64, error) {
 	return 1, nil
 }
 
-func (f *fakeDeps) EvalInt(_ context.Context, script string, keys []string, args []string) (int64, error) {
+func (f *fakeDeps) EvalInt(ctx context.Context, script string, keys []string, args []string) (int64, error) {
 	f.evalCalls = append(f.evalCalls, evalCall{script: script, keys: keys, args: args})
+	f.evalCtxErrs = append(f.evalCtxErrs, ctx.Err())
 	return 1, nil
 }
 

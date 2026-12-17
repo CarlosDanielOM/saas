@@ -140,6 +140,8 @@ func TestLoadConfigPathStyleAndVirtualHosted(t *testing.T) {
 		{"S3_REGION": "us-east-1", "S3_ACCESS_KEY": "a", "S3_SECRET_KEY": "s", "S3_BUCKET": "b"},
 		{"S3_REGION": "us-east-1", "S3_ACCESS_KEY": "a", "S3_SECRET_KEY": "s", "S3_BUCKET": "b", "S3_ENDPOINT_URL": "ftp://host"},
 		{"S3_REGION": "us-east-1", "S3_ACCESS_KEY": "a", "S3_SECRET_KEY": "s", "S3_BUCKET": "b", "S3_ENDPOINT_URL": "http://user:pass@host"},
+		{"S3_REGION": "us-east-1", "S3_ACCESS_KEY": "a", "S3_SECRET_KEY": "s", "S3_BUCKET": "b", "S3_ENDPOINT_URL": "http://host?x=1"},
+		{"S3_REGION": "us-east-1", "S3_ACCESS_KEY": "a", "S3_SECRET_KEY": "s", "S3_BUCKET": "b", "S3_ENDPOINT_URL": "http://host#frag"},
 	} {
 		if _, err := LoadConfig(vars); err == nil {
 			t.Fatalf("LoadConfig(%v) expected error", vars)
@@ -147,6 +149,89 @@ func TestLoadConfigPathStyleAndVirtualHosted(t *testing.T) {
 	}
 	if _, err := LoadConfig(nil); err == nil {
 		t.Fatal("nil vars must fail")
+	}
+}
+
+func TestPathStyleWorkerEnvWithoutPublicURLMatchesTSBaseline(t *testing.T) {
+	// Exact shape used by ops/checks/media-optimize-worker.mjs and
+	// dimabot/src/media_optimize/worker.integration.test.ts at bb6f4075:
+	// S3_ENDPOINT_URL makes requests path-style and S3_PUBLIC_URL/S3_ENDPOINT
+	// are unset. The TS public-URL expression interpolates undefined, which is
+	// harmless because the media-optimize worker never retrieves a public URL.
+	vars := platform.MapVars{
+		"S3_REGION":       "test",
+		"S3_ENDPOINT_URL": "http://127.0.0.1:9000",
+		"S3_ACCESS_KEY":   "test",
+		"S3_SECRET_KEY":   "test",
+		"S3_BUCKET":       "fixtures",
+	}
+	cfg, err := LoadConfig(vars)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if !cfg.ForcePathStyle || cfg.EndpointURL != "http://127.0.0.1:9000" || cfg.Endpoint != "" ||
+		cfg.PublicURL != "https://fixtures.test.undefined" {
+		t.Fatalf("config = %+v", cfg)
+	}
+	doer := &stubDoer{respond: func(_ *http.Request, _ []byte) (*http.Response, error) {
+		return testResponse(http.StatusOK, "", 0), nil
+	}}
+	client := newTestClient(t, vars, doer, time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC))
+	key := "c/ñandú🎬.png"
+	publicURL, err := client.UploadTriggerFile(context.Background(), "channel", []byte("x"), "image/png", key)
+	if err != nil {
+		t.Fatalf("UploadTriggerFile: %v", err)
+	}
+	if publicURL != "https://fixtures.test.undefined/"+key {
+		t.Fatalf("publicURL = %q", publicURL)
+	}
+	req := doer.requests[0]
+	if req.method != http.MethodPut || req.host != "127.0.0.1:9000" ||
+		req.escapedPath != "/fixtures/c/%C3%B1and%C3%BA%F0%9F%8E%AC.png" {
+		t.Fatalf("request = %+v", req)
+	}
+}
+
+func TestLoadConfigRejectsUnsafePublicURL(t *testing.T) {
+	base := platform.MapVars{
+		"S3_REGION":       "us-east-1",
+		"S3_ENDPOINT_URL": "http://127.0.0.1:9000",
+		"S3_ACCESS_KEY":   "a",
+		"S3_SECRET_KEY":   "s",
+		"S3_BUCKET":       "bucket",
+	}
+	for _, bad := range []string{
+		"not-a-url",
+		"//cdn.example/bucket",
+		"javascript:alert(1)",
+		"ftp://cdn.example/bucket",
+		"https://user:pass@cdn.example/bucket",
+		"https://cdn.example/bucket?x=1",
+		"https://cdn.example/bucket?",
+		"https://cdn.example/bucket#frag",
+	} {
+		vars := platform.MapVars{}
+		for key, value := range base {
+			vars[key] = value
+		}
+		vars["S3_PUBLIC_URL"] = bad
+		if _, err := LoadConfig(vars); err == nil {
+			t.Fatalf("LoadConfig with S3_PUBLIC_URL=%q expected error", bad)
+		}
+	}
+	for _, good := range []string{"https://cdn.example/bucket", "http://127.0.0.1:9000/bucket"} {
+		vars := platform.MapVars{}
+		for key, value := range base {
+			vars[key] = value
+		}
+		vars["S3_PUBLIC_URL"] = good
+		cfg, err := LoadConfig(vars)
+		if err != nil {
+			t.Fatalf("LoadConfig with S3_PUBLIC_URL=%q: %v", good, err)
+		}
+		if cfg.PublicURL != good {
+			t.Fatalf("publicURL = %q, want %q", cfg.PublicURL, good)
+		}
 	}
 }
 

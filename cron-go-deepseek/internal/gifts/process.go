@@ -6,6 +6,9 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -24,45 +27,6 @@ const (
 )
 
 var errLeaseLost = errors.New("Gift processing lease lost")
-
-func errorText(err error) string {
-	if err == nil {
-		return ""
-	}
-	if text := err.Error(); text != "" {
-		return text
-	}
-	return "Gift delivery failed"
-}
-
-func toInt64(value any) (int64, bool) {
-	switch v := value.(type) {
-	case int64:
-		return v, true
-	case int:
-		return int64(v), true
-	case int32:
-		return int64(v), true
-	case float64:
-		return int64(v), true
-	default:
-		return 0, false
-	}
-}
-
-func toTime(value any) (time.Time, bool) {
-	switch v := value.(type) {
-	case time.Time:
-		return v, true
-	case *time.Time:
-		if v == nil {
-			return time.Time{}, false
-		}
-		return *v, true
-	default:
-		return time.Time{}, false
-	}
-}
 
 func applyGiftFields(gift *Gift, fields bson.M) {
 	if gift == nil {
@@ -151,7 +115,7 @@ func applyGiftFields(gift *Gift, fields bson.M) {
 }
 
 func (c *Client) updateGift(ctx context.Context, gift *Gift, token string, fields bson.M) error {
-	fenceNow := c.now()
+	fenceNow := platform.Now(c.env)
 	matched, err := c.store.UpdateFenced(ctx, gift.ID, token, fenceNow, fields)
 	if err != nil {
 		return err
@@ -164,7 +128,7 @@ func (c *Client) updateGift(ctx context.Context, gift *Gift, token string, field
 }
 
 func (c *Client) aliveGift(ctx context.Context, gift *Gift, token string) error {
-	ok, err := c.store.ExistsFenced(ctx, gift.ID, token, c.now())
+	ok, err := c.store.ExistsFenced(ctx, gift.ID, token, platform.Now(c.env))
 	if err != nil {
 		return err
 	}
@@ -175,7 +139,7 @@ func (c *Client) aliveGift(ctx context.Context, gift *Gift, token string) error 
 }
 
 func (c *Client) expireGiftIfUnpaid(ctx context.Context, gift *Gift, token string, guard bson.M) error {
-	now := c.now()
+	now := platform.Now(c.env)
 	matched, err := c.store.ExpireIfUnpaid(ctx, gift.ID, token, now, guard)
 	if err != nil {
 		return err
@@ -199,8 +163,8 @@ func (c *Client) ProcessCreditGift(ctx context.Context) (bool, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	now := c.now()
-	token := newUUID()
+	now := platform.Now(c.env)
+	token := wire.UUIDv4()
 	gift, err := c.store.ClaimDue(ctx, now, token, giftLeaseDuration)
 	if err != nil {
 		return false, err
@@ -236,7 +200,7 @@ func (c *Client) ProcessCreditGift(ctx context.Context) (bool, error) {
 		}
 		if gift.DeliveredAt != nil {
 			if gift.AnnouncementAttempts >= announcementMaxTries {
-				fields["announcementStoppedAt"] = c.now()
+				fields["announcementStoppedAt"] = platform.Now(c.env)
 			}
 		} else if attempts >= needsSupportAttempts && gift.PaidAt != nil {
 			fields["status"] = GiftStatusNeedsSupport
@@ -253,7 +217,7 @@ func (c *Client) ProcessCreditGift(ctx context.Context) (bool, error) {
 			delay = time.Second
 		}
 	}
-	releaseNow := c.now()
+	releaseNow := platform.Now(c.env)
 	if err := c.store.ReleaseLease(ctx, gift.ID, token, releaseNow, releaseNow.Add(delay)); err != nil {
 		return true, err
 	}
@@ -272,7 +236,7 @@ func (c *Client) processClaimedGift(ctx context.Context, gift *Gift, token strin
 		if buyer == nil {
 			return errors.New("Gift buyer no longer exists")
 		}
-		age := c.now().Sub(gift.CreatedAt)
+		age := platform.Now(c.env).Sub(gift.CreatedAt)
 		if gift.CheckoutID == "" {
 			var recovered *GiftCheckout
 			if gift.PurchaseCreateStartedAt != nil {
@@ -311,7 +275,7 @@ func (c *Client) processClaimedGift(ctx context.Context, gift *Gift, token strin
 			if err := requireCheckout(open, *gift, *buyer, false); err != nil {
 				return err
 			}
-			if CheckoutClosedUnpaid(open, c.now()) {
+			if CheckoutClosedUnpaid(open, platform.Now(c.env)) {
 				return c.expireGiftIfUnpaid(ctx, gift, token, nil)
 			}
 		}
@@ -335,7 +299,7 @@ func (c *Client) processClaimedGift(ctx context.Context, gift *Gift, token strin
 		if err := ValidateGiftOrder(*order, clone, *buyer, false); err != nil {
 			return err
 		}
-		paidAt := c.now()
+		paidAt := platform.Now(c.env)
 		fields := bson.M{
 			"paidOrderId":     order.ID,
 			"buyerCustomerId": order.CustomerID,
@@ -371,7 +335,7 @@ func (c *Client) processClaimedGift(ctx context.Context, gift *Gift, token strin
 		result := c.chat.Send(ctx, gift.RecipientChannelID, GiftAnnouncement(*gift, recipientLanguage(recipient)))
 		if result.Error {
 			if result.Type == "held_for_moderation" {
-				stoppedAt := c.now()
+				stoppedAt := platform.Now(c.env)
 				return c.updateGift(ctx, gift, token, bson.M{
 					"announcementStoppedAt": stoppedAt,
 					"lastError":             "Gift announcement held for moderation",
@@ -379,7 +343,7 @@ func (c *Client) processClaimedGift(ctx context.Context, gift *Gift, token strin
 			}
 			return errors.New("Gift chat announcement failed")
 		}
-		announcedAt := c.now()
+		announcedAt := platform.Now(c.env)
 		fields := bson.M{
 			"announcedAt": announcedAt,
 			"lastError":   "",
@@ -428,7 +392,7 @@ func (c *Client) processClaimedGift(ctx context.Context, gift *Gift, token strin
 			if err := c.verifyGiftCustomer(ctx, *recipient); err != nil {
 				return err
 			}
-			startedAt := c.now()
+			startedAt := platform.Now(c.env)
 			if err := c.updateGift(ctx, gift, token, bson.M{
 				"fulfillmentCreateStartedAt": startedAt,
 				"status":                     GiftStatusDelivering,
@@ -543,7 +507,7 @@ func (c *Client) processClaimedGift(ctx context.Context, gift *Gift, token strin
 	if err := c.refreshCredits(ctx, gift); err != nil {
 		return err
 	}
-	deliveredAt := c.now()
+	deliveredAt := platform.Now(c.env)
 	return c.updateGift(ctx, gift, token, bson.M{
 		"grantId":     grant.ID,
 		"deliveredAt": deliveredAt,

@@ -5,6 +5,9 @@ import (
 	"errors"
 	"testing"
 
+	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"dimacron/internal/doc"
 	"dimacron/internal/platform"
 )
 
@@ -85,6 +88,67 @@ func TestSendUsagePreservesStoredCountsAndMergesReceipt(t *testing.T) {
 	originalReceipt, ok := usage["receipt"].(namedUsageMap)
 	if !ok || originalReceipt["costUsd"] != nil {
 		t.Fatalf("stored usage receipt was rewritten: %+v", usage["receipt"])
+	}
+}
+
+func TestSendUsagePreservesMongoV2BSONDReceiptDetails(t *testing.T) {
+	sender := &fakePolarSender{delivery: platform.Delivery{Recorded: true}}
+	receipt := bson.D{
+		{Key: "voice", Value: "Voix-é-語-😀"},
+		{Key: "model", Value: "fish-audio/drama-3"},
+		{Key: "actor", Value: bson.D{
+			{Key: "id", Value: "123456789"},
+			{Key: "login", Value: "viewer_1"},
+			{Key: "name", Value: "Zoë 日本語 😀"},
+		}},
+	}
+	usage := map[string]any{
+		"requestId":    "request-bson",
+		"source":       "chat",
+		"provider":     "fish",
+		"quantity":     int32(32),
+		"unit":         "characters",
+		"resourceType": "speech",
+		"resourceId":   "speech-bson",
+		"receipt":      receipt,
+	}
+	event := UsageEvent{
+		CustomerID: "customer-tts-usage",
+		ChannelID:  "900000777",
+		EntryID:    "entry-bson",
+		Provider:   "fish",
+		Credits:    48,
+		Characters: 32,
+		Usage:      usage,
+	}
+
+	delivery, err := SendUsage(context.Background(), sender, event, 0.00041)
+	if err != nil || !delivery.Recorded || sender.calls != 1 {
+		t.Fatalf("delivery = %+v err = %v calls = %d", delivery, err, sender.calls)
+	}
+	gotReceipt, ok := sender.got.Usage["receipt"].(map[string]any)
+	if !ok {
+		t.Fatalf("receipt type = %T", sender.got.Usage["receipt"])
+	}
+	if gotReceipt["voice"] != "Voix-é-語-😀" || gotReceipt["model"] != "fish-audio/drama-3" || gotReceipt["costUsd"] != 0.00041 {
+		t.Fatalf("receipt details = %+v", gotReceipt)
+	}
+	if got := doc.String(gotReceipt, "actor.id"); got != "123456789" {
+		t.Fatalf("actor id = %q", got)
+	}
+	if got := doc.String(gotReceipt, "actor.login"); got != "viewer_1" {
+		t.Fatalf("actor login = %q", got)
+	}
+	if got := doc.String(gotReceipt, "actor.name"); got != "Zoë 日本語 😀" {
+		t.Fatalf("actor name = %q", got)
+	}
+	if len(receipt) != 3 {
+		t.Fatalf("original stored receipt mutated: %+v", receipt)
+	}
+	for _, elem := range receipt {
+		if elem.Key == "costUsd" {
+			t.Fatalf("original stored receipt gained costUsd: %+v", receipt)
+		}
 	}
 }
 

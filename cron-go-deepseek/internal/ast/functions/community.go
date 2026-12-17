@@ -3,15 +3,14 @@ package functions
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"strings"
 	"sync/atomic"
 	"time"
 
 	"dimacron/internal/ast"
+	"dimacron/internal/doc"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 // registerCommunity registers the goals, pet, widget and roulette groups.
@@ -35,34 +34,23 @@ func registerCommunity(r *ast.Registry, deps Adapters) error {
 // AST evaluator and our own maps/structs: compact, UTF-8 preserved and no
 // HTML escaping.
 func communityJSONStringify(value any) string {
-	var b strings.Builder
-	encoder := json.NewEncoder(&b)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
+	encoded, err := wire.MarshalJSON(value)
+	if err != nil {
 		return ""
 	}
-	out := strings.TrimSuffix(b.String(), "\n")
-	// JSON.stringify leaves the JavaScript line separators literal while Go's
-	// encoder escapes them for JSONP safety.
-	out = strings.ReplaceAll(out, `\u2028`, "\u2028")
-	out = strings.ReplaceAll(out, `\u2029`, "\u2029")
-	return out
+	return string(encoded)
 }
 
 func communitySHA256Hex(text string) string {
-	sum := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(sum[:])
+	return wire.SHA256Hex([]byte(text))
 }
 
 func communityNow(env *platform.Env) time.Time {
-	if env != nil && env.Clock != nil {
-		return env.Clock.Now()
-	}
-	return time.Now()
+	return platform.Now(env)
 }
 
 func communityNowMillis(env *platform.Env) int64 {
-	return communityNow(env).UnixMilli()
+	return platform.Now(env).UnixMilli()
 }
 
 func communityParseDate(value string) (time.Time, bool) {
@@ -84,18 +72,11 @@ func communityParseDate(value string) (time.Time, bool) {
 }
 
 func communityRuneLen(text string) int {
-	return len([]rune(text))
+	return doc.RuneLen(text)
 }
 
 func communityTruncateRunes(text string, max int) string {
-	if max <= 0 {
-		return ""
-	}
-	runes := []rune(text)
-	if len(runes) <= max {
-		return text
-	}
-	return string(runes[:max])
+	return doc.LimitRunes(text, max)
 }
 
 var communityUUIDCounter atomic.Uint64

@@ -80,11 +80,13 @@ func scheduledTimerCase(ctx context.Context, s *lab.Suite) error {
 	return scheduledRunCase(ctx, s, func(c *scheduledCase) {
 		scheduledTimerDryRuns(c)
 		scheduledTimerOfflineTickAndReplay(c)
+		scheduledTimerSendFailureActivity(c)
 		scheduledTimerAvailabilityRecovery(c)
 		scheduledTimerLockRetryAndRelease(c)
-		// Complementary in-process integration check over lab.Suite's
+		// Complementary in-process integration checks over lab.Suite's
 		// disposable Mongo/Redis; the cases above stay compiled CLI checks.
 		scheduledTimerInProcess(c)
+		scheduledTimerInProcessReferences(c)
 	})
 }
 
@@ -112,9 +114,21 @@ func scheduledTimerOfflineTickAndReplay(c *scheduledCase) {
 	scheduledReset(c)
 	channel := "canal-ñ😀"
 	missingChannel := "canal-sin-streamer"
+	deletedChannel := "canal-borrado-ñ😀"
 	streamerName := "Streamer Ñandú😀 你好"
 	timerName := "Hidratación😀 你好 e\u0301"
 	emptyMessage := " \t\uFEFF \u00A0"
+
+	// Activity rows are written only for channels that still have a Twitch
+	// account (activity_log.dropRowsWithoutAccount). Seed the account for the
+	// asserted row; deletedChannel intentionally has only the cached streamer
+	// data so its firing still advances heartbeats while its row is dropped.
+	scheduledInsert(c, "users", bson.D{
+		{Key: "_id", Value: "scheduled-timer-user"},
+		{Key: "accounts", Value: bson.A{
+			bson.M{"type": "twitch", "id": channel, "name": streamerName},
+		}},
+	})
 
 	if err := c.s.Redis.HSet(c.ctx, "accounts:twitch:"+channel+":data",
 		"id", channel,
@@ -126,7 +140,17 @@ func scheduledTimerOfflineTickAndReplay(c *scheduledCase) {
 	).Err(); err != nil {
 		c.scheduledFail("seed streamer cache: %v", err)
 	}
-	if err := c.s.Redis.SAdd(c.ctx, "timer:active", channel, missingChannel).Err(); err != nil {
+	if err := c.s.Redis.HSet(c.ctx, "accounts:twitch:"+deletedChannel+":data",
+		"id", deletedChannel,
+		"name", "Borrado ñ😀",
+		"plan_tier", "pro",
+		"actived", "true",
+		"has_permissions", "true",
+		"chat_enabled", "true",
+	).Err(); err != nil {
+		c.scheduledFail("seed deleted channel streamer cache: %v", err)
+	}
+	if err := c.s.Redis.SAdd(c.ctx, "timer:active", channel, missingChannel, deletedChannel).Err(); err != nil {
 		c.scheduledFail("seed timer:active: %v", err)
 	}
 	timers := map[string]string{
@@ -151,6 +175,10 @@ func scheduledTimerOfflineTickAndReplay(c *scheduledCase) {
 	missingTimer := scheduledJSON(c, map[string]any{"_id": "missingDue", "name": "missing", "frequency": 1, "frequencyUnit": "minutes", "message": "Missing", "active": true})
 	if err := c.s.Redis.HSet(c.ctx, "timer:channel:"+missingChannel+":timers", "missingDue", missingTimer).Err(); err != nil {
 		c.scheduledFail("seed missing channel timer: %v", err)
+	}
+	deletedTimer := scheduledJSON(c, map[string]any{"_id": "deletedDue", "name": "Borrado😀", "frequency": 1, "frequencyUnit": "minutes", "message": emptyMessage, "active": true})
+	if err := c.s.Redis.HSet(c.ctx, "timer:channel:"+deletedChannel+":timers", "deletedDue", deletedTimer).Err(); err != nil {
+		c.scheduledFail("seed deleted channel timer: %v", err)
 	}
 
 	res := scheduledRunOnce(c, nil, 0)
@@ -191,11 +219,16 @@ func scheduledTimerOfflineTickAndReplay(c *scheduledCase) {
 	}
 	scheduledRedisRequireAbsent(c, "timer:channel:"+missingChannel+":heartbeat:missingDue")
 	scheduledRedisRequireAbsent(c, "timer:channel:"+missingChannel+":heartbeat-unit:missingDue")
+	scheduledRedisRequireString(c, "timer:channel:"+deletedChannel+":heartbeat:deletedDue", "0")
+	scheduledRedisRequireString(c, "timer:channel:"+deletedChannel+":heartbeat-unit:deletedDue", "minutes")
 	scheduledRedisRequireAbsent(c, "worker:timer:lock")
 
 	commandRows := scheduledCount(c, scheduledActivityLogsCollection, bson.M{"channelID": channel, "kind": "command"})
 	if commandRows != 1 {
 		c.scheduledFail("command activity rows=%d want1", commandRows)
+	}
+	if got := scheduledCount(c, scheduledActivityLogsCollection, bson.M{"channelID": deletedChannel, "kind": "command"}); got != 0 {
+		c.scheduledFail("deleted channel command activity rows=%d want0", got)
 	}
 	row := scheduledRequireDoc(c, scheduledActivityLogsCollection, bson.M{"channelID": channel, "kind": "command"})
 	if row["name"] != timerName {
@@ -245,9 +278,127 @@ func scheduledTimerOfflineTickAndReplay(c *scheduledCase) {
 	if got := scheduledCount(c, scheduledActivityLogsCollection, bson.M{"channelID": channel, "kind": "command"}); got != 2 {
 		c.scheduledFail("replay command activity rows=%d want2", got)
 	}
+	if got := scheduledCount(c, scheduledActivityLogsCollection, bson.M{"channelID": deletedChannel, "kind": "command"}); got != 0 {
+		c.scheduledFail("replay deleted channel command activity rows=%d want0", got)
+	}
 	scheduledRequireActivityLogsCount(c, "timer offline tick replay", 2)
 	if got := scheduledCount(c, scheduledActivityLogsCollection, bson.M{"kind": "bot_message"}); got != 0 {
 		c.scheduledFail("replay created bot_message rows: %d", got)
+	}
+}
+
+func scheduledTimerSendFailureActivity(c *scheduledCase) {
+	scheduledReset(c)
+	channel := "canal-fallo-ñ😀"
+	streamerName := "Streamer Ñandú😀 你好"
+	timerName := "Hidratación enviada😀 你好 e\u0301"
+	timerMessage := "\uFEFF  Recuerda beber agua, ñandú😀 e\u0301 你好 \u00A0"
+	trimmedMessage := "Recuerda beber agua, ñandú😀 e\u0301 你好"
+	lockKey := "scheduled:timer:lock:send-failure"
+
+	scheduledInsert(c, "users", bson.D{
+		{Key: "_id", Value: "scheduled-timer-failure-user"},
+		{Key: "accounts", Value: bson.A{
+			bson.M{"type": "twitch", "id": channel, "name": streamerName},
+		}},
+	})
+	if err := c.s.Redis.HSet(c.ctx, "accounts:twitch:"+channel+":data",
+		"id", channel,
+		"name", streamerName,
+		"plan_tier", "pro",
+		"actived", "true",
+		"has_permissions", "true",
+		"chat_enabled", "true",
+	).Err(); err != nil {
+		c.scheduledFail("seed failure streamer cache: %v", err)
+	}
+	// A non-string app token key makes the baseline token lookup return null
+	// before any OAuth or Helix request. The child env also carries no Twitch
+	// credentials, so this exercises the exact no_token failure without
+	// contacting a provider.
+	if err := c.s.Redis.HSet(c.ctx, "app:twitch:token", "unusable", "1").Err(); err != nil {
+		c.scheduledFail("seed unusable app token cache: %v", err)
+	}
+	if err := c.s.Redis.SAdd(c.ctx, "timer:active", channel).Err(); err != nil {
+		c.scheduledFail("seed failure timer:active: %v", err)
+	}
+	dueTimer := scheduledJSON(c, map[string]any{
+		"_id": "due", "name": timerName, "frequency": 1, "frequencyUnit": "minutes",
+		"message": timerMessage, "active": true,
+	})
+	if err := c.s.Redis.HSet(c.ctx, "timer:channel:"+channel+":timers", "due", dueTimer).Err(); err != nil {
+		c.scheduledFail("seed failure timer hash: %v", err)
+	}
+
+	started := time.Now().UTC()
+	res := scheduledRunOnce(c, map[string]string{"TIMER_WORKER_LOCK_KEY": lockKey}, 0)
+	ended := time.Now().UTC()
+	logs := scheduledParseLogs(c, res)
+	if got := len(scheduledMatchingLogs(logs, "error", "timer", "Error processing timer")); got != 0 {
+		c.scheduledFail("send-failure processing error logs=%d: %+v", got, logs)
+	}
+	scheduledRedisRequireString(c, "timer:channel:"+channel+":heartbeat:due", "0")
+	scheduledRedisRequireString(c, "timer:channel:"+channel+":heartbeat-unit:due", "minutes")
+	scheduledRedisRequireAbsent(c, lockKey)
+	scheduledRequireActivityLogsCount(c, "timer send failure", 2)
+
+	commandRow := scheduledRequireDoc(c, scheduledActivityLogsCollection, bson.M{"channelID": channel, "kind": "command"})
+	if commandRow["name"] != timerName || commandRow["outcome"] != "failed" ||
+		commandRow["reason"] != "send_failed" || commandRow["service"] != "cron" {
+		c.scheduledFail("unexpected failed command activity fields: %+v", commandRow)
+	}
+	for _, key := range []string{"actorID", "actorLogin", "actorName", "text", "ref"} {
+		if value, ok := commandRow[key].(string); !ok || value != "" {
+			c.scheduledFail("failed command activity %s=%#v want empty string", key, commandRow[key])
+		}
+	}
+	commandData := scheduledDocMap(c, commandRow["data"], "failed command activity data")
+	if len(commandData) != 3 || commandData["func"] != "timer" || commandData["trigger"] != "timer" ||
+		commandData["error"] != "Failed to get Twitch app token" {
+		c.scheduledFail("unexpected failed command activity data=%+v", commandData)
+	}
+	commandAt := scheduledTimeValue(c, commandRow["at"], "failed command at")
+	if commandAt.Before(started.Add(-2*time.Second)) || commandAt.After(ended.Add(2*time.Second)) {
+		c.scheduledFail("failed command at=%s outside run window %s..%s", commandAt, started, ended)
+	}
+	commandExpires := scheduledTimeValue(c, commandRow["expiresAt"], "failed command expiresAt")
+	if !commandExpires.Equal(commandAt.Add(30 * 24 * time.Hour)) {
+		c.scheduledFail("failed command expiresAt=%s want %s", commandExpires, commandAt.Add(30*24*time.Hour))
+	}
+
+	botRow := scheduledRequireDoc(c, scheduledActivityLogsCollection, bson.M{"channelID": channel, "kind": "bot_message"})
+	if botRow["name"] != "timer" || botRow["outcome"] != "failed" ||
+		botRow["reason"] != "no_token" || botRow["service"] != "cron" {
+		c.scheduledFail("unexpected failed bot_message fields: %+v", botRow)
+	}
+	if botRow["text"] != trimmedMessage {
+		c.scheduledFail("failed bot_message text=%q want %q", botRow["text"], trimmedMessage)
+	}
+	if botRow["ref"] != "" {
+		c.scheduledFail("failed bot_message ref=%#v want empty", botRow["ref"])
+	}
+	for _, key := range []string{"actorID", "actorLogin", "actorName"} {
+		if value, ok := botRow[key].(string); !ok || value != "" {
+			c.scheduledFail("failed bot_message %s=%#v want empty string", key, botRow[key])
+		}
+	}
+	botData := scheduledDocMap(c, botRow["data"], "failed bot_message data")
+	if len(botData) != 1 || botData["origin"] != "timer" {
+		c.scheduledFail("unexpected failed bot_message data=%+v", botData)
+	}
+	botAt := scheduledTimeValue(c, botRow["at"], "failed bot_message at")
+	if botAt.Before(started.Add(-2*time.Second)) || botAt.After(ended.Add(2*time.Second)) {
+		c.scheduledFail("failed bot_message at=%s outside run window %s..%s", botAt, started, ended)
+	}
+	botExpires := scheduledTimeValue(c, botRow["expiresAt"], "failed bot_message expiresAt")
+	if !botExpires.Equal(botAt.Add(30 * 24 * time.Hour)) {
+		c.scheduledFail("failed bot_message expiresAt=%s want %s", botExpires, botAt.Add(30*24*time.Hour))
+	}
+	if got := scheduledCount(c, "growth_outbox", bson.M{}); got != 0 {
+		c.scheduledFail("failed timer message queued growth runtime event: %d", got)
+	}
+	if got := scheduledCount(c, "growth_product_outbox", bson.M{}); got != 0 {
+		c.scheduledFail("failed timer message queued growth product event: %d", got)
 	}
 }
 

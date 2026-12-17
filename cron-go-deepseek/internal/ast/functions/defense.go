@@ -41,15 +41,8 @@ type defenseEnvDependencies struct {
 	env *platform.Env
 }
 
-func defenseClock(env *platform.Env) platform.Clock {
-	if env != nil && env.Clock != nil {
-		return env.Clock
-	}
-	return platform.RealClock{}
-}
-
 func (d defenseEnvDependencies) now() time.Time {
-	return defenseClock(d.env).Now()
+	return platform.Now(d.env)
 }
 
 func (d defenseEnvDependencies) sessionStore(ctx context.Context) (raids.SessionStore, error) {
@@ -77,7 +70,7 @@ func (d defenseEnvDependencies) requestRaidBans(ctx context.Context, channelID, 
 	if err != nil {
 		return nil, err
 	}
-	clock := defenseClock(d.env)
+	clock := platform.ClockOf(d.env)
 	return raids.RequestRaidBans(ctx, store, raids.NewRedisDefenseCache(client), clock, channelID, sessionID, actorID, requestID, userID, includeFuture, origin)
 }
 
@@ -225,7 +218,7 @@ func botModeHandler(ctx context.Context, call *ast.Call, args []ast.Value) (ast.
 		if err != nil {
 			return nil, err
 		}
-		if state != nil && state.Mode == "attack" && state.ExpiresAt > moderationNowMs(call.Env) {
+		if state != nil && state.Mode == "attack" && state.ExpiresAt > platform.Now(call.Env).UnixMilli() {
 			return "Attack mode queued.", nil
 		}
 		return "Recorded raid followers queued for moderation.", nil
@@ -239,7 +232,7 @@ func botModeHandler(ctx context.Context, call *ast.Call, args []ast.Value) (ast.
 		if state == nil || state.Mode == "normal" {
 			return "Follow defense is normal.", nil
 		}
-		remaining := moderationSecondsUntil(moderationNowMs(call.Env), state.ExpiresAt)
+		remaining := moderationSecondsUntil(platform.Now(call.Env).UnixMilli(), state.ExpiresAt)
 		return fmt.Sprintf("Follow defense mode: %s. %ds remaining.", state.Mode, remaining), nil
 	}
 	return "Usage: $(bot.mode attack) or $(bot.mode status)", nil

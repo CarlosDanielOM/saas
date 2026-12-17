@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
@@ -79,37 +78,31 @@ func communityRouletteDefinitions() []communityRouletteDefinition {
 			name: "shuffle", syntax: "roulette_id",
 			description: "Shuffles individual copies without changing odds.",
 			min:         1, max: 1, minLevel: 7,
-			examples: []string{"roulette.shuffle giveaways"},
 		},
 		{
 			name: "switch", syntax: "roulette_id",
 			description: "Selects the active roulette without changing visibility.",
 			min:         1, max: 1, minLevel: 7,
-			examples: []string{"roulette.switch giveaways"},
 		},
 		{
 			name:        "show",
 			description: "Shows the active roulette overlay.",
 			min:         0, max: 0, minLevel: 7,
-			examples: []string{"roulette.show"},
 		},
 		{
 			name:        "hide",
 			description: "Hides the roulette overlay without cancelling its draw.",
 			min:         0, max: 0, minLevel: 7,
-			examples: []string{"roulette.hide"},
 		},
 		{
 			name: "start", syntax: "[roulette_id]",
 			description: "Starts the active or specified roulette and saves one authoritative winner.",
 			min:         0, max: 1, minLevel: 7,
-			examples: []string{"roulette.start giveaways"},
 		},
 		{
 			name: "result", syntax: "[roulette_id]",
 			description: "Returns the most recently completed winner label.",
 			min:         0, max: 1, minLevel: 1,
-			examples: []string{"roulette.result"},
 		},
 	}
 }
@@ -344,7 +337,7 @@ func communityRouletteRunHandler(ctx context.Context, call *ast.Call, args []ast
 }
 
 func communityRouletteRecordDeleteActivity(ctx context.Context, env *platform.Env, channel string, c *ast.Context, selected bson.M) {
-	if selected == nil {
+	if selected == nil || c == nil {
 		return
 	}
 	actor := ast.Actor{}
@@ -367,30 +360,14 @@ func communityRouletteRecordDeleteActivity(ctx context.Context, env *platform.En
 	if c.ScopeType != "" {
 		data["source"] = c.ScopeType
 	}
-	if env == nil || env.Mongo == nil {
-		return
-	}
-	row := ast.BuildActivityRow(ast.ActivityInput{
+	chatRecordActivity(ctx, env, ast.ActivityInput{
 		Kind:      "system",
 		Name:      "roulette.delete",
 		ChannelID: channel,
 		Actor:     actor,
 		Text:      "Roulette “" + name + "” (" + alias + ") was deleted by a command",
 		Data:      data,
-	}, communityNow(env))
-	if row == nil {
-		return
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 1500*time.Millisecond)
-	defer cancel()
-	database, err := env.Mongo.Database(writeCtx, "ASTActivity")
-	if err != nil || database == nil {
-		return
-	}
-	_, _ = database.Collection("activity_logs").InsertOne(writeCtx, row)
+	})
 }
 
 func communityRegisterRoulette(r *ast.Registry, _ Adapters) error {
@@ -402,11 +379,19 @@ func communityRegisterRoulette(r *ast.Registry, _ Adapters) error {
 		}
 		keywords := append([]string{}, baseKeywords...)
 		keywords = append(keywords, def.keywords...)
+		examples := append([]string{}, def.examples...)
+		if len(examples) == 0 {
+			example := "roulette." + def.name
+			if def.min > 0 {
+				example += " giveaways"
+			}
+			examples = []string{example}
+		}
 		if err := r.Register("roulette."+def.name, communityRouletteHandler(def), ast.FunctionMeta{
 			Description:  def.description,
 			Syntax:       syntax,
 			Category:     "roulette",
-			Examples:     append([]string{}, def.examples...),
+			Examples:     examples,
 			MinUserLevel: def.minLevel,
 			Destructive:  def.destructive,
 			Keywords:     keywords,

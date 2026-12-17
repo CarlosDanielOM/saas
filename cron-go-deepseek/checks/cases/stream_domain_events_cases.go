@@ -688,6 +688,17 @@ func streamDomainPrerequisiteRetryCase(ctx context.Context, s *lab.Suite) error 
 	if err := streamInsert(ctx, s, streamDomainEventsCollection, document, "domain bits event"); err != nil {
 		return err
 	}
+	// Earlier subcases keep their own fixtures in this shared per-worker
+	// database (the stream.started session and growth row). Compare against
+	// those live baselines instead of assuming an empty collections snapshot.
+	sessionsBefore, err := streamCount(ctx, s, streamSessionsCollection, bson.M{})
+	if err != nil {
+		return fmt.Errorf("bits prerequisite session baseline: %w", err)
+	}
+	growthBefore, err := streamCount(ctx, s, streamGrowthOutboxCollection, bson.M{})
+	if err != nil {
+		return fmt.Errorf("bits prerequisite growth baseline: %w", err)
+	}
 	env := map[string]string{"DOMAIN_EVENTS_WAKEUPS_ENABLED": "false"}
 	res, err := s.RunOnceWithTimeout(ctx, env, 30*time.Second)
 	if err != nil {
@@ -745,10 +756,13 @@ func streamDomainPrerequisiteRetryCase(ctx context.Context, s *lab.Suite) error 
 	if got, ok := streamObjectID(checkpoint["lastEventID"]); !ok || got != eventID {
 		return fmt.Errorf("bits checkpoint lastEventID = %#v, want %s", checkpoint["lastEventID"], eventID.Hex())
 	}
-	if err := streamRequireCount(ctx, s, streamSessionsCollection, bson.M{}, 0, "bits prerequisite must not create sessions"); err != nil {
+	if err := streamRequireCount(ctx, s, streamSessionsCollection, bson.M{"channelID": channelID}, 0, "bits prerequisite must not create sessions"); err != nil {
 		return err
 	}
-	if err := streamRequireCount(ctx, s, streamGrowthOutboxCollection, bson.M{}, 0, "bits prerequisite must not write growth"); err != nil {
+	if err := streamRequireCount(ctx, s, streamSessionsCollection, bson.M{}, sessionsBefore, "bits prerequisite must not change the session baseline"); err != nil {
+		return err
+	}
+	if err := streamRequireCount(ctx, s, streamGrowthOutboxCollection, bson.M{}, growthBefore, "bits prerequisite must not write growth"); err != nil {
 		return err
 	}
 	return nil
@@ -774,6 +788,10 @@ func streamDomainContractDeadCase(ctx context.Context, s *lab.Suite) error {
 	}
 	if err := streamInsert(ctx, s, streamDomainEventsCollection, document, "domain contract invalid event"); err != nil {
 		return err
+	}
+	sessionsBefore, err := streamCount(ctx, s, streamSessionsCollection, bson.M{})
+	if err != nil {
+		return fmt.Errorf("contract invalid session baseline: %w", err)
 	}
 	res, err := s.RunOnceWithTimeout(ctx, map[string]string{"DOMAIN_EVENTS_WAKEUPS_ENABLED": "false"}, 30*time.Second)
 	if err != nil {
@@ -822,7 +840,10 @@ func streamDomainContractDeadCase(ctx context.Context, s *lab.Suite) error {
 	if err := streamRequireStringField(delivery, "lastPrerequisiteKind", "", "contract invalid prerequisite kind"); err != nil {
 		return err
 	}
-	if err := streamRequireCount(ctx, s, streamSessionsCollection, bson.M{}, 0, "contract invalid must not create sessions"); err != nil {
+	if err := streamRequireCount(ctx, s, streamSessionsCollection, bson.M{"channelID": channelID}, 0, "contract invalid must not create sessions"); err != nil {
+		return err
+	}
+	if err := streamRequireCount(ctx, s, streamSessionsCollection, bson.M{}, sessionsBefore, "contract invalid must not change the session baseline"); err != nil {
 		return err
 	}
 	return nil

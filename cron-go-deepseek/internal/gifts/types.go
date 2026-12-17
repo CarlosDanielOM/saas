@@ -4,6 +4,9 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"dimacron/internal/billing"
+	"dimacron/internal/giftproducts"
 )
 
 // Collection and schema literals from credit_gift.schema.ts and the users
@@ -14,7 +17,7 @@ const (
 	UsersCollection = "users"
 
 	// AICreditsMeterID is the Polar meter for permanent AI credits.
-	AICreditsMeterID = "5103e79b-fd74-4ba8-a287-f95574f9addf"
+	AICreditsMeterID = billing.AICreditsMeterID
 
 	GiftStatusAwaitingPayment = "awaiting_payment"
 	GiftStatusPaymentReceived = "payment_received"
@@ -37,25 +40,19 @@ type GiftPackPair struct {
 	Credits              float64
 }
 
-// GiftPackPairs mirrors GIFT_PACK_PAIRS in credit_gift_provider.ts. Order is
-// the catalog/check order.
-var GiftPackPairs = []GiftPackPair{
-	{
-		ProductID:            "6e0c530d-affc-44be-a51b-e11453ef1fa7",
-		FulfillmentProductID: "f14a61f4-a572-4c05-bf4e-1b013d0dc77a",
-		Credits:              40_000,
-	},
-	{
-		ProductID:            "815d0efe-1d23-4fca-8762-ae3a9253b0bc",
-		FulfillmentProductID: "019b6291-80a0-4b31-bb09-feaaa9afe5eb",
-		Credits:              250_000,
-	},
-	{
-		ProductID:            "7d0d5f0e-102a-4255-abf3-6f379e2da4ce",
-		FulfillmentProductID: "3f6010b6-4108-4bf9-ab83-b035eeed6962",
-		Credits:              550_000,
-	},
-}
+// GiftPackPairs mirrors GIFT_PACK_PAIRS in credit_gift_provider.ts from the
+// shared giftproducts catalog. Order is the catalog/check order.
+var GiftPackPairs = func() []GiftPackPair {
+	pairs := make([]GiftPackPair, 0, len(giftproducts.Pairs))
+	for _, pair := range giftproducts.Pairs {
+		pairs = append(pairs, GiftPackPair{
+			ProductID:            pair.ProductID,
+			FulfillmentProductID: pair.FulfillmentProductID,
+			Credits:              float64(pair.Credits),
+		})
+	}
+	return pairs
+}()
 
 // GiftPackProductIDs returns the paid gift pack product IDs in catalog order.
 // It returns a fresh slice so callers cannot mutate the shared catalog.

@@ -52,10 +52,7 @@ func openStore(ctx context.Context, env *platform.Env, cfg Config) (*store, erro
 func newStore(env *platform.Env, cache redis.UniversalClient, db *mongo.Database, cfg Config) *store {
 	backend := streams.NewBackend(env, db, cache)
 	growthRec := streams.NewGrowthRecorder(env)
-	clock := streams.Clock(realClock{})
-	if env != nil && env.Clock != nil {
-		clock = env.Clock
-	}
+	clock := streams.Clock(platform.ClockOf(env))
 	var helix platform.Twitch
 	if env != nil && env.Twitch != nil {
 		helix = env.Twitch
@@ -82,35 +79,18 @@ func newStore(env *platform.Env, cache redis.UniversalClient, db *mongo.Database
 	}
 }
 
-type realClock struct{}
-
-func (realClock) Now() time.Time { return time.Now() }
-func (realClock) Sleep(ctx context.Context, d time.Duration) error {
-	if d <= 0 {
-		return ctx.Err()
-	}
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
-}
-
 func (s *store) Now() time.Time {
-	if s != nil && s.env != nil && s.env.Clock != nil {
-		return s.env.Clock.Now()
+	if s == nil {
+		return platform.Now(nil)
 	}
-	return time.Now()
+	return platform.Now(s.env)
 }
 
 func (s *store) Sleep(ctx context.Context, d time.Duration) error {
-	if s != nil && s.env != nil && s.env.Clock != nil {
-		return s.env.Clock.Sleep(ctx, d)
+	if s == nil {
+		return platform.ClockOf(nil).Sleep(ctx, d)
 	}
-	return realClock{}.Sleep(ctx, d)
+	return platform.ClockOf(s.env).Sleep(ctx, d)
 }
 
 func (s *store) AcquireLock(ctx context.Context, token string, ttl time.Duration) (bool, error) {

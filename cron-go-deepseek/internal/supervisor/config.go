@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,20 +36,11 @@ func resolveConfig(vars platform.Vars, args []string) config {
 	}
 	delayMs := parseRestartDelayMs(rawDelay)
 	return config{
-		once:           containsArg(args, "--once"),
-		dryRun:         containsArg(args, "--dry-run"),
+		once:           slices.Contains(args, "--once"),
+		dryRun:         slices.Contains(args, "--dry-run"),
 		restartDelay:   time.Duration(delayMs * float64(time.Millisecond)),
 		restartDelayMs: delayMs,
 	}
-}
-
-func containsArg(args []string, want string) bool {
-	for _, arg := range args {
-		if arg == want {
-			return true
-		}
-	}
-	return false
 }
 
 func parseRestartDelayMs(raw string) float64 {

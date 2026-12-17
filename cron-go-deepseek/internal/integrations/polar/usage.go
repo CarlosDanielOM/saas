@@ -13,6 +13,7 @@ import (
 
 	"dimacron/internal/doc"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -243,8 +244,8 @@ func (c *Client) recordAiCreditUsage(ctx context.Context, cache redis.UniversalC
 		marked = "1"
 	}
 	args := []any{
-		formatJSNumber(credits),
-		formatISO(c.now()),
+		wire.FormatNumber(credits),
+		wire.FormatISO(c.now()),
 		strconv.Itoa(creditsCacheSchemaV3),
 		strconv.Itoa(aiUsageMarkerTTL),
 		marked,

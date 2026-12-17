@@ -156,20 +156,7 @@ func billingRedisList(ctx context.Context, s *lab.Suite, key string) []string {
 }
 
 func billingAsMap(value any) map[string]any {
-	switch typed := value.(type) {
-	case map[string]any:
-		return typed
-	case bson.M:
-		return map[string]any(typed)
-	case bson.D:
-		out := make(map[string]any, len(typed))
-		for _, entry := range typed {
-			out[entry.Key] = entry.Value
-		}
-		return out
-	default:
-		return nil
-	}
+	return sharedAsMap(value)
 }
 
 func billingChild(doc map[string]any, key string) map[string]any {
@@ -179,14 +166,7 @@ func billingChild(doc map[string]any, key string) map[string]any {
 }
 
 func billingSlice(value any) []any {
-	switch typed := value.(type) {
-	case []any:
-		return typed
-	case bson.A:
-		return []any(typed)
-	default:
-		return nil
-	}
+	return sharedAsArray(value)
 }
 
 func billingNumberValue(value any) (float64, bool) {
@@ -495,8 +475,8 @@ func (s *billingHTTPServer) URL() string {
 }
 
 func (s *billingHTTPServer) Close() {
-	if s != nil && s.server != nil {
-		s.server.Close()
+	if s != nil {
+		sharedCloseServer(s.server)
 	}
 }
 

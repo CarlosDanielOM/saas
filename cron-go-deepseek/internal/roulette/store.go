@@ -77,12 +77,30 @@ func OpenMongoStore(ctx context.Context, env *platform.Env, caller string) (*Mon
 	return store, nil
 }
 
+const (
+	dueAtIndexName       = "dueAt_1"
+	actionDueAtIndexName = "actionDueAt_1"
+)
+
+// channelIndexModels returns the exact Mongoose indexes on roulette_channels.
+// Names are explicit so startup reconciliation always detects a key-spec
+// conflict with a same-named index instead of relying on name generation.
+func channelIndexModels() []mongo.IndexModel {
+	return []mongo.IndexModel{
+		{
+			Keys:    bson.D{{Key: "dueAt", Value: 1}},
+			Options: options.Index().SetName(dueAtIndexName),
+		},
+		{
+			Keys:    bson.D{{Key: "actionDueAt", Value: 1}},
+			Options: options.Index().SetName(actionDueAtIndexName),
+		},
+	}
+}
+
 // EnsureIndexes creates the exact Mongoose indexes on roulette_channels.
 func (s *MongoStore) EnsureIndexes(ctx context.Context) error {
-	_, err := s.coll.Indexes().CreateMany(ctx, []mongo.IndexModel{
-		{Keys: bson.D{{Key: "dueAt", Value: 1}}},
-		{Keys: bson.D{{Key: "actionDueAt", Value: 1}}},
-	})
+	_, err := s.coll.Indexes().CreateMany(ctx, channelIndexModels())
 	return err
 }
 

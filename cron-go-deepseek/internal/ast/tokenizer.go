@@ -351,8 +351,7 @@ func TokenizeWithRegistry(input string, registry *SyntaxRegistry) ([]string, str
 		}
 
 		if ch == '-' && len(remaining) > 1 && remaining[1] != '>' {
-			next, _ := utf8.DecodeRuneInString(remaining[1:])
-			if !(isASCIILetterOrUnderscore(uint8(next)) && next < utf8.RuneSelf) && !unicode.IsLetter(next) {
+			if !isASCIILetterOrUnderscore(remaining[1]) {
 				tokens = append(tokens, "-")
 				i++
 				continue
@@ -429,10 +428,7 @@ func TokenizeWithRegistry(input string, registry *SyntaxRegistry) ([]string, str
 				}
 			case '-':
 				if literalEnd > i {
-					nextRune, _ := utf8.DecodeRuneInString(slice[1:])
-					if !unicode.IsLetter(nextRune) {
-						breakLoop = true
-					}
+					breakLoop = true
 				}
 			}
 			if breakLoop {

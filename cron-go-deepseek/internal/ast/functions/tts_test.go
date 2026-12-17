@@ -124,8 +124,24 @@ func TestChatTTSNormalizeMessageAndHelpers(t *testing.T) {
 		MaxLength:           280,
 		EmoteNames:          []string{"Kappañ", "chispa😀"},
 	})
-	if normalized.Error || normalized.Text != "Hola mundo" || normalized.OriginalText != "Hola Kappañ   chispa😀\x00mundo" {
+	// NUL is not JS whitespace, so the NUL-joined token is not the emote "chispa😀":
+	// emote stripping runs before control characters become spaces (baseline order).
+	if normalized.Error || normalized.Text != "Hola chispa😀 mundo" || normalized.OriginalText != "Hola Kappañ   chispa😀\x00mundo" {
 		t.Fatalf("normalized = %+v", normalized)
+	}
+	separated := chatNormalizeTTSMessage("Hola Kappañ   chispa😀 mundo", chatTTSNormalizeOptions{
+		SkipEmotes:          true,
+		StripLinks:          true,
+		NormalizeWhitespace: true,
+		MaxLength:           280,
+		EmoteNames:          []string{"Kappañ", "chispa😀"},
+	})
+	if separated.Error || separated.Text != "Hola mundo" {
+		t.Fatalf("separated emotes = %+v", separated)
+	}
+	controlOnly := chatNormalizeTTSMessage("Hola\x00\x07mundo\x7f😀", chatTTSNormalizeOptions{NormalizeWhitespace: true, MaxLength: 280})
+	if controlOnly.Error || controlOnly.Text != "Hola mundo 😀" {
+		t.Fatalf("control characters = %+v", controlOnly)
 	}
 	link := chatNormalizeTTSMessage("Mira https://example.com/ñandú?x=1 😀", chatTTSNormalizeOptions{StripLinks: true, NormalizeWhitespace: true, MaxLength: 280})
 	if link.Error || link.Text != "Mira [link] 😀" {

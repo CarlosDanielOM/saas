@@ -1,8 +1,6 @@
 package streammemory
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"math"
 	"time"
@@ -67,22 +65,6 @@ type Config struct {
 	rawVars platform.Vars
 }
 
-func varsFor(env *platform.Env) platform.Vars {
-	if env != nil && env.Vars != nil {
-		return env.Vars
-	}
-	return platform.OSVars{}
-}
-
-func hasFlag(args []string, flag string) bool {
-	for _, arg := range args {
-		if arg == flag {
-			return true
-		}
-	}
-	return false
-}
-
 func envNumberMax(vars platform.Vars, key string, fallback, min float64) (float64, error) {
 	value := fallback
 	if raw := vars.Get(key); raw != "" {
@@ -110,7 +92,7 @@ func envNumberClamp(vars platform.Vars, key string, fallback, min, max float64) 
 
 // loadConfig mirrors the module-level constants in stream_memory.worker.ts.
 func loadConfig(env *platform.Env) (Config, error) {
-	vars := varsFor(env)
+	vars := platform.VarsOf(env)
 	lockKey := vars.Get("STREAM_MEMORY_WORKER_LOCK_KEY")
 	if lockKey == "" {
 		lockKey = defaultLockKey
@@ -179,8 +161,8 @@ func loadConfig(env *platform.Env) (Config, error) {
 		ChannelLockSeconds:       channelLockSeconds,
 		QueueBlockTimeoutSeconds: queueBlock,
 		RunOnStart:               vars.Get("STREAM_MEMORY_RUN_ON_START") != "false",
-		RunOnce:                  hasFlag(args, "--once"),
-		DryRun:                   hasFlag(args, "--dry-run"),
+		RunOnce:                  platform.HasArg(args, "--once"),
+		DryRun:                   platform.HasArg(args, "--dry-run"),
 		JobMaxAttempts:           jobMaxAttempts,
 		RequeueDelayMS:           requeueDelay,
 		WeeklyScheduleUTCDay:     weeklyDay,
@@ -290,13 +272,6 @@ type dryRunConfig struct {
 	Environment dryRunEnvironment `json:"environment"`
 }
 
-func envDisplay(vars platform.Vars, key, fallback string) string {
-	if value := vars.Get(key); value != "" {
-		return value
-	}
-	return fallback
-}
-
 func dryRunText(cfg Config, now time.Time) string {
 	vars := cfg.rawVars
 	if vars == nil {
@@ -348,28 +323,23 @@ func dryRunText(cfg Config, now time.Time) string {
 			Monthly: memory.StreamMemoryMonthlyJob,
 		},
 		Environment: dryRunEnvironment{
-			NodeEnv:                  envDisplay(vars, "NODE_ENV", "undefined"),
-			LockKey:                  envDisplay(vars, "STREAM_MEMORY_WORKER_LOCK_KEY", "worker:stream-memory:lock (default)"),
-			LockTTLSeconds:           envDisplay(vars, "STREAM_MEMORY_WORKER_LOCK_TTL_SECONDS", "900 (default)"),
-			LockRetryMS:              envDisplay(vars, "STREAM_MEMORY_WORKER_LOCK_RETRY_MS", "10000 (default)"),
-			ChannelLockPrefix:        envDisplay(vars, "STREAM_MEMORY_CHANNEL_LOCK_PREFIX", "cron:stream-memory:running (default)"),
-			ChannelLockSeconds:       envDisplay(vars, "STREAM_MEMORY_CHANNEL_LOCK_SECONDS", "1200 (default)"),
-			QueueBlockTimeoutSeconds: envDisplay(vars, "STREAM_MEMORY_QUEUE_BLOCK_TIMEOUT_SECONDS", "5 (default)"),
-			RunOnStart:               envDisplay(vars, "STREAM_MEMORY_RUN_ON_START", "true (default)"),
-			JobMaxAttempts:           envDisplay(vars, "STREAM_MEMORY_JOB_MAX_ATTEMPTS", "3 (default)"),
-			RequeueDelayMS:           envDisplay(vars, "STREAM_MEMORY_REQUEUE_DELAY_MS", "2500 (default)"),
-			WeeklyScheduleUTCDay:     envDisplay(vars, "STREAM_MEMORY_WEEKLY_SCHEDULE_DAY_UTC", "1 (default)"),
-			WeeklyScheduleUTCHour:    envDisplay(vars, "STREAM_MEMORY_WEEKLY_SCHEDULE_HOUR_UTC", "0 (default)"),
-			WeeklyScheduleUTCMinute:  envDisplay(vars, "STREAM_MEMORY_WEEKLY_SCHEDULE_MINUTE_UTC", "15 (default)"),
-			MonthlyScheduleUTCDay:    envDisplay(vars, "STREAM_MEMORY_MONTHLY_SCHEDULE_DAY_UTC", "1 (default)"),
-			MonthlyScheduleUTCHour:   envDisplay(vars, "STREAM_MEMORY_MONTHLY_SCHEDULE_HOUR_UTC", "0 (default)"),
-			MonthlyScheduleUTCMinute: envDisplay(vars, "STREAM_MEMORY_MONTHLY_SCHEDULE_MINUTE_UTC", "30 (default)"),
+			NodeEnv:                  platform.VarOr(vars, "NODE_ENV", "undefined"),
+			LockKey:                  platform.VarOr(vars, "STREAM_MEMORY_WORKER_LOCK_KEY", "worker:stream-memory:lock (default)"),
+			LockTTLSeconds:           platform.VarOr(vars, "STREAM_MEMORY_WORKER_LOCK_TTL_SECONDS", "900 (default)"),
+			LockRetryMS:              platform.VarOr(vars, "STREAM_MEMORY_WORKER_LOCK_RETRY_MS", "10000 (default)"),
+			ChannelLockPrefix:        platform.VarOr(vars, "STREAM_MEMORY_CHANNEL_LOCK_PREFIX", "cron:stream-memory:running (default)"),
+			ChannelLockSeconds:       platform.VarOr(vars, "STREAM_MEMORY_CHANNEL_LOCK_SECONDS", "1200 (default)"),
+			QueueBlockTimeoutSeconds: platform.VarOr(vars, "STREAM_MEMORY_QUEUE_BLOCK_TIMEOUT_SECONDS", "5 (default)"),
+			RunOnStart:               platform.VarOr(vars, "STREAM_MEMORY_RUN_ON_START", "true (default)"),
+			JobMaxAttempts:           platform.VarOr(vars, "STREAM_MEMORY_JOB_MAX_ATTEMPTS", "3 (default)"),
+			RequeueDelayMS:           platform.VarOr(vars, "STREAM_MEMORY_REQUEUE_DELAY_MS", "2500 (default)"),
+			WeeklyScheduleUTCDay:     platform.VarOr(vars, "STREAM_MEMORY_WEEKLY_SCHEDULE_DAY_UTC", "1 (default)"),
+			WeeklyScheduleUTCHour:    platform.VarOr(vars, "STREAM_MEMORY_WEEKLY_SCHEDULE_HOUR_UTC", "0 (default)"),
+			WeeklyScheduleUTCMinute:  platform.VarOr(vars, "STREAM_MEMORY_WEEKLY_SCHEDULE_MINUTE_UTC", "15 (default)"),
+			MonthlyScheduleUTCDay:    platform.VarOr(vars, "STREAM_MEMORY_MONTHLY_SCHEDULE_DAY_UTC", "1 (default)"),
+			MonthlyScheduleUTCHour:   platform.VarOr(vars, "STREAM_MEMORY_MONTHLY_SCHEDULE_HOUR_UTC", "0 (default)"),
+			MonthlyScheduleUTCMinute: platform.VarOr(vars, "STREAM_MEMORY_MONTHLY_SCHEDULE_MINUTE_UTC", "30 (default)"),
 		},
 	}
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	encoder.SetIndent("", "  ")
-	_ = encoder.Encode(config)
-	return string(bytes.TrimSuffix(buffer.Bytes(), []byte("\n")))
+	return platform.PrettyJSON(config)
 }

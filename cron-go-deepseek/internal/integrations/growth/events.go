@@ -130,12 +130,7 @@ func (e SerializedEvent) List() []struct {
 
 // Get returns a whitelisted field.
 func (e SerializedEvent) Get(key string) (any, bool) {
-	for _, f := range e.fields {
-		if f.key == key {
-			return f.value, true
-		}
-	}
-	return nil, false
+	return wireFieldGet(e.fields, key)
 }
 
 // Map returns the whitelisted fields as a map.
@@ -149,12 +144,7 @@ func (e SerializedEvent) Map() map[string]any {
 
 // StringField returns a string field.
 func (e SerializedEvent) StringField(key string) (string, bool) {
-	v, ok := e.Get(key)
-	if !ok {
-		return "", false
-	}
-	s, ok := v.(string)
-	return s, ok
+	return wireFieldString(e.fields, key)
 }
 
 // Type returns the event type.

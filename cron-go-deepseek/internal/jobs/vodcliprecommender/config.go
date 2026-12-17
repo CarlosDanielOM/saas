@@ -50,27 +50,11 @@ type Config struct {
 	DryRun  bool
 }
 
-func varsFromEnv(env *platform.Env) platform.Vars {
-	if env != nil && env.Vars != nil {
-		return env.Vars
-	}
-	return platform.OSVars{}
-}
-
-func hasArg(args []string, flag string) bool {
-	for _, arg := range args {
-		if arg == flag {
-			return true
-		}
-	}
-	return false
-}
-
 func loadConfig(env *platform.Env) (Config, error) {
 	if env == nil {
 		env = &platform.Env{}
 	}
-	vars := varsFromEnv(env)
+	vars := platform.VarsOf(env)
 	lockKey := vars.Get("CLIP_RECOMMENDATIONS_WORKER_LOCK_KEY")
 	if lockKey == "" {
 		lockKey = defaultLockKey
@@ -150,8 +134,8 @@ func loadConfig(env *platform.Env) (Config, error) {
 		CommandTimeout:          commandTimeout,
 		BillingRetryDelay:       billingRetry,
 		NotificationRetryDelay:  notificationRetry,
-		RunOnce:                 hasArg(env.Args, "--once"),
-		DryRun:                  hasArg(env.Args, "--dry-run"),
+		RunOnce:                 platform.HasArg(env.Args, "--once"),
+		DryRun:                  platform.HasArg(env.Args, "--dry-run"),
 	}, nil
 }
 

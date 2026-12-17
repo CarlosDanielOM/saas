@@ -318,13 +318,6 @@ func clampConfidenceDefault(value any) float64 {
 	return clampFloat(parsed, 0, 1)
 }
 
-func roundJS(value float64) float64 {
-	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return value
-	}
-	return math.Floor(value + 0.5)
-}
-
 func trimRuneLimit(value string, limit int) string {
 	if limit <= 0 {
 		return ""

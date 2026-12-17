@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"net/url"
 	"time"
@@ -70,7 +69,7 @@ func ActionBan(ctx context.Context, twitch platform.Twitch, clock platform.Clock
 	limits := ActionBanResponse{RateLimitRemaining: remaining, RateLimitResetAt: resetAt, RetryAfterMs: retryAfter}
 	ok := response.Status >= 200 && response.Status < 300
 	jsonError := doc.Get(payload, "error")
-	hasError := actionTruthy(jsonError)
+	hasError := platform.JSTruthy(jsonError)
 	if !ok || hasError {
 		message := actionJSONText(doc.Get(payload, "message"))
 		if message == "" {
@@ -206,35 +205,6 @@ func actionDecodeObject(body []byte) any {
 	return value
 }
 
-func actionTruthy(value any) bool {
-	switch v := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return v
-	case string:
-		return v != ""
-	case float64:
-		return v != 0 && !math.IsNaN(v)
-	default:
-		return true
-	}
-}
-
 func actionJSONText(value any) string {
-	switch v := value.(type) {
-	case nil:
-		return ""
-	case string:
-		return v
-	case bool:
-		if v {
-			return "true"
-		}
-		return "false"
-	case float64:
-		return wire.FormatNumber(v)
-	default:
-		return fmt.Sprint(v)
-	}
+	return doc.JSString(value)
 }

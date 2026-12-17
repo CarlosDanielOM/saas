@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"dimacron/internal/media"
+	"dimacron/internal/platform"
 )
 
 const (
@@ -209,10 +210,10 @@ func OptimizeJob(ctx context.Context, job *ClaimedMedia, deps *OptimizeDependenc
 			Version:       media.MediaOptimizeVersion,
 			Reasons:       nonNilStrings(reasons),
 			Attempts:      attempts,
-			NextAttemptAt: timePointerCopy(nextAttemptAt),
+			NextAttemptAt: platform.CopyPointer(nextAttemptAt),
 			PendingKeys:   pending.Values(),
 			FailedKinds:   nonNilVariantKinds(failedKinds),
-			LastError:     copyStringPointer(lastError),
+			LastError:     platform.CopyPointer(lastError),
 			UpdatedAt:     nowFn(),
 		}
 		if published != nil {
@@ -252,7 +253,7 @@ func OptimizeJob(ctx context.Context, job *ClaimedMedia, deps *OptimizeDependenc
 	runTry := func() (bool, error) {
 		if exhausted {
 			clean(pending.Values())
-			lastError = stringPointer("Lease expired on the final attempt")
+			lastError = platform.Pointer("Lease expired on the final attempt")
 			if _, err := finish("failed", job.Optimize.Attempts, nil, nil); err != nil {
 				return false, err
 			}
@@ -337,7 +338,7 @@ func OptimizeJob(ctx context.Context, job *ClaimedMedia, deps *OptimizeDependenc
 						return interrupted
 					}
 					failedKinds = append(failedKinds, copy.Kind)
-					lastError = stringPointer(errorText(err))
+					lastError = platform.Pointer(errorText(err))
 					return nil
 				}
 				if err := checkInterruption(jobCtx); err != nil {
@@ -352,7 +353,7 @@ func OptimizeJob(ctx context.Context, job *ClaimedMedia, deps *OptimizeDependenc
 						return interrupted
 					}
 					failedKinds = append(failedKinds, copy.Kind)
-					lastError = stringPointer(errorText(err))
+					lastError = platform.Pointer(errorText(err))
 					return nil
 				}
 				tracked, err := deps.Store.TrackUpload(persistent, job, s3Key, nowFn())
@@ -361,7 +362,7 @@ func OptimizeJob(ctx context.Context, job *ClaimedMedia, deps *OptimizeDependenc
 						return interrupted
 					}
 					failedKinds = append(failedKinds, copy.Kind)
-					lastError = stringPointer(errorText(err))
+					lastError = platform.Pointer(errorText(err))
 					return nil
 				}
 				if !tracked {
@@ -390,7 +391,7 @@ func OptimizeJob(ctx context.Context, job *ClaimedMedia, deps *OptimizeDependenc
 						return interrupted
 					}
 					failedKinds = append(failedKinds, copy.Kind)
-					lastError = stringPointer(errorText(err))
+					lastError = platform.Pointer(errorText(err))
 					return nil
 				}
 				variants = append(variants, variant)
@@ -449,7 +450,7 @@ func OptimizeJob(ctx context.Context, job *ClaimedMedia, deps *OptimizeDependenc
 		return false, nil
 	}
 
-	lastError = stringPointer(errorText(err))
+	lastError = platform.Pointer(errorText(err))
 	clean(pending.Values())
 	attempts := job.Optimize.Attempts
 	var finishErr error

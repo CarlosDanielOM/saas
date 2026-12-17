@@ -79,10 +79,7 @@ func LoadConfig(env *platform.Env) (Config, error) {
 	if leaseSafetyMs < 500 {
 		leaseSafetyMs = 500
 	}
-	enabled := true
-	if value, ok := vars.Lookup("DOMAIN_EVENTS_WAKEUPS_ENABLED"); ok {
-		enabled = strings.ToLower(value) != "false"
-	}
+	enabled := WakeupsEnabled(vars)
 	return Config{
 		PollInterval:     time.Duration(pollMs) * millisecondDuration,
 		BatchSize:        batchSize,
@@ -142,15 +139,6 @@ func ParseConsumerArg(args []string) (ConsumerDefinition, bool, error) {
 		return ConsumerDefinition{}, false, errors.New("Invalid internal --consumer ID")
 	}
 	return definition, true, nil
-}
-
-func hasArg(args []string, flag string) bool {
-	for _, arg := range args {
-		if arg == flag {
-			return true
-		}
-	}
-	return false
 }
 
 type dryRunConsumer struct {

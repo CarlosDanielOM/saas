@@ -7,8 +7,6 @@ package polar
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +21,7 @@ import (
 
 	"dimacron/internal/doc"
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -79,17 +78,19 @@ func New(env *platform.Env) *Client {
 }
 
 func (c *Client) vars() platform.Vars {
-	if c != nil && c.env != nil && c.env.Vars != nil {
-		return c.env.Vars
+	var env *platform.Env
+	if c != nil {
+		env = c.env
 	}
-	return platform.OSVars{}
+	return platform.VarsOf(env)
 }
 
 func (c *Client) clock() platform.Clock {
-	if c != nil && c.env != nil && c.env.Clock != nil {
-		return c.env.Clock
+	var env *platform.Env
+	if c != nil {
+		env = c.env
 	}
-	return platform.RealClock{}
+	return platform.ClockOf(env)
 }
 
 func (c *Client) now() time.Time {
@@ -211,16 +212,16 @@ func (c *Client) ingestEvents(ctx context.Context, events []queuedEvent) (ingest
 	if err != nil {
 		return ingestResult{}, err
 	}
-	wire := make([]wireEvent, len(events))
+	wireEvents := make([]wireEvent, len(events))
 	for i, event := range events {
-		wire[i] = wireEvent{
+		wireEvents[i] = wireEvent{
 			Name:       event.Name,
 			CustomerID: event.CustomerID,
 			ExternalID: event.ExternalID,
 			Metadata:   event.Metadata,
 		}
 	}
-	body, err := marshalJSON(ingestRequest{Events: wire})
+	body, err := wire.MarshalJSON(ingestRequest{Events: wireEvents})
 	if err != nil {
 		return ingestResult{}, err
 	}
@@ -265,87 +266,6 @@ func (c *Client) ingestEvents(ctx context.Context, events []queuedEvent) (ingest
 		Inserted:   int(doc.Int(payload, "inserted")),
 		Duplicates: int(doc.Int(payload, "duplicates")),
 	}, nil
-}
-
-// marshalJSON matches JSON.stringify's unescaped HTML characters.
-func marshalJSON(value any) ([]byte, error) {
-	var buf bytes.Buffer
-	encoder := json.NewEncoder(&buf)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
-}
-
-func newUUID() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		// crypto/rand failure is not expected; still return a unique UUID shape.
-		now := time.Now().UnixNano()
-		for i := 0; i < 8; i++ {
-			b[i] = byte(now >> (8 * i))
-		}
-	}
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	h := hex.EncodeToString(b[:])
-	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
-}
-
-func formatISO(t time.Time) string {
-	return t.UTC().Format("2006-01-02T15:04:05.000Z")
-}
-
-// jsRound reproduces JavaScript Math.round (ties toward +Infinity).
-func jsRound(value float64) float64 {
-	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return value
-	}
-	return math.Floor(value + 0.5)
-}
-
-// formatJSNumber formats a finite float64 like JavaScript Number#toString
-// for the range used by billing values, so the baseline digit truncation sees
-// the same text length.
-func formatJSNumber(value float64) string {
-	if value == 0 {
-		return "0"
-	}
-	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return strconv.FormatFloat(value, 'g', -1, 64)
-	}
-	negative := value < 0
-	abs := math.Abs(value)
-	var text string
-	if abs >= 1e-6 && abs < 1e21 {
-		text = strconv.FormatFloat(abs, 'f', -1, 64)
-	} else {
-		text = strconv.FormatFloat(abs, 'e', -1, 64)
-		text = normalizeExponent(text)
-	}
-	if negative {
-		return "-" + text
-	}
-	return text
-}
-
-func normalizeExponent(text string) string {
-	index := strings.IndexByte(text, 'e')
-	if index < 0 {
-		return text
-	}
-	mantissa, exponent := text[:index], text[index+1:]
-	sign := ""
-	if strings.HasPrefix(exponent, "+") || strings.HasPrefix(exponent, "-") {
-		sign = exponent[:1]
-		exponent = exponent[1:]
-	}
-	exponent = strings.TrimLeft(exponent, "0")
-	if exponent == "" {
-		exponent = "0"
-	}
-	return mantissa + "e" + sign + exponent
 }
 
 func truncateNumberString(text string, limit int) float64 {

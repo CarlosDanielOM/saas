@@ -22,23 +22,14 @@ func moderationArgOrFallback(args []ast.Value, index int, fallback string) strin
 	return ""
 }
 
-func moderationAllDigits(text string) bool {
-	if text == "" {
-		return false
-	}
-	for index := 0; index < len(text); index++ {
-		if text[index] < '0' || text[index] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 func warnHandler(ctx context.Context, call *ast.Call, args []ast.Value) (ast.Value, error) {
 	if call == nil || call.Context == nil {
 		return "Usage: $(warn username reason)", nil
 	}
 	astContext := call.Context
+	if denied := moderationDenyIfBelowLevel("warn", astContext); denied != "" {
+		return denied, nil
+	}
 	raw := strings.TrimSpace(JoinArgs(args, 0))
 	match := moderationWarnPattern.FindStringSubmatch(raw)
 	if len(match) != 3 || strings.TrimSpace(match[2]) == "" {
@@ -101,7 +92,7 @@ func vipHandler(ctx context.Context, call *ast.Call, args []ast.Value) (ast.Valu
 	if daysState != moderationDaysValid {
 		return "", nil
 	}
-	now := moderationNow(call.Env)
+	now := platform.Now(call.Env)
 	channelName := moderationChannelName(ctx, call.Env, astContext)
 	if err := moderationSaveVIP(ctx, call.Env, astContext.BroadcasterID, userResult.Data.ID, userResult.Data.Login, channelName, days, now); err != nil {
 		return nil, err
@@ -168,7 +159,7 @@ func banSelfHandler(ctx context.Context, call *ast.Call, args []ast.Value) (ast.
 	astContext := call.Context
 	if astContext.Authorization == nil || astContext.Authorization.Origin != "llm" ||
 		!astContext.EnforceFunctionPermissions ||
-		!moderationAllDigits(astContext.UserID) ||
+		!asciiDigits(astContext.UserID) ||
 		astContext.UserID == astContext.BroadcasterID ||
 		astContext.UserID == moderationBotAccountID ||
 		astContext.UserLevel >= 7 {
@@ -291,7 +282,7 @@ func banModHandler(ctx context.Context, call *ast.Call, args []ast.Value) (ast.V
 	if !returnMod || timeoutState != moderationTimeoutValid || !wasModerator {
 		return "", nil
 	}
-	restoreAt := moderationNowMs(call.Env) + (parsedDuration+5)*1000
+	restoreAt := platform.Now(call.Env).UnixMilli() + (parsedDuration+5)*1000
 	if !moderationScheduleRestoreModerator(ctx, call.Env, astContext.BroadcasterID, targetUserID, targetUserLogin, restoreAt) {
 		moderationLog(ctx, call.Env, platform.LogLevelError, "ban.mod", "Failed to schedule restore mod job after timeout", map[string]any{
 			"channelID": astContext.BroadcasterID,
@@ -343,7 +334,7 @@ func modHandler(ctx context.Context, call *ast.Call, args []ast.Value) (ast.Valu
 	if daysState != moderationDaysValid {
 		return "", nil
 	}
-	now := moderationNow(call.Env)
+	now := platform.Now(call.Env)
 	expireTimestamp, _, _ := moderationRoleExpiration(now, days)
 	channelName := moderationChannelName(ctx, call.Env, astContext)
 	if err := moderationSaveTemporaryModerator(ctx, call.Env, astContext.BroadcasterID, userResult.Data.ID, userResult.Data.Login, channelName, days, expireTimestamp, now); err != nil {

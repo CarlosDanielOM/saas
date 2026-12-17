@@ -158,11 +158,18 @@ func TestChatEventsubEventDataFields(t *testing.T) {
 		"from_broadcaster_user_name":  "  ",
 		"from_broadcaster_user_login": "raider_login",
 	}
-	if got := chatTestEventsubRender(t, "$(raid.channel)", incoming); got != "unknown" {
-		t.Fatalf("blank raid channel = %q", got)
+	if got := chatTestEventsubRender(t, "$(raid.channel)", incoming); got != "raider_login" {
+		t.Fatalf("blank raid channel falls back to login = %q", got)
 	}
 	if got := chatTestEventsubRender(t, "$(raid.login)", incoming); got != "raider_login" {
 		t.Fatalf("incoming raid login = %q", got)
+	}
+	if got := chatTestEventsubRender(t, "$(raid.channel)", map[string]any{
+		"raid_direction":              "incoming",
+		"from_broadcaster_user_name":  " ",
+		"from_broadcaster_user_login": " ",
+	}); got != "unknown" {
+		t.Fatalf("blank raid channel and login = %q", got)
 	}
 	if got := chatTestEventsubRender(t, "$(raid.viewers)", map[string]any{"viewers": "12.5"}); got != "12.5" {
 		t.Fatalf("string viewers = %q", got)

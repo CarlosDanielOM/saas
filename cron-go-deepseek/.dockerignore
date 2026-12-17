@@ -10,10 +10,14 @@
 *.pem
 *.key
 
-# No tests or test fixtures
+# No tests, fixtures, or verification adapters (keep internal/widgets/dbd.json:
+# it is a non-test asset required by go:embed)
 **/*_test.go
 **/testdata
 testdata
+checks
+verify_candidate.py
+verify_candidate_test.py
 
 # No documentation or agent guidance
 **/*.md

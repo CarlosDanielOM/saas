@@ -114,7 +114,7 @@ func sanitizeMap(input map[string]any, depth int) map[string]any {
 		keys = keys[:maxItems]
 	}
 	for _, key := range keys {
-		if isSensitiveKey(key) {
+		if isSensitiveKey(key) && !isPeriodTokenField(key, input[key]) {
 			out[key] = "[redacted]"
 			continue
 		}
@@ -182,7 +182,7 @@ func sanitizeValue(value any, depth int) any {
 			keys = keys[:maxItems]
 		}
 		for _, key := range keys {
-			if isSensitiveKey(key) {
+			if isSensitiveKey(key) && !isPeriodTokenField(key, typed[key]) {
 				out[key] = "[redacted]"
 				continue
 			}
@@ -228,4 +228,42 @@ func isSensitiveKey(key string) bool {
 		strings.HasSuffix(normalized, "password") ||
 		strings.HasSuffix(normalized, "apikey") ||
 		strings.HasPrefix(normalized, "authorization")
+}
+
+// isPeriodTokenField allows the single stream-memory periodToken field through
+// the token-suffix redaction rule, but only for its exact field name and a
+// strictly formatted weekly (YYYY-Www) or monthly (YYYY-MM) period. Every
+// other token-like key and any malformed value stays redacted.
+func isPeriodTokenField(key string, value any) bool {
+	if key != "periodToken" {
+		return false
+	}
+	text, ok := value.(string)
+	return ok && isMaintenancePeriodToken(text)
+}
+
+func isMaintenancePeriodToken(value string) bool {
+	if len(value) != 7 && len(value) != 8 {
+		return false
+	}
+	for i := 0; i < 4; i++ {
+		if value[i] < '0' || value[i] > '9' {
+			return false
+		}
+	}
+	if value[4] != '-' {
+		return false
+	}
+	if len(value) == 7 {
+		if value[5] < '0' || value[5] > '9' || value[6] < '0' || value[6] > '9' {
+			return false
+		}
+		month := int(value[5]-'0')*10 + int(value[6]-'0')
+		return month >= 1 && month <= 12
+	}
+	if value[5] != 'W' || value[6] < '0' || value[6] > '9' || value[7] < '0' || value[7] > '9' {
+		return false
+	}
+	week := int(value[6]-'0')*10 + int(value[7]-'0')
+	return week >= 1 && week <= 53
 }

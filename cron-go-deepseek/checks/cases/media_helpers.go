@@ -41,19 +41,8 @@ func (m *mediaCase) noErr(err error, format string, args ...any) {
 	}
 }
 
-func mediaRunCase(ctx context.Context, s *lab.Suite, fn func(*mediaCase)) (err error) {
-	m := &mediaCase{ctx: ctx, s: s}
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			if failure, ok := recovered.(mediaFailure); ok {
-				err = failure
-				return
-			}
-			panic(recovered)
-		}
-	}()
-	fn(m)
-	return nil
+func mediaRunCase(ctx context.Context, s *lab.Suite, fn func(*mediaCase)) error {
+	return sharedRunCase[*mediaCase, mediaFailure](&mediaCase{ctx: ctx, s: s}, fn)
 }
 
 func (m *mediaCase) runOnce(env map[string]string) lab.Result {
@@ -214,31 +203,11 @@ func (m *mediaCase) stringValue(v any, what string) string {
 }
 
 func mediaAsMap(v any) map[string]any {
-	switch typed := v.(type) {
-	case bson.M:
-		return map[string]any(typed)
-	case map[string]any:
-		return typed
-	case bson.D:
-		out := make(map[string]any, len(typed))
-		for _, element := range typed {
-			out[element.Key] = element.Value
-		}
-		return out
-	default:
-		return nil
-	}
+	return sharedAsMap(v)
 }
 
 func mediaAsArray(v any) []any {
-	switch typed := v.(type) {
-	case bson.A:
-		return []any(typed)
-	case []any:
-		return typed
-	default:
-		return nil
-	}
+	return sharedAsArray(v)
 }
 
 func mediaAsTime(v any) (time.Time, bool) {
@@ -282,6 +251,14 @@ func mediaSortedStrings(values []string) []string {
 }
 
 func mediaEqualStrings(a, b []string) bool {
+	return mediaEqualSlice(a, b)
+}
+
+func mediaEqualInts(a, b []int) bool {
+	return mediaEqualSlice(a, b)
+}
+
+func mediaEqualSlice[T comparable](a, b []T) bool {
 	if len(a) != len(b) {
 		return false
 	}

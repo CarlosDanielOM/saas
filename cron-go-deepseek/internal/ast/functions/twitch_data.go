@@ -61,7 +61,7 @@ func twitchGetChannelSubscriptions(ctx context.Context, env *platform.Env, chann
 	query.Set("broadcaster_id", channelID)
 	response, err := twitchHelixCall(ctx, env, platform.TwitchAuth{Kind: platform.TwitchAuthStreamer, ChannelID: channelID}, http.MethodGet, "subscriptions", query, nil)
 	if err != nil {
-		if message, status, ok := twitchAuthFailure(err); ok {
+		if message, _, ok := twitchAuthFailure(err); ok {
 			return twitchAPIResult{Err: true, Message: message, Status: 403, Type: "permission_error"}
 		}
 		twitchLog(ctx, env, platform.LogLevelError, "getChannelSubscriptions", "getChannelSubscriptions failed", map[string]any{

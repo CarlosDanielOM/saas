@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"dimacron/internal/ast"
+	"dimacron/internal/platform"
 	widgetsint "dimacron/internal/widgets"
 )
 
@@ -87,7 +88,7 @@ func communityWidgetSignalHandler(targeted bool) ast.Handler {
 				actor.BadgeSetIDs = append(actor.BadgeSetIDs, badge.SetID)
 			}
 		}
-		at := communityNowMillis(call.Env)
+		at := platform.Now(call.Env).UnixMilli()
 		signal := widgetsint.BuildSignal(widgetsint.BuildSignalInput{
 			Name:   name,
 			Value:  value,

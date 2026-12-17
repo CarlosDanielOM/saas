@@ -24,7 +24,7 @@ type moderationRestoreJob struct {
 
 func moderationCreateRestoreJobID(env *platform.Env, channelID, userID string) string {
 	return fmt.Sprintf("%s:%s:%d:%s",
-		channelID, userID, moderationNowMs(env), moderationRandomBase36(6))
+		channelID, userID, platform.Now(env).UnixMilli(), moderationRandomBase36(6))
 }
 
 func moderationScheduleRestoreModerator(ctx context.Context, env *platform.Env, channelID, userID, userLogin string, executeAt int64) bool {
@@ -84,12 +84,147 @@ func moderationScheduleRestoreModerator(ctx context.Context, env *platform.Env, 
 	return true
 }
 
+const (
+	moderationRestoreBatchLimit     = 25
+	moderationRestoreMaxAttempts    = 5
+	moderationRestoreRetryDelayMs   = int64(30000)
+	moderationRestoreRequeueTimeout = 5 * time.Second
+)
+
+// moderationRequeueRestoreJob puts a claimed queue member back even when the
+// caller context was canceled while it was being processed, preserving their
+// retry payload and original due time.
+func moderationRequeueRestoreJob(ctx context.Context, client redis.UniversalClient, jobID string, score float64) error {
+	base := context.Background()
+	if ctx != nil {
+		base = context.WithoutCancel(ctx)
+	}
+	requeueCtx, cancel := context.WithTimeout(base, moderationRestoreRequeueTimeout)
+	defer cancel()
+	return moderationRedisZAdd(client, requeueCtx, moderationRemodQueueKey, score, jobID)
+}
+
+// moderationProcessClaimedRestoreJob processes one job whose queue member was
+// atomically claimed with ZREM. If anything fails before the job reaches a
+// terminal outcome or is durably rescheduled, the deferred requeue restores
+// the member so retries are never lost on cache, provider or shutdown errors.
+func moderationProcessClaimedRestoreJob(ctx context.Context, env *platform.Env, client redis.UniversalClient, jobID string, now int64) (err error) {
+	dataKey := moderationRemodDataKeyPrefix + jobID
+	raw, getErr := client.Get(ctx, dataKey).Result()
+	if errors.Is(getErr, redis.Nil) {
+		return nil
+	}
+	if getErr != nil {
+		if requeueErr := moderationRequeueRestoreJob(ctx, client, jobID, float64(now)); requeueErr != nil {
+			return fmt.Errorf("%w; requeue restore job: %v", getErr, requeueErr)
+		}
+		return getErr
+	}
+	if raw == "" {
+		return nil
+	}
+	var job moderationRestoreJob
+	if unmarshalErr := json.Unmarshal([]byte(raw), &job); unmarshalErr != nil {
+		if delErr := client.Del(ctx, dataKey).Err(); delErr != nil {
+			if requeueErr := moderationRequeueRestoreJob(ctx, client, jobID, float64(now)); requeueErr != nil {
+				return fmt.Errorf("%w; requeue restore job: %v", delErr, requeueErr)
+			}
+			return delErr
+		}
+		return nil
+	}
+	// A stale due snapshot can claim a member that another pass already
+	// rescheduled for the future. Restore its future score instead of running
+	// the retry early.
+	if job.ExecuteAt > now {
+		if addErr := moderationRedisZAdd(client, ctx, moderationRemodQueueKey, float64(job.ExecuteAt), jobID); addErr != nil {
+			if requeueErr := moderationRequeueRestoreJob(ctx, client, jobID, float64(job.ExecuteAt)); requeueErr != nil {
+				return fmt.Errorf("%w; requeue restore job: %v", addErr, requeueErr)
+			}
+			return addErr
+		}
+		return nil
+	}
+
+	claimed := true
+	requeueScore := float64(job.ExecuteAt)
+	defer func() {
+		if !claimed {
+			return
+		}
+		if requeueErr := moderationRequeueRestoreJob(ctx, client, jobID, requeueScore); requeueErr != nil {
+			if err == nil {
+				err = requeueErr
+			} else {
+				err = fmt.Errorf("%w; requeue restore job: %v", err, requeueErr)
+			}
+		}
+	}()
+
+	modStatus := moderationIsTwitchModeratorByID(ctx, env, job.ChannelID, job.UserID)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	if !modStatus.Error && modStatus.IsModerator {
+		if delErr := client.Del(ctx, dataKey).Err(); delErr != nil {
+			return delErr
+		}
+		claimed = false
+		return nil
+	}
+	addResult := moderationAddModerator(ctx, env, job.ChannelID, job.UserID)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	if addResult.Status == 200 {
+		if delErr := client.Del(ctx, dataKey).Err(); delErr != nil {
+			return delErr
+		}
+		claimed = false
+		return nil
+	}
+	nextAttempts := job.Attempts + 1
+	if nextAttempts >= moderationRestoreMaxAttempts {
+		moderationLog(ctx, env, platform.LogLevelError, "processRestoreModeratorJobs", "Failed to restore moderator after retries", map[string]any{
+			"channelID": job.ChannelID,
+			"userID":    job.UserID,
+			"userLogin": job.UserLogin,
+			"attempts":  nextAttempts,
+			"message":   addResult.Message,
+			"status":    addResult.Status,
+		}, platform.LogDestinationConsole, job.ChannelID)
+		if delErr := client.Del(ctx, dataKey).Err(); delErr != nil {
+			return delErr
+		}
+		claimed = false
+		return nil
+	}
+	retryAt := platform.Now(env).UnixMilli() + moderationRestoreRetryDelayMs
+	job.Attempts = nextAttempts
+	job.ExecuteAt = retryAt
+	encoded, marshalErr := moderationMarshalJSON(job)
+	if marshalErr != nil {
+		return marshalErr
+	}
+	if setErr := client.Set(ctx, dataKey, string(encoded), time.Duration(moderationRemodTTLSeconds)*time.Second).Err(); setErr != nil {
+		return setErr
+	}
+	// From here the stored job already carries its retry schedule; a failed
+	// queue add is requeued at retryAt by the deferred claim restore.
+	requeueScore = float64(retryAt)
+	if addErr := moderationRedisZAdd(client, ctx, moderationRemodQueueKey, requeueScore, jobID); addErr != nil {
+		return addErr
+	}
+	claimed = false
+	return nil
+}
+
 func moderationProcessRestoreJobs(ctx context.Context, env *platform.Env) error {
 	client, err := moderationCacheClient(ctx, env, "processRestoreModeratorJobs")
 	if err != nil {
 		return err
 	}
-	now := moderationNowMs(env)
+	now := platform.Now(env).UnixMilli()
 	due, err := client.ZRangeByScore(ctx, moderationRemodQueueKey, &redis.ZRangeBy{
 		Min: "0",
 		Max: strconv.FormatInt(now, 10),
@@ -97,10 +232,13 @@ func moderationProcessRestoreJobs(ctx context.Context, env *platform.Env) error 
 	if err != nil {
 		return err
 	}
-	if len(due) > 25 {
-		due = due[:25]
+	if len(due) > moderationRestoreBatchLimit {
+		due = due[:moderationRestoreBatchLimit]
 	}
 	for _, jobID := range due {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		removed, err := client.ZRem(ctx, moderationRemodQueueKey, jobID).Result()
 		if err != nil {
 			return err
@@ -108,64 +246,7 @@ func moderationProcessRestoreJobs(ctx context.Context, env *platform.Env) error 
 		if removed == 0 {
 			continue
 		}
-		dataKey := moderationRemodDataKeyPrefix + jobID
-		raw, err := client.Get(ctx, dataKey).Result()
-		if errors.Is(err, redis.Nil) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if raw == "" {
-			continue
-		}
-		var job moderationRestoreJob
-		if err := json.Unmarshal([]byte(raw), &job); err != nil {
-			if delErr := client.Del(ctx, dataKey).Err(); delErr != nil {
-				return delErr
-			}
-			continue
-		}
-		modStatus := moderationIsTwitchModeratorByID(ctx, env, job.ChannelID, job.UserID)
-		if !modStatus.Error && modStatus.IsModerator {
-			if err := client.Del(ctx, dataKey).Err(); err != nil {
-				return err
-			}
-			continue
-		}
-		addResult := moderationAddModerator(ctx, env, job.ChannelID, job.UserID)
-		if addResult.Status == 200 {
-			if err := client.Del(ctx, dataKey).Err(); err != nil {
-				return err
-			}
-			continue
-		}
-		nextAttempts := job.Attempts + 1
-		if nextAttempts >= 5 {
-			moderationLog(ctx, env, platform.LogLevelError, "processRestoreModeratorJobs", "Failed to restore moderator after retries", map[string]any{
-				"channelID": job.ChannelID,
-				"userID":    job.UserID,
-				"userLogin": job.UserLogin,
-				"attempts":  nextAttempts,
-				"message":   addResult.Message,
-				"status":    addResult.Status,
-			}, platform.LogDestinationConsole, job.ChannelID)
-			if err := client.Del(ctx, dataKey).Err(); err != nil {
-				return err
-			}
-			continue
-		}
-		retryAt := moderationNowMs(env) + 30000
-		job.Attempts = nextAttempts
-		job.ExecuteAt = retryAt
-		encoded, err := moderationMarshalJSON(job)
-		if err != nil {
-			return err
-		}
-		if err := client.Set(ctx, dataKey, string(encoded), time.Duration(moderationRemodTTLSeconds)*time.Second).Err(); err != nil {
-			return err
-		}
-		if err := moderationRedisZAdd(client, ctx, moderationRemodQueueKey, float64(retryAt), jobID); err != nil {
+		if err := moderationProcessClaimedRestoreJob(ctx, env, client, jobID, now); err != nil {
 			return err
 		}
 	}
@@ -173,14 +254,19 @@ func moderationProcessRestoreJobs(ctx context.Context, env *platform.Env) error 
 }
 
 // ProcessModerationRestoreJobs runs one bounded baseline restore-moderator
-// pass (up to 25 due jobs) against the shared cache queue. The baseline bot
-// starts a 2s loop at registration; the cron candidate keeps registration
-// side-effect free and exposes this pass for the owner of the worker loop.
+// pass (up to 25 due jobs) against the shared cache queue. Registration stays
+// side-effect free; ActivateModerationRestore lazily starts the single 2s loop
+// after an eligible special-parser render.
 func ProcessModerationRestoreJobs(ctx context.Context, env *platform.Env) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := moderationProcessRestoreJobs(ctx, env); err != nil {
-		moderationLog(ctx, env, platform.LogLevelError, "processRestoreModeratorJobs", "Error processing moderator restore jobs", map[string]any{
-			"error": err.Error(),
-		}, platform.LogDestinationConsole, "")
+		if ctx.Err() == nil {
+			moderationLog(ctx, env, platform.LogLevelError, "processRestoreModeratorJobs", "Error processing moderator restore jobs", map[string]any{
+				"error": err.Error(),
+			}, platform.LogDestinationConsole, "")
+		}
 		return err
 	}
 	return nil

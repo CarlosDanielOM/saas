@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 
 	"dimacron/internal/doc"
@@ -377,12 +378,7 @@ func jsonNumber(value any) (float64, bool) {
 }
 
 func containsString(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(values, target)
 }
 
 // SanitizeStreamSummaryResponse normalizes a parsed or raw summary response:

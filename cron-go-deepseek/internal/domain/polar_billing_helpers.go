@@ -212,7 +212,9 @@ func PolarPlanCacheVersion(at *time.Time, key string) string {
 	return text + ":" + key
 }
 
-func polarEqualTimeMillis(a, b *time.Time) bool {
+// PolarEqualTimeMillis compares optional timestamps at millisecond precision,
+// treating two nil values as equal.
+func PolarEqualTimeMillis(a, b *time.Time) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}

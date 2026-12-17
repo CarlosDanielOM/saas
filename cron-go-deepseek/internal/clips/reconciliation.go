@@ -3,7 +3,6 @@ package clips
 import (
 	"context"
 	"math"
-	"strings"
 	"time"
 
 	"dimacron/internal/queue"
@@ -86,7 +85,7 @@ func ReconcileClipRecommendations(ctx context.Context, deps ReconcileDeps, optio
 		if !shouldContinue() {
 			break
 		}
-		originalQueueJobID := strings.TrimSpace(recommendation.QueueJobID)
+		originalQueueJobID := NormalizeValue(recommendation.QueueJobID)
 		if originalQueueJobID == "" {
 			continue
 		}

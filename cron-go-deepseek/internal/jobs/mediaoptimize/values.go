@@ -175,26 +175,6 @@ func retryDelayForAttempt(attempts int) time.Duration {
 	return retryDelayFirst
 }
 
-func stringPointer(value string) *string {
-	copied := value
-	return &copied
-}
-
-func copyStringPointer(value *string) *string {
-	if value == nil {
-		return nil
-	}
-	return stringPointer(*value)
-}
-
-func timePointerCopy(value *time.Time) *time.Time {
-	if value == nil {
-		return nil
-	}
-	copied := *value
-	return &copied
-}
-
 func nonNilStrings(values []string) []string {
 	if values == nil {
 		return make([]string, 0)

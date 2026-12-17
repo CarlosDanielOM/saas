@@ -283,6 +283,8 @@ func TestModeratorCacheUpdatesAndLookup(t *testing.T) {
 	if len(twitch.recorded()) != before {
 		t.Fatal("cached non-moderator check called Twitch")
 	}
+	// skip_cache bypasses the ids set; with the cached list removed it must fetch.
+	delete(redisFake.values, jsonKey)
 	status = moderationIsTwitchModeratorByID(ctx, env, "chan", "unknown", true)
 	if status.Error || status.IsModerator {
 		t.Fatalf("skip cache moderator check = %+v", status)

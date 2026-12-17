@@ -101,10 +101,3 @@ func loadFollowDefenseConfig(env *platform.Env) (followDefenseConfig, error) {
 		RecentRetentionSeconds: recentRetention,
 	}, nil
 }
-
-func clockOf(env *platform.Env) platform.Clock {
-	if env != nil && env.Clock != nil {
-		return env.Clock
-	}
-	return platform.RealClock{}
-}

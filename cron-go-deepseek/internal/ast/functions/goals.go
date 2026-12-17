@@ -11,6 +11,7 @@ import (
 	"dimacron/internal/ast"
 	"dimacron/internal/domain"
 	goalsint "dimacron/internal/goals"
+	"dimacron/internal/platform"
 )
 
 var (
@@ -87,7 +88,7 @@ func communityGoalAddHandler(ctx context.Context, call *ast.Call, args []ast.Val
 			return "Error: goal_scope_required", nil
 		}
 		receiptIdentity = communityJSONStringify([]any{"explicit", c.ScopeType, c.ScopeName, c.CommandID, receipt})
-		occurredAt = communityNow(call.Env)
+		occurredAt = platform.Now(call.Env)
 	}
 
 	ingestErr := communityGoalIngestCustomContribution(ctx, call.Env, c.BroadcasterID, receiptIdentity, itemKey, quantity, occurredAt)

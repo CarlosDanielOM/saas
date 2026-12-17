@@ -88,6 +88,33 @@ func TestRemoveRole401ReturnsProviderErrorWithoutRetryWrapper(t *testing.T) {
 	}
 }
 
+func TestRemoveModerator401ReturnsProviderErrorWithoutRetryWrapper(t *testing.T) {
+	twitch := &fakeTwitch{resp: helixResponse(401, `{"error":"Unauthorized","status":401,"message":"Invalid OAuth token"}`)}
+	logger := &fakeLogger{}
+	cache := newFakeCache()
+	remover := NewRemover(rolesTestEnv(twitch, logger, nil, nil), cache)
+	result := remover.RemoveModerator(context.Background(), "chan-ñ😀", "user-1")
+	if !result.Error || result.Message != "Invalid OAuth token" ||
+		result.Status != 401 || result.Type != "Unauthorized" {
+		t.Fatalf("result = %+v", result)
+	}
+	calls := twitch.recorded()
+	if len(calls) != 1 || calls[0].method != "DELETE" || calls[0].path != "moderation/moderators" ||
+		calls[0].auth != (platform.TwitchAuth{Kind: platform.TwitchAuthStreamer, ChannelID: "chan-ñ😀"}) {
+		t.Fatalf("calls = %+v", calls)
+	}
+	options := twitch.recordedOptions()
+	if len(options) != 1 || !options[0].DisableRetries {
+		t.Fatalf("helix options = %+v, want exactly one DisableRetries request", options)
+	}
+	if len(cache.operations()) != 0 {
+		t.Fatalf("rejected removal touched moderator cache: %+v", cache.operations())
+	}
+	if len(logger.records()) != 0 {
+		t.Fatalf("direct 401 should not log retry/refresh failures: %+v", logger.records())
+	}
+}
+
 func TestRemoveVIPProviderErrors(t *testing.T) {
 	t.Run("definitive API error", func(t *testing.T) {
 		twitch := &fakeTwitch{resp: helixResponse(400, `{"error":"Bad Request","status":400,"message":"The user is not a VIP of the channel"}`)}

@@ -2,8 +2,8 @@ package tts
 
 import (
 	"context"
-	"reflect"
 
+	"dimacron/internal/doc"
 	"dimacron/internal/platform"
 )
 
@@ -34,10 +34,10 @@ func SendUsage(ctx context.Context, polar AIUsageSender, event UsageEvent, costU
 		usage[key] = value
 	}
 	receipt := map[string]any{}
-	if existing, ok := stringMap(event.Usage["receipt"]); ok {
-		for key, value := range existing {
-			receipt[key] = value
-		}
+	// Stored usage rows come back from mongo-driver v2 with nested documents as
+	// bson.D; doc.Map accepts those as well as plain and named string maps.
+	for key, value := range doc.Map(event.Usage["receipt"]) {
+		receipt[key] = value
 	}
 	receipt["costUsd"] = costUSD
 	usage["receipt"] = receipt
@@ -54,25 +54,4 @@ func SendUsage(ctx context.Context, polar AIUsageSender, event UsageEvent, costU
 		Characters:      &characters,
 		Usage:           usage,
 	})
-}
-
-// stringMap copies any Go map with string keys (including bson.M decoded from
-// MongoDB) into a plain map used for the persisted usage context.
-func stringMap(value any) (map[string]any, bool) {
-	if value == nil {
-		return nil, false
-	}
-	if direct, ok := value.(map[string]any); ok {
-		return direct, true
-	}
-	rv := reflect.ValueOf(value)
-	if rv.Kind() != reflect.Map || rv.Type().Key().Kind() != reflect.String {
-		return nil, false
-	}
-	out := make(map[string]any, rv.Len())
-	iter := rv.MapRange()
-	for iter.Next() {
-		out[iter.Key().String()] = iter.Value().Interface()
-	}
-	return out, true
 }

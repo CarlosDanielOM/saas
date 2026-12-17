@@ -46,7 +46,9 @@ func ParsePermitArgs(rawArgs []string) (PermitTarget, string) {
 		}
 		parsed, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil {
-			return 0, false
+			// The pattern accepted only digits, so the error is an overflow:
+			// like parseInt followed by the range check, it is out of range.
+			return 0, true
 		}
 		if parsed < PermitMinSeconds || parsed > PermitMaxSeconds {
 			return 0, true
@@ -120,7 +122,7 @@ func HasActivePermit(ctx context.Context, cache redis.UniversalClient, channelID
 	if cache == nil {
 		return false, errors.New("moderation: cache client is not configured")
 	}
-	user, err := cache.Get(ctx, PermitUserKey(channelID, login)).Result()
+	_, err := cache.Get(ctx, PermitUserKey(channelID, login)).Result()
 	if err != nil && !errors.Is(err, redis.Nil) {
 		return false, err
 	}

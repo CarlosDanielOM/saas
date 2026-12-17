@@ -2,7 +2,6 @@ package functions
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -20,20 +19,6 @@ const (
 	communityGoalMongoCaller         = "goals-custom-admission"
 	communityGoalMongoWakeupCaller   = "domain-event-wakeups"
 )
-
-func communityGoalOpenDatabase(ctx context.Context, env *platform.Env, caller string) (*mongo.Database, error) {
-	if env == nil || env.Mongo == nil {
-		return nil, errors.New("MongoDB adapter is not configured")
-	}
-	database, err := env.Mongo.Database(ctx, caller)
-	if err != nil {
-		return nil, err
-	}
-	if database == nil {
-		return nil, errors.New("MongoDB database is unavailable")
-	}
-	return database, nil
-}
 
 func communityGoalIngestCustomContribution(ctx context.Context, env *platform.Env, channelID, receiptIdentity, itemKey string, quantity int64, occurredAt time.Time) error {
 	if ctx == nil {
@@ -76,11 +61,11 @@ func communityGoalIngestCustomContribution(ctx context.Context, env *platform.En
 	if err := domain.ValidateJournalContract(input, domain.ContractModeIngest); err != nil {
 		return err
 	}
-	database, err := communityGoalOpenDatabase(ctx, env, communityGoalMongoCaller)
+	database, err := openMongoDatabase(ctx, env, communityGoalMongoCaller, "MongoDB adapter is not configured", "MongoDB database is unavailable")
 	if err != nil {
 		return err
 	}
-	now := communityNow(env)
+	now := platform.Now(env)
 	retentionSeconds := int64(60)
 	if value, ok := domain.DomainEventRetentionSeconds[domain.Topic(normalized.Topic)]; ok && value > 60 {
 		retentionSeconds = value

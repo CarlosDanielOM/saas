@@ -256,6 +256,39 @@ func defenseModerationJob(ctx context.Context, s *lab.Suite, id string) (bson.M,
 	return doc, nil
 }
 
+// The durable Polar queue stores the same camelCase shape as JSON.stringify of
+// the TypeScript EventData (customerId/externalId); only the Polar wire body
+// converts those to snake_case. Field-specific diagnostics avoid echoing the
+// whole event/map, which the verification report masks.
+func defenseModerationAssertEventHeader(event map[string]any, label, wantCustomer, wantExternal string) error {
+	if event["name"] != "ai_usage" {
+		return fmt.Errorf("%s billing event name = %#v, want %q", label, event["name"], "ai_usage")
+	}
+	if event["customerId"] != wantCustomer {
+		return fmt.Errorf("%s billing event customerId = %#v, want %q", label, event["customerId"], wantCustomer)
+	}
+	if event["externalId"] != wantExternal {
+		return fmt.Errorf("%s billing event externalId = %#v, want %q", label, event["externalId"], wantExternal)
+	}
+	return nil
+}
+
+func defenseModerationAssertStringField(values map[string]any, label, field, want string) error {
+	if got := values[field]; got != want {
+		return fmt.Errorf("%s %s = %#v, want %q", label, field, got, want)
+	}
+	return nil
+}
+
+func defenseModerationAssertMetadataFields(metadata map[string]any, label string, fields []struct{ field, want string }) error {
+	for _, check := range fields {
+		if err := defenseModerationAssertStringField(metadata, label, check.field, check.want); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func defenseModerationAssertCharge(doc bson.M, status string, credits float64, externalID, customerID string) error {
 	charge := defenseMap(doc["charge"])
 	if charge == nil {
@@ -495,18 +528,19 @@ func defenseTestSemanticModeration(ctx context.Context, s *lab.Suite) error {
 	if len(successEvents) != 1 {
 		return fmt.Errorf("successful billing queue length = %d, want 1", len(successEvents))
 	}
-	if successEvents[0]["name"] != "ai_usage" || successEvents[0]["customer_id"] != successCustomer || successEvents[0]["external_id"] != successExternal {
-		return fmt.Errorf("successful billing event header = %#v", successEvents[0])
+	if err := defenseModerationAssertEventHeader(successEvents[0], "successful", successCustomer, successExternal); err != nil {
+		return err
 	}
 	successMetadata, err := defenseStringMap(successEvents[0]["metadata"], "successful billing metadata")
 	if err != nil {
 		return err
 	}
-	if successMetadata["reason"] != "contextual_moderation" || successMetadata["operation"] != "contextual_moderation" ||
-		successMetadata["category"] != "other" || successMetadata["usage_source"] != "moderation" ||
-		successMetadata["provider"] != "openrouter" || successMetadata["resource_type"] != "llm_generation" ||
-		successMetadata["resource_id"] != "msg-ñ😀" {
-		return fmt.Errorf("moderation usage metadata = %#v", successMetadata)
+	if err := defenseModerationAssertMetadataFields(successMetadata, "successful billing metadata", []struct{ field, want string }{
+		{"reason", "contextual_moderation"}, {"operation", "contextual_moderation"},
+		{"category", "other"}, {"usage_source", "moderation"}, {"provider", "openrouter"},
+		{"resource_type", "llm_generation"}, {"resource_id", "msg-ñ😀"},
+	}); err != nil {
+		return err
 	}
 	costBonus, ok := defenseNumber(successMetadata["cost"])
 	if !ok || !defenseApprox(costBonus, 0.0000063, 1e-12) {
@@ -528,8 +562,11 @@ func defenseTestSemanticModeration(ctx context.Context, s *lab.Suite) error {
 	if llm == nil {
 		return fmt.Errorf("moderation metadata _llm = %#v", successMetadata["_llm"])
 	}
-	if llm["vendor"] != "respan" || llm["model"] != "span-01-lite" {
-		return fmt.Errorf("moderation _llm identity = %#v", llm)
+	if err := defenseModerationAssertStringField(llm, "moderation _llm", "vendor", "respan"); err != nil {
+		return err
+	}
+	if err := defenseModerationAssertStringField(llm, "moderation _llm", "model", "span-01-lite"); err != nil {
+		return err
 	}
 	if input, _ := defenseNumber(llm["inputTokens"]); input != 150 {
 		return fmt.Errorf("moderation _llm inputTokens = %#v, want 150", llm["inputTokens"])
@@ -546,11 +583,12 @@ func defenseTestSemanticModeration(ctx context.Context, s *lab.Suite) error {
 	if err != nil {
 		return err
 	}
-	if foundReceipt["channelID"] != successChannel || foundReceipt["customerId"] != successCustomer ||
-		foundReceipt["actorId"] != "123456789012345678" || foundReceipt["actorLogin"] != "viewer_login" ||
-		foundReceipt["actorName"] != "Viewer Ñandú 😀" || foundReceipt["model"] != "respan/span-01-lite" ||
-		foundReceipt["resourceId"] != "msg-ñ😀" {
-		return fmt.Errorf("moderation receipt = %#v", foundReceipt)
+	if err := defenseModerationAssertMetadataFields(foundReceipt, "moderation receipt", []struct{ field, want string }{
+		{"channelID", successChannel}, {"customerId", successCustomer}, {"actorId", "123456789012345678"},
+		{"actorLogin", "viewer_login"}, {"actorName", "Viewer Ñandú 😀"}, {"model", "respan/span-01-lite"},
+		{"resourceId", "msg-ñ😀"},
+	}); err != nil {
+		return err
 	}
 	if receiptCredits, _ := defenseNumber(foundReceipt["credits"]); receiptCredits != 1 {
 		return fmt.Errorf("receipt credits = %#v, want 1", foundReceipt["credits"])
@@ -578,18 +616,19 @@ func defenseTestSemanticModeration(ctx context.Context, s *lab.Suite) error {
 	if len(includedEvents) != 1 {
 		return fmt.Errorf("included moderation queue length = %d, want 1", len(includedEvents))
 	}
-	if includedEvents[0]["name"] != "ai_usage" || includedEvents[0]["customer_id"] != includedCustomer || includedEvents[0]["external_id"] != includedExternal {
-		return fmt.Errorf("included billing event header = %#v", includedEvents[0])
+	if err := defenseModerationAssertEventHeader(includedEvents[0], "included", includedCustomer, includedExternal); err != nil {
+		return err
 	}
 	includedMetadata, err := defenseStringMap(includedEvents[0]["metadata"], "included billing metadata")
 	if err != nil {
 		return err
 	}
-	if includedMetadata["reason"] != "contextual_moderation" || includedMetadata["operation"] != "contextual_moderation" ||
-		includedMetadata["category"] != "other" || includedMetadata["usage_source"] != "moderation" ||
-		includedMetadata["provider"] != "openrouter" || includedMetadata["resource_type"] != "llm_generation" ||
-		includedMetadata["resource_id"] != "msg-included-ñ😀" {
-		return fmt.Errorf("included usage metadata = %#v", includedMetadata)
+	if err := defenseModerationAssertMetadataFields(includedMetadata, "included billing metadata", []struct{ field, want string }{
+		{"reason", "contextual_moderation"}, {"operation", "contextual_moderation"},
+		{"category", "other"}, {"usage_source", "moderation"}, {"provider", "openrouter"},
+		{"resource_type", "llm_generation"}, {"resource_id", "msg-included-ñ😀"},
+	}); err != nil {
+		return err
 	}
 	if includedCost, ok := defenseNumber(includedMetadata["cost"]); !ok || !defenseApprox(includedCost, 0.000005, 1e-12) {
 		return fmt.Errorf("included metadata cost = %#v, want provider cost 0.000005 USD", includedMetadata["cost"])
@@ -605,8 +644,14 @@ func defenseTestSemanticModeration(ctx context.Context, s *lab.Suite) error {
 		return fmt.Errorf("included _cost = %#v, want amount 0.0005 cents USD", includedCostMap)
 	}
 	includedLLM := defenseMap(includedMetadata["_llm"])
-	if includedLLM == nil || includedLLM["vendor"] != "openai" || includedLLM["model"] != "gpt-6-luna-decisions" {
-		return fmt.Errorf("included _llm identity = %#v", includedMetadata["_llm"])
+	if includedLLM == nil {
+		return fmt.Errorf("included metadata _llm = %#v", includedMetadata["_llm"])
+	}
+	if err := defenseModerationAssertStringField(includedLLM, "included _llm", "vendor", "openai"); err != nil {
+		return err
+	}
+	if err := defenseModerationAssertStringField(includedLLM, "included _llm", "model", "gpt-6-luna-decisions"); err != nil {
+		return err
 	}
 	if input, _ := defenseNumber(includedLLM["inputTokens"]); input != 120 {
 		return fmt.Errorf("included _llm inputTokens = %#v, want 120", includedLLM["inputTokens"])
@@ -615,10 +660,11 @@ func defenseTestSemanticModeration(ctx context.Context, s *lab.Suite) error {
 	if err != nil {
 		return err
 	}
-	if includedReceipt["channelID"] != includedChannel || includedReceipt["customerId"] != includedCustomer ||
-		includedReceipt["actorName"] != "Viewer Ñandú 😀" || includedReceipt["resourceId"] != "msg-included-ñ😀" ||
-		includedReceipt["model"] != "openai/gpt-6-luna-decisions" {
-		return fmt.Errorf("included receipt = %#v", includedReceipt)
+	if err := defenseModerationAssertMetadataFields(includedReceipt, "included receipt", []struct{ field, want string }{
+		{"channelID", includedChannel}, {"customerId", includedCustomer}, {"actorName", "Viewer Ñandú 😀"},
+		{"resourceId", "msg-included-ñ😀"}, {"model", "openai/gpt-6-luna-decisions"},
+	}); err != nil {
+		return err
 	}
 	if receiptCredits, _ := defenseNumber(includedReceipt["credits"]); receiptCredits != 0 {
 		return fmt.Errorf("included receipt credits = %#v, want 0", includedReceipt["credits"])
@@ -709,8 +755,11 @@ func defenseTestSemanticModeration(ctx context.Context, s *lab.Suite) error {
 	if err != nil {
 		return err
 	}
-	if len(pendingEvents) != 1 || pendingEvents[0]["external_id"] != pendingExternal || pendingEvents[0]["customer_id"] != pendingCustomer {
-		return fmt.Errorf("recovered pending queue = %#v", pendingEvents)
+	if len(pendingEvents) != 1 {
+		return fmt.Errorf("recovered pending queue length = %d, want 1", len(pendingEvents))
+	}
+	if err := defenseModerationAssertEventHeader(pendingEvents[0], "recovered pending", pendingCustomer, pendingExternal); err != nil {
+		return err
 	}
 	pendingReceipt, err := defenseModerationReceipt(ctx, s, pendingExternal)
 	if err != nil {
@@ -737,8 +786,11 @@ func defenseTestSemanticModeration(ctx context.Context, s *lab.Suite) error {
 		if err != nil {
 			return err
 		}
-		if len(events) != 1 || events[0]["external_id"] != wantExternal {
-			return fmt.Errorf("queue for channel %q after idempotent rerun = %#v", channel, events)
+		if len(events) != 1 {
+			return fmt.Errorf("queue length for channel %q after idempotent rerun = %d, want 1", channel, len(events))
+		}
+		if err := defenseModerationAssertStringField(events[0], fmt.Sprintf("queue for channel %q after idempotent rerun", channel), "externalId", wantExternal); err != nil {
+			return err
 		}
 	}
 	if requests := polarMock.snapshot(); len(requests) != 0 {

@@ -4,14 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 
 	"dimacron/internal/billing"
+	"dimacron/internal/platform"
 )
 
 const acceptPlanCreditsScript = `
@@ -47,10 +48,7 @@ func nowISO(now time.Time) string {
 
 // PlanCacheVersion formats the plan freshness fence version.
 func PlanCacheVersion(at time.Time, key string) string {
-	if at.IsZero() || key == "" {
-		return ""
-	}
-	return fmt.Sprintf("%013d:%s", at.UnixMilli(), key)
+	return platform.PlanCacheVersion(at, key)
 }
 
 func creditLimitForPlan(planTier string) float64 {
@@ -228,7 +226,7 @@ func includesPlanCreditsValue(value any) bool {
 		if !ok {
 			continue
 		}
-		if id == billing.ProductFreeID || id == billing.ProductPremiumID || id == billing.ProductProID {
+		if slices.Contains([]string{billing.ProductFreeID, billing.ProductPremiumID, billing.ProductProID}, id) {
 			return true
 		}
 	}

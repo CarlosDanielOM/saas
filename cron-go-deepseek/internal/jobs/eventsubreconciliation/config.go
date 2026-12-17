@@ -57,24 +57,8 @@ type Config struct {
 	RunOnce        bool
 }
 
-func varsFor(env *platform.Env) platform.Vars {
-	if env != nil && env.Vars != nil {
-		return env.Vars
-	}
-	return platform.OSVars{}
-}
-
 func isEnabled(env *platform.Env) bool {
-	return varsFor(env).Get(envEnabled) != "false"
-}
-
-func argPresent(args []string, flag string) bool {
-	for _, arg := range args {
-		if arg == flag {
-			return true
-		}
-	}
-	return false
+	return platform.VarsOf(env).Get(envEnabled) != "false"
 }
 
 func parseRatio(raw string, key string) (float64, error) {
@@ -95,11 +79,12 @@ func loadConfig(env *platform.Env) (Config, error) {
 	if env == nil {
 		env = &platform.Env{}
 	}
+	vars := platform.VarsOf(env)
 	cfg := Config{
 		Enabled:    isEnabled(env),
-		LockKey:    varsFor(env).Get(envLockKey),
-		RunOnStart: varsFor(env).Get(envRunOnStart) != "false",
-		RunOnce:    argPresent(env.Args, "--once"),
+		LockKey:    vars.Get(envLockKey),
+		RunOnStart: vars.Get(envRunOnStart) != "false",
+		RunOnce:    platform.HasArg(env.Args, "--once"),
 	}
 	if cfg.LockKey == "" {
 		cfg.LockKey = defaultLockKey
@@ -129,7 +114,7 @@ func loadConfig(env *platform.Env) (Config, error) {
 	}
 	cfg.MissingGrace = grace
 
-	rawRatio := varsFor(env).Get(envUnhealthyRatio)
+	rawRatio := vars.Get(envUnhealthyRatio)
 	if rawRatio == "" {
 		cfg.UnhealthyRatio = defaultUnhealthyRatio
 	} else {

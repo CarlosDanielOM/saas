@@ -6,12 +6,8 @@
 package twitch
 
 import (
-	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,6 +16,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -102,10 +99,10 @@ func ensureContext(ctx context.Context) context.Context {
 }
 
 func (c *Client) vars() platform.Vars {
-	if c != nil && c.env != nil && c.env.Vars != nil {
-		return c.env.Vars
+	if c == nil {
+		return platform.VarsOf(nil)
 	}
-	return platform.OSVars{}
+	return platform.VarsOf(c.env)
 }
 
 func (c *Client) clientID() string {
@@ -113,10 +110,11 @@ func (c *Client) clientID() string {
 }
 
 func (c *Client) now() time.Time {
-	if c != nil && c.env != nil && c.env.Clock != nil {
-		return c.env.Clock.Now()
+	var env *platform.Env
+	if c != nil {
+		env = c.env
 	}
-	return time.Now()
+	return platform.ClockOf(env).Now()
 }
 
 func (c *Client) nowUnix() int64 {
@@ -124,26 +122,11 @@ func (c *Client) nowUnix() int64 {
 }
 
 func (c *Client) sleep(ctx context.Context, delay time.Duration) error {
-	if ctx == nil {
-		ctx = context.Background()
+	var env *platform.Env
+	if c != nil {
+		env = c.env
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if delay <= 0 {
-		return nil
-	}
-	if c != nil && c.env != nil && c.env.Clock != nil {
-		return c.env.Clock.Sleep(ctx, delay)
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
+	return platform.ClockOf(env).Sleep(ensureContext(ctx), delay)
 }
 
 func (c *Client) httpDoer() (platform.Doer, error) {
@@ -188,17 +171,7 @@ func (c *Client) newUUIDValue() string {
 	if c != nil && c.uuid != nil {
 		return c.uuid()
 	}
-	return newUUID()
-}
-
-func newUUID() string {
-	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return fmt.Sprintf("%d", time.Now().UnixNano())
-	}
-	raw[6] = (raw[6] & 0x0f) | 0x40
-	raw[8] = (raw[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", raw[0:4], raw[4:6], raw[6:8], raw[8:10], raw[10:16])
+	return wire.UUIDv4()
 }
 
 func nullableString(value string) any {
@@ -218,61 +191,6 @@ func nullableInt(value int) any {
 func int64Ptr(value int64) *int64 {
 	copy := value
 	return &copy
-}
-
-func marshalJSONNoEscape(value any) ([]byte, error) {
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return nil, err
-	}
-	out := buffer.Bytes()
-	if len(out) > 0 && out[len(out)-1] == '\n' {
-		out = out[:len(out)-1]
-	}
-	return append([]byte(nil), out...), nil
-}
-
-func isoTimestamp(at time.Time) string {
-	return at.UTC().Format("2006-01-02T15:04:05.000Z")
-}
-
-func jsTruthy(value any) bool {
-	switch typed := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return typed
-	case string:
-		return typed != ""
-	case float64:
-		return typed != 0 && !(typed != typed)
-	case float32:
-		return typed != 0 && !(typed != typed)
-	case int:
-		return typed != 0
-	case int8:
-		return typed != 0
-	case int16:
-		return typed != 0
-	case int32:
-		return typed != 0
-	case int64:
-		return typed != 0
-	case uint:
-		return typed != 0
-	case uint8:
-		return typed != 0
-	case uint16:
-		return typed != 0
-	case uint32:
-		return typed != 0
-	case uint64:
-		return typed != 0
-	default:
-		return true
-	}
 }
 
 func parseJavaScriptInt(raw string) (int64, bool) {
@@ -319,40 +237,6 @@ func isAccessTokenUsable(token, expiresAt string, skewSeconds, nowSeconds int64)
 		return false
 	}
 	return nowSeconds < expiration-skewSeconds
-}
-
-func numberValue(value any) (float64, bool) {
-	switch typed := value.(type) {
-	case float64:
-		return typed, true
-	case float32:
-		return float64(typed), true
-	case int:
-		return float64(typed), true
-	case int8:
-		return float64(typed), true
-	case int16:
-		return float64(typed), true
-	case int32:
-		return float64(typed), true
-	case int64:
-		return float64(typed), true
-	case uint:
-		return float64(typed), true
-	case uint8:
-		return float64(typed), true
-	case uint16:
-		return float64(typed), true
-	case uint32:
-		return float64(typed), true
-	case uint64:
-		return float64(typed), true
-	case json.Number:
-		parsed, err := typed.Float64()
-		return parsed, err == nil
-	default:
-		return 0, false
-	}
 }
 
 func asInt64(value any) (int64, bool) {

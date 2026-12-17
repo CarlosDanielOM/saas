@@ -9,6 +9,8 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
+	"dimacron/internal/platform"
 )
 
 type actionEnqueueRecord struct {
@@ -78,7 +80,7 @@ func actionEnqueueWrite(ctx context.Context, db *mongo.Database, record actionEn
 	if err := ActionRetainControl(ctx, db, record.ChannelID, expiresAt); err != nil {
 		return err
 	}
-	actions := actionJournaledCollection(db, ActionCollection)
+	actions := platform.JournaledCollection(db, ActionCollection)
 	update := bson.M{
 		"$setOnInsert": actionInsertFields(record, expiresAt, now),
 		"$set":         bson.M{"updatedAt": now.UTC()},
@@ -194,7 +196,7 @@ func ActionEnqueueFollowDefenseBans(ctx context.Context, db *mongo.Database, fol
 	if authorizedTruthy {
 		authorization = ActionAuthorizationManual
 	}
-	actions := actionJournaledCollection(db, ActionCollection)
+	actions := platform.JournaledCollection(db, ActionCollection)
 	models := make([]mongo.WriteModel, 0, len(fresh))
 	for _, follow := range fresh {
 		authorizedAt := follow.timeMs

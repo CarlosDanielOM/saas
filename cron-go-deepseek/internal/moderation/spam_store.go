@@ -10,11 +10,12 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
+	"dimacron/internal/collections"
 )
 
 const (
-	chatterCollection = "moderation_chatter"
-	spamBudgetScript  = `
+	spamBudgetScript = `
         local now = redis.call('TIME')
         local window = math.floor(tonumber(now[1]) / 60)
         local channel = redis.call('HMGET', KEYS[1], 'window', 'count')
@@ -77,7 +78,7 @@ func ClaimObservedMessage(ctx context.Context, db *mongo.Database, cache redis.U
 		}}},
 	}
 	seen := past
-	coll := db.Collection(chatterCollection)
+	coll := db.Collection(collections.ModerationChatters)
 	for attempt := 0; ; attempt++ {
 		var marker bson.M
 		err := coll.FindOneAndUpdate(
@@ -92,15 +93,15 @@ func ClaimObservedMessage(ctx context.Context, db *mongo.Database, cache redis.U
 			}
 			return 0, err
 		}
-		value := int(docInt(marker, "seen"))
+		value := docInt(marker, "seen")
 		if value == 0 {
-			value = int(past)
+			value = past
 		}
 		seen = value
 		break
 	}
-	if seen < int(past) {
-		return seen, nil
+	if seen < past {
+		return int(seen), nil
 	}
 	if err := cache.Set(ctx, key, "1", 24*time.Hour).Err(); err != nil {
 		return 0, err

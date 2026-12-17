@@ -1,5 +1,7 @@
 package usage
 
+import "dimacron/internal/giftproducts"
+
 // Shared constants ported from ai_usage_ledger.ts, ai_usage_receipts.ts,
 // ai_usage_queue_health.ts, ai_usage_backfill_queue.ts, ai_usage_event.ts,
 // ai_usage_classification.ts, billing.ts, credit_packs.ts and
@@ -104,12 +106,19 @@ type GiftPackPair struct {
 	Credits              int64
 }
 
-// GiftPackPairs are the stable Polar gift product pairs.
-var GiftPackPairs = []GiftPackPair{
-	{ProductID: "6e0c530d-affc-44be-a51b-e11453ef1fa7", FulfillmentProductID: "f14a61f4-a572-4c05-bf4e-1b013d0dc77a", Credits: 40_000},
-	{ProductID: "815d0efe-1d23-4fca-8762-ae3a9253b0bc", FulfillmentProductID: "019b6291-80a0-4b31-bb09-feaaa9afe5eb", Credits: 250_000},
-	{ProductID: "7d0d5f0e-102a-4255-abf3-6f379e2da4ce", FulfillmentProductID: "3f6016b6-4108-4bf9-ab83-b035eeed6962", Credits: 550_000},
-}
+// GiftPackPairs are the stable Polar gift product pairs from the shared
+// giftproducts catalog.
+var GiftPackPairs = func() []GiftPackPair {
+	pairs := make([]GiftPackPair, 0, len(giftproducts.Pairs))
+	for _, pair := range giftproducts.Pairs {
+		pairs = append(pairs, GiftPackPair{
+			ProductID:            pair.ProductID,
+			FulfillmentProductID: pair.FulfillmentProductID,
+			Credits:              pair.Credits,
+		})
+	}
+	return pairs
+}()
 
 // GetCreditPackDefinition mirrors getCreditPackDefinition.
 func GetCreditPackDefinition(productID string) *CreditPackDefinition {

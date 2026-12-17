@@ -39,6 +39,47 @@ func activityRaidPeriod(a *activityCase, payload map[string]any, key string) map
 	return activityRequireMap(a, payload[key], "raid payload."+key)
 }
 
+func activityRaidFindIndex(a *activityCase, collection, name string) (bson.M, bool) {
+	cursor, err := a.s.DB.Collection(collection).Indexes().List(a.ctx)
+	if err != nil {
+		a.fail("list %s indexes: %v", collection, err)
+	}
+	defer func() { _ = cursor.Close(context.Background()) }()
+	var indexes []bson.M
+	if err := cursor.All(a.ctx, &indexes); err != nil {
+		a.fail("decode %s indexes: %v", collection, err)
+	}
+	for _, index := range indexes {
+		if activityString(index["name"]) == name {
+			return index, true
+		}
+	}
+	return nil, false
+}
+
+func activityRaidRequireHealthIndex(a *activityCase, summaryColl string) {
+	index, found := activityRaidFindIndex(a, summaryColl, activityRaidHealthIndexName)
+	if !found {
+		a.fail("%s missing worker-created index %s", summaryColl, activityRaidHealthIndexName)
+	}
+	keys := activityRequireMap(a, index["key"], "raid health index key")
+	if got := activityNumber(keys["nextRefreshAt"]); got != 1 || len(keys) != 2 {
+		a.fail("raid health index key = %#v, want nextRefreshAt:1 + leaseUntil:1", keys)
+	}
+	if got := activityNumber(keys["leaseUntil"]); got != 1 {
+		a.fail("raid health index key = %#v, want nextRefreshAt:1 + leaseUntil:1", keys)
+	}
+	if unique, _ := index["unique"].(bool); unique {
+		a.fail("raid health index unexpectedly unique: %#v", index)
+	}
+	if _, hasTTL := index["expireAfterSeconds"]; hasTTL {
+		a.fail("raid health index unexpectedly has TTL: %#v", index)
+	}
+	if _, hasPartial := index["partialFilterExpression"]; hasPartial {
+		a.fail("raid health index unexpectedly partial: %#v", index)
+	}
+}
+
 func activityRaidTotal(a *activityCase, payload map[string]any, periodKey, direction string) map[string]any {
 	period := activityRaidPeriod(a, payload, periodKey)
 	totals := activityRequireArray(a, period["totals"], "raid payload."+periodKey+".totals")
@@ -72,13 +113,6 @@ func activityRaidAnalyticsBody(a *activityCase) {
 	historyColl := activityRaidHistoryCollection
 	summaryColl := activityRaidSummaryCollection
 
-	if _, err := a.s.DB.Collection(summaryColl).Indexes().CreateOne(a.ctx, mongo.IndexModel{
-		Keys:    bson.D{{Key: "nextRefreshAt", Value: 1}, {Key: "leaseUntil", Value: 1}},
-		Options: options.Index().SetName(activityRaidHealthIndexName),
-	}); err != nil {
-		a.fail("create raid summary health index: %v", err)
-	}
-
 	expires := now.Add(30 * 24 * time.Hour)
 	incomingAAt := now.Add(-600 * time.Minute)
 	incomingBAt := now.Add(-480 * time.Minute)
@@ -90,6 +124,9 @@ func activityRaidAnalyticsBody(a *activityCase) {
 	)
 	due := now.Add(-5 * time.Second)
 	activityInsertMany(a, summaryColl, activityRaidSummarySeed(channel, due, due, time.UnixMilli(0).UTC()))
+	if _, found := activityRaidFindIndex(a, summaryColl, activityRaidHealthIndexName); found {
+		a.fail("raid health index unexpectedly existed before worker startup")
+	}
 
 	activityClearTelemetry(a)
 	before := time.Now().UTC()
@@ -153,6 +190,7 @@ func activityRaidAnalyticsBody(a *activityCase) {
 		a.fail("raid oldest_due_age_ms = %v, want positive", oldestAge)
 	}
 	activityRequireNoMetric(a, metrics, "worker", "raid_analytics.health_errors", "error")
+	activityRaidRequireHealthIndex(a, summaryColl)
 
 	// Requeueing an unchanged source must not rewrite payload or updatedAt.
 	payloadBefore := activityJSON(a, summary["payload"])
@@ -306,15 +344,28 @@ func activityRaidAnalyticsBody(a *activityCase) {
 	}
 	activityRequireMetric(a, metrics, "worker", "raid_analytics.batch_channels", "ok", 1)
 
-	// Losing the summary index makes the health probe fail without failing the idle pass.
+	// A conflicting health index makes worker startup fail before any pass;
+	// dropping it lets a fresh process recreate the exact index and recover.
 	if err := a.s.DB.Collection(summaryColl).Indexes().DropOne(a.ctx, activityRaidHealthIndexName); err != nil {
 		a.fail("drop raid summary health index: %v", err)
+	}
+	if _, err := a.s.DB.Collection(summaryColl).Indexes().CreateOne(a.ctx, mongo.IndexModel{
+		Keys:    bson.D{{Key: "nextRefreshAt", Value: 1}},
+		Options: options.Index().SetName(activityRaidHealthIndexName),
+	}); err != nil {
+		a.fail("create conflicting raid summary health index: %v", err)
+	}
+	activityClearTelemetry(a)
+	activityRunOnceExit(a, 1)
+	if err := a.s.DB.Collection(summaryColl).Indexes().DropOne(a.ctx, activityRaidHealthIndexName); err != nil {
+		a.fail("drop conflicting raid summary health index: %v", err)
 	}
 	activityClearTelemetry(a)
 	activityRunOnceExit(a, 0)
 	metrics = activityCollectTelemetry(a)
-	activityRequireMetric(a, metrics, "worker", "raid_analytics.health_query", "ok", 0)
-	activityRequireMetric(a, metrics, "worker", "raid_analytics.health_errors", "error", 1)
+	activityRequireMetric(a, metrics, "worker", "raid_analytics.health_query", "ok", 1)
+	activityRequireNoMetric(a, metrics, "worker", "raid_analytics.health_errors", "error")
+	activityRaidRequireHealthIndex(a, summaryColl)
 }
 
 func activityRaidExpiry(at time.Time) time.Time {

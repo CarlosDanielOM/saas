@@ -111,7 +111,7 @@ func polarProjectPlan(
 	fingerprint string,
 ) (bool, error) {
 	needsEffects := owner.PlanEffectsPending || owner.PlanTier != plan.PlanTier ||
-		!polarEqualTimeMillis(owner.PlanTierUntil, plan.Until)
+		!PolarEqualTimeMillis(owner.PlanTierUntil, plan.Until)
 	result, err := deps.WritePolarPlan(ctx, PolarPlanWrite{
 		OwnerID:          owner.ID,
 		PinnedCustomerID: owner.PolarCustomerID,

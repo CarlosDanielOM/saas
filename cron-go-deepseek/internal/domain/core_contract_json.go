@@ -8,6 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"dimacron/internal/wire"
+
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -39,7 +41,7 @@ func (c *contractChecker) require(condition bool, reason string) bool {
 
 func (c *contractChecker) text(value any, field string) (string, bool) {
 	s, ok := value.(string)
-	if !ok || !utf8.ValidString(s) || s == "" || trimSpaceString(s) != s {
+	if !ok || !utf8.ValidString(s) || s == "" || wire.TrimSpace(s) != s {
 		c.fail(field + " is required and must be a nonblank string")
 		return "", false
 	}
@@ -112,36 +114,6 @@ func timeValue(value any) (time.Time, bool) {
 	default:
 		return time.Time{}, false
 	}
-}
-
-func trimSpaceString(value string) string {
-	start := 0
-	for start < len(value) {
-		r, size := utf8.DecodeRuneInString(value[start:])
-		if !isUnicodeSpace(r) {
-			break
-		}
-		start += size
-	}
-	end := len(value)
-	for end > start {
-		r, size := utf8.DecodeLastRuneInString(value[start:end])
-		if !isUnicodeSpace(r) {
-			break
-		}
-		end -= size
-	}
-	return value[start:end]
-}
-
-func isUnicodeSpace(r rune) bool {
-	switch r {
-	case '\t', '\n', '\v', '\f', '\r', ' ', 0x00a0, 0x1680,
-		0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a,
-		0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff:
-		return true
-	}
-	return false
 }
 
 func lookupField(document any, key string) (any, bool) {

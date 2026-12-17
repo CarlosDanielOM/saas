@@ -31,6 +31,14 @@ func scheduledTemporaryRolesInProcessSuccess(c *scheduledCase) {
 	offlineChannel := "scheduled-inproc-offline-你好"
 	lockKey := "scheduled:inproc:roles:lock:success"
 
+	// Bot-message activity rows are kept only for channels that still have a
+	// Twitch account (activity_log.dropRowsWithoutAccount).
+	scheduledInsert(c, "users", bson.D{
+		{Key: "_id", Value: "scheduled-inproc-roles-live-user"},
+		{Key: "accounts", Value: bson.A{
+			bson.M{"type": "twitch", "id": liveChannel},
+		}},
+	})
 	scheduledInsert(c, "vips",
 		bson.D{
 			{Key: "_id", Value: "scheduled-inproc-vip-live"},
@@ -144,20 +152,33 @@ func scheduledTemporaryRolesInProcessSuccess(c *scheduledCase) {
 	}
 	scheduledInProcRequireStringMap(c, label+" moderator mapping cache", mapping, map[string]string{"otro": "other-mod-id"})
 
+	// Both expired VIP records are removed with one direct DELETE each
+	// (including the offline channel); only the live channel's pending
+	// announcements are flushed, to two chat messages. No retry wrapper runs.
 	calls := fake.scheduledCalls()
-	if len(calls) != 4 {
-		c.scheduledFail("in-process %s: Twitch calls=%d want=4 calls=%+v", label, len(calls), calls)
+	if len(calls) != 5 {
+		c.scheduledFail("in-process %s: Twitch calls=%d want=5 calls=%+v", label, len(calls), calls)
 	}
 	authStreamer := platform.TwitchAuth{Kind: platform.TwitchAuthStreamer, ChannelID: liveChannel}
+	authStreamerOffline := platform.TwitchAuth{Kind: platform.TwitchAuthStreamer, ChannelID: offlineChannel}
 	authApp := platform.TwitchAuth{Kind: platform.TwitchAuthApp}
 	deleteVips := scheduledInProcCallsForPath(calls, "channels/vips")
-	scheduledInProcRequireTwitchCalls(c, label+" VIP removal call", deleteVips, []scheduledExpectedHelixCall{{
-		Auth:   authStreamer,
-		Method: http.MethodDelete,
-		Path:   "channels/vips",
-		Query:  url.Values{"user_id": {"vip-live-ñ😀"}, "broadcaster_id": {liveChannel}},
-		Body:   nil,
-	}})
+	scheduledInProcRequireTwitchCallsAnyOrder(c, label+" VIP removal calls", deleteVips, []scheduledExpectedHelixCall{
+		{
+			Auth:   authStreamer,
+			Method: http.MethodDelete,
+			Path:   "channels/vips",
+			Query:  url.Values{"user_id": {"vip-live-ñ😀"}, "broadcaster_id": {liveChannel}},
+			Body:   nil,
+		},
+		{
+			Auth:   authStreamerOffline,
+			Method: http.MethodDelete,
+			Path:   "channels/vips",
+			Query:  url.Values{"user_id": {"vip-offline-1"}, "broadcaster_id": {offlineChannel}},
+			Body:   nil,
+		},
+	})
 	deleteMods := scheduledInProcCallsForPath(calls, "moderation/moderators")
 	scheduledInProcRequireTwitchCalls(c, label+" moderator removal call", deleteMods, []scheduledExpectedHelixCall{{
 		Auth:   authStreamer,
@@ -371,6 +392,12 @@ func scheduledTemporaryRolesInProcessLiveRetry(c *scheduledCase) {
 	vipText := "@retryuser😀 has been removed from VIP"
 	modText := "@retrymod has been removed from moderator"
 
+	scheduledInsert(c, "users", bson.D{
+		{Key: "_id", Value: "scheduled-inproc-roles-live-retry-user"},
+		{Key: "accounts", Value: bson.A{
+			bson.M{"type": "twitch", "id": channel},
+		}},
+	})
 	liveBoard := scheduledJSON(c, []any{map[string]any{
 		"channelID": channel,
 		"title":     "Retry live ñ😀",

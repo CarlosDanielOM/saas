@@ -144,6 +144,59 @@ func attachEval(t *telemetry, client *fakeEval) {
 	}
 }
 
+type lateEvalClient struct {
+	redis.UniversalClient
+	mu       sync.Mutex
+	calls    int
+	keys     [][]string
+	payloads []string
+	origins  []bool
+}
+
+func (c *lateEvalClient) Eval(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
+	cmd := redis.NewCmd(ctx, "eval", script, keys, args)
+	c.mu.Lock()
+	c.calls++
+	c.keys = append(c.keys, append([]string(nil), keys...))
+	payload := ""
+	if len(args) > 0 {
+		if value, ok := args[0].(string); ok {
+			payload = value
+		}
+	}
+	c.payloads = append(c.payloads, payload)
+	c.origins = append(c.origins, platform.IsTelemetryOrigin(ctx))
+	c.mu.Unlock()
+	cmd.SetVal(int64(0))
+	return cmd
+}
+
+func (c *lateEvalClient) snapshot() (int, [][]string, []string, []bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.calls, append([][]string(nil), c.keys...), append([]string(nil), c.payloads...), append([]bool(nil), c.origins...)
+}
+
+type lateTelemetryCacheAdapter struct {
+	mu      sync.Mutex
+	client  redis.UniversalClient
+	callers []string
+}
+
+func (a *lateTelemetryCacheAdapter) Client(_ context.Context, caller string) (redis.UniversalClient, error) {
+	a.mu.Lock()
+	a.callers = append(a.callers, caller)
+	client := a.client
+	a.mu.Unlock()
+	return client, nil
+}
+
+func (a *lateTelemetryCacheAdapter) snapshotCallers() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.callers...)
+}
+
 func enabledEnv(vars fakeVars, clock platform.Clock) *platform.Env {
 	return &platform.Env{
 		Name:   "raid-analytics",
@@ -259,6 +312,60 @@ func TestNewIsLazyAndDisabledSwitch(t *testing.T) {
 	}
 	if err := upper.Close(context.Background()); err != nil {
 		t.Fatalf("Close enabled: %v", err)
+	}
+}
+
+func TestTelemetryResolvesCacheAttachedAfterConstruction(t *testing.T) {
+	clock := &fakeClock{now: time.UnixMilli(1793100600000)}
+	env := enabledEnv(testVars(), clock)
+	sink := newTelemetry(env)
+	client := &lateEvalClient{}
+	adapter := &lateTelemetryCacheAdapter{client: client}
+	// Attach the process-wide cache adapter after telemetry construction so the
+	// lazy sink still resolves it at flush time.
+	env.Cache = adapter
+
+	sink.Observe("worker", "late_cache", 1, "ok", "")
+	sink.Batch("late_worker", "batch_events", 2, 5*time.Millisecond, true, nil)
+	if err := sink.Close(context.Background()); err != nil {
+		t.Fatalf("Close late cache: %v", err)
+	}
+	calls, keys, payloads, origins := client.snapshot()
+	if calls != 1 {
+		t.Fatalf("late cache Eval calls=%d, want 1", calls)
+	}
+	if len(keys[0]) != 2 || keys[0][0] != telemetryInbox || keys[0][1] != telemetryOverflow {
+		t.Fatalf("late cache keys=%v", keys[0])
+	}
+	if callers := adapter.snapshotCallers(); len(callers) != 1 || callers[0] != "observability" {
+		t.Fatalf("late cache callers=%v, want [observability]", callers)
+	}
+	if len(origins) != 1 || !origins[0] {
+		t.Fatalf("late cache Eval context origin=%v, want true", origins)
+	}
+	if !strings.Contains(payloads[0], `"name":"late_cache"`) || !strings.Contains(payloads[0], `"name":"late_worker.batch_events"`) {
+		t.Fatalf("late cache payload missing metrics: %s", payloads[0])
+	}
+	rows, _, dropped := snapshotTelemetry(sink)
+	if len(rows) != 0 || dropped != 0 {
+		t.Fatalf("late cache flush retained/dropped rows: rows=%d dropped=%d", len(rows), dropped)
+	}
+}
+
+func TestTelemetryEnabledUsesProcessEnvWhenVarsNil(t *testing.T) {
+	t.Setenv("DRAGONFLY_HOST", "cache")
+	t.Setenv("OBSERVABILITY_DISABLED", "")
+	if sink := newTelemetry(&platform.Env{}); !sink.enabled {
+		t.Fatal("nil Vars did not fall back to DRAGONFLY_HOST from the process environment")
+	}
+	t.Setenv("DRAGONFLY_HOST", "   ")
+	if sink := newTelemetry(&platform.Env{}); sink.enabled {
+		t.Fatal("blank process DRAGONFLY_HOST enabled telemetry")
+	}
+	t.Setenv("DRAGONFLY_HOST", "cache")
+	t.Setenv("OBSERVABILITY_DISABLED", "true")
+	if sink := newTelemetry(&platform.Env{}); sink.enabled {
+		t.Fatal("OBSERVABILITY_DISABLED=true did not disable telemetry")
 	}
 }
 
@@ -686,6 +793,55 @@ func TestFlushKeepsUnrelatedObservationsLogsAndSpansDuringSend(t *testing.T) {
 	}
 }
 
+func TestCloseDrainsRowsRecordedDuringInFlightFlush(t *testing.T) {
+	clock := &fakeClock{now: time.UnixMilli(10000)}
+	sink := newTelemetry(enabledEnv(testVars(), clock))
+	client := &fakeEval{}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	client.onEval = func() {
+		once.Do(func() {
+			close(entered)
+			<-release
+		})
+	}
+	attachEval(sink, client)
+	sink.Observe("worker", "before_exit", 1, "ok", "")
+
+	flushDone := make(chan error, 1)
+	go func() { flushDone <- sink.flushOnce(context.Background()) }()
+	<-entered
+
+	// This row is recorded after the first flush took its snapshot and before
+	// process cleanup starts; Close must flush it in a follow-up envelope.
+	sink.Observe("worker", "during_exit", 2, "ok", "")
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- sink.Close(context.Background()) }()
+	<-sink.closedCh
+	close(release)
+	if err := <-flushDone; err != nil {
+		t.Fatalf("in-flight flush: %v", err)
+	}
+	if err := <-closeDone; err != nil {
+		t.Fatalf("Close drain: %v", err)
+	}
+	calls, _, _, payloads := client.snapshot()
+	if calls != 2 {
+		t.Fatalf("Eval calls=%d, want 2", calls)
+	}
+	if !strings.Contains(payloads[0], "before_exit") || strings.Contains(payloads[0], "during_exit") {
+		t.Fatalf("first flush payload wrong: %s", payloads[0])
+	}
+	if !strings.Contains(payloads[1], "during_exit") {
+		t.Fatalf("close drain payload missing during_exit: %s", payloads[1])
+	}
+	rows, _, dropped := snapshotTelemetry(sink)
+	if len(rows) != 0 || dropped != 0 {
+		t.Fatalf("drained sink retained/dropped rows: rows=%d dropped=%d", len(rows), dropped)
+	}
+}
+
 func TestFlushMarksTelemetryOriginContextForCacheOperations(t *testing.T) {
 	clock := &fakeClock{now: time.UnixMilli(10000)}
 	sink := newTelemetry(enabledEnv(testVars(), clock))
@@ -839,7 +995,11 @@ func TestRuntimeGaugesUseWorkerProcessName(t *testing.T) {
 		{"activation-reminder", "activation-reminder"},
 	} {
 		hyphenClock := &fakeClock{now: time.Unix(100, 0)}
-		hyphenSink := newTelemetry(enabledEnv(testVars(), hyphenClock))
+		hyphenEnv := &platform.Env{
+			Name: tc.name, Prefix: tc.prefix,
+			Vars: testVars(), Clock: hyphenClock,
+		}
+		hyphenSink := newTelemetry(hyphenEnv)
 		hyphenSink.runtimeStats = &fakeRuntimeStats{rss: 10, heap: 20, cpuSeconds: 1}
 		hyphenSink.sampleRuntimeAt(time.Unix(100, 0))
 		hyphenRows, _, _ := snapshotTelemetry(hyphenSink)

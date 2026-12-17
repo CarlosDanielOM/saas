@@ -101,23 +101,25 @@ func communityPetActionHandler(operation string) ast.Handler {
 
 func communityRegisterPet(r *ast.Registry, _ Adapters) error {
 	if err := r.Register("pet.talk", communityPetActionHandler("talk"), ast.FunctionMeta{
-		Description: "Speaks supplied text with the pet voice, without an LLM. Waits its turn in the TTS queue, in order with normal TTS messages. Requires a configured command or Twitch event action.",
-		Syntax:      "pet.talk text",
-		Category:    "pet",
-		PlanTier:    ast.PlanPremium,
-		Surfaces:    []string{"authoring"},
-		Examples:    []string{"pet.talk Hello chat!"},
-		Keywords:    []string{"pet", "mascota", "speech", "talk"},
+		Description:  "Speaks supplied text with the pet voice, without an LLM. Waits its turn in the TTS queue, in order with normal TTS messages. Requires a configured command or Twitch event action.",
+		Syntax:       "pet.talk text",
+		Category:     "pet",
+		PlanTier:     ast.PlanPremium,
+		MinUserLevel: 1,
+		Surfaces:     []string{"authoring"},
+		Examples:     []string{"pet.talk Hello chat!"},
+		Keywords:     []string{"pet", "mascota", "speech", "talk"},
 	}); err != nil {
 		return err
 	}
 	return r.Register("pet.ask", communityPetActionHandler("ask"), ast.FunctionMeta{
-		Description: "Asks the pet personality for a reply, then speaks it. Waits in the TTS queue or the pet queue, as set on the Pet page. Requires a configured command or Twitch event action.",
-		Syntax:      "pet.ask prompt",
-		Category:    "pet",
-		PlanTier:    ast.PlanPremium,
-		Surfaces:    []string{"authoring"},
-		Examples:    []string{"pet.ask Welcome our new follower!"},
-		Keywords:    []string{"pet", "mascota", "speech", "ask"},
+		Description:  "Asks the pet personality for a reply, then speaks it. Waits in the TTS queue or the pet queue, as set on the Pet page. Requires a configured command or Twitch event action.",
+		Syntax:       "pet.ask prompt",
+		Category:     "pet",
+		PlanTier:     ast.PlanPremium,
+		MinUserLevel: 1,
+		Surfaces:     []string{"authoring"},
+		Examples:     []string{"pet.ask Welcome our new follower!"},
+		Keywords:     []string{"pet", "mascota", "speech", "ask"},
 	})
 }

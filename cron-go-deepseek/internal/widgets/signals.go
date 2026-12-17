@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -94,12 +95,7 @@ func SignalUserFromActor(channel string, actor SignalActor) *SignalUser {
 		login = strings.ToLower(actor.DisplayName)
 	}
 	hasBadge := func(target string) bool {
-		for _, badge := range actor.BadgeSetIDs {
-			if badge == target {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(actor.BadgeSetIDs, target)
 	}
 	return &SignalUser{
 		ID:    actor.UserID,
@@ -179,11 +175,7 @@ func BuildSignal(input BuildSignalInput) Signal {
 	if value != "" {
 		args = strings.Fields(value)
 	}
-	var target *string
-	if input.Target != nil {
-		copied := *input.Target
-		target = &copied
-	}
+	target := platform.CopyPointer(input.Target)
 	return Signal{
 		ID:     id,
 		Name:   input.Name,
@@ -344,7 +336,7 @@ func publishSignalWithEnv(ctx context.Context, env *platform.Env, channel string
 	ops := &signalRedisOps{env: env}
 	publisher := createSignalPublisher(signalPublisherDeps{
 		redis: func(context.Context) (signalOps, error) { return ops, nil },
-		now:   func() int64 { return nowMillis(envClock(env)) },
+		now:   func() int64 { return nowMillis(platform.ClockOf(env)) },
 	})
 	return publisher(ctx, channel, signal, actionKey)
 }
@@ -394,11 +386,4 @@ func SkippedSignals(ctx context.Context, env *platform.Env, channel string) int6
 		count = count*10 + int64(c-'0')
 	}
 	return count
-}
-
-func envClock(env *platform.Env) platform.Clock {
-	if env != nil && env.Clock != nil {
-		return env.Clock
-	}
-	return platform.RealClock{}
 }

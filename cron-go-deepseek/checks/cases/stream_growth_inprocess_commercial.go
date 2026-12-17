@@ -30,6 +30,7 @@ const (
 )
 
 func streamGrowthInProcessCommercial(ctx context.Context, s *lab.Suite) error {
+	streamGrowthRememberInProcessSecrets(s)
 	if err := streamGrowthInProcessCommercialStrictURL(ctx, s); err != nil {
 		return err
 	}
@@ -108,7 +109,7 @@ func streamGrowthInsertCommercialPolarRow(
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", label, err)
 	}
-	if err := streamInsert(ctx, s, "domain_event", bson.M{
+	if err := streamInsert(ctx, s, streamDomainEventsCollection, bson.M{
 		"_id":         oid,
 		"topic":       "domain",
 		"source":      "polar-webhook",

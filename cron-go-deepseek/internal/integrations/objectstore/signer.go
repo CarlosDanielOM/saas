@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"dimacron/internal/wire"
 )
 
 const (
@@ -54,11 +56,6 @@ func hmacSHA256(key []byte, value string) []byte {
 	mac := hmac.New(sha256.New, key)
 	_, _ = mac.Write([]byte(value))
 	return mac.Sum(nil)
-}
-
-func sha256Hex(value string) string {
-	sum := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(sum[:])
 }
 
 // signRequest adds x-amz-date, x-amz-content-sha256 and the SigV4 Authorization
@@ -122,7 +119,7 @@ func signRequest(req *http.Request, payloadHash, region, accessKey, secretKey st
 	canonicalRequest := method + "\n" + canonicalURI + "\n" + query + "\n" +
 		canonicalHeaders.String() + "\n" + signedHeaders + "\n" + payloadHash
 	scope := date + "/" + region + "/" + s3Service + "/" + aws4Terminator
-	stringToSign := aws4Algorithm + "\n" + amzDate + "\n" + scope + "\n" + sha256Hex(canonicalRequest)
+	stringToSign := aws4Algorithm + "\n" + amzDate + "\n" + scope + "\n" + wire.SHA256Hex([]byte(canonicalRequest))
 
 	signingKey := hmacSHA256([]byte("AWS4"+secretKey), date)
 	signingKey = hmacSHA256(signingKey, region)

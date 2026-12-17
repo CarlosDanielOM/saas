@@ -294,6 +294,26 @@ func TestGenerateMuseVariationsProviderErrors(t *testing.T) {
 	if _, err := GenerateMuseVariations(context.Background(), base(`{"choices":[{"finish_reason":"stop","message":{"content":"{\"entries\":[{\"term\":\"fuck\",\"spellings\":[\".*\"]}]}"}}]}`, 200), "key", []string{"fuck"}, "ch"); err == nil || strings.Contains(err.Error(), "generation_unavailable") {
 		t.Fatalf("invalid spelling error = %v", err)
 	}
+	for _, content := range []string{
+		`{"entries":[{"term":"fuck"}]}`,
+		`{"entries":[{"term":"fuck","spellings":null}]}`,
+		`{"entries":[{"term":"fuck","spellings":"fck"}]}`,
+		`{"entries":[{"term":"fuck","spellings":42}]}`,
+		`{"entries":[{"term":"fuck","spellings":{"0":"fck"}}]}`,
+	} {
+		body, _ := json.Marshal(map[string]any{
+			"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": content}}},
+		})
+		if _, err := GenerateMuseVariations(context.Background(), base(string(body), 200), "key", []string{"fuck"}, "ch"); err == nil {
+			t.Fatalf("invalid provider spellings accepted: %s", content)
+		}
+	}
+	emptySpellings, _ := json.Marshal(map[string]any{
+		"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": `{"entries":[{"term":"fuck","spellings":[]}]}`}}},
+	})
+	if result, err := GenerateMuseVariations(context.Background(), base(string(emptySpellings), 200), "key", []string{"fuck"}, "ch"); err != nil || len(result.Entries) != 1 {
+		t.Fatalf("empty provider spellings rejected: %+v %v", result, err)
+	}
 	if _, err := GenerateMuseVariations(context.Background(), platform.DoerFunc(func(*http.Request) (*http.Response, error) {
 		return nil, errors.New("network down")
 	}), "key", []string{"fuck"}, "ch"); err == nil {

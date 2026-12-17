@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 // HelixOptions controls optional observability/retry behavior for a Helix
@@ -76,7 +77,7 @@ func encodeHelixBody(body any) ([]byte, bool, error) {
 		}
 		return encoded, true, nil
 	default:
-		encoded, err := marshalJSONNoEscape(body)
+		encoded, err := wire.MarshalJSON(body)
 		if err != nil {
 			return nil, false, err
 		}
@@ -205,13 +206,17 @@ func (c *Client) resolveAuthHeader(ctx context.Context, auth platform.TwitchAuth
 	}
 }
 
-// Helix satisfies platform.Twitch.
+// Helix satisfies platform.Twitch with the baseline direct-fetch semantics:
+// non-2xx responses, including 401, return as responses without refreshing or
+// invalidating tokens, retrying or caching OAuth diagnostics. Only the
+// baseline retry-wrapper callers use HelixWithOptions with retries enabled.
 func (c *Client) Helix(ctx context.Context, auth platform.TwitchAuth, method, path string, query url.Values, body any) (platform.HelixResponse, error) {
-	return c.HelixWithOptions(ctx, auth, method, path, query, body, HelixOptions{})
+	return c.HelixWithOptions(ctx, auth, method, path, query, body, HelixOptions{DisableRetries: true})
 }
 
 // HelixWithOptions performs a Helix request with the explicit observability
-// fields used by callers that need them.
+// and 401 retry-wrapper behavior used by callers that need it. Callers that
+// mirror baseline direct fetch must pass DisableRetries (use Helix instead).
 func (c *Client) HelixWithOptions(ctx context.Context, auth platform.TwitchAuth, method, path string, query url.Values, body any, options HelixOptions) (platform.HelixResponse, error) {
 	ctx = ensureContext(ctx)
 	if c == nil {
@@ -370,7 +375,7 @@ func (c *Client) HelixWithOptions(ctx context.Context, auth platform.TwitchAuth,
 			methodForRecord = method
 		}
 		record := oauthAPIFailureRecord{
-			Timestamp:      isoTimestamp(c.now()),
+			Timestamp:      wire.FormatISO(c.now()),
 			Endpoint:       helixEndpointFromURL(requestURL),
 			URL:            requestURL,
 			Method:         methodForRecord,

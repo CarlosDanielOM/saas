@@ -218,7 +218,7 @@ func (r *Runner) updateLastAnalyzedAt(ctx context.Context, channelID string) {
 		r.log(ctx, platform.LogLevelWarn, "Failed to update clip recommendation completion timestamp", map[string]any{
 			"channelID": channelID,
 			"error":     err.Error(),
-		}, platform.LogOptions{Destination: platform.LogDestinationConsole})
+		}, platform.LogOptions{Destination: platform.LogDestinationConsole, ChannelID: channelID})
 	}
 }
 

@@ -70,14 +70,24 @@ type Service struct {
 	cfg       Config
 	clock     platform.Clock
 
-	lockOwner   string
-	lockHeld    bool
-	initialized bool
+	lockMu    sync.Mutex
+	lockOwner string
+	lockHeld  bool
 
-	nextRecoveryAt    time.Time
-	nextSchedulerAt   time.Time
+	stateMu          sync.Mutex
+	initialized      bool
+	nextSchedulerAt  time.Time
+	runCtx           context.Context
+	cancelRun        context.CancelFunc
+	schedulerManaged bool
+	schedulerDone    chan struct{}
+	fatalErr         error
+
+	tickMu            sync.Mutex
 	lastWeeklyPeriod  string
 	lastMonthlyPeriod string
+
+	nextRecoveryAt time.Time
 }
 
 // NewService creates the worker service.
@@ -113,8 +123,10 @@ func (s *Service) AcquireWorkerLock(ctx context.Context) error {
 			return err
 		}
 		if acquired {
+			s.lockMu.Lock()
 			s.lockOwner = owner
 			s.lockHeld = true
+			s.lockMu.Unlock()
 			return nil
 		}
 		s.log(ctx, platform.LogLevelWarn, "stream_memory", "Another stream memory worker is active. Waiting for lock.", map[string]any{
@@ -132,7 +144,12 @@ func (s *Service) AcquireWorkerLock(ctx context.Context) error {
 
 // ReleaseWorkerLock releases the worker lock if held.
 func (s *Service) ReleaseWorkerLock(ctx context.Context) error {
-	if s == nil || !s.lockHeld || s.lockOwner == "" {
+	if s == nil {
+		return nil
+	}
+	s.lockMu.Lock()
+	defer s.lockMu.Unlock()
+	if !s.lockHeld || s.lockOwner == "" {
 		return nil
 	}
 	err := s.deps.ReleaseLock(ctx, s.cfg.LockKey, s.lockOwner)
@@ -144,114 +161,13 @@ func (s *Service) ReleaseWorkerLock(ctx context.Context) error {
 
 // LockOwner returns the active lock owner (for diagnostics/tests).
 func (s *Service) LockOwner() string {
+	s.lockMu.Lock()
+	defer s.lockMu.Unlock()
 	return s.lockOwner
-}
-
-// ArmRuntime sets scheduler and recovery deadlines after bootstrap.
-func (s *Service) ArmRuntime() {
-	now := s.now()
-	s.nextSchedulerAt = now.Add(schedulerInterval)
-	s.nextRecoveryAt = time.Time{}
-	s.initialized = true
-}
-
-// StartupTick runs the optional run-on-start scheduler tick.
-func (s *Service) StartupTick(ctx context.Context) error {
-	_, err := s.SchedulerTick(ctx)
-	return err
-}
-
-// RunOncePass executes the --once scheduler tick and releases the worker lock.
-func (s *Service) RunOncePass(ctx context.Context) (int, error) {
-	count, err := s.SchedulerTick(ctx)
-	if err != nil {
-		return count, err
-	}
-	if err := s.ReleaseWorkerLock(ctx); err != nil {
-		return count, err
-	}
-	return count, nil
 }
 
 func isWeeklySource(value string) bool {
 	return memory.StreamMemorySummaryJob == value || memory.StreamMemoryWeeklyJob == value || memory.StreamMemoryMonthlyJob == value
-}
-
-func (s *Service) scheduleMaintenanceForCadence(ctx context.Context, cadence, periodToken string) (int, error) {
-	streamers, err := s.deps.GetStreamerIDs(ctx)
-	if err != nil {
-		return 0, err
-	}
-	if len(streamers) == 0 {
-		return 0, nil
-	}
-	enqueued := 0
-	for _, channelID := range streamers {
-		result, enqueueErr := s.deps.EnqueueMaintenanceJob(
-			ctx,
-			channelID,
-			cadence,
-			periodToken,
-			"stream_memory_worker_scheduler",
-			cadence+"_scheduled",
-		)
-		if enqueueErr != nil {
-			return enqueued, enqueueErr
-		}
-		if result.Enqueued {
-			enqueued++
-		}
-	}
-	s.log(ctx, platform.LogLevelInfo, "stream_memory", "Scheduled maintenance jobs for cadence", map[string]any{
-		"cadence":     cadence,
-		"periodToken": periodToken,
-		"channels":    len(streamers),
-		"enqueued":    enqueued,
-	}, platform.LogOptions{Destination: platform.LogDestinationConsole})
-	return enqueued, nil
-}
-
-// SchedulerTick mirrors runSchedulerTick: weekly and monthly UTC slots only
-// fire once per period token.
-func (s *Service) SchedulerTick(ctx context.Context) (int, error) {
-	now := s.now()
-	utc := now.UTC()
-	utcDay := int(utc.Weekday()) // Go Sunday=0 matches JS getUTCDay.
-	utcHour := utc.Hour()
-	utcMinute := utc.Minute()
-	totalEnqueued := 0
-	weeklyToken := memory.GetWeeklyMaintenancePeriodToken(now)
-	if utcDay == int(s.cfg.WeeklyScheduleUTCDay) &&
-		utcHour == int(s.cfg.WeeklyScheduleUTCHour) &&
-		float64(utcMinute) >= s.cfg.WeeklyScheduleUTCMinute &&
-		s.lastWeeklyPeriod != weeklyToken {
-		s.lastWeeklyPeriod = weeklyToken
-		enqueued, err := s.scheduleMaintenanceForCadence(ctx, "weekly", weeklyToken)
-		if err != nil {
-			return totalEnqueued, err
-		}
-		totalEnqueued += enqueued
-	}
-	monthlyToken := memory.GetMonthlyMaintenancePeriodToken(now)
-	if utc.Day() == int(s.cfg.MonthlyScheduleUTCDay) &&
-		utcHour == int(s.cfg.MonthlyScheduleUTCHour) &&
-		float64(utcMinute) >= s.cfg.MonthlyScheduleUTCMinute &&
-		s.lastMonthlyPeriod != monthlyToken {
-		s.lastMonthlyPeriod = monthlyToken
-		enqueued, err := s.scheduleMaintenanceForCadence(ctx, "monthly", monthlyToken)
-		if err != nil {
-			return totalEnqueued, err
-		}
-		totalEnqueued += enqueued
-	}
-	return totalEnqueued, nil
-}
-
-func (s *Service) refreshWorkerLock(ctx context.Context) (bool, error) {
-	if s.lockOwner == "" {
-		return false, nil
-	}
-	return s.deps.RenewLock(ctx, s.cfg.LockKey, s.lockOwner, s.cfg.lockTTL())
 }
 
 func (s *Service) logQueueError(ctx context.Context, err error) {
@@ -260,41 +176,71 @@ func (s *Service) logQueueError(ctx context.Context, err error) {
 	}, platform.LogOptions{Destination: platform.LogDestinationConsole})
 }
 
-// Pass runs one queue consumer unit. It refreshes the worker lock, ticks the
-// scheduler when due, recovers stale work every 30s, and consumes at most one
-// payload from the durable queue (blocking up to the configured timeout).
+// Pass runs one queue consumer unit. It refreshes the worker lock before any
+// scheduled work or queue consumption, recovers stale work every 30s, and
+// consumes at most one payload from the durable queue (blocking up to the
+// configured timeout). The normal-mode scheduler runs independently so slow
+// queue work cannot starve weekly/monthly UTC slots.
 func (s *Service) Pass(ctx context.Context) (platform.Outcome, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.stateMu.Lock()
+	runCtx := s.runCtx
+	s.stateMu.Unlock()
+	passCtx, cancelPass := platform.MergedPassContext(ctx, runCtx)
+	defer cancelPass()
+	if fatal := s.fatalError(); fatal != nil {
+		return platform.Outcome{}, fatal
+	}
 	if ctx.Err() != nil {
 		return platform.Outcome{}, ctx.Err()
 	}
-	now := s.now()
-	if s.initialized && !s.nextSchedulerAt.IsZero() && !now.Before(s.nextSchedulerAt) {
-		if _, err := s.SchedulerTick(ctx); err != nil {
-			s.log(ctx, platform.LogLevelError, "stream_memory", "Scheduler tick failed", map[string]any{
-				"error": err.Error(),
-			}, platform.LogOptions{Destination: platform.LogDestinationConsole})
-		}
-		s.nextSchedulerAt = s.now().Add(schedulerInterval)
-	}
-	valid, err := s.refreshWorkerLock(ctx)
-	if err != nil {
-		if ctx.Err() != nil {
-			return platform.Outcome{}, ctx.Err()
+	if err := passCtx.Err(); err != nil {
+		if fatal := s.fatalError(); fatal != nil {
+			return platform.Outcome{}, fatal
 		}
 		return platform.Outcome{}, err
 	}
+	valid, err := s.refreshWorkerLock(passCtx)
+	if err != nil {
+		if fatal := s.fatalError(); fatal != nil {
+			return platform.Outcome{}, fatal
+		}
+		if passCtx.Err() != nil {
+			if ctx.Err() != nil {
+				return platform.Outcome{}, ctx.Err()
+			}
+			return platform.Outcome{}, passCtx.Err()
+		}
+		s.setFatal(err)
+		s.cancelRunContext()
+		return platform.Outcome{}, err
+	}
 	if !valid {
-		s.log(ctx, platform.LogLevelWarn, "stream_memory", "Worker lock is no longer valid. Exiting queue consumer.", nil,
-			platform.LogOptions{Destination: platform.LogDestinationConsole})
+		s.markWorkerLockLost(passCtx)
 		return platform.Outcome{}, ErrWorkerLockLost
 	}
-	outcome, consumeErr := s.consumeOne(ctx)
+	s.maybeSchedulerTick(passCtx)
+	if fatal := s.fatalError(); fatal != nil {
+		return platform.Outcome{}, fatal
+	}
+	outcome, consumeErr := s.consumeOne(passCtx)
 	if consumeErr != nil {
-		if ctx.Err() != nil {
-			return platform.Outcome{}, ctx.Err()
+		if fatal := s.fatalError(); fatal != nil {
+			return platform.Outcome{}, fatal
 		}
-		s.logQueueError(ctx, consumeErr)
-		if err := s.clock.Sleep(ctx, queueErrorSleep); err != nil {
+		if passCtx.Err() != nil {
+			if ctx.Err() != nil {
+				return platform.Outcome{}, ctx.Err()
+			}
+			return platform.Outcome{}, passCtx.Err()
+		}
+		s.logQueueError(passCtx, consumeErr)
+		if err := s.clock.Sleep(passCtx, queueErrorSleep); err != nil {
+			if fatal := s.fatalError(); fatal != nil {
+				return platform.Outcome{}, fatal
+			}
 			if ctx.Err() != nil {
 				return platform.Outcome{}, ctx.Err()
 			}
@@ -310,6 +256,9 @@ func (s *Service) consumeOne(ctx context.Context) (platform.Outcome, error) {
 	if s.nextRecoveryAt.IsZero() || !now.Before(s.nextRecoveryAt) {
 		moved := 0
 		for moved < 100 {
+			if err := ctx.Err(); err != nil {
+				return platform.Outcome{}, err
+			}
 			value, err := s.deps.RPopLPush(ctx, memoryProcessingKey, memory.StreamMemoryQueueKey)
 			if err != nil {
 				return platform.Outcome{}, err
@@ -318,6 +267,9 @@ func (s *Service) consumeOne(ctx context.Context) (platform.Outcome, error) {
 				break
 			}
 			moved++
+		}
+		if err := ctx.Err(); err != nil {
+			return platform.Outcome{}, err
 		}
 		recovery, err := s.deps.Recover(ctx, memory.StreamMemoryQueueKey, queue.RecoverOptions{Limit: 100})
 		if err != nil {
@@ -341,7 +293,10 @@ func (s *Service) consumeOne(ctx context.Context) (platform.Outcome, error) {
 		s.log(ctx, platform.LogLevelWarn, "stream_memory", "Discarding invalid stream memory payload", map[string]any{
 			"raw": raw,
 		}, platform.LogOptions{Destination: platform.LogDestinationConsole})
-		if _, err := s.deps.LRem(ctx, memoryProcessingKey, 1, raw); err != nil {
+		cleanupCtx, cancel := platform.CleanupContext(ctx, releaseLockTimeout)
+		_, err := s.deps.LRem(cleanupCtx, memoryProcessingKey, 1, raw)
+		cancel()
+		if err != nil {
 			return platform.Outcome{}, err
 		}
 		return platform.Outcome{}, nil
@@ -351,10 +306,14 @@ func (s *Service) consumeOne(ctx context.Context) (platform.Outcome, error) {
 		if err != nil {
 			return platform.Outcome{}, err
 		}
-		if err := s.deps.RPush(ctx, memory.StreamMemoryDeadLetterKey, serialized); err != nil {
+		cleanupCtx, cancel := platform.CleanupContext(ctx, releaseLockTimeout)
+		if err := s.deps.RPush(cleanupCtx, memory.StreamMemoryDeadLetterKey, serialized); err != nil {
+			cancel()
 			return platform.Outcome{}, err
 		}
-		if _, err := s.deps.LRem(ctx, memoryProcessingKey, 1, raw); err != nil {
+		_, err = s.deps.LRem(cleanupCtx, memoryProcessingKey, 1, raw)
+		cancel()
+		if err != nil {
 			return platform.Outcome{}, err
 		}
 		s.log(ctx, platform.LogLevelWarn, "stream_memory", "Unsupported stream memory job moved to dead-letter queue", map[string]any{
@@ -363,15 +322,21 @@ func (s *Service) consumeOne(ctx context.Context) (platform.Outcome, error) {
 		}, platform.LogOptions{Destination: platform.LogDestinationConsole})
 		return platform.Outcome{}, nil
 	}
-	removed, err := s.processJob(ctx, payload, s.lockOwner)
+	owner := s.LockOwner()
+	removed, err := s.processJob(ctx, payload, owner)
 	if err != nil {
-		_, _ = s.deps.EvalInt(ctx, restoreLegacyPayloadScript,
+		cleanupCtx, cancel := platform.CleanupContext(ctx, releaseLockTimeout)
+		_, _ = s.deps.EvalInt(cleanupCtx, restoreLegacyPayloadScript,
 			[]string{s.cfg.LockKey, memoryProcessingKey, memory.StreamMemoryQueueKey},
-			[]string{s.lockOwner, raw})
+			[]string{owner, raw})
+		cancel()
 		return platform.Outcome{}, err
 	}
 	if removed {
-		if _, err := s.deps.LRem(ctx, memoryProcessingKey, 1, raw); err != nil {
+		cleanupCtx, cancel := platform.CleanupContext(ctx, releaseLockTimeout)
+		_, err := s.deps.LRem(cleanupCtx, memoryProcessingKey, 1, raw)
+		cancel()
+		if err != nil {
 			return platform.Outcome{}, err
 		}
 		return platform.Outcome{Events: 1}, nil
@@ -489,16 +454,17 @@ func (s *Service) processJob(ctx context.Context, physicalJob queue.Job, owner s
 			}
 			if renewErr != nil || !okClaim || lockErr != nil || !okLock {
 				leaseLost.Store(true)
+				return
 			}
 		}
 	}()
 	defer func() {
 		cancelHeartbeat()
-		heartbeatWG.Wait()
+		waitGroupBounded(&heartbeatWG, releaseLockTimeout)
 		if channelLocked.Load() {
-			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseLockTimeout)
-			defer cancel()
+			releaseCtx, cancel := platform.CleanupContext(ctx, releaseLockTimeout)
 			_ = s.deps.ReleaseLock(releaseCtx, channelLockKey, channelLockOwner)
+			cancel()
 		}
 	}()
 	checkActive := func() error {
@@ -518,9 +484,11 @@ func (s *Service) processJob(ctx context.Context, physicalJob queue.Job, owner s
 		return nil
 	}
 	transitionAttempted := false
-	transition := func(operation func() (bool, error)) error {
+	transition := func(operation func(context.Context) (bool, error)) error {
 		transitionAttempted = true
-		ok, opErr := operation()
+		opCtx, cancel := platform.CleanupContext(ctx, releaseLockTimeout)
+		defer cancel()
+		ok, opErr := operation(opCtx)
 		if opErr != nil {
 			return opErr
 		}
@@ -531,7 +499,9 @@ func (s *Service) processJob(ctx context.Context, physicalJob queue.Job, owner s
 	}
 	execute := func() error {
 		if channelID == "" {
-			return transition(func() (bool, error) { return s.deps.Dead(ctx, claim, "Missing channel ID") })
+			return transition(func(opCtx context.Context) (bool, error) {
+				return s.deps.Dead(opCtx, claim, "Missing channel ID")
+			})
 		}
 		notBeforeUnix := 0.0
 		if job.Data != nil {
@@ -542,7 +512,9 @@ func (s *Service) processJob(ctx context.Context, physicalJob queue.Job, owner s
 		if !math.IsNaN(notBeforeUnix) && !math.IsInf(notBeforeUnix, 0) &&
 			notBeforeUnix > float64(s.now().UnixMilli())/1000 {
 			due := time.UnixMilli(int64(notBeforeUnix * 1000)).UTC()
-			return transition(func() (bool, error) { return s.deps.Retry(ctx, claim, job, due) })
+			return transition(func(opCtx context.Context) (bool, error) {
+				return s.deps.Retry(opCtx, claim, job, due)
+			})
 		}
 		acquired, acquireErr := s.deps.AcquireLock(ctx, channelLockKey, channelLockOwner, s.cfg.channelLockTTL())
 		if acquireErr != nil {
@@ -550,7 +522,9 @@ func (s *Service) processJob(ctx context.Context, physicalJob queue.Job, owner s
 		}
 		if !acquired {
 			due := s.now().Add(s.cfg.requeueDelay()).UTC()
-			return transition(func() (bool, error) { return s.deps.Retry(ctx, claim, job, due) })
+			return transition(func(opCtx context.Context) (bool, error) {
+				return s.deps.Retry(opCtx, claim, job, due)
+			})
 		}
 		channelLocked.Store(true)
 		source := jobSource(job.Job)
@@ -578,7 +552,7 @@ func (s *Service) processJob(ctx context.Context, physicalJob queue.Job, owner s
 			return err
 		}
 		if !result.Error {
-			if err := transition(func() (bool, error) { return s.deps.Complete(ctx, claim) }); err != nil {
+			if err := transition(func(opCtx context.Context) (bool, error) { return s.deps.Complete(opCtx, claim) }); err != nil {
 				return err
 			}
 		} else if result.Uncertain {
@@ -586,13 +560,17 @@ func (s *Service) processJob(ctx context.Context, physicalJob queue.Job, owner s
 			if reason == "" {
 				reason = "Workflow result uncertain"
 			}
-			if err := transition(func() (bool, error) { return s.deps.Uncertain(ctx, claim, reason) }); err != nil {
+			if err := transition(func(opCtx context.Context) (bool, error) {
+				return s.deps.Uncertain(opCtx, claim, reason)
+			}); err != nil {
 				return err
 			}
 		} else if float64(getJobAttempt(job)) < s.cfg.JobMaxAttempts {
 			nextJob := withNextAttempt(job)
 			due := s.now().Add(s.cfg.requeueDelay()).UTC()
-			if err := transition(func() (bool, error) { return s.deps.Retry(ctx, claim, nextJob, due) }); err != nil {
+			if err := transition(func(opCtx context.Context) (bool, error) {
+				return s.deps.Retry(opCtx, claim, nextJob, due)
+			}); err != nil {
 				return err
 			}
 		} else {
@@ -600,12 +578,17 @@ func (s *Service) processJob(ctx context.Context, physicalJob queue.Job, owner s
 			if reason == "" {
 				reason = "Memory workflow failed"
 			}
-			if err := transition(func() (bool, error) { return s.deps.Dead(ctx, claim, reason) }); err != nil {
+			if err := transition(func(opCtx context.Context) (bool, error) {
+				return s.deps.Dead(opCtx, claim, reason)
+			}); err != nil {
 				return err
 			}
 			serialized, serializeErr := queue.Serialize(job)
 			if serializeErr == nil {
-				if mirrorErr := s.deps.RPush(ctx, memory.StreamMemoryDeadLetterKey, serialized); mirrorErr != nil {
+				mirrorCtx, cancelMirror := platform.CleanupContext(ctx, releaseLockTimeout)
+				mirrorErr := s.deps.RPush(mirrorCtx, memory.StreamMemoryDeadLetterKey, serialized)
+				cancelMirror()
+				if mirrorErr != nil {
 					s.log(ctx, platform.LogLevelError, "stream_memory", "Memory dead-letter mirror failed", map[string]any{
 						"error": mirrorErr.Error(),
 					}, platform.LogOptions{Destination: platform.LogDestinationConsole})
@@ -639,9 +622,11 @@ func (s *Service) processJob(ctx context.Context, physicalJob queue.Job, owner s
 	if workErr != nil {
 		recorded := false
 		if !transitionAttempted {
-			if ok, uncertainErr := s.deps.Uncertain(ctx, claim, workErr.Error()); uncertainErr == nil {
+			uncertainCtx, cancel := platform.CleanupContext(ctx, releaseLockTimeout)
+			if ok, uncertainErr := s.deps.Uncertain(uncertainCtx, claim, workErr.Error()); uncertainErr == nil {
 				recorded = ok
 			}
+			cancel()
 		}
 		s.log(ctx, platform.LogLevelError, "stream_memory", "Job outcome uncertain", map[string]any{
 			"jobID": job.ID,

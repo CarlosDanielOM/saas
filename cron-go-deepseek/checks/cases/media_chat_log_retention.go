@@ -82,8 +82,8 @@ func mediaNewChatFake() *mediaChatFake {
 }
 
 func (f *mediaChatFake) close() {
-	if f != nil && f.server != nil {
-		f.server.Close()
+	if f != nil {
+		sharedCloseServer(f.server)
 	}
 }
 
@@ -465,7 +465,7 @@ func mediaChatLogRetentionBody(m *mediaCase) {
 	wantCutoffAt := time.Unix(cutoff, 0).UTC().Format("2006-01-02T15:04:05.000Z")
 	m.require(mediaString(applied.Data["cutoffAt"]) == wantCutoffAt, "cutoffAt=%v want %s", applied.Data["cutoffAt"], wantCutoffAt)
 	m.require(int(m.number(applied.Data["deleted"], "deleted")) == 3, "free deleted=%v", applied.Data["deleted"])
-	m.require(mediaEqualStrings(mediaChatLeftAges(fake.snapshotPoints(), "ch_free", now.Unix()), []int{5}),
+	m.require(mediaEqualInts(mediaChatLeftAges(fake.snapshotPoints(), "ch_free", now.Unix()), []int{5}),
 		"free remaining points=%+v", fake.snapshotPoints())
 	requests := fake.snapshotRequests()
 	m.require(len(requests) >= 4, "expected handshake/facet/count/delete requests, got %+v", requests)
@@ -545,7 +545,7 @@ func mediaChatLogRetentionBody(m *mediaCase) {
 		gotCutoffAt := mediaString(entry.Data["cutoffAt"])
 		m.require(gotCutoffAt == time.Unix(gotCutoff, 0).UTC().Format("2006-01-02T15:04:05.000Z"), "%s cutoffAt=%q", label, gotCutoffAt)
 		left := mediaChatLeftAges(fake.snapshotPoints(), channel, nowUnix)
-		m.require(mediaEqualStrings(left, wantLeft), "%s left ages=%v want %v", label, left, wantLeft)
+		m.require(mediaEqualInts(left, wantLeft), "%s left ages=%v want %v", label, left, wantLeft)
 		for _, req := range fake.snapshotRequests() {
 			if strings.HasSuffix(req.Path, "/points/delete") {
 				m.require(req.Query == "wait=true", "%s delete query=%q", label, req.Query)

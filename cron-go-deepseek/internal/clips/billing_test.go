@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -277,7 +278,8 @@ func TestBillingCreditsAvailabilityAndChargeEvent(t *testing.T) {
 	}
 	usage := polar.usages[0]
 	if usage.CustomerID != "cust" || usage.ChannelID != "channel" || usage.EntryID != "clip-recommendation-charge:queue-job" ||
-		usage.Reason != "vod_clip_recommendation" || usage.Credits != 2750 || usage.ProviderCostUSD != nil || usage.LLM != nil {
+		usage.Reason != "vod_clip_recommendation" || usage.Credits != 2750 || usage.ProviderCostUSD != nil || usage.LLM != nil ||
+		usage.Mode != "immediate" {
 		t.Fatalf("usage event = %#v", usage)
 	}
 	if usage.Usage["category"] != "clip_recommendation" || usage.Usage["operation"] != "analyze_vod" ||
@@ -296,5 +298,82 @@ func TestBillingCreditsAvailabilityAndChargeEvent(t *testing.T) {
 	if err := service.ChargeCredits(context.Background(), user, "channel", 2750, "vod_clip_recommendation", "id", false); err == nil ||
 		!strings.Contains(err.Error(), "polar down") {
 		t.Fatalf("polar error = %v", err)
+	}
+}
+
+func TestBillingChargeRetriesUseImmediateIdempotentEntry(t *testing.T) {
+	credits := &fakeCreditsGetter{data: AiCreditsData{Balance: 10000}}
+	polar := &fakePolar{delivery: platform.Delivery{Message: "PolarSH ingest incomplete"}}
+	service := NewBillingService(credits, polar)
+	user := &User{PolarCustomerID: "cust"}
+	externalID := "clip-recommendation-charge:queue-job-ñ😀"
+	if err := service.ChargeCredits(context.Background(), user, "channel-ñ", 2750,
+		"vod_clip_recommendation", externalID, false); err == nil || err.Error() != "PolarSH ingest incomplete" {
+		t.Fatalf("first failed charge = %v", err)
+	}
+	polar.delivery = platform.Delivery{Recorded: true}
+	if err := service.ChargeCredits(context.Background(), user, "channel-ñ", 2750,
+		"vod_clip_recommendation", externalID, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(polar.usages) != 2 {
+		t.Fatalf("usages = %d", len(polar.usages))
+	}
+	for _, usage := range polar.usages {
+		if usage.Mode != "immediate" || usage.EntryID != externalID || usage.CustomerID != "cust" ||
+			usage.ChannelID != "channel-ñ" || usage.Credits != 2750 {
+			t.Fatalf("retry usage = %#v", usage)
+		}
+	}
+	if len(credits.calls) != 0 {
+		t.Fatalf("fixed-price charge must not perform balance reads: %#v", credits.calls)
+	}
+}
+
+func TestBillingChargeCreditsImmediateFixedPriceFractionalIntegerAndInvalid(t *testing.T) {
+	price := func(value float64) *float64 { return &value }
+	for _, tc := range []struct {
+		name       string
+		credits    float64
+		wantBilled int64
+		wantPrice  *float64
+		invalid    bool
+	}{
+		{name: "fractional legacy", credits: 2750.5, wantBilled: 2751, wantPrice: price(2.7505)},
+		{name: "integer multiple of 50", credits: 2750, wantBilled: 2750, wantPrice: price(2.75)},
+		{name: "NaN", credits: math.NaN(), invalid: true},
+		{name: "positive infinity", credits: math.Inf(1), invalid: true},
+		{name: "negative infinity", credits: math.Inf(-1), invalid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			credits := &fakeCreditsGetter{data: AiCreditsData{Balance: 5000}}
+			polar := &fakePolar{delivery: platform.Delivery{Recorded: true}}
+			service := NewBillingService(credits, polar)
+			user := &User{PolarCustomerID: "cust"}
+			if err := service.ChargeCredits(context.Background(), user, "channel-ñ",
+				tc.credits, "vod_clip_recommendation", "entry-é🎮", false); err != nil {
+				t.Fatal(err)
+			}
+			if len(polar.usages) != 1 || len(credits.calls) != 0 {
+				t.Fatalf("usages=%d credit calls=%v", len(polar.usages), credits.calls)
+			}
+			usage := polar.usages[0]
+			if usage.Mode != "immediate" || usage.ProviderCostUSD != nil || usage.LLM != nil ||
+				usage.Characters != nil || usage.EntryID != "entry-é🎮" || usage.ChannelID != "channel-ñ" {
+				t.Fatalf("usage event = %#v", usage)
+			}
+			if tc.invalid {
+				if usage.FixedPriceCents != nil {
+					t.Fatalf("non-finite credits must keep the integer fallback: %#v", usage.FixedPriceCents)
+				}
+				return
+			}
+			if usage.Credits != tc.wantBilled {
+				t.Fatalf("billed credits = %d, want %d", usage.Credits, tc.wantBilled)
+			}
+			if usage.FixedPriceCents == nil || *usage.FixedPriceCents != *tc.wantPrice {
+				t.Fatalf("fixed price cents = %v, want %v", usage.FixedPriceCents, *tc.wantPrice)
+			}
+		})
 	}
 }

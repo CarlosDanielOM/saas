@@ -137,30 +137,11 @@ func defenseMap(value any) bson.M {
 }
 
 func defenseArray(value any) []any {
-	switch typed := value.(type) {
-	case bson.A:
-		return []any(typed)
-	case []any:
-		return typed
-	default:
-		return nil
-	}
+	return sharedAsArray(value)
 }
 
 func defenseTime(value any) (time.Time, bool) {
-	switch typed := value.(type) {
-	case time.Time:
-		return typed.UTC(), true
-	case *time.Time:
-		if typed == nil {
-			return time.Time{}, false
-		}
-		return typed.UTC(), true
-	case bson.DateTime:
-		return typed.Time().UTC(), true
-	default:
-		return time.Time{}, false
-	}
+	return sharedUTCTime(value)
 }
 
 func defenseJSONNumber(value any) (float64, bool) {

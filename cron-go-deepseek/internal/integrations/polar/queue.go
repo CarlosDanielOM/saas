@@ -10,6 +10,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 func aiUsageQueueKey(channelID string) string {
@@ -17,7 +18,7 @@ func aiUsageQueueKey(channelID string) string {
 }
 
 func (c *Client) acquireIngestLock(ctx context.Context, cache redis.UniversalClient, lockKey string) (string, error) {
-	lockValue := newUUID()
+	lockValue := wire.UUIDv4()
 	deadline := c.now().Add(ingestLockMaxWait)
 	for {
 		acquired, err := cache.SetNX(ctx, lockKey, lockValue, ingestLockTTL).Result()
@@ -102,7 +103,7 @@ func (c *Client) migrateLegacyQueueIfNeeded(ctx context.Context, cache redis.Uni
 	if len(legacy) > 0 {
 		values := make([]any, 0, len(legacy))
 		for _, event := range legacy {
-			body, err := marshalJSON(event)
+			body, err := wire.MarshalJSON(event)
 			if err != nil {
 				return err
 			}
@@ -119,7 +120,7 @@ func (c *Client) queueEvent(ctx context.Context, cache redis.UniversalClient, ca
 	if err := c.migrateLegacyQueueIfNeeded(ctx, cache, cacheKey); err != nil {
 		return err
 	}
-	body, err := marshalJSON(event)
+	body, err := wire.MarshalJSON(event)
 	if err != nil {
 		return err
 	}

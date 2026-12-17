@@ -155,26 +155,24 @@ func TestTimerLazyBodyAndDuration(t *testing.T) {
 		t.Fatalf("dueAt = %d, want now+300000", dueAt)
 	}
 
-	// Memory variable side effects of the duration expression are captured in
-	// the snapshot; the body is still not run.
+	// Assignment duration expressions evaluate to "", mutate their variable,
+	// then fail duration validation without scheduling; the mutation remains on
+	// the caller's context as in the TypeScript baseline.
 	c3 := timerTestContext()
-	var captured3 ast.AstTimerJob
-	c3.TimerScheduler = func(_ context.Context, job ast.AstTimerJob, _ []byte) error {
-		captured3 = job
+	scheduled3 := false
+	c3.TimerScheduler = func(_ context.Context, _ ast.AstTimerJob, _ []byte) error {
+		scheduled3 = true
 		return nil
 	}
 	value = evaluateTimerSource(t, "$(timer %(roll 7) hi)", c3, registry, nil)
-	if value != "" {
+	if ValueString(value) != "timer: seconds must be between 1 and 604800" {
 		t.Fatalf("side effect duration result = %#v", value)
 	}
-	foundRoll := false
-	for _, entry := range captured3.Context.Variables {
-		if len(entry) == 2 && entry[0] == "roll" && ValueString(entry[1]) == "7" {
-			foundRoll = true
-		}
+	if scheduled3 {
+		t.Fatal("assignment duration scheduled a timer")
 	}
-	if !foundRoll {
-		t.Fatalf("duration side effect missing from timer snapshot: %#v", captured3.Context.Variables)
+	if got := ValueString(c3.Variables["roll"]); got != "7" {
+		t.Fatalf("duration side effect missing from context: %#v", c3.Variables)
 	}
 }
 
@@ -256,7 +254,6 @@ func TestTimerValidationFailuresDoNotSchedule(t *testing.T) {
 }
 
 func TestTimerSnapshotExcludesEffectAuthorityAndPreservesContext(t *testing.T) {
-	ctx := context.Background()
 	registry := ast.NewRegistry()
 	c := timerTestContext()
 	c.BroadcasterID = "123"

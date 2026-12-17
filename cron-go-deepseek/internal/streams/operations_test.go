@@ -3,10 +3,15 @@ package streams
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"dimacron/internal/integrations/twitch"
+	"dimacron/internal/platform"
 )
 
 type fakeOperations struct {
@@ -330,6 +335,100 @@ func TestReconcileCurrentStreamOperationsStateAndAuth(t *testing.T) {
 	}
 	if ops4.progress["admins"].Status != "completed" || ops4.progress["editors"].Status != "completed" {
 		t.Fatalf("other steps should retain completed receipts: %+v", ops4.progress)
+	}
+}
+
+type wrapperTwitch struct {
+	response    platform.HelixResponse
+	helixCalls  int
+	optionCalls int
+	auths       []platform.TwitchAuth
+	methods     []string
+	paths       []string
+	queries     []url.Values
+	options     []twitch.HelixOptions
+}
+
+func (f *wrapperTwitch) Helix(context.Context, platform.TwitchAuth, string, string, url.Values, any) (platform.HelixResponse, error) {
+	f.helixCalls++
+	return platform.HelixResponse{}, errors.New("direct Helix must not be used")
+}
+
+func (f *wrapperTwitch) HelixWithOptions(_ context.Context, auth platform.TwitchAuth, method, path string, query url.Values, _ any, options twitch.HelixOptions) (platform.HelixResponse, error) {
+	f.optionCalls++
+	f.auths = append(f.auths, auth)
+	f.methods = append(f.methods, method)
+	f.paths = append(f.paths, path)
+	copied := url.Values{}
+	for key, values := range query {
+		copied[key] = append([]string(nil), values...)
+	}
+	f.queries = append(f.queries, copied)
+	f.options = append(f.options, options)
+	return f.response, nil
+}
+
+func TestCurrentStreamIsLiveUsesRetryWrapperAndUTF8(t *testing.T) {
+	ctx := context.Background()
+	channelID := "channel-🎬é日本"
+	wantURL := "https://api.twitch.tv/helix/streams?" + url.Values{"user_id": {channelID}}.Encode()
+	client := &wrapperTwitch{response: platform.HelixResponse{
+		Status: http.StatusOK,
+		Body:   []byte(`{"data":[{"id":"s-🎬","user_id":"channel-🎬é日本","user_login":"streamer_日本","user_name":"配信者🎬","title":"題名🎬"}]}`),
+	}}
+	svc := &Service{deps: Deps{Twitch: client}}
+	live, err := svc.currentStreamIsLive(ctx, channelID)
+	if err != nil {
+		t.Fatalf("currentStreamIsLive: %v", err)
+	}
+	if !live {
+		t.Fatal("expected live stream")
+	}
+	if client.helixCalls != 0 || client.optionCalls != 1 {
+		t.Fatalf("helix calls=%d options calls=%d, want direct=0 wrapper=1", client.helixCalls, client.optionCalls)
+	}
+	options := client.options[0]
+	if options.DisableRetries {
+		t.Fatalf("options = %+v, want retries enabled for baseline wrapper", options)
+	}
+	if len(options.RetryDelays) != 0 {
+		t.Fatalf("retry delays = %v, want integration defaults", options.RetryDelays)
+	}
+	if options.Operation != "reconcile_current_stream" || options.RequestMethod != http.MethodGet ||
+		options.RequestURL != wantURL || options.Worker != "" || options.Context != nil {
+		t.Fatalf("options = %+v, want baseline reconcile_current_stream attributes", options)
+	}
+	auth := client.auths[0]
+	if auth.Kind != platform.TwitchAuthApp || auth.ChannelID != "" || auth.RejectedAccessToken != "" {
+		t.Fatalf("auth = %+v, want app auth", auth)
+	}
+	if client.methods[0] != http.MethodGet || client.paths[0] != "streams" {
+		t.Fatalf("request = %s %s, want GET streams", client.methods[0], client.paths[0])
+	}
+	query := client.queries[0]
+	if values := query["user_id"]; len(values) != 1 || values[0] != channelID || !utf8.ValidString(values[0]) {
+		t.Fatalf("query user_id = %#v, want UTF-8 %q", values, channelID)
+	}
+
+	client.response = platform.HelixResponse{Status: http.StatusOK, Body: []byte(`{"data":[]}`)}
+	live, err = svc.currentStreamIsLive(ctx, channelID)
+	if err != nil || live {
+		t.Fatalf("offline lookup live=%v err=%v", live, err)
+	}
+
+	direct := &fakeTwitch{fn: func(_ context.Context, _ platform.TwitchAuth, method, path string, query url.Values, _ any) (platform.HelixResponse, error) {
+		if method != http.MethodGet || path != "streams" || query.Get("user_id") != channelID {
+			t.Fatalf("direct call = %s %s %v", method, path, query)
+		}
+		return platform.HelixResponse{Status: http.StatusOK, Body: []byte(`{"data":[{"user_id":"` + channelID + `"}]}`)}, nil
+	}}
+	directSvc := &Service{deps: Deps{Twitch: direct}}
+	live, err = directSvc.currentStreamIsLive(ctx, channelID)
+	if err != nil || !live || len(direct.calls) != 1 {
+		t.Fatalf("direct fallback live=%v err=%v calls=%d", live, err, len(direct.calls))
+	}
+	if got := direct.calls[0].Get("user_id"); got != channelID || !utf8.ValidString(got) {
+		t.Fatalf("direct query user_id = %q, want UTF-8 %q", got, channelID)
 	}
 }
 

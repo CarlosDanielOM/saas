@@ -3,7 +3,6 @@ package raids
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"sync"
 	"time"
@@ -59,90 +58,6 @@ func QueueRaidSummary(ctx context.Context, store AnalyticsStore, channelID strin
 	return store.QueueSummary(ctx, channelID, now)
 }
 
-func jsonStringOrEmpty(v any) string {
-	// JS `v || ''` then String(): falsy values flatten to ''.
-	switch x := v.(type) {
-	case nil:
-		return ""
-	case bool:
-		if !x {
-			return ""
-		}
-		return "true"
-	case string:
-		return x
-	case int:
-		if x == 0 {
-			return ""
-		}
-		return fmt.Sprintf("%d", x)
-	case int8:
-		if x == 0 {
-			return ""
-		}
-		return fmt.Sprintf("%d", x)
-	case int16:
-		if x == 0 {
-			return ""
-		}
-		return fmt.Sprintf("%d", x)
-	case int32:
-		if x == 0 {
-			return ""
-		}
-		return fmt.Sprintf("%d", x)
-	case int64:
-		if x == 0 {
-			return ""
-		}
-		return fmt.Sprintf("%d", x)
-	case uint:
-		if x == 0 {
-			return ""
-		}
-		return fmt.Sprintf("%d", x)
-	case uint8:
-		if x == 0 {
-			return ""
-		}
-		return fmt.Sprintf("%d", x)
-	case uint16:
-		if x == 0 {
-			return ""
-		}
-		return fmt.Sprintf("%d", x)
-	case uint32:
-		if x == 0 {
-			return ""
-		}
-		return fmt.Sprintf("%d", x)
-	case uint64:
-		if x == 0 {
-			return ""
-		}
-		return fmt.Sprintf("%d", x)
-	case float32:
-		if x == 0 || math.IsNaN(float64(x)) {
-			return ""
-		}
-		return wire.FormatNumber(float64(x))
-	case float64:
-		if x == 0 || math.IsNaN(x) {
-			return ""
-		}
-		return wire.FormatNumber(x)
-	default:
-		return fmt.Sprintf("%v", x)
-	}
-}
-
-func jsTemplateString(v any) string {
-	if v == nil {
-		return "null"
-	}
-	return jsStringValue(v)
-}
-
 // ApplyRaidAnalyticsEventWithStore ports applyRaidAnalyticsEvent(event).
 func ApplyRaidAnalyticsEventWithStore(ctx context.Context, store AnalyticsStore, event bson.M, now time.Time) error {
 	if event == nil {
@@ -174,7 +89,7 @@ func ApplyRaidAnalyticsEventWithStore(ctx context.Context, store AnalyticsStore,
 		}
 		loginKey, nameKey = "from_broadcaster_user_login", "from_broadcaster_user_name"
 	}
-	peerID := jsonStringOrEmpty(peerRaw)
+	peerID := doc.JSStringOrEmpty(peerRaw)
 	if peerID == "" {
 		return errors.New("Invalid raid history payload")
 	}
@@ -192,15 +107,15 @@ func ApplyRaidAnalyticsEventWithStore(ctx context.Context, store AnalyticsStore,
 	eventKeyVal, hasEventKey := event["eventKey"]
 	eventKey := "undefined"
 	if hasEventKey {
-		eventKey = jsTemplateString(eventKeyVal)
+		eventKey = doc.JSTemplateString(eventKeyVal)
 	}
 	id := wire.SHA256Hex([]byte(channelID + ":" + eventKey))
 	direction := "incoming"
 	if outgoing {
 		direction = "outgoing"
 	}
-	peerLogin := truncateRunes(jsonStringOrEmpty(raw[loginKey]), 64)
-	peerName := truncateRunes(jsonStringOrEmpty(raw[nameKey]), 64)
+	peerLogin := truncateRunes(doc.JSStringOrEmpty(raw[loginKey]), 64)
+	peerName := truncateRunes(doc.JSStringOrEmpty(raw[nameKey]), 64)
 	viewers := math.Max(0, viewersNum)
 	occurredAt := doc.Time(event, "occurredAt")
 	setOnInsert := map[string]any{
@@ -309,32 +224,6 @@ func (h *summaryHeartbeat) assertOwner(ctx context.Context, store AnalyticsStore
 	return nil
 }
 
-func optionalMapTime(raw map[string]any, key string) *time.Time {
-	if raw == nil {
-		return nil
-	}
-	v, ok := raw[key]
-	if !ok || v == nil {
-		return nil
-	}
-	switch t := v.(type) {
-	case time.Time:
-		copy := t
-		return &copy
-	case *time.Time:
-		if t == nil {
-			return nil
-		}
-		copy := *t
-		return &copy
-	case bson.DateTime:
-		copy := t.Time()
-		return &copy
-	default:
-		return nil
-	}
-}
-
 func parseRefreshState(raw map[string]any) *RefreshState {
 	if raw == nil {
 		return nil
@@ -359,10 +248,10 @@ func parseRefreshState(raw map[string]any) *RefreshState {
 	state := &RefreshState{
 		Version:          1,
 		Fingerprint:      doc.String(raw, "fingerprint"),
-		NextSourceAt:     optionalMapTime(raw, "nextSourceAt"),
-		NextRepairAt:     optionalMapTime(raw, "nextRepairAt"),
-		NextOpenAt:       optionalMapTime(raw, "nextOpenAt"),
-		DirtyAt:          optionalMapTime(raw, "dirtyAt"),
+		NextSourceAt:     doc.OptionalTime(raw, "nextSourceAt"),
+		NextRepairAt:     doc.OptionalTime(raw, "nextRepairAt"),
+		NextOpenAt:       doc.OptionalTime(raw, "nextOpenAt"),
+		DirtyAt:          doc.OptionalTime(raw, "dirtyAt"),
 		HasFollowWindows: doc.Bool(raw, "hasFollowWindows"),
 	}
 	return state
@@ -374,9 +263,9 @@ func parseSummaryState(id string, raw bson.M) *SummaryState {
 	}
 	state := &SummaryState{
 		ID:            id,
-		DirtyAt:       optionalMapTime(raw, "dirtyAt"),
-		NextRefreshAt: optionalMapTime(raw, "nextRefreshAt"),
-		LeaseUntil:    optionalMapTime(raw, "leaseUntil"),
+		DirtyAt:       doc.OptionalTime(raw, "dirtyAt"),
+		NextRefreshAt: doc.OptionalTime(raw, "nextRefreshAt"),
+		LeaseUntil:    doc.OptionalTime(raw, "leaseUntil"),
 		Owner:         doc.String(raw, "owner"),
 		Error:         doc.Bool(raw, "error"),
 		RustPending:   doc.Bool(raw, "rustPending"),
@@ -595,9 +484,9 @@ func ProjectRaidSummaryOnceObserved(ctx context.Context, store AnalyticsStore, n
 				previous = nil
 			}
 			needsSource := state.RustPending || state.Error || followsChanged || previous == nil ||
-				!sameDate(previous.DirtyAt, state.DirtyAt) ||
+				!doc.SameTimeMillis(previous.DirtyAt, state.DirtyAt) ||
 				(previous.NextSourceAt != nil && !previous.NextSourceAt.After(now)) ||
-				(state.DirtyAt != nil && sameDate(state.NextRefreshAt, state.DirtyAt))
+				(state.DirtyAt != nil && doc.SameTimeMillis(state.NextRefreshAt, state.DirtyAt))
 			var source *RefreshState
 			if needsSource {
 				result, err := sourceState(ctx, store, state.ID, now)

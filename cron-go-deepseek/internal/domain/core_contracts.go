@@ -7,6 +7,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"dimacron/internal/wire"
+
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -1692,7 +1694,7 @@ func validateTwitchGoalPayload(original string, event map[string]any) error {
 
 func liveText(value any, max int) (string, bool) {
 	text, ok := value.(string)
-	if !ok || trimSpaceString(text) == "" || utf8.RuneCountInString(text) > max {
+	if !ok || wire.TrimSpace(text) == "" || utf8.RuneCountInString(text) > max {
 		return "", false
 	}
 	return text, true

@@ -8,25 +8,6 @@ import (
 	"dimacron/internal/platform"
 )
 
-func clockFor(env *platform.Env) platform.Clock {
-	if env != nil && env.Clock != nil {
-		return env.Clock
-	}
-	return platform.RealClock{}
-}
-
-func logWorker(ctx context.Context, env *platform.Env, level, message string, fields map[string]any, destination string) {
-	if env == nil || env.Log == nil {
-		return
-	}
-	if destination == "" {
-		destination = platform.LogDestinationConsole
-	}
-	_ = env.Log.Log(ctx, level, "stream_memory", message, fields, platform.LogOptions{
-		Destination: destination,
-	})
-}
-
 // Run is the stream-memory worker entry point. The normal mode consumes one
 // durable queue item per loop pass while its scheduler ticks weekly/monthly UTC
 // jobs; --once performs the scheduler tick only and releases the worker lock.
@@ -35,7 +16,7 @@ func Run(ctx context.Context, env *platform.Env) error {
 	if err != nil {
 		return err
 	}
-	clock := clockFor(env)
+	clock := platform.ClockOf(env)
 	var runningService *Service
 	runErr := platform.Run(ctx, env, platform.Spec{
 		Name:        workerName,
@@ -82,7 +63,7 @@ func Run(ctx context.Context, env *platform.Env) error {
 			}
 			if cfg.RunOnStart {
 				if err := svc.StartupTick(ctx); err != nil {
-					releaseCtx, cancel := context.WithTimeout(context.Background(), releaseLockTimeout)
+					releaseCtx, cancel := platform.CleanupContext(ctx, releaseLockTimeout)
 					_ = svc.ReleaseWorkerLock(releaseCtx)
 					cancel()
 					runningService = nil
@@ -90,6 +71,7 @@ func Run(ctx context.Context, env *platform.Env) error {
 				}
 			}
 			svc.ArmRuntime()
+			svc.StartScheduler(ctx)
 			return &platform.Runtime{
 				Pass: func(ctx context.Context) (platform.Outcome, error) {
 					return svc.Pass(ctx)
@@ -100,17 +82,20 @@ func Run(ctx context.Context, env *platform.Env) error {
 			}, nil
 		},
 	})
-	if runningService != nil && runningService.lockHeld {
-		if ctx.Err() != nil {
-			logWorker(context.Background(), env, platform.LogLevelInfo, "Shutting down stream memory worker", map[string]any{
-				"signal": "shutdown",
-			}, platform.LogDestinationConsole)
-		}
-		releaseCtx, cancel := context.WithTimeout(context.Background(), releaseLockTimeout)
-		releaseErr := runningService.ReleaseWorkerLock(releaseCtx)
-		cancel()
-		if runErr == nil && releaseErr != nil && ctx.Err() == nil {
-			runErr = releaseErr
+	if runningService != nil {
+		runningService.StopScheduler()
+		if runningService.lockHeld {
+			if ctx.Err() != nil {
+				logWorker(context.Background(), env, platform.LogLevelInfo, "Shutting down stream memory worker", map[string]any{
+					"signal": "shutdown",
+				}, platform.LogDestinationConsole)
+			}
+			releaseCtx, cancel := platform.CleanupContext(nil, releaseLockTimeout)
+			releaseErr := runningService.ReleaseWorkerLock(releaseCtx)
+			cancel()
+			if runErr == nil && releaseErr != nil && ctx.Err() == nil {
+				runErr = releaseErr
+			}
 		}
 	}
 	return runErr

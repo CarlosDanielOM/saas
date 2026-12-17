@@ -12,6 +12,7 @@ import (
 
 	"dimacron/internal/activity"
 	"dimacron/internal/doc"
+	"dimacron/internal/integrations/twitch"
 	"dimacron/internal/platform"
 )
 
@@ -378,17 +379,56 @@ func RecoverStreamOperationsReconciliations(ctx context.Context, store Operation
 	return nil
 }
 
-func (s *Service) currentStreamIsLive(ctx context.Context, channelID string) (bool, error) {
-	if s.deps.Twitch == nil {
+type helixWithOptionsCaller interface {
+	HelixWithOptions(ctx context.Context, auth platform.TwitchAuth, method, path string, query url.Values, body any, options twitch.HelixOptions) (platform.HelixResponse, error)
+}
+
+// executeHelixWithOptions uses the shared Twitch integration options boundary
+// (retry wrapper behavior and OAuth diagnostics) whenever the injected client
+// supports it. Direct-only platform.Twitch implementations keep direct fetch
+// semantics without adding authentication side effects.
+func executeHelixWithOptions(
+	ctx context.Context,
+	client platform.Twitch,
+	auth platform.TwitchAuth,
+	method, path string,
+	query url.Values,
+	body any,
+	options twitch.HelixOptions,
+) (platform.HelixResponse, error) {
+	if caller, ok := client.(helixWithOptionsCaller); ok {
+		return caller.HelixWithOptions(ctx, auth, method, path, query, body, options)
+	}
+	return client.Helix(ctx, auth, method, path, query, body)
+}
+
+// CurrentStreamIsLive mirrors currentStreamIsLive in
+// stream_operations_events.ts: the app-auth streams lookup goes through
+// executeHelixAppRequestWith401Retry (HelixWithOptions with default retry
+// delays and reconcile_current_stream diagnostics). Direct-only Twitch
+// implementations use Helix without retries.
+func CurrentStreamIsLive(ctx context.Context, client platform.Twitch, channelID string) (bool, error) {
+	if client == nil {
 		return false, errors.New("Failed to get Twitch app token")
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	auth := platform.TwitchAuth{Kind: platform.TwitchAuthApp}
 	query := url.Values{}
 	query.Set("user_id", channelID)
-	response, err := s.deps.Twitch.Helix(reqCtx, platform.TwitchAuth{Kind: platform.TwitchAuthApp}, http.MethodGet, "streams", query, nil)
+	options := twitch.HelixOptions{
+		Operation:     "reconcile_current_stream",
+		RequestURL:    "https://api.twitch.tv/helix/streams?" + query.Encode(),
+		RequestMethod: http.MethodGet,
+	}
+	response, err := executeHelixWithOptions(reqCtx, client, auth, http.MethodGet, "streams", query, nil, options)
 	if err != nil {
-		return false, err
+		// executeHelixAppRequestWith401Retry collapses header and request errors
+		// into this baseline message.
+		return false, errors.New("Failed to get Twitch app token")
 	}
 	if response.Status < 200 || response.Status >= 300 {
 		return false, fmt.Errorf("Twitch streams lookup failed (%d)", response.Status)
@@ -402,6 +442,13 @@ func (s *Service) currentStreamIsLive(ctx context.Context, channelID string) (bo
 		return false, errors.New("Invalid Twitch streams response")
 	}
 	return len(data) > 0, nil
+}
+
+func (s *Service) currentStreamIsLive(ctx context.Context, channelID string) (bool, error) {
+	if s == nil {
+		return CurrentStreamIsLive(ctx, nil, channelID)
+	}
+	return CurrentStreamIsLive(ctx, s.deps.Twitch, channelID)
 }
 
 // ApplyStreamOperationsDomainEvent applies one lifecycle event with the

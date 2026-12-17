@@ -44,7 +44,7 @@ func NewDecider(env *platform.Env, store DecisionStore) *Decider {
 		}
 		doer = env.HTTP
 	}
-	clock := clockFor(env)
+	clock := platform.ClockOf(env)
 	decider := &Decider{
 		env:        env,
 		store:      store,
@@ -409,7 +409,7 @@ func ProviderReportedCostUSD(usage map[string]any) *float64 {
 		if completion != nil {
 			sum += *completion
 		}
-		rounded := roundJS(sum*1e12) / 1e12
+		rounded := platform.RoundJS(sum*1e12) / 1e12
 		return &rounded
 	}
 	if upstream := amount(doc.Get(details, "upstream_inference_cost")); upstream != nil {

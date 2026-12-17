@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"slices"
 )
 
 var goalCurrencies = []string{"USD", "EUR", "GBP", "CAD", "AUD"}
@@ -53,16 +54,7 @@ func ParseGoalCurrency(value any) (*GoalCurrency, error) {
 		return nil, goalError("invalid", "Unknown currency setting")
 	}
 	code, ok := input["code"].(string)
-	supported := false
-	if ok {
-		for _, candidate := range goalCurrencies {
-			if candidate == code {
-				supported = true
-				break
-			}
-		}
-	}
-	if !supported {
+	if !ok || !slices.Contains(goalCurrencies, code) {
 		return nil, goalError("invalid", "Choose a supported two-decimal currency")
 	}
 	bitValue, err := nonNegativeInteger(input["bitValue"], 1_000_000_000)

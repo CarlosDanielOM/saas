@@ -351,7 +351,7 @@ func (c *Client) findRetentionUserMongo(ctx context.Context, channelID string) (
 		return nil, err
 	}
 	user := &retentionUser{
-		id:                mongoIDString(doc.Get(raw, "_id")),
+		id:                doc.IDString(doc.Get(raw, "_id")),
 		planTier:          doc.String(raw, "plan_tier"),
 		polarCustomerID:   doc.String(raw, "polar_sh_customer_id"),
 		polarPlanEventKey: doc.String(raw, "polar_plan_event_key"),
@@ -360,19 +360,6 @@ func (c *Client) findRetentionUserMongo(ctx context.Context, channelID string) (
 		user.planTierUntil = &until
 	}
 	return user, nil
-}
-
-func mongoIDString(value any) string {
-	switch id := value.(type) {
-	case bson.ObjectID:
-		return id.Hex()
-	case string:
-		return id
-	case nil:
-		return ""
-	default:
-		return fmt.Sprint(id)
-	}
 }
 
 // Keep the shared platform import explicit for the integration contract.

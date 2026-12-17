@@ -61,15 +61,19 @@ func (s *MongoStore) require() error {
 	return nil
 }
 
-func (s *MongoStore) InitDeliveryIndex(ctx context.Context) error {
+// InitIndexes creates the exact delivery and checkpoint indexes. It is safe to
+// call repeatedly and runs on both dispatcher and standalone consumer startup.
+func (s *MongoStore) InitIndexes(ctx context.Context) error {
 	if err := s.require(); err != nil {
 		return err
 	}
-	_, err := s.deliveries.Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys:    bson.D{{Key: "consumer", Value: 1}, {Key: "eventKey", Value: 1}},
-		Options: options.Index().SetUnique(true),
-	})
-	return err
+	return ensureDomainEventIndexes(ctx, s.deliveries.Indexes(), s.checkpoints.Indexes())
+}
+
+// InitDeliveryIndex preserves the Store interface name while ensuring the
+// complete delivery set plus checkpoint index exists.
+func (s *MongoStore) InitDeliveryIndex(ctx context.Context) error {
+	return s.InitIndexes(ctx)
 }
 
 func (s *MongoStore) FindDispatchPending(ctx context.Context, limit int64) ([]domain.Envelope, error) {
@@ -142,6 +146,9 @@ func (s *MongoStore) EnsureDelivery(ctx context.Context, consumer string, event 
 	}
 	now := s.now()
 	update := bson.M{
+		"$set": bson.M{
+			"updatedAt": now,
+		},
 		"$setOnInsert": bson.M{
 			"consumer":              consumer,
 			"topic":                 string(event.Topic),
@@ -165,7 +172,6 @@ func (s *MongoStore) EnsureDelivery(ctx context.Context, consumer string, event 
 			"lastReplayedAt":        nil,
 			"expiresAt":             event.ExpiresAt,
 			"createdAt":             now,
-			"updatedAt":             now,
 		},
 	}
 	filter := bson.M{"consumer": consumer, "eventKey": event.EventKey}
@@ -179,6 +185,9 @@ func (s *MongoStore) EnsureDelivery(ctx context.Context, consumer string, event 
 		existing := s.deliveries.FindOne(ctx, filter)
 		document = nil
 		if decodeErr := existing.Decode(&document); decodeErr != nil {
+			if errors.Is(decodeErr, mongo.ErrNoDocuments) {
+				return Delivery{}, err
+			}
 			return Delivery{}, decodeErr
 		}
 	}

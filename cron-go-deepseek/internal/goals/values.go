@@ -2,19 +2,17 @@ package goals
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
-	"time"
-	"unicode/utf8"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/platform"
 	"dimacron/internal/wire"
 )
 
@@ -254,45 +252,15 @@ func mapHasKey(m map[string]any, key string) bool {
 
 func hasUnknownKeys(m map[string]any, allowed ...string) bool {
 	for key := range m {
-		found := false
-		for _, candidate := range allowed {
-			if key == candidate {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !slices.Contains(allowed, key) {
 			return true
 		}
 	}
 	return false
 }
 
-// parseJSTimeMs parses an ISO-8601 timestamp the way Date.parse does for
-// the exact formats accepted by the baseline regexes. It returns false when
-// the timestamp is not finite.
-func parseJSTimeMs(value string) (int64, bool) {
-	if value == "" || !utf8.ValidString(value) {
-		return 0, false
-	}
-	layouts := []string{
-		time.RFC3339Nano,
-		time.RFC3339,
-		"2006-01-02T15:04:05.999999999Z0700",
-		"2006-01-02T15:04:05Z0700",
-		"2006-01-02T15:04Z07:00",
-	}
-	for _, layout := range layouts {
-		parsed, err := time.Parse(layout, value)
-		if err == nil {
-			return parsed.UnixMilli(), true
-		}
-	}
-	return 0, false
-}
-
 func jsParseMs(value string) float64 {
-	ms, ok := parseJSTimeMs(value)
+	ms, ok := wire.ParseJSTimeMs(value)
 	if !ok {
 		return math.NaN()
 	}
@@ -316,13 +284,8 @@ func jsStringify(value any) string {
 	return string(encoded)
 }
 
-func sha256Hex(value string) string {
-	sum := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(sum[:])
-}
-
 func jsonArrayHash(parts ...any) string {
-	return sha256Hex(jsStringify(parts))
+	return wire.SHA256Hex([]byte(jsStringify(parts)))
 }
 
 func jsString(value any) string {
@@ -390,25 +353,13 @@ func jsString(value any) string {
 }
 
 func cloneStringPtr(value *string) *string {
-	if value == nil {
-		return nil
-	}
-	copied := *value
-	return &copied
+	return platform.CopyPointer(value)
 }
 
 func cloneInt64Ptr(value *int64) *int64 {
-	if value == nil {
-		return nil
-	}
-	copied := *value
-	return &copied
+	return platform.CopyPointer(value)
 }
 
 func cloneBoolPtr(value *bool) *bool {
-	if value == nil {
-		return nil
-	}
-	copied := *value
-	return &copied
+	return platform.CopyPointer(value)
 }

@@ -6,6 +6,7 @@ import (
 	"math"
 	"time"
 
+	"dimacron/internal/platform"
 	"dimacron/internal/wire"
 )
 
@@ -105,7 +106,7 @@ func ApplyFollowDefenseDomainEvent(ctx context.Context, event DomainEventInput, 
 		viewers = raw["viewers"]
 	}
 	var viewerCount int64
-	if jsTruthy(viewers) {
+	if platform.JSTruthy(viewers) {
 		if parsed, ok := jsNumber(viewers); ok && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) {
 			viewerCount = int64(parsed)
 		}

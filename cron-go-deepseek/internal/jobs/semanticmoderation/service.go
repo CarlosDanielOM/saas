@@ -303,7 +303,11 @@ func (s *Service) ResolveVariations(ctx context.Context, channelID string, terms
 			if err != nil {
 				return moderation.ModerationVariations{}, err
 			}
-			entries = append(entries, moderation.WithVariationSpacing(built, allowSpaces, moderation.VariationCommon))
+			compiled, err := moderation.WithVariationSpacing(built, allowSpaces, moderation.VariationCommon)
+			if err != nil {
+				return moderation.ModerationVariations{}, err
+			}
+			entries = append(entries, compiled)
 		}
 		if err := moderation.ValidateVariations(entries, allowSpaces, moderation.VariationCommon); err != nil {
 			return moderation.ModerationVariations{}, err
@@ -324,7 +328,11 @@ func (s *Service) ResolveVariations(ctx context.Context, channelID string, terms
 	}
 	compiled := make([]moderation.GeneratedVariation, 0, len(rawEntries))
 	for _, entry := range rawEntries {
-		compiled = append(compiled, moderation.WithVariationSpacing(entry, allowSpaces, mode))
+		compiledEntry, compileErr := moderation.WithVariationSpacing(entry, allowSpaces, mode)
+		if compileErr != nil {
+			return moderation.ModerationVariations{}, compileErr
+		}
+		compiled = append(compiled, compiledEntry)
 	}
 	if err := moderation.ValidateVariations(compiled, allowSpaces, mode); err != nil {
 		return moderation.ModerationVariations{}, err

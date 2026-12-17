@@ -92,7 +92,7 @@ func formatSummaryDuration(minutes float64) string {
 	if math.IsNaN(number) || math.IsInf(number, 0) {
 		number = 0
 	}
-	safe := int(math.Max(0, roundJS(number)))
+	safe := int(math.Max(0, platform.RoundJS(number)))
 	hours := safe / 60
 	mins := safe % 60
 	if hours > 0 {
@@ -119,12 +119,12 @@ func formatSummaryNumber(value any) string {
 		return trimZero(toFixed1(num/1_000_000)) + "M"
 	}
 	if num >= 10_000 {
-		return strconv.FormatInt(int64(roundJS(num/1000)), 10) + "k"
+		return strconv.FormatInt(int64(platform.RoundJS(num/1000)), 10) + "k"
 	}
 	if num >= 1000 {
 		return trimZero(toFixed1(num/1000)) + "k"
 	}
-	return strconv.FormatInt(int64(roundJS(num)), 10)
+	return strconv.FormatInt(int64(platform.RoundJS(num)), 10)
 }
 
 var englishWeekdays = []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 // Dependencies are the bounded store/clock/log operations one worker process
@@ -148,7 +149,7 @@ func (s *Service) Pass(ctx context.Context) (platform.Outcome, error) {
 
 func (s *Service) nowISO() string {
 	if s != nil && s.deps != nil {
-		return s.deps.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+		return wire.FormatISO(s.deps.Now())
 	}
 	return ""
 }

@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"dimacron/internal/ast/state"
 	"dimacron/internal/platform"
 )
 
-// Engine is the immutable AST execution engine.
+// Engine is the AST execution engine. Immutable dependencies are fixed at
+// construction; only the lazy eligibility hook keeps one-shot sync state.
 type Engine struct {
 	env            *platform.Env
 	store          state.Store
@@ -20,6 +22,8 @@ type Engine struct {
 	clock          platform.Clock
 	logger         platform.Logger
 	timerScheduler TimerScheduler
+	onEligible     func()
+	eligibleOnce   sync.Once
 }
 
 // NewEngine builds an immutable engine around the supplied dependencies.
@@ -116,6 +120,7 @@ func (e *Engine) Execute(ctx context.Context, req Request) (Result, error) {
 		}
 		return result, nil
 	}
+	e.activateEligible()
 	context, err := CreateSpecialContext(ctx, e.accounts, req.Context, literalVariables)
 	if err != nil {
 		return Result{}, err
@@ -195,6 +200,7 @@ func (e *Engine) RenderCommand(ctx context.Context, input CommandRenderInput) (C
 		EffectContext: input.EffectContext,
 		RefState:      input.Request.State,
 	}
+	e.activateEligible()
 	context, err := CreateSpecialContext(ctx, e.accounts, spec, literalVariables)
 	if err != nil {
 		return CommandRenderResult{}, err
@@ -215,6 +221,36 @@ func (e *Engine) RenderCommand(ctx context.Context, input CommandRenderInput) (C
 		Count:             context.Count,
 		CountModified:     context.CountModified,
 	}, nil
+}
+
+// SetEligibleHook installs the lazy hook invoked once when a request reaches
+// special-parser execution outside dry-run. It performs no work itself.
+func (e *Engine) SetEligibleHook(hook func()) {
+	if e != nil {
+		e.onEligible = hook
+	}
+}
+
+// activateEligible notifies the optional lazy hook once per engine after a
+// request has passed parsing/placeholder resolution and is about to build the
+// special-parser context. Dry-run environments never trigger side effects.
+func (e *Engine) activateEligible() {
+	if e == nil || e.onEligible == nil || e.env == nil {
+		return
+	}
+	if platform.HasArg(e.env.Args, "--dry-run") {
+		return
+	}
+	e.eligibleOnce.Do(e.onEligible)
+}
+
+// Close cancels and joins the environment's lazy restore loop, if eligible
+// execution started one. It is safe to call repeatedly.
+func (e *Engine) Close(ctx context.Context) error {
+	if e == nil || e.env == nil {
+		return nil
+	}
+	return e.env.CloseRestore(ctx)
 }
 
 func (e *Engine) renderSource(ctx context.Context, source string, context *Context) (string, error) {

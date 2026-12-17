@@ -321,7 +321,6 @@ func (r *CreditReader) GetAiCredits(ctx context.Context, user *User, channelID s
 	exhaustKey := "twitch:" + channelID + ":ai:exhaust"
 	legacyExhaustKey := channelID + ":ai:exhaust"
 	fenceKey := planCacheFenceKey(channelID)
-	now := r.now()
 
 	accept := func(payload AiCreditsData, version, raw, mode string) (bool, error) {
 		exhaustedFlag := "0"
@@ -582,7 +581,9 @@ func (s *BillingService) EnsureCreditsAvailable(ctx context.Context, user *User,
 
 // ChargeCredits ports chargeCredits using env.Polar.SendAIUsage. The credit
 // price is a fixed-price charge with no provider cost; platform.Polar derives
-// cost USD and credits with the shared accounting contract.
+// cost USD and credits with the shared accounting contract. Legacy stored
+// fractional CostCredits keep their unrounded price in cents while Polar bills
+// ceil(credits) independently.
 func (s *BillingService) ChargeCredits(ctx context.Context, user *User, channelID string, credits float64, reason, externalID string, verifyBalance bool) error {
 	if verifyBalance {
 		if err := s.EnsureCreditsAvailable(ctx, user, channelID, credits); err != nil {
@@ -601,6 +602,7 @@ func (s *BillingService) ChargeCredits(ctx context.Context, user *User, channelI
 		EntryID:    externalID,
 		Reason:     reason,
 		Credits:    int64(math.Ceil(credits)),
+		Mode:       "immediate",
 		Usage: map[string]any{
 			"requestId":    externalID,
 			"category":     "clip_recommendation",
@@ -610,6 +612,10 @@ func (s *BillingService) ChargeCredits(ctx context.Context, user *User, channelI
 			"resourceType": "vod_analysis",
 			"resourceId":   externalID,
 		},
+	}
+	if finite(credits) {
+		priceCents := credits / 1000
+		usage.FixedPriceCents = &priceCents
 	}
 	delivery, err := s.Polar.SendAIUsage(ctx, usage)
 	if err != nil {

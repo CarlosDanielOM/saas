@@ -27,7 +27,7 @@ func TestReconcileRecommendationsEnqueuesAndRotatesDeadlines(t *testing.T) {
 		},
 		{
 			ID: "rec-3", QueueJobID: "charged-job", ChannelID: "channel-3", Status: "completed",
-			AnalysisCompletedAt: nil, BillingStatus: "charged", NotificationStatus: "failed",
+			BillingStatus: "charged", NotificationStatus: "failed",
 		},
 		{ID: "rec-4", QueueJobID: "   ", ChannelID: "skip"},
 	}
@@ -38,6 +38,7 @@ func TestReconcileRecommendationsEnqueuesAndRotatesDeadlines(t *testing.T) {
 	var capturedExpected []*time.Time
 	var capturedFields []string
 	enqueueCalls := 0
+	expectedInterval := interval
 	deps := ReconcileDeps{
 		Now: func() time.Time { return now },
 		FindDue: func(ctx context.Context, at time.Time, limit int64) ([]RecommendationSnapshot, error) {
@@ -54,7 +55,7 @@ func TestReconcileRecommendationsEnqueuesAndRotatesDeadlines(t *testing.T) {
 			updates++
 			capturedExpected = append(capturedExpected, CloneTime(expected))
 			capturedFields = append(capturedFields, retryField)
-			if !next.Equal(now.Add(interval)) {
+			if !next.Equal(now.Add(expectedInterval)) {
 				t.Fatalf("next = %s", next)
 			}
 			return nil
@@ -98,11 +99,51 @@ func TestReconcileRecommendationsEnqueuesAndRotatesDeadlines(t *testing.T) {
 	}
 	// 30 minute interval increases recovery dedupe window to 7200 seconds.
 	enqueues = nil
+	expectedInterval = 30 * time.Minute
 	if _, err := ReconcileClipRecommendations(context.Background(), deps, ReconcileOptions{Interval: 30 * time.Minute, BatchSize: 501}); err != nil {
 		t.Fatal(err)
 	}
 	if capturedLimit != 500 || enqueues[0].DedupeSeconds != 7200 {
 		t.Fatalf("second limit=%d dedupe=%d", capturedLimit, enqueues[0].DedupeSeconds)
+	}
+}
+
+func TestReconcileRecommendationsDeduplicatedEnqueueStillRotatesWithoutCounting(t *testing.T) {
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	due := now.Add(-time.Minute)
+	recommendations := []RecommendationSnapshot{
+		{ID: "rec-1", QueueJobID: "job-1", ChannelID: "channel-1", Status: "completed", BillingStatus: "pending", BillingNextRetryAt: &due},
+		{ID: "rec-2", QueueJobID: "job-2", ChannelID: "channel-2", Status: "failed", BillingStatus: "pending", PreviewCleanupNextRetryAt: &due},
+	}
+	enqueueCalls := 0
+	updates := make([]string, 0, len(recommendations))
+	deps := ReconcileDeps{
+		Now: func() time.Time { return now },
+		FindDue: func(ctx context.Context, at time.Time, limit int64) ([]RecommendationSnapshot, error) {
+			return recommendations, nil
+		},
+		Enqueue: func(ctx context.Context, input queue.EnqueueInput) (queue.EnqueueResult, error) {
+			enqueueCalls++
+			// A retry that hits the shared queue dedupe must not count or clone work.
+			return queue.EnqueueResult{Enqueued: false, Message: "Cron job already queued recently", Job: queue.Job{ID: "existing"}}, nil
+		},
+		UpdateRetryDeadline: func(ctx context.Context, id, status, billingStatus, retryField string, expected *time.Time, next time.Time) error {
+			updates = append(updates, retryField)
+			if expected == nil || !expected.Equal(due) || !next.Equal(now.Add(15*time.Minute)) {
+				t.Fatalf("deadline update id=%s field=%s expected=%v next=%s", id, retryField, expected, next)
+			}
+			return nil
+		},
+	}
+	enqueued, err := ReconcileClipRecommendations(context.Background(), deps, ReconcileOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if enqueued != 0 || enqueueCalls != 2 || len(updates) != 2 {
+		t.Fatalf("enqueued=%d calls=%d updates=%#v", enqueued, enqueueCalls, updates)
+	}
+	if updates[0] != "billingNextRetryAt" || updates[1] != "previewCleanupNextRetryAt" {
+		t.Fatalf("retry fields = %#v", updates)
 	}
 }
 

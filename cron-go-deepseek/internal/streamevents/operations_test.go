@@ -5,12 +5,19 @@ import (
 	"errors"
 	"net/http"
 	"testing"
-	"time"
 
+	"github.com/redis/go-redis/v9"
 	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"dimacron/internal/platform"
+	"dimacron/internal/streams"
 )
+
+// nonNilCache satisfies the shared Backend's cache presence check without any
+// network I/O; GetChannelEditors(cache=false) never runs cache commands.
+type nonNilCache struct {
+	redis.UniversalClient
+}
 
 func TestAuthSkipReasonFromDocument(t *testing.T) {
 	document := bson.M{"accounts": bson.A{
@@ -50,118 +57,6 @@ func TestAuthSkipReasonFromDocument(t *testing.T) {
 			err.Error() != "Twitch account canal-ñ😀 not found" {
 			t.Fatalf("missing account err = %v", err)
 		}
-	}
-}
-
-func TestFetchEditorsWith401RetryRefreshUnavailable(t *testing.T) {
-	ctx := context.Background()
-	initial := map[string]string{"Authorization": "Bearer old-token"}
-	calls := 0
-	response, unavailable, err := fetchEditorsWith401Retry(ctx, initial,
-		func(context.Context, string) (map[string]string, error) {
-			return map[string]string{"Authorization": "Bearer old-token"}, nil
-		},
-		func(context.Context, map[string]string) (editorHTTPResponse, error) {
-			calls++
-			return editorHTTPResponse{status: 401, body: []byte(`{"message":"unauthorized"}`)}, nil
-		},
-		func(context.Context, time.Duration) error {
-			t.Fatal("sleep must not run when refresh is unavailable")
-			return nil
-		},
-		nil)
-	if err != nil || !unavailable || response.status != 401 || calls != 1 {
-		t.Fatalf("response=%+v unavailable=%v err=%v calls=%d", response, unavailable, err, calls)
-	}
-
-	// Refresh hook error also maps to refreshUnavailable.
-	calls = 0
-	response, unavailable, err = fetchEditorsWith401Retry(ctx, initial,
-		func(context.Context, string) (map[string]string, error) {
-			return nil, errors.New("refresh lock timeout ñ")
-		},
-		func(context.Context, map[string]string) (editorHTTPResponse, error) {
-			calls++
-			return editorHTTPResponse{status: 401}, nil
-		},
-		func(context.Context, time.Duration) error { return nil },
-		nil)
-	if err != nil || !unavailable || response.status != 401 || calls != 1 {
-		t.Fatalf("refresh error response=%+v unavailable=%v err=%v calls=%d", response, unavailable, err, calls)
-	}
-}
-
-func TestFetchEditorsWith401RetryRefreshesAndRetries(t *testing.T) {
-	ctx := context.Background()
-	initial := map[string]string{"Authorization": "Bearer old-token"}
-	var rejectedTokens []string
-	requests := 0
-	var sleeps []time.Duration
-	response, unavailable, err := fetchEditorsWith401Retry(ctx, initial,
-		func(_ context.Context, rejected string) (map[string]string, error) {
-			rejectedTokens = append(rejectedTokens, rejected)
-			return map[string]string{"Authorization": "Bearer new-token"}, nil
-		},
-		func(_ context.Context, header map[string]string) (editorHTTPResponse, error) {
-			requests++
-			if header["Authorization"] == "Bearer old-token" {
-				return editorHTTPResponse{status: 401}, nil
-			}
-			return editorHTTPResponse{status: 200, body: []byte(`{"data":[]}`)}, nil
-		},
-		func(_ context.Context, d time.Duration) error {
-			sleeps = append(sleeps, d)
-			return nil
-		},
-		nil)
-	if err != nil || unavailable || response.status != 200 || requests != 2 {
-		t.Fatalf("response=%+v unavailable=%v err=%v requests=%d", response, unavailable, err, requests)
-	}
-	if len(rejectedTokens) != 1 || rejectedTokens[0] != "old-token" {
-		t.Fatalf("rejected tokens = %#v", rejectedTokens)
-	}
-	if len(sleeps) != 1 || sleeps[0] != time.Second {
-		t.Fatalf("sleeps = %#v", sleeps)
-	}
-}
-
-func TestFetchEditorsWith401RetryExhaustsAndPropagatesTransportError(t *testing.T) {
-	ctx := context.Background()
-	initial := map[string]string{"Authorization": "Bearer token-0"}
-	refreshCount := 0
-	requests := 0
-	var sleeps []time.Duration
-	response, unavailable, err := fetchEditorsWith401Retry(ctx, initial,
-		func(_ context.Context, rejected string) (map[string]string, error) {
-			refreshCount++
-			return map[string]string{"Authorization": "Bearer token-" + string(rune('0'+refreshCount))}, nil
-		},
-		func(_ context.Context, header map[string]string) (editorHTTPResponse, error) {
-			requests++
-			return editorHTTPResponse{status: 401}, nil
-		},
-		func(_ context.Context, d time.Duration) error {
-			sleeps = append(sleeps, d)
-			return nil
-		},
-		nil)
-	if err != nil || unavailable || response.status != 401 || refreshCount != 3 || requests != 4 {
-		t.Fatalf("response=%+v unavailable=%v err=%v refresh=%d requests=%d", response, unavailable, err, refreshCount, requests)
-	}
-	if len(sleeps) != 3 || sleeps[0] != time.Second || sleeps[1] != 3*time.Second || sleeps[2] != 5*time.Second {
-		t.Fatalf("sleeps = %#v", sleeps)
-	}
-
-	transportErr := errors.New("socket down 😀")
-	_, _, err = fetchEditorsWith401Retry(ctx, initial,
-		func(context.Context, string) (map[string]string, error) { return initial, nil },
-		func(context.Context, map[string]string) (editorHTTPResponse, error) {
-			return editorHTTPResponse{}, transportErr
-		},
-		func(context.Context, time.Duration) error { return nil },
-		nil)
-	if !errors.Is(err, transportErr) {
-		t.Fatalf("transport err = %v", err)
 	}
 }
 
@@ -214,7 +109,8 @@ func TestOperationsBackendGetChannelEditorsProviderResults(t *testing.T) {
 	}
 	for _, tc := range cases {
 		fake := &fakeTwitch{response: tc.response, err: tc.err}
-		ops := &operationsBackend{env: &platform.Env{Twitch: fake}}
+		env := &platform.Env{Twitch: fake}
+		ops := &operationsBackend{Backend: streams.NewBackend(env, nil, &nonNilCache{}), env: env}
 		result, err := ops.GetChannelEditors(ctx, "canal-ñ😀", false)
 		if err != nil {
 			t.Fatalf("%s: unexpected error %v", tc.name, err)
@@ -234,24 +130,40 @@ func TestOperationsBackendGetChannelEditorsProviderResults(t *testing.T) {
 	}
 }
 
+func TestOperationsBackendGetChannelEditorsUsesSharedRetryOptions(t *testing.T) {
+	ctx := context.Background()
+	client := &optionsTwitch{response: platform.HelixResponse{
+		Status: http.StatusOK,
+		Body:   []byte(`{"data":[{"user_id":"1","user_name":"Ñandú😀"}]}`),
+	}}
+	env := &platform.Env{Twitch: client}
+	ops := &operationsBackend{Backend: streams.NewBackend(env, nil, &nonNilCache{}), env: env}
+	result, err := ops.GetChannelEditors(ctx, "canal-ñ😀", false)
+	if err != nil || result.Error {
+		t.Fatalf("result = %+v err=%v", result, err)
+	}
+	if client.helixCalls != 0 || client.optionCalls != 1 {
+		t.Fatalf("helix calls=%d options calls=%d, want direct=0 wrapper=1", client.helixCalls, client.optionCalls)
+	}
+	options := client.options[0]
+	if options.Operation != "get_channel_editors" || options.RequestMethod != http.MethodGet ||
+		options.DisableRetries || len(options.RetryDelays) != 0 {
+		t.Fatalf("options = %+v, want baseline get_channel_editors wrapper options", options)
+	}
+	wantURL := "https://api.twitch.tv/helix/channels/editors?broadcaster_id=canal-%C3%B1%F0%9F%98%80"
+	if options.RequestURL != wantURL {
+		t.Fatalf("requestURL = %q, want %q", options.RequestURL, wantURL)
+	}
+	auth := client.auths[0]
+	if auth != (platform.TwitchAuth{Kind: platform.TwitchAuthStreamer, ChannelID: "canal-ñ😀"}) {
+		t.Fatalf("auth = %+v, want streamer auth", auth)
+	}
+}
+
 func TestOperationsBackendGetChannelEditorsNilTwitch(t *testing.T) {
 	ops := &operationsBackend{env: &platform.Env{}}
 	result, err := ops.GetChannelEditors(context.Background(), "channel-1", false)
 	if err != nil || !result.Error || result.Type != "transient" {
 		t.Fatalf("result = %+v err = %v", result, err)
-	}
-}
-
-func TestStripBearerToken(t *testing.T) {
-	cases := map[string]string{
-		"Bearer old":   "old",
-		"bearer  old ": "old",
-		"old":          "old",
-		"":             "",
-	}
-	for input, want := range cases {
-		if got := stripBearerToken(input); got != want {
-			t.Fatalf("stripBearerToken(%q) = %q, want %q", input, got, want)
-		}
 	}
 }

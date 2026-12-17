@@ -31,16 +31,20 @@ func baseEnv(name, prefix string, args []string) *platform.Env {
 
 // newEnvironment constructs every adapter and integration through its lazy
 // New(env) constructor. Construction performs no I/O; connections are opened
-// on first use. Cleanup closes telemetry before Mongo and the cache so pending
+// on first use. Cleanup joins the environment's restore loop before closing
+// telemetry, Mongo and the cache so background work stops first and pending
 // events can still flush through Redis.
 func newEnvironment(name, prefix string, args []string) (*platform.Env, *cleanupStack) {
 	env := baseEnv(name, prefix, args)
 	cleanup := &cleanupStack{}
 
-	env.Log = logadapter.New(env)
-	env.Metrics = metricsadapter.New(env)
+	// Attach the cache and Mongo clients before the structured logger and
+	// telemetry adapters so their lazy sinks resolve the configured process-wide
+	// connections exactly like the TypeScript modules.
 	env.Cache = redisadapter.New(env)
 	env.Mongo = mongoadapter.New(env)
+	env.Log = logadapter.New(env)
+	env.Metrics = metricsadapter.New(env)
 	env.HTTP = httpx.New(env)
 	env.Twitch = twitch.New(env)
 	env.Polar = polar.New(env)
@@ -49,6 +53,7 @@ func newEnvironment(name, prefix string, args []string) (*platform.Env, *cleanup
 	cleanup.add(env.Cache)
 	cleanup.add(env.Mongo)
 	cleanup.add(env.Metrics)
+	cleanup.add(env)
 
 	return env, cleanup
 }

@@ -238,6 +238,25 @@ func (d *streamGrowthFakeDoer) PendingReplies() int {
 	return len(d.replies)
 }
 
+// streamGrowthRememberInProcessSecrets registers all synthetic growth provider
+// keys and their expected Authorization headers for failure redaction. It is
+// called before any fixture reset/seed in supplied injected checks and never
+// records real-binary execution coverage.
+func streamGrowthRememberInProcessSecrets(s *lab.Suite) {
+	if s == nil {
+		return
+	}
+	s.RememberEnvSecrets(map[string]string{
+		"GROWTH_INGEST_KEY":   streamGrowthInProcessIngestKey,
+		"GROWTH_BUSINESS_KEY": streamGrowthInProcessBusinessKey,
+		"GROWTH_HMAC_KEY":     streamGrowthInProcessHMACKey,
+	})
+	s.RememberSecretValues(
+		"Bearer "+streamGrowthInProcessIngestKey,
+		"Bearer "+streamGrowthInProcessBusinessKey,
+	)
+}
+
 // streamGrowthInProcessSuiteEnv constructs the platform.Env for one in-process
 // growth worker invocation. It uses the real shared growth.New(env) client on
 // the same env, with the lab Suite's Mongo/Redis and a strictly fake HTTP Doer.
@@ -248,6 +267,7 @@ func streamGrowthInProcessSuiteEnv(
 	clock *streamGrowthFakeClock,
 	doer *streamGrowthFakeDoer,
 ) (*platform.Env, *streamGrowthMongoAdapter, *streamGrowthCacheAdapter) {
+	streamGrowthRememberInProcessSecrets(s)
 	mongoAdapter := &streamGrowthMongoAdapter{db: s.DB}
 	cacheAdapter := &streamGrowthCacheAdapter{client: s.Redis}
 	env := &platform.Env{
@@ -390,7 +410,7 @@ func streamGrowthResetCommercialStorage(ctx context.Context, s *lab.Suite) error
 	for _, collection := range []string{
 		streamGrowthCommercialStateCollection,
 		streamGrowthHealthCollection,
-		"domain_event",
+		streamDomainEventsCollection,
 		"ai_usage_receipts",
 		streamUsersCollection,
 		streamGrowthPreferencesCollection,

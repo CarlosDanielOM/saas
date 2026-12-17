@@ -599,6 +599,29 @@ func TestSchedulerPassErrorHandlingAndRunOnStart(t *testing.T) {
 	})
 }
 
+func TestServiceLogForwardsFieldsAndHandlesNilDependencies(t *testing.T) {
+	deps := newFakeDeps()
+	svc := NewService(deps, testConfig(), "owner")
+	fields := map[string]any{"channelID": "canal-ñ😀", "error": "falló ñ😀"}
+	opt := platform.LogOptions{
+		Destination: platform.LogDestinationConsole,
+		ChannelID:   "canal-ñ😀",
+	}
+	svc.log(context.Background(), platform.LogLevelWarn, "Aviso ñ😀", fields, opt)
+	if len(deps.logs) != 1 {
+		t.Fatalf("logs = %+v", deps.logs)
+	}
+	entry := deps.logs[0]
+	if entry.level != platform.LogLevelWarn || entry.message != "Aviso ñ😀" ||
+		entry.fields["channelID"] != "canal-ñ😀" || entry.fields["error"] != "falló ñ😀" ||
+		entry.opt != opt {
+		t.Fatalf("log entry = %+v", entry)
+	}
+
+	nilDeps := NewService(nil, testConfig(), "owner")
+	nilDeps.log(context.Background(), platform.LogLevelError, "sin dependencias", nil, platform.LogOptions{})
+}
+
 func TestDelayAndParseTimerJSON(t *testing.T) {
 	cfg := testConfig()
 	cfg.Interval = 75 * time.Second

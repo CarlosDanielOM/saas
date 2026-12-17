@@ -266,8 +266,15 @@ func activityDashboardActivityBody(a *activityCase) {
 	activityClearTelemetry(a)
 	activityRunOnceExit(a, 0)
 	metrics = activityCollectTelemetry(a)
-	if got := activityCount(a, activityDashboardDailiesCollection, bson.M{"channelID": channel, "kind": "coverage"}); got != 4 {
-		a.fail("second pass changed coverage dailies: %d", got)
+	if got := activityCount(a, activityDashboardDailiesCollection, bson.M{"channelID": channel, "kind": "coverage"}); got != 1 {
+		a.fail("second pass changed coverage daily documents: %d, want 1", got)
+	}
+	coverageDailyAfter := activityRequireDoc(a, activityDashboardDailiesCollection, bson.M{
+		"channelID": channel,
+		"kind":      "coverage",
+	})
+	if got := activityNumber(coverageDailyAfter["count"]); got != 4 {
+		a.fail("second pass changed coverage daily count: %v, want 4", got)
 	}
 	summaryAfter := activityRequireDoc(a, activityDashboardSummariesCollection, bson.M{"_id": channel})
 	if updated := activityRequireTime(a, summaryAfter["updatedAt"], "summary updatedAt after idle"); !updated.Equal(summaryUpdated) {
@@ -338,6 +345,13 @@ func activityDashboardActivityBody(a *activityCase) {
 	}
 	if got := activityCount(a, activityDashboardDailiesCollection, bson.M{"channelID": channel, "kind": "coverage"}); got != 1 {
 		a.fail("retried coverage daily count = %d, want 1", got)
+	}
+	retriedCoverage := activityRequireDoc(a, activityDashboardDailiesCollection, bson.M{
+		"channelID": channel,
+		"kind":      "coverage",
+	})
+	if got := activityNumber(retriedCoverage["count"]); got != 1 {
+		a.fail("retried coverage daily value = %v, want 1", got)
 	}
 	state = activityRequireDoc(a, activityDashboardStatesCollection, bson.M{"_id": activityDashboardStateID})
 	if got := activityNumber(state["seq"]); got != 1 {

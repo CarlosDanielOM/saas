@@ -7,10 +7,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"dimacron/internal/platform"
+	"dimacron/internal/wire"
 )
 
 const (
@@ -28,39 +28,13 @@ const (
 // where getUrl returns the public API in ENVIRONMENT=production and
 // http://localhost:3000 otherwise.
 func overlayBaseURL(env *platform.Env) string {
-	var vars platform.Vars = platform.OSVars{}
-	if env != nil && env.Vars != nil {
-		vars = env.Vars
-	}
-	if internal := vars.Get("INTERNAL_API_URL"); internal != "" {
-		return internal
-	}
-	if vars.Get("NODE_ENV") == "production" {
-		return "http://dima-server:3000"
-	}
-	if vars.Get("ENVIRONMENT") == "production" {
-		return "https://api.domdimabot.com"
-	}
-	return "http://localhost:3000"
+	return internalAPIBase(env)
 }
 
 // overlayEncodeURIComponent matches JavaScript encodeURIComponent for UTF-8
 // bytes: only A-Z a-z 0-9 - _ . ! ~ * ' ( ) stay unescaped.
 func overlayEncodeURIComponent(value string) string {
-	const hexDigits = "0123456789ABCDEF"
-	var builder strings.Builder
-	for i := 0; i < len(value); i++ {
-		b := value[i]
-		if (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') ||
-			strings.IndexByte("-_.!~*'()", b) >= 0 {
-			builder.WriteByte(b)
-			continue
-		}
-		builder.WriteByte('%')
-		builder.WriteByte(hexDigits[b>>4])
-		builder.WriteByte(hexDigits[b&0x0f])
-	}
-	return builder.String()
+	return wire.EncodeURIComponent(value)
 }
 
 func overlaySendQueueControl(ctx context.Context, env *platform.Env, channel, token, action, platformName string) (string, error) {

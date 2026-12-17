@@ -7,6 +7,7 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
+	"dimacron/internal/doc"
 	"dimacron/internal/media"
 )
 
@@ -268,7 +269,7 @@ func TestDecodeClaimedRowAndUTF8(t *testing.T) {
 	if _, err := claimedMediaFromRow(bson.M{"optimize": bson.M{}}, "token"); err == nil {
 		t.Fatal("missing ObjectID must fail")
 	}
-	if objectIDHex("abc") != "abc" || objectIDHex(nil) != "" {
+	if doc.ObjectIDHex("abc") != "abc" || doc.ObjectIDHex(nil) != "" {
 		t.Fatal("objectIDHex fallback")
 	}
 }

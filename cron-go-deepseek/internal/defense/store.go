@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
 	"time"
 
@@ -12,7 +11,6 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 
 	"dimacron/internal/doc"
 	twitchintegration "dimacron/internal/integrations/twitch"
@@ -130,8 +128,6 @@ func NewPlatformBackend(deps StoreDependencies) (*PlatformBackend, error) {
 	if db == nil {
 		return nil, errors.New("follow defense backend: Mongo database is not configured")
 	}
-	journal := true
-	durable := options.Collection().SetWriteConcern(&writeconcern.WriteConcern{W: 1, Journal: &journal})
 	ttl := deps.FollowDataTTLSeconds
 	if ttl < 3600 {
 		ttl = 24 * 60 * 60
@@ -145,8 +141,8 @@ func NewPlatformBackend(deps StoreDependencies) (*PlatformBackend, error) {
 		settings:   db.Collection(settingsCollectionName),
 		eventsubs:  db.Collection(eventsubCollectionName),
 		actionsCol: db.Collection(actionCollectionName),
-		attackLogs: db.Collection(attackLogCollectionName, durable),
-		hateRaids:  db.Collection(hateRaidSourceCollectionName, durable),
+		attackLogs: platform.JournaledCollection(db, attackLogCollectionName),
+		hateRaids:  platform.JournaledCollection(db, hateRaidSourceCollectionName),
 		users:      db.Collection(usersCollectionName),
 		twitch:     twitchintegration.New(env),
 
@@ -155,10 +151,7 @@ func NewPlatformBackend(deps StoreDependencies) (*PlatformBackend, error) {
 }
 
 func (s *PlatformBackend) clock() platform.Clock {
-	if s.env != nil && s.env.Clock != nil {
-		return s.env.Clock
-	}
-	return platform.RealClock{}
+	return platform.ClockOf(s.env)
 }
 
 func (s *PlatformBackend) nowMs() int64 {
@@ -190,14 +183,7 @@ func (s *PlatformBackend) log(ctx context.Context, level, message string, fields
 }
 
 func cacheGetString(ctx context.Context, client redis.UniversalClient, key string) (string, bool, error) {
-	value, err := client.Get(ctx, key).Result()
-	if errors.Is(err, redis.Nil) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	return value, true, nil
+	return raids.NewRedisDefenseCache(client).Get(ctx, key)
 }
 
 func (s *PlatformBackend) Settings(ctx context.Context, channelID, fallbackChannel string) (RuntimeSettings, error) {
@@ -211,7 +197,7 @@ func (s *PlatformBackend) Settings(ctx context.Context, channelID, fallbackChann
 		return RuntimeSettings{}, err
 	}
 	if ok && raw != "" {
-		if cached, parsed := parseJSONAny(raw); parsed && jsTruthy(cached) {
+		if cached, parsed := doc.ParseJSONAny(raw); parsed && platform.JSTruthy(cached) {
 			return NormalizeSettings(channelID, fallbackChannel, cached), nil
 		}
 	}
@@ -249,18 +235,7 @@ func (s *PlatformBackend) CachedSettingsDisabled(ctx context.Context, channelID 
 }
 
 func parseStoredState(raw string) *FollowDefenseState {
-	if raw == "" {
-		return nil
-	}
-	value, ok := parseJSONAny(raw)
-	if !ok || !jsTruthy(value) {
-		return nil
-	}
-	var state FollowDefenseState
-	if err := json.Unmarshal([]byte(raw), &state); err != nil {
-		return nil
-	}
-	return &state
+	return doc.ParseStoredJSON[FollowDefenseState](raw)
 }
 
 func (s *PlatformBackend) CachedState(ctx context.Context, channelID string) (*FollowDefenseState, error) {
@@ -315,7 +290,7 @@ func (s *PlatformBackend) GetFollowPayload(ctx context.Context, channelID, event
 	if err != nil || !ok {
 		return nil, err
 	}
-	return parseStoredFollow(raw), nil
+	return doc.ParseStoredJSON[FollowPayload](raw), nil
 }
 
 func (s *PlatformBackend) GetFollowPayloads(ctx context.Context, channelID string, eventIDs []string) ([]*FollowPayload, error) {
@@ -342,9 +317,9 @@ func (s *PlatformBackend) GetFollowPayloads(ctx context.Context, channelID strin
 		}
 		switch value := rawValues[i].(type) {
 		case string:
-			out[i] = parseStoredFollow(value)
+			out[i] = doc.ParseStoredJSON[FollowPayload](value)
 		case []byte:
-			out[i] = parseStoredFollow(string(value))
+			out[i] = doc.ParseStoredJSON[FollowPayload](string(value))
 		}
 	}
 	return out, nil
@@ -359,7 +334,7 @@ func (s *PlatformBackend) GetRaidMarker(ctx context.Context, channelID string) (
 	if err != nil || !ok {
 		return nil, err
 	}
-	marker := parseStoredRaidMarker(raw)
+	marker := doc.ParseStoredJSON[RaidMarker](raw)
 	if marker == nil || marker.ExpiresAt <= s.nowMs() {
 		return nil, nil
 	}
@@ -375,7 +350,7 @@ func (s *PlatformBackend) GetBanCacheResult(ctx context.Context, channelID, even
 	if err != nil || !ok {
 		return nil, err
 	}
-	return parseStoredBanResult(raw), nil
+	return doc.ParseStoredJSON[BanCacheResult](raw), nil
 }
 
 func (s *PlatformBackend) AddRecentFollow(ctx context.Context, channelID, eventID string, score int64) error {
@@ -538,39 +513,6 @@ func (s *PlatformBackend) MarkCompleted(ctx context.Context, channelID, eventID 
 	return client.Set(ctx, Keys(channelID).CompletedPrefix+eventID, "1", time.Duration(s.configFollowDataTTL())*time.Second).Err()
 }
 
-func evalPair(result any) (int64, string, error) {
-	switch values := result.(type) {
-	case []any:
-		var changed int64
-		var raw string
-		if len(values) > 0 {
-			switch n := values[0].(type) {
-			case int64:
-				changed = n
-			case int:
-				changed = int64(n)
-			case uint64:
-				changed = int64(n)
-			case string:
-				changed, _ = strconv.ParseInt(n, 10, 64)
-			case []byte:
-				changed, _ = strconv.ParseInt(string(n), 10, 64)
-			}
-		}
-		if len(values) > 1 {
-			switch text := values[1].(type) {
-			case string:
-				raw = text
-			case []byte:
-				raw = string(text)
-			}
-		}
-		return changed, raw, nil
-	default:
-		return 0, "", fmt.Errorf("unexpected Lua result type %T", result)
-	}
-}
-
 func (s *PlatformBackend) SuppressAnnouncement(ctx context.Context, channelID, eventID string) (bool, error) {
 	client, err := s.cache(ctx, "followDefense.suppressAnnouncement")
 	if err != nil {
@@ -585,7 +527,7 @@ func (s *PlatformBackend) SuppressAnnouncement(ctx context.Context, channelID, e
 	if err != nil {
 		return false, err
 	}
-	changed, _, err := evalPair(result)
+	changed, _, err := doc.EvalPair(result)
 	if err != nil {
 		return false, err
 	}
@@ -621,7 +563,7 @@ func (s *PlatformBackend) ClaimSummary(ctx context.Context, channelID, token str
 	if err != nil {
 		return nil, false, err
 	}
-	changed, raw, err := evalPair(result)
+	changed, raw, err := doc.EvalPair(result)
 	if err != nil {
 		return nil, false, err
 	}
@@ -690,7 +632,7 @@ func (s *PlatformBackend) Preferences(ctx context.Context, channelID string) (Su
 			message := doc.Get(eventsubDoc, "message")
 			text, _ := message.(string)
 			todayFollows := doc.Get(eventsubDoc, "todayFollows")
-			if stringsTrim(text) == "" && !jsTruthy(todayFollows) {
+			if stringsTrim(text) == "" && !platform.JSTruthy(todayFollows) {
 				enabled = false
 			}
 		}
@@ -989,13 +931,5 @@ func (s *PlatformBackend) UpdateHateRaidSource(ctx context.Context, logID bson.O
 
 func (s *PlatformBackend) UserExists(ctx context.Context, channelID string) (bool, error) {
 	filter := bson.M{"accounts": bson.M{"$elemMatch": bson.M{"type": "twitch", "id": channelID}}}
-	var out bson.M
-	err := s.users.FindOne(ctx, filter, options.FindOne().SetProjection(bson.M{"_id": 1})).Decode(&out)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
+	return platform.Exists(ctx, s.users, filter)
 }

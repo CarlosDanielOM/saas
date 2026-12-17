@@ -11,6 +11,11 @@ const (
 	slowSpanMillis = 1000.0
 )
 
+var (
+	_ platform.SpanRecorder       = (*telemetry)(nil)
+	_ platform.ContextLogRecorder = (*telemetry)(nil)
+)
+
 type telemetrySpan struct {
 	TraceID  string  `json:"traceId"`
 	SpanID   string  `json:"spanId"`

@@ -3,7 +3,6 @@ package growth
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"regexp"
 	"sort"
@@ -84,11 +83,7 @@ func commercialOpenStore(ctx context.Context, env *platform.Env, now func() time
 		return nil, newGrowthError("growth database unavailable")
 	}
 	if now == nil {
-		if env != nil && env.Clock != nil {
-			now = env.Clock.Now
-		} else {
-			now = time.Now
-		}
+		now = platform.ClockOf(env).Now
 	}
 	cacheMs := commercialOwnerCacheDefault
 	if ownerCacheMs != nil {
@@ -315,38 +310,11 @@ func commercialVetoKey(ref string) string {
 }
 
 func commercialIDString(v any) string {
-	switch id := v.(type) {
-	case string:
-		return id
-	case bson.ObjectID:
-		return id.Hex()
-	case *bson.ObjectID:
-		if id != nil {
-			return id.Hex()
-		}
-		return ""
-	case nil:
-		return ""
-	default:
-		return fmt.Sprint(id)
-	}
+	return doc.IDString(v)
 }
 
 func commercialObjectID(v any) (bson.ObjectID, bool) {
-	switch id := v.(type) {
-	case bson.ObjectID:
-		return id, true
-	case *bson.ObjectID:
-		if id != nil {
-			return *id, true
-		}
-		return bson.ObjectID{}, false
-	case string:
-		parsed, err := bson.ObjectIDFromHex(id)
-		return parsed, err == nil
-	default:
-		return bson.ObjectID{}, false
-	}
+	return doc.ObjectIDFromValue(v)
 }
 
 func commercialOwnerFromUser(user bson.M) *commercialOwner {

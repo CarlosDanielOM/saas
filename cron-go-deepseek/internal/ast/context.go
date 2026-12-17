@@ -219,7 +219,7 @@ func inferUserLevelFromBadges(eventData map[string]any) int {
 		return 1
 	}
 	for _, rawBadge := range badges {
-		badge, ok := mapValue(rawBadge)
+		badge, ok := isObjectMap(rawBadge)
 		if !ok {
 			continue
 		}
@@ -271,20 +271,6 @@ func firstTruthyString(values map[string]any, keys ...string) string {
 	return ""
 }
 
-func mapValue(value any) (map[string]any, bool) {
-	switch v := value.(type) {
-	case map[string]any:
-		return v, true
-	case map[string]string:
-		out := make(map[string]any, len(v))
-		for k, item := range v {
-			out[k] = item
-		}
-		return out, true
-	}
-	return nil, false
-}
-
 func stringValue(value any) (string, bool) {
 	text, ok := value.(string)
 	return text, ok
@@ -321,7 +307,7 @@ func extractEventContext(eventData map[string]any, eventsubData map[string]any, 
 		bitsRaw, hasBits = raw, true
 	}
 	if !hasBits {
-		if cheer, ok := mapValue(eventData["cheer"]); ok {
+		if cheer, ok := isObjectMap(eventData["cheer"]); ok {
 			if raw, ok := cheer["bits"]; ok && isJSTruthy(raw) {
 				bitsRaw, hasBits = raw, true
 			}
@@ -406,7 +392,7 @@ func CreateSpecialContext(ctx context.Context, accounts AccountLookup, spec Cont
 		}
 	}
 	if scopeSource == "" {
-		if reward, ok := mapValue(eventData["reward"]); ok {
+		if reward, ok := isObjectMap(eventData["reward"]); ok {
 			if title, ok := reward["title"]; ok && jsTruthy(title) {
 				scopeSource = jsString(title)
 			}

@@ -76,8 +76,9 @@ func chatGlobalEmoteNames(ctx context.Context, env *platform.Env) []string {
 	succeeded := false
 	if env.Twitch != nil {
 		fetchCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		response, fetchErr := env.Twitch.Helix(
+		response, fetchErr := twitchDirectHelix(
 			fetchCtx,
+			env.Twitch,
 			platform.TwitchAuth{Kind: platform.TwitchAuthApp},
 			"GET",
 			"chat/emotes/global",

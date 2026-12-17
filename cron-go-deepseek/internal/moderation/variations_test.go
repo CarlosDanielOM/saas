@@ -10,7 +10,11 @@ func variationMatches(entry GeneratedVariation, text string, allowSpaces bool, m
 	rule := ModerationRule{
 		Variations: &ModerationVariations{Mode: mode, Entries: []GeneratedVariation{entry}, AllowSpaces: BoolPtr(allowSpaces)},
 	}
-	return len(FindBlacklistMatches(text, nil, RulePatterns(rule))) > 0
+	patterns, err := RulePatterns(rule)
+	if err != nil {
+		return false
+	}
+	return len(FindBlacklistMatches(text, nil, patterns)) > 0
 }
 
 func TestBuildVariationAndCommonSpacing(t *testing.T) {
@@ -96,22 +100,31 @@ func TestBroadVariationsSymbolsSpacingAndOverrides(t *testing.T) {
 			t.Fatalf("broad spaces false negative for %q", text)
 		}
 	}
-	commonEntry, err := BuildVariation("rinn", []any{"rin"})
+	commonEntry, err := BuildVariation("rinn", []any{"rin", "r1n", "r!n"})
 	if err != nil {
 		t.Fatalf("common entry: %v", err)
 	}
 	for _, mode := range []VariationMode{VariationCommon, VariationBroad} {
-		patterns := RulePatterns(ModerationRule{Variations: &ModerationVariations{Mode: mode, Entries: []GeneratedVariation{commonEntry}, AllowSpaces: BoolPtr(false)}})
+		patterns, err := RulePatterns(ModerationRule{Variations: &ModerationVariations{Mode: mode, Entries: []GeneratedVariation{commonEntry}, AllowSpaces: BoolPtr(false)}})
+		if err != nil {
+			t.Fatalf("spaces off patterns mode %s: %v", mode, err)
+		}
 		for _, text := range []string{"R I N", "r 1 n", "r ! n", "r i n n", "rr ii n n", "r  i   n", "r\ti\tn"} {
 			if len(FindBlacklistMatches(text, nil, patterns)) != 0 {
 				t.Fatalf("spaces off matched %q in mode %s", text, mode)
 			}
 		}
-		patterns = RulePatterns(ModerationRule{Variations: &ModerationVariations{Mode: mode, Entries: []GeneratedVariation{commonEntry}, AllowSpaces: BoolPtr(true)}})
+		patterns, err = RulePatterns(ModerationRule{Variations: &ModerationVariations{Mode: mode, Entries: []GeneratedVariation{commonEntry}, AllowSpaces: BoolPtr(true)}})
+		if err != nil {
+			t.Fatalf("spaces on patterns mode %s: %v", mode, err)
+		}
 		for _, text := range []string{"R I N", "r 1 n", "r ! n", "r i n n", "rr ii n n", "r  i   n", "r\ti\tn"} {
 			if len(FindBlacklistMatches(text, nil, patterns)) == 0 {
 				t.Fatalf("spaces on failed %q in mode %s", text, mode)
 			}
+		}
+		if mode == VariationCommon && len(FindBlacklistMatches("r¡nn", nil, patterns)) != 0 {
+			t.Fatal("common mode received broad symbol families")
 		}
 		for _, text := range []string{"bring", "string", "ár i n", "r i ng", "water in", "r i next"} {
 			if len(FindBlacklistMatches(text, nil, patterns)) != 0 {
@@ -124,23 +137,36 @@ func TestBroadVariationsSymbolsSpacingAndOverrides(t *testing.T) {
 		}
 	}
 	phrases, _ := BuildVariation("bad word", nil)
-	phraseSpaced := WithVariationSpacing(phrases, true, VariationCommon)
+	phraseSpaced, err := WithVariationSpacing(phrases, true, VariationCommon)
+	if err != nil {
+		t.Fatalf("phrase spacing: %v", err)
+	}
 	if len(FindBlacklistMatches("b a d   w o r d", nil, []ModerationPattern{phraseSpaced.Pattern})) == 0 ||
 		len(FindBlacklistMatches("badword", nil, []ModerationPattern{phraseSpaced.Pattern})) != 0 {
 		t.Fatal("phrase spacing compiled wrongly")
 	}
-	reversed := WithVariationSpacing(phraseSpaced, false, VariationCommon)
+	reversed, err := WithVariationSpacing(phraseSpaced, false, VariationCommon)
+	if err != nil {
+		t.Fatalf("reversed spacing: %v", err)
+	}
 	if reversed.Pattern.Source != phrases.Pattern.Source {
 		t.Fatal("spacing compilation was not reversible")
 	}
-	if WithVariationSpacing(phraseSpaced, true, VariationCommon).Pattern.Source != phraseSpaced.Pattern.Source {
+	reused, err := WithVariationSpacing(phraseSpaced, true, VariationCommon)
+	if err != nil {
+		t.Fatalf("reused spacing: %v", err)
+	}
+	if reused.Pattern.Source != phraseSpaced.Pattern.Source {
 		t.Fatal("compiled spacing was not reused")
 	}
 	overrides, err := VariationOverrides([]any{map[string]any{"term": "Rinn", "source": "rinn|rynn"}}, []string{"rinn", "fuck"}, VariationBroad)
 	if err != nil {
 		t.Fatalf("overrides: %v", err)
 	}
-	custom := RulePatterns(ModerationRule{Variations: &ModerationVariations{Mode: VariationBroad, Entries: []GeneratedVariation{commonEntry}, Overrides: overrides}})
+	custom, err := RulePatterns(ModerationRule{Variations: &ModerationVariations{Mode: VariationBroad, Entries: []GeneratedVariation{commonEntry}, Overrides: overrides}})
+	if err != nil {
+		t.Fatalf("custom patterns: %v", err)
+	}
 	if len(FindBlacklistMatches("RYNN", nil, custom)) == 0 || len(FindBlacklistMatches("rin", nil, custom)) != 0 {
 		t.Fatal("override did not replace generated matching")
 	}
@@ -192,11 +218,18 @@ func TestVariationListsModesPatternsAndRequestShape(t *testing.T) {
 		}
 		entries = append(entries, entry)
 	}
-	patterns := RulePatterns(ModerationRule{Variations: &ModerationVariations{Mode: VariationCommon, Entries: entries}})
+	patterns, err := RulePatterns(ModerationRule{Variations: &ModerationVariations{Mode: VariationCommon, Entries: entries}})
+	if err != nil {
+		t.Fatalf("200 terms patterns: %v", err)
+	}
 	if len(patterns) != 1 {
 		t.Fatalf("200 terms produced %d patterns", len(patterns))
 	}
-	if len(RulePatterns(ModerationRule{Variations: &ModerationVariations{Mode: VariationOff, Entries: entries}})) != 0 {
+	offPatterns, err := RulePatterns(ModerationRule{Variations: &ModerationVariations{Mode: VariationOff, Entries: entries}})
+	if err != nil {
+		t.Fatalf("off mode patterns: %v", err)
+	}
+	if len(offPatterns) != 0 {
 		t.Fatal("off mode should emit no generated pattern")
 	}
 	request := MuseVariationRequest([]string{"fuck", "rinn"})
@@ -227,7 +260,10 @@ func TestVariationListsModesPatternsAndRequestShape(t *testing.T) {
 	if err != nil {
 		t.Fatalf("long term: %v", err)
 	}
-	spacedLong := WithVariationSpacing(longEntry, true, VariationBroad)
+	spacedLong, err := WithVariationSpacing(longEntry, true, VariationBroad)
+	if err != nil {
+		t.Fatalf("long pattern: %v", err)
+	}
 	if RuneCount(spacedLong.Pattern.Source) > MaxVariationSource {
 		t.Fatalf("long pattern too big: %d", RuneCount(spacedLong.Pattern.Source))
 	}
@@ -241,6 +277,48 @@ func TestVariationListsModesPatternsAndRequestShape(t *testing.T) {
 	}
 	if variationMatches(shortEntry, "@8", false, VariationBroad) {
 		t.Fatal("short term received symbol families")
+	}
+}
+
+func oversizedVariationEntry() GeneratedVariation {
+	base := []rune(strings.Repeat("il", 80))
+	spellings := make([]string, 0, 10)
+	for k := 1; k <= 10; k++ {
+		text := append([]rune(nil), base...)
+		text[k*5] = 'a'
+		spellings = append(spellings, string(text))
+	}
+	return GeneratedVariation{
+		Term:      "rinn",
+		Spellings: spellings,
+		Pattern: ModerationPattern{
+			ID:         "auto-test",
+			Source:     "(?:rinn)",
+			Boundary:   BoundaryWholeWord,
+			IgnoreCase: true,
+		},
+		Version: VariationVersion,
+	}
+}
+
+func TestOversizedVariationCompilationErrorsPropagate(t *testing.T) {
+	entry := oversizedVariationEntry()
+	if _, err := WithVariationSpacing(entry, true, VariationBroad); err == nil || err.Error() != "Generated pattern is too long" {
+		t.Fatalf("oversized compile error = %v", err)
+	}
+	rule := ModerationRule{Variations: &ModerationVariations{
+		Mode:        VariationBroad,
+		AllowSpaces: BoolPtr(true),
+		Entries:     []GeneratedVariation{entry},
+	}}
+	if _, err := CompileRuleVariations(rule); err == nil || err.Error() != "Generated pattern is too long" {
+		t.Fatalf("CompileRuleVariations oversized error = %v", err)
+	}
+	if _, err := RulePatterns(rule); err == nil || err.Error() != "Generated pattern is too long" {
+		t.Fatalf("RulePatterns oversized error = %v", err)
+	}
+	if err := ValidateVariations([]GeneratedVariation{entry}, true, VariationBroad); err == nil || err.Error() != "Generated pattern is too long" {
+		t.Fatalf("ValidateVariations oversized error = %v", err)
 	}
 }
 

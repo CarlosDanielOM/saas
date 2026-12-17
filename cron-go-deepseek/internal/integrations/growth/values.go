@@ -1,13 +1,11 @@
 package growth
 
 import (
-	"crypto/rand"
-	"encoding/hex"
-	"fmt"
 	"strings"
 	"time"
 
 	"dimacron/internal/doc"
+	"dimacron/internal/wire"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -125,29 +123,11 @@ func growthTimeValue(v any) (time.Time, bool) {
 }
 
 func growthDocIDString(v any) string {
-	switch id := v.(type) {
-	case string:
-		return id
-	case bson.ObjectID:
-		return id.Hex()
-	case fmt.Stringer:
-		return id.String()
-	case nil:
-		return ""
-	default:
-		return fmt.Sprint(id)
-	}
+	return doc.IDString(v)
 }
 
 func growthNewUUID() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return ""
-	}
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	h := hex.EncodeToString(b[:])
-	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
+	return wire.UUIDv4()
 }
 
 func growthTrimSlash(s string) string {

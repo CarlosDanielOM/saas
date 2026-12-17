@@ -12,7 +12,6 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"dimacron/checks/lab"
 )
@@ -30,19 +29,8 @@ func (c *scheduledCase) scheduledFail(format string, args ...any) {
 	panic(scheduledFailure(fmt.Sprintf(format, args...)))
 }
 
-func scheduledRunCase(ctx context.Context, s *lab.Suite, fn func(*scheduledCase)) (err error) {
-	c := &scheduledCase{ctx: ctx, s: s}
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			if failure, ok := recovered.(scheduledFailure); ok {
-				err = failure
-				return
-			}
-			panic(recovered)
-		}
-	}()
-	fn(c)
-	return nil
+func scheduledRunCase(ctx context.Context, s *lab.Suite, fn func(*scheduledCase)) error {
+	return sharedRunCase[*scheduledCase, scheduledFailure](&scheduledCase{ctx: ctx, s: s}, fn)
 }
 
 func scheduledEnv(overrides map[string]string) map[string]string {
@@ -148,24 +136,13 @@ func scheduledReset(c *scheduledCase) {
 }
 
 func scheduledInsert(c *scheduledCase, collection string, docs ...any) {
-	if len(docs) == 0 {
-		return
-	}
-	if _, err := c.s.DB.Collection(collection).InsertMany(c.ctx, docs); err != nil {
+	if err := sharedInsertMany(c.ctx, c.s.DB, collection, docs); err != nil {
 		c.scheduledFail("insert %d docs into %s: %v", len(docs), collection, err)
 	}
 }
 
 func scheduledFindOne(c *scheduledCase, collection string, filter any) (bson.M, bool) {
-	var doc bson.M
-	err := c.s.DB.Collection(collection).FindOne(c.ctx, filter).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return nil, false
-	}
-	if err != nil {
-		c.scheduledFail("find %s %v: %v", collection, filter, err)
-	}
-	return doc, true
+	return sharedFindOptional(c.ctx, c.s.DB, collection, filter, c.scheduledFail)
 }
 
 func scheduledRequireDoc(c *scheduledCase, collection string, filter any) bson.M {
@@ -177,11 +154,7 @@ func scheduledRequireDoc(c *scheduledCase, collection string, filter any) bson.M
 }
 
 func scheduledCount(c *scheduledCase, collection string, filter any) int64 {
-	count, err := c.s.DB.Collection(collection).CountDocuments(c.ctx, filter)
-	if err != nil {
-		c.scheduledFail("count %s %v: %v", collection, filter, err)
-	}
-	return count
+	return sharedCountOrFail(c.ctx, c.s.DB, collection, filter, c.scheduledFail)
 }
 
 // scheduledActivityLogsCollection is the TS Mongoose collection name for the

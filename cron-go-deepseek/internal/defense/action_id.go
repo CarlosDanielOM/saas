@@ -3,6 +3,7 @@ package defense
 import (
 	"time"
 
+	"dimacron/internal/doc"
 	"dimacron/internal/raids"
 	"dimacron/internal/wire"
 )
@@ -28,7 +29,7 @@ func NewActionToken() (string, error) {
 // parseActionDate mirrors new Date(value).getTime() for the ISO timestamps
 // stored by the TypeScript workers. Invalid values report ok=false.
 func parseActionDate(value string) (int64, bool) {
-	return parseFollowDate(value)
+	return doc.ParseJSDateMs(value)
 }
 
 func actionDate(ms int64) time.Time {
