@@ -35,10 +35,17 @@ router.get('/channels/:channelID/overlay-status', async (req: TwitchExtensionReq
   const channelID = getParamValue(req.params.channelID);
   if (!ensureChannelMatches(req, res, channelID)) return;
   res.setHeader('Cache-Control', 'no-store');
+  const path = `/extensions/dimafx/internal/channels/${encodeURIComponent(channelID)}/overlay-status`;
   try {
-    return proxyResponse(res, await dimabotClient.get<{ connected: boolean; itemsRev?: string }>(
-      `/extensions/dimafx/internal/channels/${encodeURIComponent(channelID)}/overlay-status`
-    ));
+    // A logged-in viewer also gets their running cooldowns (meta.cooldowns). The verified IDs travel in the
+    // body, never in a URL. Only older APIs missing this route fall back to plain status.
+    if (req.extension?.opaqueUserID?.startsWith('U')) {
+      const payload = await dimabotClient.post<{ connected: boolean; itemsRev?: string }>(path, {
+        userID: req.extension.userID, opaqueUserID: req.extension.opaqueUserID,
+      });
+      if (payload.status !== 404 && payload.status !== 405) return proxyResponse(res, payload);
+    }
+    return proxyResponse(res, await dimabotClient.get<{ connected: boolean; itemsRev?: string }>(path));
   } catch {
     return res.status(503).json({ error: true, status: 503, message: 'DimaFX connection status unavailable' });
   }

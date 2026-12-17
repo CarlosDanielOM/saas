@@ -34,7 +34,7 @@ export class DimabotClient {
       status: 503
     }) as ApiEnvelope<T>);
 
-    if (!primaryResult.error || !this.shouldFallback(primaryResult) || !(init.method === 'GET' || (path.endsWith('/purchase') && Boolean(JSON.parse(String(init.body || '{}')).bitsTransaction)))) {
+    if (!primaryResult.error || !this.shouldFallback(primaryResult) || !(init.method === 'GET' || path.endsWith('/overlay-status') || (path.endsWith('/purchase') && Boolean(JSON.parse(String(init.body || '{}')).bitsTransaction)))) {
       return primaryResult;
     }
 

@@ -15,5 +15,6 @@ COPY package*.json ./
 RUN npm install --omit=dev
 COPY --from=build /app/dist ./dist
 COPY diagnostic ./diagnostic
+COPY review ./review
 EXPOSE 8080
 CMD ["npm", "run", "start"]

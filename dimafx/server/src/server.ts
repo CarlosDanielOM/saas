@@ -1,3 +1,4 @@
+import { installReview } from './review.js';
 import { installDiagnostic } from './diagnostic.js';
 import cors from 'cors';
 import { assertProductionConfiguration } from './middleware/twitch-extension-auth.js';
@@ -13,6 +14,7 @@ export function createServer(): express.Express {
   }
   const app = express();
 
+  installReview(app);
   app.use(cors());
   installDiagnostic(app);
   app.use(express.json());

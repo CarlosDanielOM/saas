@@ -73,6 +73,7 @@ const post = (path, token, body, origin = root) =>
   }).then(async (response) => ({ status: response.status, ...(await response.json()) }));
 
 try {
+  assert.equal((await fetch(root + '/review/')).status, 404, 'review portal requires an explicit invite configuration');
   // Diagnostic mode is explicitly enabled on the isolated listener only.
   const path = '/v1/diagnostic';
   const event = { event: 'host.bits', ms: 14, seq: 1, info: { didConfirm: false, delay: 7 } };
@@ -129,6 +130,9 @@ try {
   assert.equal(statusResponse.headers.get('cache-control'), 'no-store');
   assert.deepEqual((await statusResponse.json()).data, { connected: false, itemsRev: 'sample-rev' });
   assert.ok(received.some(r => r.url === '/extensions/dimafx/internal/channels/555777/overlay-status' && r.serviceToken === 'fixture-service-token'));
+  const lastPoll = received.at(-1);
+  assert.equal(lastPoll.method, 'POST');
+  assert.deepEqual(lastPoll.body, {userID:'u-1', opaqueUserID:'Uop-1'});
   const catalog = await fetch(`${root}/v1/channels/555777/items`, { headers: { Authorization: `Bearer ${validJwt()}` } });
   assert.equal(catalog.headers.get('cache-control'), 'no-store');
   assert.equal((await catalog.json()).meta.itemsRev, 'sample-rev');
@@ -223,5 +227,5 @@ try {
 
 // Exercise the live transaction verification logic with mocked Twitch responses inside the isolated candidate.
 const { execFileSync } = await import('node:child_process');
-execFileSync(process.execPath, ['--test', '/app/dist/money-path.test.js'], { stdio: 'inherit',
+execFileSync(process.execPath, ['--test', '--test-concurrency=1', '/app/dist/money-path.test.js', '/app/dist/review.test.js'], { stdio: 'inherit',
   env: { PATH: process.env.PATH, NODE_ENV: 'test', DIMABOT_INTERNAL_API_URL: 'http://127.0.0.1:4099', DIMABOT_PUBLIC_API_URL: 'http://127.0.0.1:4099' } });

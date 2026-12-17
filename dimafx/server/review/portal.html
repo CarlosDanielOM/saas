@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="color-scheme" content="dark light">
+  <title>DimaFX review sandbox</title>
+  <link rel="stylesheet" href="/review/style">
+  <script src="/review/script" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main" data-i18n="skip">Skip to main content</a>
+
+  <header class="top" id="top">
+    <div class="top__in">
+      <p class="brand"><span class="brand__pulse" aria-hidden="true"></span><span class="brand__name">DimaFX</span><span class="chip chip--sim" data-i18n="simChip">Simulation</span></p>
+      <div class="top__tools">
+        <div class="seg" role="group" data-i18n-aria-label="language" aria-label="Language">
+          <button type="button" class="seg__btn" id="lang-en" lang="en" aria-pressed="true">EN</button>
+          <button type="button" class="seg__btn" id="lang-es" lang="es-MX" aria-pressed="false">ES</button>
+        </div>
+        <button type="button" class="icon-btn" id="theme-btn" aria-pressed="true" data-i18n-aria-label="darkTheme" aria-label="Dark theme">
+          <svg class="ico ico--moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
+          <svg class="ico ico--sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
+        <button type="button" class="btn btn--ghost btn--sm" id="reset-btn">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+          <span class="btn__label" data-i18n="reset">Reset demo</span>
+        </button>
+        <button type="button" class="btn btn--ghost btn--sm" id="logout-btn">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/></svg>
+          <span class="btn__label" data-i18n="logout">Sign out</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="main" tabindex="-1">
+    <div id="app">
+      <section class="tile intro" aria-labelledby="intro-title">
+        <div class="intro__copy">
+          <p class="kicker" data-i18n="kicker">Private review sandbox</p>
+          <h1 id="intro-title" class="title" data-i18n="title">Try DimaFX without a stream</h1>
+          <p class="copy" data-i18n="lead">Play sample alerts as a viewer, watch them on a sample overlay, and manage the queue and items as the streamer. It all runs in this browser tab.</p>
+          <ul class="chips" data-i18n-aria-label="guarantees" aria-label="What this sandbox does not do">
+            <li class="chip chip--ok"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span data-i18n="noBits">No real Bits</span></li>
+            <li class="chip chip--ok"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span data-i18n="noAccount">No Twitch account or OBS</span></li>
+            <li class="chip chip--ok"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span data-i18n="noNetwork">Nothing leaves this tab</span></li>
+            <li class="chip chip--muted"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span data-i18n="sessionLimit">Session ends within 2 hours</span></li>
+          </ul>
+        </div>
+
+        <details class="walk" id="walk" open>
+          <summary class="walk__sum"><span data-i18n="walkTitle">Walkthrough</span> <span class="chip chip--accent" id="walk-progress">0 of 6</span></summary>
+          <ol class="walk__steps" id="walk-steps"></ol>
+        </details>
+
+        <details class="more" id="mock-vs-live">
+          <summary data-i18n="diffTitle">What is simulated here, and what the live extension does</summary>
+          <div class="diff" role="table" data-i18n-aria-label="diffTitle" aria-label="What is simulated here">
+            <div class="diff__row diff__row--head" role="row">
+              <span role="columnheader" data-i18n="diffTopic">Topic</span>
+              <span role="columnheader" data-i18n="diffHere">In this sandbox</span>
+              <span role="columnheader" data-i18n="diffLive">In the live extension</span>
+            </div>
+            <div id="diff-body" role="rowgroup"></div>
+          </div>
+        </details>
+      </section>
+
+      <div class="ws-tabs" role="tablist" id="ws-tabs" data-i18n-aria-label="workspace" aria-label="Sandbox views">
+        <button type="button" role="tab" class="ws-tab" id="tab-viewer" aria-controls="panel-viewer" aria-selected="true">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h8M8 13h5"/></svg><span data-i18n="tabViewer">Viewer</span>
+        </button>
+        <button type="button" role="tab" class="ws-tab" id="tab-overlay" aria-controls="panel-overlay" aria-selected="false" tabindex="-1">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="13" rx="2"/><path d="M8 21h8"/></svg><span data-i18n="tabOverlay">Overlay &amp; queue</span><span class="ws-tab__count" id="tab-queue-count" hidden></span>
+        </button>
+        <button type="button" role="tab" class="ws-tab" id="tab-streamer" aria-controls="panel-streamer" aria-selected="false" tabindex="-1">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span data-i18n="tabStreamer">Streamer</span>
+        </button>
+      </div>
+
+      <div class="ws" id="ws">
+        <!-- Viewer: the extension panel as a viewer sees it -->
+        <section class="ws__panel ws__panel--viewer is-active" id="panel-viewer" role="tabpanel" aria-labelledby="tab-viewer">
+          <div class="area-head">
+            <h2 class="h2" id="viewer-title" data-i18n="viewerTitle">Viewer panel</h2>
+            <p class="note" data-i18n="viewerNote">What a viewer sees under the stream. You are the sample viewer.</p>
+          </div>
+          <div class="panel-frame" role="group" aria-labelledby="viewer-title">
+            <div class="vp">
+              <div class="vp__head">
+                <p class="vp__title" id="vp-title"></p>
+                <p class="vp__meta"><span class="chip" id="vp-status"></span><span class="vp__as" id="vp-as"></span></p>
+              </div>
+              <div class="vp__tabs" role="tablist" id="vp-tabs" data-i18n-aria-label="viewerSections" aria-label="Viewer panel sections">
+                <button type="button" role="tab" class="vp__tab" id="vp-tab-items" aria-controls="vp-items-panel" aria-selected="true" data-i18n="vpItems">Items</button>
+                <button type="button" role="tab" class="vp__tab" id="vp-tab-saved" aria-controls="vp-saved-panel" aria-selected="false" tabindex="-1"><span data-i18n="vpSaved">Saved</span> <span class="vp__count" id="vp-saved-count">0</span></button>
+              </div>
+              <div class="vp__body">
+                <div id="vp-items-panel" role="tabpanel" aria-labelledby="vp-tab-items">
+                  <p class="vp__wait" id="vp-wait" hidden></p>
+                  <ul class="vp__grid" id="vp-grid"></ul>
+                  <p class="vp__empty" id="vp-empty" hidden data-i18n="vpEmpty">The streamer has nothing on offer right now.</p>
+                </div>
+                <div id="vp-saved-panel" role="tabpanel" aria-labelledby="vp-tab-saved" hidden>
+                  <p class="vp__hint" data-i18n="savedHint">Saved copies play later without using Bits again.</p>
+                  <ul class="vp__saved" id="vp-saved"></ul>
+                  <p class="vp__empty" id="vp-saved-empty" data-i18n="savedEmpty">Nothing saved yet. Bits items can be saved for later.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Overlay and queue -->
+        <section class="ws__panel ws__panel--overlay" id="panel-overlay" role="tabpanel" aria-labelledby="tab-overlay">
+          <div class="area-head">
+            <h2 class="h2" id="overlay-title" data-i18n="overlayTitle">Stream overlay</h2>
+            <p class="note" data-i18n="overlayNote">What OBS would show on stream. Here it is a preview on this page.</p>
+          </div>
+          <div class="tile stage-tile">
+            <div class="stage" id="stage" role="group" aria-labelledby="overlay-title">
+              <div class="stage__scene" aria-hidden="true">
+                <span class="stage__sun"></span><span class="stage__hill stage__hill--a"></span><span class="stage__hill stage__hill--b"></span>
+                <span class="stage__cam"><span class="stage__cam-dot"></span></span>
+                <span class="stage__badge"><span class="stage__live"></span><span data-i18n="sampleScene">Sample scene</span></span>
+              </div>
+              <div class="stage__layer" id="stage-layer" aria-hidden="true"></div>
+              <p class="stage__idle" id="stage-idle" data-i18n="stageIdle">Waiting for the next alert</p>
+              <p class="stage__paused" id="stage-paused" hidden data-i18n="stagePaused">Overlay paused: alerts wait in the queue</p>
+            </div>
+            <p class="sr-only" id="stage-live" aria-live="polite"></p>
+            <div class="stage-ctl">
+              <button type="button" class="btn btn--sm" id="sound-btn" aria-pressed="false">
+                <svg class="ico ico--off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l4 6M21 9l-4 6"/></svg>
+                <svg class="ico ico--on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 8a5 5 0 0 1 0 8M19.5 5.5a9 9 0 0 1 0 13"/></svg>
+                <span data-i18n="sound">Sound</span>
+              </button>
+              <button type="button" class="btn btn--sm" id="pause-btn" aria-pressed="false">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
+                <span data-i18n="pauseOverlay">Pause overlay</span>
+              </button>
+              <p class="note stage-ctl__note" id="voice-note"></p>
+            </div>
+          </div>
+
+          <div class="tile queue" aria-labelledby="queue-title">
+            <div class="queue__head">
+              <div>
+                <h3 class="h3" id="queue-title" tabindex="-1" data-i18n="queueTitle">Queue</h3>
+                <p class="note" id="queue-summary"></p>
+              </div>
+              <button type="button" class="btn btn--sm btn--danger-ghost" id="clear-btn">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span data-i18n="clearQueue">Clear queue</span>
+              </button>
+            </div>
+            <ol class="rows" id="queue-list"></ol>
+            <p class="empty" id="queue-empty" data-i18n="queueEmpty">The queue is empty. Play an item as the viewer, or use Test in the streamer's items.</p>
+          </div>
+        </section>
+
+        <!-- Streamer dashboard -->
+        <section class="ws__panel ws__panel--streamer" id="panel-streamer" role="tabpanel" aria-labelledby="tab-streamer">
+          <div class="area-head">
+            <h2 class="h2" id="streamer-title" data-i18n="streamerTitle">Streamer dashboard</h2>
+            <p class="note" data-i18n="streamerNote">A sample of the streamer's DimaFX page: items, moderation, voice and cooldowns.</p>
+          </div>
+          <div class="tile st">
+            <div class="st__tabs" role="tablist" id="st-tabs" data-i18n-aria-label="streamerSections" aria-label="Streamer sections">
+              <button type="button" role="tab" class="st__tab" id="st-tab-items" aria-controls="st-items-panel" aria-selected="true" data-i18n="stItems">Items</button>
+              <button type="button" role="tab" class="st__tab" id="st-tab-mod" aria-controls="st-mod-panel" aria-selected="false" tabindex="-1" data-i18n="stMod">Moderation</button>
+              <button type="button" role="tab" class="st__tab" id="st-tab-set" aria-controls="st-set-panel" aria-selected="false" tabindex="-1" data-i18n="stSettings">Voice &amp; cooldowns</button>
+            </div>
+
+            <div id="st-items-panel" role="tabpanel" aria-labelledby="st-tab-items" class="st__panel">
+              <div class="st__bar">
+                <p class="note" id="items-summary"></p>
+                <button type="button" class="btn btn--primary btn--sm" id="new-item-btn">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="newItem">New item</span>
+                </button>
+              </div>
+              <ul class="rows" id="items-list"></ul>
+              <p class="empty" id="items-empty" hidden data-i18n="itemsEmpty">No items. Add one, or reset the demo to get the samples back.</p>
+              <dl class="stats" id="stats"></dl>
+            </div>
+
+            <div id="st-mod-panel" role="tabpanel" aria-labelledby="st-tab-mod" class="st__panel" hidden>
+              <p class="note" data-i18n="modIntro">Viewer messages are checked before any Bits are used. Refused messages never play and use nothing.</p>
+              <div class="card">
+                <h3 class="h3" id="blocked-title" data-i18n="blockedTitle">Blocked words</h3>
+                <p class="note" data-i18n="blockedNote">A message containing one of these words is refused.</p>
+                <ul class="pills" id="blocked-list" aria-labelledby="blocked-title"></ul>
+                <form class="inline-form" id="blocked-form" novalidate>
+                  <label class="field">
+                    <span class="field__label" data-i18n="addWord">Add a word</span>
+                    <input class="input" id="blocked-input" type="text" maxlength="30" autocomplete="off" spellcheck="false">
+                  </label>
+                  <button type="submit" class="btn btn--sm" data-i18n="add">Add</button>
+                  <p class="field__error" id="blocked-error" hidden></p>
+                </form>
+              </div>
+              <div class="card">
+                <h3 class="h3" data-i18n="autoTitle">Automatic check</h3>
+                <p class="note" data-i18n="autoNote">In the live extension an AI model also reviews each message. Here a simple local rule stands in: links and blocked words are refused.</p>
+              </div>
+              <div class="card">
+                <h3 class="h3" data-i18n="logTitle">Recent decisions</h3>
+                <ol class="log" id="mod-log"></ol>
+                <p class="empty" id="mod-log-empty" data-i18n="logEmpty">No messages checked yet. Try “Say it on stream” in the viewer panel.</p>
+              </div>
+            </div>
+
+            <div id="st-set-panel" role="tabpanel" aria-labelledby="st-tab-set" class="st__panel" hidden>
+              <div class="card">
+                <h3 class="h3" data-i18n="voiceTitle">Voice for viewer messages</h3>
+                <p class="note" data-i18n="voiceNote">You choose the voice. Viewers never see a voice picker.</p>
+                <label class="field">
+                  <span class="field__label" data-i18n="voice">Voice</span>
+                  <select class="input" id="voice-select"></select>
+                </label>
+                <div class="field">
+                  <span class="field__label" id="rate-label" data-i18n="rate">Speed</span>
+                  <div class="seg seg--wide" role="group" aria-labelledby="rate-label" id="rate-seg">
+                    <button type="button" class="seg__btn" data-rate="0.85" aria-pressed="false" data-i18n="rateSlow">Slow</button>
+                    <button type="button" class="seg__btn" data-rate="1" aria-pressed="true" data-i18n="rateNormal">Normal</button>
+                    <button type="button" class="seg__btn" data-rate="1.2" aria-pressed="false" data-i18n="rateFast">Fast</button>
+                  </div>
+                </div>
+                <p class="note" id="voice-status"></p>
+                <button type="button" class="btn btn--sm" id="voice-test-btn">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg><span data-i18n="testVoice">Test the voice</span>
+                </button>
+              </div>
+              <form class="card" id="cd-form" novalidate>
+                <h3 class="h3" data-i18n="cdTitle">Cooldowns</h3>
+                <p class="note" data-i18n="cdNote">Three timers run at once. A viewer waits for whichever ends last.</p>
+                <div class="grid2">
+                  <label class="field">
+                    <span class="field__label" data-i18n="cdShared">Channel cooldown (everyone), seconds</span>
+                    <input class="input" id="cd-shared" type="number" inputmode="numeric" min="0" max="600" step="1">
+                  </label>
+                  <label class="field">
+                    <span class="field__label" data-i18n="cdViewer">Per-viewer cooldown, seconds</span>
+                    <input class="input" id="cd-viewer" type="number" inputmode="numeric" min="0" max="3600" step="1">
+                  </label>
+                </div>
+                <p class="note" data-i18n="cdItemNote">Each item can add its own timer in its settings (blank or 0 adds none).</p>
+                <p class="field__error" id="cd-error" hidden></p>
+                <div class="card__foot">
+                  <p class="note" id="cd-status" aria-live="polite"></p>
+                  <button type="submit" class="btn btn--primary btn--sm" data-i18n="saveCooldowns">Save cooldowns</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <section class="ended" id="ended" hidden aria-labelledby="ended-title">
+      <div class="tile ended__card">
+        <h1 class="title" id="ended-title" tabindex="-1" data-i18n="endedTitle">Your review session ended</h1>
+        <p class="copy" data-i18n="endedCopy">The sample data in this tab was cleared. Open your original invitation link to start a new session.</p>
+        <a class="btn btn--primary" href="/review/" data-i18n="endedLink">Back to the start page</a>
+      </div>
+    </section>
+  </main>
+
+  <p class="toast" id="toast" role="status" aria-live="polite"></p>
+
+  <!-- Viewer: item detail (bottom sheet on phones) -->
+  <dialog class="dlg dlg--sheet" id="detail-dlg" aria-labelledby="detail-title">
+    <div class="dlg__in">
+      <div class="dlg__head">
+        <h2 class="h2" id="detail-title"></h2>
+        <button type="button" class="icon-btn" data-close data-i18n-aria-label="close" aria-label="Close">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="dlg__body">
+        <div class="detail__art" id="detail-art" aria-hidden="true"></div>
+        <p class="detail__desc" id="detail-desc"></p>
+        <p class="detail__kind" id="detail-kind"></p>
+        <div class="field" id="detail-msg-field" hidden>
+          <label class="field__label" for="detail-msg" data-i18n="yourMessage">Your message</label>
+          <textarea class="input input--area" id="detail-msg" rows="3" aria-describedby="detail-msg-help detail-msg-error"></textarea>
+          <p class="field__help" id="detail-msg-help"></p>
+          <p class="field__error" id="detail-msg-error" hidden></p>
+        </div>
+        <p class="detail__wait" id="detail-wait" hidden></p>
+      </div>
+      <div class="dlg__foot dlg__foot--stack">
+        <button type="button" class="btn btn--primary btn--block" id="detail-play"></button>
+        <p class="detail__consequence" id="detail-consequence"></p>
+        <button type="button" class="btn btn--block" id="detail-save" hidden></button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Viewer: simulated Bits confirmation -->
+  <dialog class="dlg" id="bits-dlg" aria-labelledby="bits-title" aria-describedby="bits-desc">
+    <div class="dlg__in">
+      <div class="dlg__head">
+        <h2 class="h2" id="bits-title" data-i18n="bitsTitle">Simulated Bits confirmation</h2>
+      </div>
+      <div class="dlg__body">
+        <p class="sim-banner"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><span data-i18n="bitsSim">In the live extension Twitch shows its own confirmation here. This sample uses no Bits.</span></p>
+        <p class="copy" id="bits-desc"></p>
+        <p class="bits-amount" id="bits-amount"></p>
+      </div>
+      <div class="dlg__foot">
+        <button type="button" class="btn" data-close data-i18n="cancel">Cancel</button>
+        <button type="button" class="btn btn--primary" id="bits-confirm"></button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Streamer: create or edit an item -->
+  <dialog class="dlg dlg--sheet dlg--wide" id="item-dlg" aria-labelledby="item-title">
+    <form class="dlg__in" id="item-form" novalidate>
+      <div class="dlg__head">
+        <h2 class="h2" id="item-title"></h2>
+        <button type="button" class="icon-btn" data-close data-i18n-aria-label="close" aria-label="Close">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="dlg__body">
+        <fieldset class="step">
+          <legend class="step__title"><span class="step__num" aria-hidden="true">1</span><span data-i18n="stepKind">What it does</span></legend>
+          <div class="choices" id="kind-choices"></div>
+        </fieldset>
+        <fieldset class="step">
+          <legend class="step__title"><span class="step__num" aria-hidden="true">2</span><span data-i18n="stepLook">How it looks and sounds</span></legend>
+          <div class="grid2">
+            <label class="field">
+              <span class="field__label" data-i18n="effect">Animation</span>
+              <select class="input" id="f-effect"></select>
+            </label>
+            <label class="field">
+              <span class="field__label" data-i18n="soundFx">Sound</span>
+              <select class="input" id="f-sound"></select>
+            </label>
+          </div>
+          <div class="field">
+            <span class="field__label" id="tone-label" data-i18n="tone">Colour</span>
+            <div class="tones" role="radiogroup" aria-labelledby="tone-label" id="f-tones"></div>
+          </div>
+          <div class="item-preview" id="f-preview" aria-hidden="true"></div>
+        </fieldset>
+        <fieldset class="step">
+          <legend class="step__title"><span class="step__num" aria-hidden="true">3</span><span data-i18n="stepDetails">Name, Bits and timing</span></legend>
+          <div class="field">
+            <label class="field__label" for="f-name" data-i18n="name">Name</label>
+            <input class="input" id="f-name" type="text" maxlength="40" autocomplete="off" aria-describedby="f-name-error">
+            <p class="field__error" id="f-name-error" hidden></p>
+          </div>
+          <label class="field">
+            <span class="field__label" data-i18n="description">Description (optional)</span>
+            <input class="input" id="f-desc" type="text" maxlength="100" autocomplete="off">
+          </label>
+          <div class="grid2">
+            <label class="field">
+              <span class="field__label" data-i18n="bitsField">Bits</span>
+              <select class="input" id="f-bits"></select>
+            </label>
+            <div class="field">
+              <label class="field__label" for="f-cd" data-i18n="itemCd">Item cooldown, seconds</label>
+              <input class="input" id="f-cd" type="number" inputmode="numeric" min="0" max="3600" step="1" aria-describedby="f-cd-help f-cd-error">
+              <p class="field__help" id="f-cd-help" data-i18n="itemCdHelp">Blank or 0: only the channel and viewer cooldowns.</p>
+              <p class="field__error" id="f-cd-error" hidden></p>
+            </div>
+          </div>
+          <label class="field" id="f-max-field">
+            <span class="field__label" data-i18n="maxChars">Longest message, characters</span>
+            <select class="input" id="f-max"></select>
+          </label>
+          <label class="switch-row">
+            <input type="checkbox" class="switch" id="f-on">
+            <span data-i18n="onOffer">On offer in the viewer panel</span>
+          </label>
+        </fieldset>
+      </div>
+      <div class="dlg__foot">
+        <button type="button" class="btn" data-close data-i18n="cancel">Cancel</button>
+        <button type="submit" class="btn btn--primary" id="item-save" data-i18n="saveItem">Save item</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Confirmations -->
+  <dialog class="dlg" id="confirm-dlg" role="alertdialog" aria-labelledby="confirm-title" aria-describedby="confirm-desc">
+    <div class="dlg__in">
+      <div class="dlg__head"><h2 class="h2" id="confirm-title"></h2></div>
+      <div class="dlg__body"><p class="copy" id="confirm-desc"></p></div>
+      <div class="dlg__foot">
+        <button type="button" class="btn" data-close data-i18n="cancel">Cancel</button>
+        <button type="button" class="btn btn--danger" id="confirm-ok"></button>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>
