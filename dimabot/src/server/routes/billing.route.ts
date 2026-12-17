@@ -1,3 +1,4 @@
+import { withDimafxCoverage } from '../services/dimafx-coverage.service.js';
 import express, { type Request, type Response } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware.js';
 import { hasGlobalChannelOwnerAccess } from '../../middleware/admin.middleware.js';
@@ -666,7 +667,7 @@ router.get('/ai-usage/transactions', authMiddleware as any, async (req: Request,
                 billingPeriod: period.billingPeriod,
                 ledger,
                 category: getStringQueryParam(req.query.category) || null,
-                items: page.items,
+                items: await withDimafxCoverage(target.channelID, page.items),
                 nextCursor: page.nextCursor
             }
         });

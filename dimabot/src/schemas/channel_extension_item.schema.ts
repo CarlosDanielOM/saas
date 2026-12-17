@@ -13,6 +13,7 @@ export type ChannelExtensionItemTtsLanguage = "en" | "es";
  * An empty `voice` falls back to the channel's TTS voice for `language`.
  */
 export interface ChannelExtensionItemTtsConfig {
+  maxChars?: number;
   mode: ChannelExtensionItemTtsMode;
   text: string;
   voice: string;
@@ -92,6 +93,7 @@ const channelExtensionItemSchema = new Schema<IChannelExtensionItem>(
           mode: { type: String, enum: ["fixed", "custom"], default: "custom" },
           text: { type: String, default: "", trim: true, maxlength: 500 },
           voice: { type: String, default: "", trim: true, maxlength: 120 },
+          maxChars: { type: Number, min: 1, max: 500, validate: Number.isInteger },
           language: { type: String, enum: ["en", "es"], default: "en" },
         },
         { _id: false },

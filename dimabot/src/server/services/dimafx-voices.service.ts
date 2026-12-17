@@ -6,8 +6,7 @@
  * - `'female'` / `'male'`: that featured Standard voice in the item language (free).
  * - a Standard (Kokoro) voice id such as `af_bella`; a former Piper id still reads as its replacement (free).
  * - `'fish:<id>'`: an AI Voice (Fish), `<id>` being the 32-hex reference id (a built-in name such as `gojo` is
- *   accepted and read as its id). The streamer pays every play in AI credits at the normal AI Voices price per
- *   character (`utils/tts_usage.ts`); the item only plays while the channel has verified credits.
+ *   accepted and read as its id). Verified Bits cover up to 800 credits per 5 Bits. The streamer pays any remainder.
  *
  * Standard voices keep the extension's existing free behaviour (no usage event). An AI Voice never falls back to
  * another voice: when its credits, billing account or provider are unavailable the play fails and the viewer is made
@@ -147,16 +146,17 @@ const fishBillingDependencies: DimafxFishBillingDependencies = {
 };
 
 /**
- * An AI Voice play needs verified, available AI credits and a billing account to charge (the same check the chat
- * TTS queue makes before Fish). Any doubt is a refusal: the play never speaks for free or with another voice.
+ * Every AI play needs an accounting destination. Only uncovered usage needs a positive balance.
  */
-export async function checkDimafxFishBilling(channelID: string, signal?: AbortSignal, injected: Partial<DimafxFishBillingDependencies> = {}): Promise<DimafxFishBillingCheck> {
+export async function checkDimafxFishBilling(channelID: string, signal?: AbortSignal, injected: Partial<DimafxFishBillingDependencies> = {}, fullyCovered = false): Promise<DimafxFishBillingCheck> {
   const deps = { ...fishBillingDependencies, ...injected };
   try {
     const account = await deps.getAccount(channelID);
     if (!account) return { ok: false, reason: 'credit_check_failed' };
     const customerId = typeof account.polar_sh_customer_id === 'string' ? account.polar_sh_customer_id.trim() : '';
     if (!customerId) return { ok: false, reason: 'no_billing_account' };
+    // Even a zero-credit event needs a billing destination for the provider expense.
+    if (fullyCovered) return { ok: true, streamer: { polar_sh_customer_id: customerId, plan_tier: account.plan_tier } };
     if (await deps.isExhausted(channelID)) return { ok: false, reason: 'no_credits' };
     const status = await deps.creditStatus(account, channelID, signal);
     if (status === 'exhausted') return { ok: false, reason: 'no_credits' };
@@ -171,10 +171,13 @@ export async function checkDimafxFishBilling(channelID: string, signal?: AbortSi
  * The text an AI Voice receives: expressive tags the channel turned on in its TTS settings stay, everything else in
  * brackets is removed. Free cues ("Allow any tag") apply only to the streamer's own fixed text, never viewer text.
  */
-export async function prepareDimafxFishText(channelID: string, channelName: string, text: string, mode: 'fixed' | 'custom'): Promise<string> {
+export async function prepareDimafxFishText(channelID: string, channelName: string, text: string, mode: 'fixed' | 'custom', maxChars = 500): Promise<string> {
   const settings = await getChannelTtsSettings(channelID, channelName);
-  return filterExpressiveTtsTags(text, { provider: 'fish', enabledTags: settings.filters.expressiveTags,
+  const prepared = filterExpressiveTtsTags(text, { provider: 'fish', enabledTags: settings.filters.expressiveTags,
     freeformTags: mode === 'fixed' && settings.filters.freeformTags === true });
+  // Alias expansion (e.g. [loud] to [shouting]) must never raise the advertised maximum.
+  // When expansion would do that, omit cues and preserve the spoken words.
+  return prepared.length > maxChars ? filterExpressiveTtsTags(text) : prepared;
 }
 
 /** One usage entry per play: a retried or recovered job is charged once (local debit, receipt and Polar dedupe by it). */
@@ -195,6 +198,7 @@ export async function chargeDimafxFishSpeech(input: {
   voice: string;
   providerCost?: TtsProviderCost;
   actorID?: string | null;
+  fundedBits?: number;
 }, track: typeof trackTtsUsage = trackTtsUsage): Promise<TtsUsageResult> {
   const entryId = dimafxFishUsageEntryId(input.triggerID);
   return track({
@@ -204,6 +208,7 @@ export async function chargeDimafxFishSpeech(input: {
     characters: input.text.length,
     text: input.text,
     requireDurableUsage: true,
+    ...(input.fundedBits ? { dimafxBits: input.fundedBits } : {}),
     providerCost: input.providerCost,
     usage: {
       entryId, requestId: entryId, source: 'dimafx', resourceType: 'speech', resourceId: input.triggerID,

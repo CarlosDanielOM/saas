@@ -24,7 +24,7 @@ import {
     dimafxItemUsesViewerInput,
     hasDimafxPermission,
     normalizeDimafxPurchaseAction,
-    normalizeDimafxTtsConfig,
+    dimafxTextLimit, normalizeDimafxTtsConfig,
     normalizeDimafxViewerConfig,
     sanitizeDimafxViewerTtsText,
     selectRedeemCandidate,
@@ -224,6 +224,7 @@ function mapChannelExtensionItem(item: IChannelExtensionItem, asset: IMediaAsset
         tts: item.tts
             ? {
                 mode: item.tts.mode,
+                maxChars: dimafxTextLimit(item.tts),
                 text: item.tts.text,
                 ...(viewer ? {} : { voice: item.tts.voice }),
                 language: item.tts.language
@@ -377,11 +378,11 @@ async function queueChannelExtensionItem(
     channelID: string,
     item: IChannelExtensionItem,
     asset: IMediaAsset | null,
-    options: { triggerID?: string; cooldownOwner?: string; viewerText?: string; refundOnFailure?: { userID: string; priceBits: number }; source: DimafxQueueSource; widget?: DimafxWidgetFacts; viewerUserID?: string; moderation?: DimafxTextDecision }
+    options: { fundedBits?: number; triggerID?: string; cooldownOwner?: string; viewerText?: string; refundOnFailure?: { userID: string; priceBits: number }; source: DimafxQueueSource; widget?: DimafxWidgetFacts; viewerUserID?: string; moderation?: DimafxTextDecision }
 ): Promise<Record<string, unknown>> {
     const result = await dimafxQueueHandler.enqueue({
         channelID,
-        triggerID: options.triggerID, cooldownOwner: options.cooldownOwner,
+        fundedBits: options.fundedBits, triggerID: options.triggerID, cooldownOwner: options.cooldownOwner,
         item,
         asset,
         viewerText: options.viewerText,
@@ -465,7 +466,7 @@ async function fulfillBitsPurchase(ctx: BitsPurchaseContext): Promise<PurchaseRe
             data = { inventory: mapInventory(inventory) };
         } else {
             data = await queueChannelExtensionItem(ctx.channelID, item, asset, {
-                triggerID: `bits-${ctx.ledgerID}`, cooldownOwner: `bits-${ctx.ledgerID}`,
+                fundedBits: ctx.priceBits, triggerID: `bits-${ctx.ledgerID}`, cooldownOwner: `bits-${ctx.ledgerID}`,
                 viewerText: ctx.viewerText,
                 source: 'bits_purchase',
                 viewerUserID: ctx.identityShared ? ctx.userID : undefined, moderation: ctx.moderation,
@@ -527,7 +528,8 @@ async function recoverBitsPurchase(existing: IExtensionWalletTransaction): Promi
     const invalid = !itemData || existing.metadata?.unavailable || (action === 'save' && !existing.metadata?.identityShared) ||
         // Twitch test (in-development) products may report a 0 Bits cost; their SKU still names the tier.
         dimafxSkuForItem(itemData.item) !== existing.sku || (itemData.item.bitsPrice !== existing.amountBits && !(existing.metadata?.inDevelopment === true && existing.amountBits === 0)) ||
-        (dimafxItemUsesViewerInput(itemData.item) && (!existing.metadata?.identityShared || action === 'save' || !existing.metadata?.viewerText));
+        (dimafxItemUsesViewerInput(itemData.item) && (!existing.metadata?.identityShared || action === 'save' || !existing.metadata?.viewerText ||
+            String(existing.metadata.viewerText).length > dimafxTextLimit(itemData.item.tts)));
     if (invalid || !itemData) return refundBitsPurchase(existing);
     let moderation: DimafxTextDecision | undefined;
     if (dimafxItemUsesViewerInput(itemData.item)) {
@@ -537,7 +539,7 @@ async function recoverBitsPurchase(existing: IExtensionWalletTransaction): Promi
         if (!moderation.allowed) return refundBitsPurchase({ ...existing, metadata: { ...existing.metadata, blocked: true } });
     }
     return fulfillBitsPurchase({
-        ledgerID: existing._id, createdAt: existing.createdAt, priceBits: existing.amountBits, channelID, itemData,
+        ledgerID: existing._id, createdAt: existing.createdAt, priceBits: existing.metadata?.inDevelopment === true ? 0 : existing.amountBits, channelID, itemData,
         userID: existing.userID || undefined, opaqueUserID: existing.opaqueUserID || undefined,
         action, moderation, identityShared: existing.metadata?.identityShared === true, viewerText: typeof existing.metadata?.viewerText === 'string' ? existing.metadata.viewerText : undefined,
     });
@@ -853,6 +855,10 @@ async function materializeBitsClaim(claim: { _id: string; ledger: IExtensionWall
     return ledger!;
 }
 
+function textTooLong(res: Response, maxChars: number) {
+    return res.status(400).json({error: true, status: 400, code: 'TTS_TOO_LONG', maxChars, message: 'Message exceeds the limit for this item'});
+}
+
 router.post('/internal/channels/:channelID/items/:itemID/tts-check', internalServiceAuth, async (req: Request, res: Response) => {
     try {
         const channelID = getParamValue(req.params.channelID);
@@ -863,8 +869,9 @@ router.post('/internal/channels/:channelID/items/:itemID/tts-check', internalSer
         const item = await getActiveChannelItem(channelID, getParamValue(req.params.itemID));
         const text = sanitizeDimafxViewerTtsText(req.body?.ttsText);
         if (!item || !dimafxItemUsesViewerInput(item.item) || !text) return res.status(200).json({ error: false, status: 200, data: { allowed: false, reason: 'invalid' } });
+        if (text.length > dimafxTextLimit(item.item.tts)) return textTooLong(res, dimafxTextLimit(item.item.tts));
         if (isDimafxPaidVoice(item.item.tts?.voice) &&
-            !(await prepareDimafxFishText(channelID, item.item.channelName, text, 'custom')).trim()) {
+            !(await prepareDimafxFishText(channelID, item.item.channelName, text, 'custom', dimafxTextLimit(item.item.tts))).trim()) {
             return res.status(200).json({ error: false, status: 200, data: { allowed: false, reason: 'invalid' } });
         }
         const decision = await moderateDimafxViewerText({ channelID, userID, text });
@@ -885,7 +892,7 @@ router.post('/internal/channels/:channelID/items/:itemID/purchase', internalServ
         if (bits) {
             // Only EBS service auth may assert this object. Client transaction fields never enter the ledger.
             if (bits.verifiedChannelID !== channelID || typeof bits.transactionID !== 'string' || !bits.transactionID || typeof bits.userID !== 'string' || !bits.userID ||
-                typeof bits.sku !== 'string' || !bits.sku || !Number.isSafeInteger(bits.amount) || bits.amount < 0 || (bits.amount === 0 && bits.inDevelopment !== true)) {
+                typeof bits.sku !== 'string' || !bits.sku || !Number.isSafeInteger(bits.amount) || bits.amount < 0 || (bits.inDevelopment === true && bits.amount !== 0) || (bits.amount === 0 && bits.inDevelopment !== true)) {
                 return res.status(400).json({ error: true, status: 400, message: 'Malformed verified Bits transaction' });
             }
             const legacy = await ExtensionWalletTransactionSchema.findOne({ twitchTransactionID: bits.transactionID }).lean();
@@ -927,6 +934,7 @@ router.post('/internal/channels/:channelID/items/:itemID/purchase', internalServ
         if (!body.opaqueUserID?.startsWith('U')) return res.status(403).json({ error: true, status: 403, message: 'Log in to Twitch to use free items' });
         const custom = dimafxItemUsesViewerInput(itemData.item);
         const viewerText = custom ? sanitizeDimafxViewerTtsText(body.ttsText) : undefined;
+        if (viewerText && viewerText.length > dimafxTextLimit(itemData.item.tts)) return textTooLong(res, dimafxTextLimit(itemData.item.tts));
         if ((action === 'save' || custom) && !body.userID) return res.status(403).json({ error: true, status: 403, message: 'Share your identity to save or use custom content' });
         if (custom && (action === 'save' || !viewerText)) return res.status(400).json({ error: true, status: 400, message: 'Custom TTS requires text and immediate playback' });
         const keys = dimafxViewerKeys(body);
@@ -1006,6 +1014,7 @@ router.post('/internal/channels/:channelID/items/:itemID/use-credit', internalSe
         const viewerText = itemData.item.category === 'tts' && isCustomTts
             ? sanitizeDimafxViewerTtsText(body.ttsText)
             : undefined;
+        if (viewerText && viewerText.length > dimafxTextLimit(itemData.item.tts)) return textTooLong(res, dimafxTextLimit(itemData.item.tts));
         if (isCustomTts && !viewerText) {
             return res.status(400).json({ error: true, message: 'TTS text is required for this item', status: 400 });
         }
@@ -1325,7 +1334,7 @@ router.post('/:channelID/items', authMiddleware as any, async (req: DimafxReques
         if (body.category === 'tts') {
             let ttsConfig;
             try {
-                ttsConfig = normalizeDimafxTtsConfig(body.tts) || { mode: 'custom' as const, text: '', voice: '', language: 'en' as const };
+                ttsConfig = normalizeDimafxTtsConfig(body.tts) || { mode: 'custom' as const, maxChars: 500, text: '', voice: '', language: 'en' as const };
             } catch (ttsError) {
                 return res.status(400).json({ error: true, message: ttsError instanceof Error ? ttsError.message : 'Invalid TTS configuration', status: 400 });
             }
@@ -1442,7 +1451,7 @@ router.patch('/:channelID/items/:itemID', authMiddleware as any, async (req: Dim
         }
         if (existing.category === 'tts' && body.tts !== undefined) {
             try {
-                const next = normalizeDimafxTtsConfig(body.tts);
+                const next = normalizeDimafxTtsConfig(body.tts, dimafxTextLimit(existing.tts));
                 if (!next) throw new Error('Invalid TTS configuration');
                 existing.tts = next;
             } catch (ttsError) {

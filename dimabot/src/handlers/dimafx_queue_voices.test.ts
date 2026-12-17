@@ -188,3 +188,23 @@ test('dispatch: jobs stored without a provider keep speaking with the Standard v
   assert.equal(charges.length, 0);
   assert.equal(billingChecks, before);
 });
+
+test('only Bits and saved Bits cover Fish, using the original amount at enqueue and dispatch', async () => {
+  billingResults = [];
+  chargeError = null;
+  fishResult = { error:false, message:'ok', outputPath:'/tmp/dimafx-voices-test/f.mp3', publicPath:'/f.mp3' };
+  const handler = makeHandler();
+  for (const source of ['bits_purchase','redeem_saved','test','credit_purchase'] as const) {
+    handler.isOverlayConnected = async () => true;
+    const queued = await handler.enqueue({ channelID:'42', triggerID:source, source, fundedBits:5,
+      item:item({voice:'fish:'+FISH_ID,text:'x'.repeat(500)}), asset:null });
+    assert.ok(queued.ok);
+    const covered = source === 'bits_purchase' || source === 'redeem_saved';
+    const payload = handler.queued.at(-1)!;
+    assert.deepEqual(payload.speechCoverage,{fundedBits:covered?5:0,grossCredits:750,coveredCredits:covered?750:0,
+      netCredits:covered?0:750,estimatedDeveloperRevenueUsd:covered?0.01:0});
+    handler.isOverlayConnected = async () => false;
+    await assert.rejects(handler.dispatch('42',payload),/disconnected/);
+    assert.equal(charges.at(-1)?.fundedBits,covered?5:undefined);
+  }
+});

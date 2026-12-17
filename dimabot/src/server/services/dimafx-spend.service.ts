@@ -101,6 +101,8 @@ export async function recoverDimafxSpend(ledger: IExtensionWalletTransaction): P
   // Throws after persistence are AMBIGUOUS. Leave the debit/intent pending; a
   // restart/retry checks the stable job/reservation before attempting compensation.
   const queued = await dimafxQueueHandler.enqueue({ channelID: ledger.channelID, triggerID, item: input.item, asset: input.asset,
+    // The acquired copy is matched and consumed atomically above. Never use today's catalog amount.
+    fundedBits: input.savedItem?.source === 'bits_purchase' ? input.savedItem.purchasePriceBits : undefined,
     cooldownOwner: input.cooldownOwner, viewerText: input.viewerText, viewerUserID: input.userID, moderation: input.moderation, source: input.savedItem ? 'redeem_saved' : 'credit_purchase',
     refundOnFailure: { userID: ledger.userID, priceBits: ledger.amountBits },
     widget: { bits: null, credits: input.savedItem ? null : ledger.amountBits, buyerId: ledger.userID, message: input.viewerText ?? null },

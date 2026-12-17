@@ -163,7 +163,11 @@ export function selectRedeemCandidate<
 }
 
 export const DIMAFX_TTS_FIXED_TEXT_MAX = 500;
-export const DIMAFX_TTS_VIEWER_TEXT_MAX = 280;
+export const DIMAFX_TTS_VIEWER_TEXT_MAX = 500;
+export function dimafxTextLimit(tts?: {maxChars?: number} | null): number {
+  const limit = tts?.maxChars;
+  return limit && Number.isInteger(limit) && limit >= 1 && limit <= DIMAFX_TTS_VIEWER_TEXT_MAX ? limit : 280;
+}
 
 /** Former Piper voices an item may still store; they are read as the Standard voice that replaced them. */
 const LEGACY_PIPER_VOICES = new Set(["en_us-ryan-medium", "es_mx-ald-medium"]);
@@ -195,6 +199,7 @@ export function resolveDimafxVoice(value: unknown, language: StandardLanguage): 
  */
 export function normalizeDimafxTtsConfig(
   value: unknown,
+  defaultMax = DIMAFX_TTS_VIEWER_TEXT_MAX,
 ): import("../../schemas/channel_extension_item.schema.js").ChannelExtensionItemTtsConfig | null {
   if (value === undefined || value === null) {
     return null;
@@ -220,12 +225,16 @@ export function normalizeDimafxTtsConfig(
     throw new Error("Invalid TTS voice");
   }
 
-  return { mode, text, voice, language };
+  const maxChars = input.maxChars === undefined ? defaultMax : input.maxChars;
+  if (typeof maxChars !== 'number' || !Number.isInteger(maxChars) || maxChars < 1 || maxChars > DIMAFX_TTS_VIEWER_TEXT_MAX) {
+    throw new Error("Message limit must be a whole number from 1 to 500");
+  }
+  return { mode, text, voice, language, maxChars };
 }
 
 /**
  * Sanitizes viewer-supplied TTS text at purchase time: trims, collapses
- * whitespace, strips links, and enforces the length cap. Returns the cleaned
+ * whitespace and strips links. Keep one overflow character so callers reject rather than shorten a message. Returns the cleaned
  * text (possibly empty — callers decide whether empty is acceptable).
  */
 export function sanitizeDimafxViewerTtsText(value: unknown): string {
@@ -239,5 +248,5 @@ export function sanitizeDimafxViewerTtsText(value: unknown): string {
     .replace(/https?:\/\/\S+|www\.\S+/gi, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, DIMAFX_TTS_VIEWER_TEXT_MAX);
+    .slice(0, DIMAFX_TTS_VIEWER_TEXT_MAX + 1);
 }

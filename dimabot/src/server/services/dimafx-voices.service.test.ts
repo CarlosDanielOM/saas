@@ -139,3 +139,10 @@ test('chargeDimafxFishSpeech: one AI Voices usage entry per play, durable, at th
   const failing = async () => { throw new Error('TTS usage recording unavailable'); };
   await assert.rejects(voices.chargeDimafxFishSpeech(input, failing as never), /usage recording unavailable/);
 });
+
+test('a covered play still needs the provider accounting destination, never a positive balance', async () => {
+  const deps = {getAccount: async () => ({polar_sh_customer_id:'cust_1'}), isExhausted: async () => true};
+  assert.equal((await voices.checkDimafxFishBilling('42', undefined, deps, true)).ok, true);
+  assert.equal((await voices.checkDimafxFishBilling('42', undefined, deps)).ok, false);
+  assert.equal((await voices.checkDimafxFishBilling('42', undefined, {...deps,getAccount:async()=>null}, true)).ok, false);
+});

@@ -174,3 +174,32 @@ test('a DimaFX Fish event already queued for retry is durable even if the Polar 
   assert.equal(result.creditsConsumed, 15);
   assert.equal(ingest.mock.callCount(), 1);
 });
+
+test('covered Fish records the entire provider cost and zero credits, with no reimbursement or carryover', async () => {
+  reset();
+  const base = { channelID: 'test', streamer, provider: 'fish' as const, characters: 200, text: 'a'.repeat(200),
+    dimafxBits: 5, requireDurableUsage: true, usage: { source: 'dimafx', entryId: 'fx-covered' } };
+  const usage = await trackTtsUsage({ ...base, providerCost: { backend: 's2.1-pro', bytes: 400 } });
+  assert.equal(usage.creditsConsumed, 0);
+  assert.equal(usage.costUsd, 0);
+  assert.equal(sent().credits, 0);
+  assert.equal(sent().cost, 0.006);
+  assert.equal(sent().usage.receipt?.costUsd, 0.006);
+  assert.equal(ingest.mock.callCount(), 1);
+  reset();
+  await trackTtsUsage({ ...base, providerCost: { backend: 'fish-audio/drama-3', bytes: 400, generationId: 'gen-zero' } });
+  assert.equal(create.mock.calls[0].arguments[0].credits, 0);
+  assert.equal(create.mock.calls[0].arguments[0].bytes, 400);
+  assert.equal(debit.mock.callCount(), 0);
+  assert.equal(ingest.mock.callCount(), 0);
+  await trackTtsUsage({ ...base, usage: { source: 'reward' } });
+  assert.equal(sent().credits, 300, 'coverage cannot leak to unrelated speech');
+});
+
+test('each complete group of five Bits covers at most 800 credits on this line', async () => {
+  const {dimafxFishCoverage} = await import('./tts_usage.js');
+  assert.deepEqual(dimafxFishCoverage(500,5),{fundedBits:5,grossCredits:750,coveredCredits:750,netCredits:0,estimatedDeveloperRevenueUsd:0.01});
+  assert.equal(dimafxFishCoverage(600,5).netCredits,100);
+  assert.equal(dimafxFishCoverage(600,10).netCredits,0);
+  for (const invalid of [0,4,-5,Infinity,NaN,5.5]) assert.equal(dimafxFishCoverage(200, invalid).netCredits,300);
+});

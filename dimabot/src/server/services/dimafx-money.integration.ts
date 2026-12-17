@@ -824,3 +824,78 @@ test('refunded credit plays release long waits immediately and old Bits replies 
   assert.equal(cooldownsOf((await f.post(paid)).body).length,0);
   assert.equal(cooldownsOf(await pollStatus(f.channelID, asViewer('buyer'))).length,0);
 });
+
+test('custom message limits apply at creation, edit, moderation, debit and late receipt recovery', async () => {
+  const f = await customFixture();
+  const path = f.channelID + '/items';
+  const edit = (maxChars?: unknown) => dashboard('PATCH', path + '/' + f.item._id, {tts:{ mode:'custom',maxChars }});
+  const create = await dashboard('POST', path, {name:'New voice', category:'tts', bitsPrice:5, tts:{mode:'custom'}});
+  assert.equal(create.status,201);
+  assert.equal(create.body.data.tts.maxChars,500);
+  assert.equal((await edit()).body.data.tts.maxChars,280);
+  for (const invalid of [0,-1,'30',1.2,501,null]) assert.equal((await edit(invalid)).status,400);
+  assert.equal((await edit(1)).body.data.tts.maxChars,1);
+  assert.equal((await edit()).body.data.tts.maxChars,1);
+  const viewer = { ...asViewer('buyer'), ttsText:'ab' };
+  const before = providerCalls;
+  for (const route of ['tts-check','use-credit']) {
+    const tooLong = await f.post(viewer,route);
+    assert.equal(tooLong.status,400);
+    assert.equal(tooLong.body.code,'TTS_TOO_LONG');
+  }
+  assert.equal(providerCalls,before);
+  assert.equal(await f.balance(),100);
+  const paid = f.bits('changed-length',{ttsText:'ab'});
+  for (let i=0;i<2;i++) assert.equal((await f.post(paid)).body.data.madeGood.credits,5);
+  assert.equal(await f.balance(),105);
+  assert.equal(await Jobs.countDocuments({channelID:f.channelID}),0);
+  assert.equal((await edit(500)).status,200);
+  assert.equal((await f.post({...viewer,ttsText:'x'.repeat(501)},'tts-check')).status,400);
+  await Items.updateOne({_id:f.item._id},{$set:{bitsPrice:0,sku:'free'}});
+  assert.equal((await f.post({...viewer,sku:'free',ttsText:'x'.repeat(501)})).status,400);
+  const ok=await f.post({...viewer,sku:'free',ttsText:'x'.repeat(500)});
+  assert.equal(ok.status,200);
+  await f.drained();
+  assert.equal((await Jobs.findOne({channelID:f.channelID}).lean())?.payload.tts?.text.length,500);
+});
+
+test('only the amount from verified Bits and a consumed Bits copy funds speech, once', async () => {
+  const f = await fixture();
+  await setCooldowns(f.channelID,{userSeconds:0});
+  const received: (number | undefined)[] = [];
+  const original = handler.enqueue.bind(handler);
+  const spy = mock.method(handler, 'enqueue', async (input: Parameters<typeof original>[0]) => {
+    received.push(input.fundedBits);
+    return original(input);
+  });
+  try {
+    assert.equal((await f.post(f.bits('cover-direct',{fundedBits:999}))).status,200);
+    await f.drained();
+    assert.equal((await f.post(f.bits('cover-direct'))).status,200);
+    const viewer = {...asViewer('buyer'),fundedBits:999};
+    assert.equal((await f.post(viewer,'use-credit')).status,200);
+    await f.drained();
+    assert.equal((await f.post(f.bits('cover-saved',{action:'save'}))).status,200);
+    await Items.updateOne({_id:f.item._id},{$set:{bitsPrice:25,sku:'bits25'}});
+    assert.equal((await f.post(viewer,'redeem')).status,200);
+    await f.drained();
+    assert.notEqual((await f.post(viewer,'redeem')).status,200);
+    assert.equal((await f.post({...viewer,action:'save'},'use-credit')).status,200);
+    assert.equal((await f.post(viewer,'redeem')).status,200);
+    await f.drained();
+    assert.deepEqual(received,[5,undefined,5,undefined]);
+  } finally { spy.mock.restore(); }
+});
+
+test('only an issued receipt on the original channel gets the recorded coverage breakdown', async () => {
+  const {withDimafxCoverage} = await import('./dimafx-coverage.service.js');
+  const f = await fixture();
+  const id = 'bits-' + new Types.ObjectId();
+  const receipt = {id:'dimafx_tts_' + id, credits:0};
+  const breakdown = {fundedBits:5,grossCredits:300,coveredCredits:300};
+  await Jobs.collection.insertOne({_id:id,channelID:f.channelID,state:'completed',
+    payload:{speechCoverage:{...breakdown,netCredits:0,estimatedDeveloperRevenueUsd:0.01}}} as never);
+  assert.deepEqual(await withDimafxCoverage(f.channelID,[receipt]), [{...receipt,dimafxCoverage:breakdown}]);
+  assert.deepEqual(await withDimafxCoverage('other',[receipt]), [receipt]);
+  assert.deepEqual(await withDimafxCoverage(f.channelID,[{...receipt,credits:300}]), [{...receipt,credits:300}]);
+});

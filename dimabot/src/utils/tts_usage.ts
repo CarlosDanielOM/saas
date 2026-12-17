@@ -41,6 +41,8 @@ export interface TtsUsageTrackOptions {
   characters: number;
   text: string;
   requireDurableUsage?: boolean;
+  /** Verified original Bits for one DimaFX play. Never comes from a viewer's request. */
+  dimafxBits?: number;
   /** From the synthesis result: what the provider will charge us (`kokoro-82m/self-hosted`: nothing). */
   providerCost?: TtsProviderCost;
   usage?: {
@@ -91,6 +93,15 @@ export function calculateTtsUsage(
   };
 }
 
+/** DimaFX covers only this speech line, never grants a wallet balance. */
+export function dimafxFishCoverage(characters: number, bits = 0) {
+  const fundedBits = Number.isSafeInteger(bits) && bits >= 5 && bits <= 10000 ? bits : 0;
+  const grossCredits = calculateTtsUsage('fish', characters).creditsConsumed;
+  const coveredCredits = Math.min(grossCredits, Math.floor(fundedBits / 5) * 800);
+  return { fundedBits, grossCredits, coveredCredits, netCredits: grossCredits - coveredCredits,
+    estimatedDeveloperRevenueUsd: fundedBits / 500 };
+}
+
 /**
  * Track TTS usage in Dragonfly cache and send to Polar.sh
  */
@@ -102,6 +113,13 @@ export async function trackTtsUsage(
   const provider: TtsUsageTrackOptions["provider"] = options.provider === "fish" ? "fish" : "kokoro";
 
   const usage = calculateTtsUsage(provider, characters);
+  const grossCredits = usage.creditsConsumed;
+  if (provider === 'fish' && usageContext?.source === 'dimafx' && options.dimafxBits) {
+    const { netCredits } = dimafxFishCoverage(characters, options.dimafxBits);
+    usage.creditsConsumed = netCredits;
+    usage.polarshCost = netCredits / 1000;
+    usage.costUsd = netCredits / 100000;
+  }
 
   const cacheClient = await getDragonflyClient("Messages");
 
@@ -152,7 +170,7 @@ export async function trackTtsUsage(
   }
 
   // Send to Polar.sh for billing
-  if (streamer?.polar_sh_customer_id && usage.creditsConsumed > 0) {
+  if (streamer?.polar_sh_customer_id && grossCredits > 0) {
     const customerId = streamer.polar_sh_customer_id;
     // One id for the local debit, the Polar event and the receipt, also when the line waits for its cost.
     const entryId = usageContext?.entryId || `aiu_${randomUUID()}`;
@@ -184,7 +202,7 @@ export async function trackTtsUsage(
       try {
         await parkTtsUsage({
           insert: (row) => TtsUsagePending.create(row),
-          debit: (id, credits, externalId) => recordAiCreditUsage(id, credits, externalId),
+          debit: (id, credits, externalId) => credits > 0 ? recordAiCreditUsage(id, credits, externalId) : Promise.resolve(false),
         }, {
           entryId, channelID, customerId, provider, backend: cost.backend, generationId: cost.generationId,
           bytes: cost.bytes, characters, credits: usage.creditsConsumed, usage: event.usage,

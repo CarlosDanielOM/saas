@@ -8,6 +8,8 @@ import type { IChannelExtensionItem } from "../schemas/channel_extension_item.sc
 import type { IMediaAsset } from "../schemas/media_asset.schema.js";
 import { DimafxPlaybackSchema, DimafxQueueGateSchema, type IDimafxPlayback } from "../schemas/dimafx_playback.schema.js";
 import { makeGoodDimafx } from "../server/services/dimafx-fulfillment.service.js";
+import { dimafxTextLimit } from '../server/services/dimafx.service.js';
+import * as speechUsage from '../utils/tts_usage.js';
 import { getIO } from "../server/websocket.js";
 import { buildMediaPlaybackUrl } from "../server/services/media_library.service.js";
 import { kokoroTtsService } from "../server/services/tts/kokoro_tts.service.js";
@@ -61,6 +63,8 @@ export type DimafxQueueSource =
   | "test";
 
 export interface DimafxEnqueueInput {
+  /** Verified Bits from the ledger or a consumed saved Bits copy. */
+  fundedBits?: number;
   channelID: string;
   /** Stable ID for a purchase; retries return the original durable job. */
   triggerID?: string;
@@ -93,6 +97,8 @@ export interface DimafxQueueItem {
    */
   tts?: { text: string; voice: string; language: "en" | "es"; provider?: DimafxVoiceProvider };
   ttsMode?: "fixed" | "custom";
+  /** Planned coverage. Only completed synthesis has a corresponding usage receipt. */
+  speechCoverage?: ReturnType<typeof speechUsage.dimafxFishCoverage>;
   cooldownOwner?: string;
   refundOnFailure?: { userID: string; priceBits: number };
   source: DimafxQueueSource;
@@ -215,22 +221,25 @@ export class DimafxQueueHandler {
     if (!await this.isOverlayConnected(channelID)) return { ok: false, status: 409, message: 'DimaFX overlay is disconnected' };
 
     let tts: DimafxQueueItem['tts'];
+    let speechCoverage: DimafxQueueItem['speechCoverage'];
     if (isTts) {
       const config = item.tts;
       const mode = config?.mode === 'fixed' ? 'fixed' : 'custom';
       let text = (mode === 'fixed' ? config?.text ?? '' : (input.viewerText || '')).trim();
       if (!text) return { ok: false, status: 400, message: 'TTS text is required for this item' };
+      if (mode === 'custom' && text.length > dimafxTextLimit(config)) return { ok: false, status: 400, message: 'Message exceeds the limit for this item' };
       const language = config?.language === 'es' ? 'es' : 'en';
       // The streamer's voice for this item (dimafx-voices.service.ts); the viewer never picks it.
       const speech = await resolveDimafxSpeechVoice(channelID, item.channelName || '', config?.voice, language);
       if (!speech) return { ok: false, status: 400, message: 'This item has an invalid voice' };
       if (speech.provider === 'fish') {
-        // Refused before it is queued (the caller makes the viewer good); dispatch checks again before speaking.
-        const billing = await checkDimafxFishBilling(channelID);
-        if (!billing.ok) return { ok: false, status: billing.reason === 'credit_check_failed' ? 503 : 402, message: DIMAFX_FISH_UNAVAILABLE[billing.reason] };
         // Only the tags the channel allows reach the AI Voice; the spoken text is also what the player shows.
-        text = await prepareDimafxFishText(channelID, item.channelName || '', text, mode);
+        text = await prepareDimafxFishText(channelID, item.channelName || '', text, mode, mode === 'fixed' ? 500 : dimafxTextLimit(config));
         if (!text) return { ok: false, status: 400, message: 'TTS text is required for this item' };
+        const bits = input.source === 'bits_purchase' || input.source === 'redeem_saved' ? input.fundedBits : undefined;
+        speechCoverage = speechUsage.dimafxFishCoverage(text.length, bits);
+        const billing = await checkDimafxFishBilling(channelID, undefined, {}, speechCoverage.netCredits === 0);
+        if (!billing.ok) return { ok: false, status: billing.reason === 'credit_check_failed' ? 503 : 402, message: DIMAFX_FISH_UNAVAILABLE[billing.reason] };
       }
       tts = { text, voice: speech.voice, language, ...(speech.provider === 'fish' ? { provider: 'fish' as const } : {}) };
     }
@@ -252,6 +261,7 @@ export class DimafxQueueHandler {
       volume: Math.max(0, Math.min(100, Number(item.volume ?? 100))),
       durationMs: Math.max(0, Number(item.durationMs || 0)),
       ...(tts ? { tts, ttsMode: item.tts?.mode === 'fixed' ? 'fixed' as const : 'custom' as const } : {}),
+      ...(speechCoverage ? { speechCoverage } : {}),
       ...(input.cooldownOwner ? { cooldownOwner: input.cooldownOwner } : {}),
       ...(input.refundOnFailure ? { refundOnFailure: input.refundOnFailure } : {}),
       ...(viewer ? { viewer } : {}), ...(input.moderation ? { moderation: input.moderation } : {}),
@@ -408,9 +418,9 @@ export class DimafxQueueHandler {
         const actorID = queueItem.viewer?.userID ?? queueItem.widget?.buyerId ?? null;
         let billing: Awaited<ReturnType<typeof checkDimafxFishBilling>> | null = null;
         if (fish) {
-          // Credits may have run out while the play waited. An AI Voice never speaks unpaid or with another voice:
-          // the play fails and the viewer is made good.
-          billing = await checkDimafxFishBilling(channelID, stop);
+          // Recheck the uncovered amount in case credits ran out in the queue.
+          const coverage = speechUsage.dimafxFishCoverage(queueItem.tts.text.length, queueItem.speechCoverage?.fundedBits);
+          billing = await checkDimafxFishBilling(channelID, stop, {}, coverage.netCredits === 0);
           if (stop?.aborted) return;
           if (!billing.ok) {
             recordActivity({
@@ -459,6 +469,12 @@ export class DimafxQueueHandler {
           // A retried playback job synthesizes again; it is still one request.
           dedupeKey: `${queueItem.triggerID}:${outcome}`,
           data: { source: "dimafx", chars: fish ? String(queueItem.tts.text ?? "").length : Array.from(String(queueItem.tts.text ?? "")).length, voice,
+            ...(fish && !failed && queueItem.speechCoverage ? {
+              fundedBits: String(queueItem.speechCoverage.fundedBits),
+              grossCredits: String(queueItem.speechCoverage.grossCredits),
+              coveredCredits: String(queueItem.speechCoverage.coveredCredits),
+              netCredits: String(queueItem.speechCoverage.netCredits),
+            } : {}),
             backend: fish ? synthesis.providerCost?.backend : synthesis.backend, fallbackReason: synthesis.fallbackReason, error: failed && !skipped ? synthesis.message : undefined },
         });
         if (skipped) return;
@@ -473,6 +489,7 @@ export class DimafxQueueHandler {
           // Usage that cannot be recorded durably fails the play.
           this.ttsFiles.set(key, synthesis.outputPath);
           await chargeDimafxFishSpeech({ channelID, streamer: billing.streamer, triggerID: queueItem.triggerID, text: queueItem.tts.text,
+            ...(queueItem.speechCoverage?.fundedBits ? { fundedBits: queueItem.speechCoverage.fundedBits } : {}),
             voice, providerCost: synthesis.providerCost, actorID });
           if (stop?.aborted) return;
         }
