@@ -1,0 +1,13 @@
+**
+!go.mod
+!go.sum
+!cmd/cron/*.go
+!internal/**/*.go
+!internal/commandai/ast-catalog.json
+!internal/commandai/tools.json
+!internal/defense/ack.lua
+!internal/defense/claim.lua
+!internal/defense/suppress.lua
+!internal/raids/marker.lua
+!internal/raids/projection.lua
+**/*_test.go

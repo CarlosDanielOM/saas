@@ -1,0 +1,334 @@
+package domain
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"dimacron/internal/core"
+	docutil "dimacron/internal/doc"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+)
+
+// Use real BSON decoding and the production query builder. Only the server
+// responses are supplied by these tests.
+type scriptedCollection struct {
+	collection
+	find   func(bson.M) []any
+	one    func(bson.M) any
+	change func(bson.M, bson.M) (any, error)
+	update func(bson.M, bson.M) (int64, error)
+	many   func(bson.M, bson.M)
+}
+
+func (c scriptedCollection) Find(_ context.Context, f any, _ ...options.Lister[options.FindOptions]) (*mongo.Cursor, error) {
+	return mongo.NewCursorFromDocuments(c.find(doc(f)), nil, nil)
+}
+func (c scriptedCollection) FindOne(_ context.Context, f any, _ ...options.Lister[options.FindOneOptions]) *mongo.SingleResult {
+	v := c.one(doc(f))
+	if v == nil {
+		return mongo.NewSingleResultFromDocument(bson.M{}, mongo.ErrNoDocuments, nil)
+	}
+	return mongo.NewSingleResultFromDocument(v, nil, nil)
+}
+func (c scriptedCollection) FindOneAndUpdate(_ context.Context, f, u any, _ ...options.Lister[options.FindOneAndUpdateOptions]) *mongo.SingleResult {
+	v, err := c.change(doc(f), doc(u))
+	if v == nil {
+		v = bson.M{}
+	}
+	return mongo.NewSingleResultFromDocument(v, err, nil)
+}
+func (c scriptedCollection) UpdateOne(_ context.Context, f, u any, _ ...options.Lister[options.UpdateOneOptions]) (*mongo.UpdateResult, error) {
+	n, err := c.update(doc(f), doc(u))
+	return &mongo.UpdateResult{ModifiedCount: n}, err
+}
+func (c scriptedCollection) UpdateMany(_ context.Context, f, u any, _ ...options.Lister[options.UpdateManyOptions]) (*mongo.UpdateResult, error) {
+	c.many(doc(f), doc(u))
+	return &mongo.UpdateResult{ModifiedCount: 1}, nil
+}
+
+type testClock struct {
+	core.Clock
+	now time.Time
+}
+
+func (c *testClock) Now() time.Time                       { return c.now }
+func (c *testClock) After(time.Duration) <-chan time.Time { return nil }
+
+type observer struct {
+	reports []string
+	lost    error
+}
+
+func (o *observer) Report(k string, _ *Lease)             { o.reports = append(o.reports, k) }
+func (o *observer) Lost(err error)                        { o.lost = err }
+func (*observer) Observe(string, string, float64, string) {}
+func (*observer) Flush(context.Context) error             { return nil }
+func (*observer) Warn(string, core.Fields)                {}
+func (*observer) Info(string, core.Fields)                {}
+func (*observer) Error(string, core.Fields)               {}
+
+func TestDispatchPartialFanoutRecovery(t *testing.T) {
+	e := followEvent()
+	clock := &testClock{now: e.JournaledAt}
+	defs := []Definition{{ID: "a", Topic: e.Topic, Filter: bson.M{"source": e.Source}}, {ID: "b", Topic: e.Topic, Filter: bson.M{"source": e.Source}}}
+	receipts := map[string]bson.M{}
+	pending := true
+	failed := errors.New("response lost")
+	fail := true
+	s := Store{env: &core.Env{Clock: clock}, Batch: 10}
+	s.journal = scriptedCollection{
+		find: func(f bson.M) []any {
+			if f["dispatchPending"] == true {
+				return []any{e}
+			}
+			if f["source"] != e.Source || f["schemaVersion"] != 1 || f["topic"] != e.Topic || !reflect.DeepEqual(doc(f["_id"])["$in"], []bson.ObjectID{e.ID}) {
+				t.Fatalf("incorrect admission %v", f)
+			}
+			return []any{eventRef{e.ID}}
+		},
+		many: func(f, u bson.M) {
+			if len(receipts) != 2 || f["dispatchPending"] != true || doc(u["$set"])["dispatchPending"] != false {
+				t.Fatalf("premature clear %v", u)
+			}
+			pending = false
+		},
+	}
+	s.deliveries = scriptedCollection{change: func(f, u bson.M) (any, error) {
+		id := str(f["consumer"])
+		if f["eventKey"] != e.EventKey || len(f) != 2 || len(u) != 1 || doc(u["$setOnInsert"])["expiresAt"] != e.ExpiresAt {
+			t.Fatalf("bad idempotency key or TTL %v %v", f, u)
+		}
+		if receipts[id] == nil {
+			receipts[id] = doc(u["$setOnInsert"])
+			receipts[id]["_id"] = bson.NewObjectID()
+		}
+		if id == "b" && fail {
+			return nil, failed
+		}
+		return receipts[id], nil
+	}}
+	if _, err := s.Dispatch(t.Context(), defs); err == nil || !pending {
+		t.Fatal("partial dispatch acknowledged")
+	}
+	first := receipts["a"]["_id"]
+	fail = false
+	if n, err := s.Dispatch(t.Context(), defs); err != nil || n != 1 || pending || receipts["a"]["_id"] != first {
+		t.Fatal("recovery failed", n, err)
+	}
+}
+
+func TestDrainClaimAndCheckpoint(t *testing.T) {
+	for _, mode := range []string{"provider-error", "late-claim", "lost-ownership", "interrupted", "busy", "success"} {
+		t.Run(mode, func(t *testing.T) {
+			e := followEvent()
+			clock := &testClock{now: e.JournaledAt}
+			rt := &observer{}
+			env := &core.Env{Clock: clock, Metrics: rt, Log: rt}
+			s := Store{env: env, Batch: 1, Lease: time.Minute, MaxAttempts: 5}
+			called := false
+			def := Definition{ID: "test", Topic: "channel", MaxAge: 5 * time.Minute, Handler: func(ctx context.Context, env *core.Env, got Event) error {
+				called = true
+				if mode == "provider-error" {
+					return errors.New("HTTP 503")
+				}
+				return nil
+			}}
+			s.journal = scriptedCollection{
+				find: func(f bson.M) []any {
+					if doc(f["_id"])["$gt"] != bson.NilObjectID {
+						t.Fatal("missing initial checkpoint", f)
+					}
+					return []any{eventRef{e.ID}}
+				},
+				one: func(f bson.M) any { return e },
+			}
+			advanced := false
+			s.checkpoints = scriptedCollection{one: func(bson.M) any { return nil }, update: func(f, u bson.M) (int64, error) {
+				if f["consumer"] != "test" || f["topic"] != "channel" || doc(u["$max"])["lastEventID"] != e.ID {
+					t.Fatalf("checkpoint %v %v", f, u)
+				}
+				advanced = true
+				return 1, nil
+			}}
+			id := bson.NewObjectID()
+			lease := ""
+			var saved bson.M
+			s.deliveries = scriptedCollection{
+				find: func(f bson.M) []any {
+					if len(array(f["$or"])) != 3 {
+						t.Fatal("ready filter", f)
+					}
+					return []any{}
+				},
+				change: func(f, u bson.M) (any, error) {
+					if has(u, "$setOnInsert") {
+						row := doc(u["$setOnInsert"])
+						row["_id"] = id
+						if mode == "interrupted" {
+							row["attempts"] = 5
+						}
+						if mode == "busy" {
+							row["status"] = "processing"
+							row["lockedUntil"] = clock.now.Add(time.Second)
+						}
+						return row, nil
+					}
+					if doc(f["attempts"])["$lt"] != 5 || len(array(f["$and"])) != 2 || doc(u["$inc"])["attempts"] != 1 {
+						t.Fatal("unguarded claim", f, u)
+					}
+					lease = str(doc(u["$set"])["leaseToken"])
+					if mode == "late-claim" {
+						clock.now = clock.now.Add(5 * time.Minute)
+					}
+					return bson.M{"_id": id, "leaseToken": lease, "lockedUntil": clock.now.Add(time.Minute), "attempts": 1, "status": "processing"}, nil
+				},
+				update: func(f, u bson.M) (int64, error) {
+					if mode == "interrupted" {
+						if doc(f["attempts"])["$gte"] != 5 {
+							t.Fatal("unfenced final attempt", f)
+						}
+					} else if lease == "" || !reflect.DeepEqual(f, fence(id, lease, clock.now)) {
+						t.Fatal("missing lease fence", f)
+					}
+					if mode == "lost-ownership" {
+						return 0, nil
+					}
+					saved = doc(u["$set"])
+					if mode == "late-claim" && doc(u["$inc"])["attempts"] != -1 {
+						t.Fatal("no attempt refund")
+					}
+					return 1, nil
+				},
+			}
+			r, err := s.Drain(t.Context(), def, rt)
+			if mode == "lost-ownership" {
+				if err == nil || rt.lost == nil || advanced || r.Succeeded != 0 {
+					t.Fatal("stale worker acknowledged", r, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "busy" {
+				if advanced || called || r.Deferred != 1 {
+					t.Fatal("checkpoint crossed active lease", r)
+				}
+				return
+			}
+			if !advanced || r.Scanned != 1 {
+				t.Fatal("checkpoint missing", r)
+			}
+			switch mode {
+			case "interrupted":
+				if called || r.Dead != 1 || saved["lastErrorCode"] != "interrupted" {
+					t.Fatal(saved)
+				}
+			case "late-claim":
+				if called || r.Skipped != 1 || saved["status"] != "skipped" {
+					t.Fatal(saved)
+				}
+			case "provider-error":
+				if !called || r.Retried != 1 || saved["nextAttemptAt"] != clock.now.Add(5*time.Second) {
+					t.Fatal(saved)
+				}
+			case "success":
+				if !called || r.Succeeded != 1 || !slices.Equal(rt.reports, []string{"beforeClaim", "claimed", "finished"}) {
+					t.Fatal(rt.reports, r)
+				}
+			}
+		})
+	}
+}
+
+type pulseClock struct {
+	*testClock
+	ticks chan time.Time
+}
+
+func (c *pulseClock) After(time.Duration) <-chan time.Time { return c.ticks }
+
+func TestRenewalFence(t *testing.T) {
+	for _, mode := range []string{"success", "database-error", "lost", "late"} {
+		t.Run(mode, func(t *testing.T) {
+			e := followEvent()
+			clock := &pulseClock{&testClock{now: e.JournaledAt}, make(chan time.Time, 1)}
+			rt := &observer{}
+			env := &core.Env{Clock: clock, Metrics: rt}
+			id := bson.NewObjectID()
+			lease := Lease{EventKey: e.EventKey, Token: docutil.NewUUID(), Until: clock.now.Add(6 * time.Second).UnixMilli()}
+			finish := make(chan struct{})
+			done := make(chan struct{})
+			def := Definition{ID: "test", Handler: func(context.Context, *core.Env, Event) error {
+				defer close(done)
+				clock.now = clock.now.Add(2 * time.Second)
+				clock.ticks <- clock.now
+				<-finish
+				return nil
+			}}
+			s := Store{env: env, Lease: 6 * time.Second, deliveries: scriptedCollection{
+				update: func(f, u bson.M) (int64, error) {
+					defer close(finish)
+					if !reflect.DeepEqual(f, fence(id, lease.Token, clock.now)) || doc(u["$set"])["lockedUntil"] != clock.now.Add(6*time.Second) {
+						t.Fatal("renewal fence", f, u)
+					}
+					switch mode {
+					case "database-error":
+						return 0, errors.New("renewal unavailable")
+					case "lost":
+						return 0, nil
+					case "late":
+						clock.now = clock.now.Add(5 * time.Second)
+					}
+					return 1, nil
+				},
+			}}
+			_, err := s.execute(t.Context(), rt, def, e, id, &lease)
+			<-done
+			if mode == "success" {
+				if err != nil || rt.lost != nil || !slices.Equal(rt.reports, []string{"renewed"}) || lease.Until != e.JournaledAt.Add(8*time.Second).UnixMilli() {
+					t.Fatal("valid renewal failed", err)
+				}
+			} else if err == nil || rt.lost == nil || len(rt.reports) > 0 {
+				t.Fatal("lease loss was not fatal", mode)
+			}
+		})
+	}
+}
+
+func TestMissingJournalRetirement(t *testing.T) {
+	e := followEvent()
+	clock := &testClock{now: e.JournaledAt}
+	old := docutil.NewUUID()
+	d := delivery{ID: bson.NewObjectID(), EventID: e.ID, Status: "processing", Token: &old, LockedUntil: clock.now.Add(-time.Second)}
+	s := Store{Batch: 1, env: &core.Env{Clock: clock}}
+	s.journal = scriptedCollection{one: func(bson.M) any { return nil }, find: func(bson.M) []any { return []any{} }}
+	s.checkpoints = scriptedCollection{one: func(bson.M) any { return nil }}
+	s.deliveries = scriptedCollection{
+		find: func(bson.M) []any { return []any{d} },
+		update: func(f, u bson.M) (int64, error) {
+			set := doc(u["$set"])
+			if f["_id"] != d.ID || f["status"] != "processing" || *f["leaseToken"].(*string) != old || set["lastErrorCode"] != "journal_missing" || set["status"] != "dead" {
+				t.Fatal("unfenced or misclassified journal retirement")
+			}
+			return 1, nil
+		},
+	}
+	r, err := s.Drain(t.Context(), Definition{ID: "test", Topic: "channel"}, &observer{})
+	if err != nil || r.Ready != 1 || r.Dead != 1 {
+		t.Fatal(r, err)
+	}
+}
+
+func TestHandlerPanicIsSanitized(t *testing.T) {
+	err := invoke(t.Context(), &core.Env{}, func(context.Context, *core.Env, Event) error { panic("sensitive provider data") }, followEvent())
+	if err == nil || err.Error() != "domain event handler panicked" {
+		t.Fatal("unexpected panic disclosure")
+	}
+}

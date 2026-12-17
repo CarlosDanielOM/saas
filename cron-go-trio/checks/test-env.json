@@ -1,0 +1,15 @@
+{
+  "MONGO_URI": "mongodb://mongo:27017/cron_trio_lab",
+  "DRAGONFLY_HOST": "redis",
+  "DRAGONFLY_PORT": "6379",
+  "QDRANT_HOST": "127.0.0.1",
+  "QDRANT_PORT": "6333",
+  "QDRANT_API_KEY": "trio-loopback",
+  "EVENTSUB_RECONCILIATION_RUN_ON_START": "false",
+  "OBSERVABILITY_DISABLED": "true",
+  "CRON_WORKER_RESTART_DELAY_MS": "1000",
+  "GOMAXPROCS": "1",
+  "PATH": "/usr/local/bin:/usr/bin:/bin",
+  "HOME": "/home/cron",
+  "TZ": "UTC"
+}
