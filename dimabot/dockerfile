@@ -34,6 +34,10 @@ ENV NODE_ENV=${NODE_ENV}
 # when the resulting containers run with NODE_ENV=production.
 RUN npm install --include=dev
 
+# The VOD worker adds an elapsed clock only to the low-resolution model input.
+RUN apk add --no-cache font-dejavu && \
+    cp "$(find /usr/share/fonts -name DejaVuSansMono-Bold.ttf -print -quit)" /app/clip-clock.ttf
+
 # ---------------------------------------------------------------------
 # 6. Source Code
 # ---------------------------------------------------------------------

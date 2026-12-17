@@ -16,18 +16,18 @@ import { deleteClipRecommendationPreviews } from './clip_recommendation_previews
 import {
     analyzeVodAudioForClipMoments,
     type AudioCandidate,
-    verifyCandidateVideosBatch,
-    type VideoVerificationResult
+    verifyCandidateVideo,
+    PermanentRequestError
 } from './openrouter_clip_recommendations.client.js';
-import { CLIP_RECOMMENDATION_MODEL_ID, normalizeClipRecommendationLanguage, type ClipRecommendationLanguage } from './clip_recommendations_prompts.js';
+import { CLIP_RECOMMENDATION_MODEL_ID, normalizeClipRecommendationLanguage } from './clip_recommendations_prompts.js';
+import { audioWindows, duplicateCut, reviewWindow, shiftCandidate, shortlist } from './clip_windows.js';
 import { decideClipRecommendationRecovery } from './clip_recommendation_recovery.js';
 import type { HydratedDocument } from 'mongoose';
 
 const BASE_CREDITS = 2750;
 const BASE_MINUTES = 60;
 const EXTRA_CREDITS_PER_MINUTE = 50;
-const AUDIO_BITRATE = '12k';
-const AUDIO_SEGMENT_MINUTES = 60;
+
 const DOWNLOAD_TIMEOUT_MS = Math.max(60_000, Number(process.env.CLIP_RECOMMENDATION_DOWNLOAD_TIMEOUT_MS || 3 * 60 * 60 * 1000));
 const COMMAND_TIMEOUT_MS = Math.max(60_000, Number(process.env.CLIP_RECOMMENDATION_FFMPEG_TIMEOUT_MS || 30 * 60 * 1000));
 const BILLING_RETRY_DELAY_MS = Math.max(60_000, Number(process.env.CLIP_RECOMMENDATION_BILLING_RETRY_DELAY_MS) || 6 * 60 * 60 * 1000);
@@ -72,7 +72,6 @@ export interface RunVodClipRecommendationInput {
     requestedBy?: string;
     queueJobID?: string;
     vodDurationMinutes?: number;
-    modelID?: string;
     recoveryOnly?: boolean;
     cleanupOnly?: boolean;
     assertActive?: () => Promise<void>;
@@ -107,7 +106,7 @@ export function parseTwitchDurationMinutes(duration: string): number {
     return Math.max(1, Math.ceil(hours * 60 + minutes + seconds / 60));
 }
 
-function runCommand(command: string, args: string[], timeoutMs: number): Promise<void> {
+function runCommand(command: string, args: string[], timeoutMs: number): Promise<string> {
     return new Promise((resolve, reject) => {
         const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
         let stderr = '';
@@ -117,8 +116,8 @@ function runCommand(command: string, args: string[], timeoutMs: number): Promise
             reject(new Error(`${command} timed out after ${timeoutMs}ms`));
         }, timeoutMs);
 
-        child.stdout?.on('data', (chunk) => { stdout += String(chunk); });
-        child.stderr?.on('data', (chunk) => { stderr += String(chunk); });
+        child.stdout?.on('data', (chunk) => { stdout = (stdout + String(chunk)).slice(-4000); });
+        child.stderr?.on('data', (chunk) => { stderr = (stderr + String(chunk)).slice(-4000); });
         child.on('error', (error) => {
             clearTimeout(timer);
             reject(error);
@@ -126,9 +125,9 @@ function runCommand(command: string, args: string[], timeoutMs: number): Promise
         child.on('close', (code) => {
             clearTimeout(timer);
             if (code === 0) {
-                resolve();
+                resolve(stdout);
             } else {
-                reject(new Error(`${command} exited with code ${code}. stderr=${stderr.slice(-4000)} stdout=${stdout.slice(-1000)}`));
+                reject(new Error(command === 'yt-dlp' ? 'Unable to download the Twitch VOD. Check that it is publicly accessible.' : `${command} exited with code ${code}. ${stderr.slice(-500)}`));
             }
         });
     });
@@ -138,33 +137,50 @@ async function downloadVod(vodUrl: string, outputPath: string): Promise<void> {
     await runCommand('yt-dlp', ['--no-progress', '-S', 'res:720', '-o', outputPath, vodUrl], DOWNLOAD_TIMEOUT_MS);
 }
 
-async function extractAudioSegment(videoPath: string, audioPath: string, startSeconds: number, durationSeconds: number): Promise<void> {
+async function mediaDuration(file: string): Promise<number> {
+    const raw = await runCommand('ffprobe', [
+        '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file
+    ], COMMAND_TIMEOUT_MS);
+    const seconds = Number(raw.trim());
+    if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('Could not measure the downloaded VOD');
+    return seconds;
+}
+
+function sourceRange(videoPath: string, startSeconds: number, durationSeconds: number): string[] {
+    return [
+        '-nostdin', '-loglevel', 'error', '-y', '-threads', '2',
+        '-ss', String(startSeconds), '-i', videoPath, '-t', String(durationSeconds)
+    ];
+}
+
+async function extractAudioSegment(videoPath: string, audioPath: string, start: number, duration: number) {
     await runCommand('ffmpeg', [
-        '-y',
-        '-ss', String(Math.max(0, Math.floor(startSeconds))),
-        '-i', videoPath,
-        '-t', String(Math.max(1, Math.floor(durationSeconds))),
-        '-vn',
-        '-ac', '1',
-        '-ar', '16000',
-        '-b:a', AUDIO_BITRATE,
-        audioPath
+        ...sourceRange(videoPath, start, duration), '-vn', '-ac', '1', '-ar', '16000',
+        '-c:a', 'libmp3lame', '-b:a', '40k', audioPath
     ], COMMAND_TIMEOUT_MS);
 }
 
-async function cutVideoSegment(videoPath: string, outputPath: string, startSeconds: number, endSeconds: number): Promise<void> {
-    const duration = Math.max(5, Math.min(60, endSeconds - startSeconds));
+async function renderReviewWindow(videoPath: string, outputPath: string, start: number, duration: number) {
+    // At most 78 seconds. Cap the bitrate to leave headroom for base64 expansion.
+    const clock = "drawtext=fontfile=/app/clip-clock.ttf:fontsize=31:fontcolor=white:x=4:y=4:box=1:boxcolor=black@0.85:text='%{eif\\:t\\:d}s'";
     await runCommand('ffmpeg', [
-        '-y',
-        '-ss', String(Math.max(0, startSeconds)),
-        '-i', videoPath,
-        '-t', String(duration),
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-c:a', 'aac',
-        '-movflags', '+faststart',
-        outputPath
+        ...sourceRange(videoPath, start, duration), '-map', '0:v:0', '-map', '0:a:0',
+        '-vf', "fps=3,scale=-2:'min(480,trunc(ih/2)*2)'," + clock,
+        '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast', '-crf', '29',
+        '-maxrate', '500k', '-bufsize', '750k', '-pix_fmt', 'yuv420p',
+        '-ac', '1', '-ar', '16000', '-c:a', 'aac', '-b:a', '40k', '-movflags', '+faststart', outputPath
     ], COMMAND_TIMEOUT_MS);
+}
+
+async function cutVideoSegment(videoPath: string, outputPath: string, start: number, end: number) {
+    await runCommand('ffmpeg', [
+        ...sourceRange(videoPath, start, end - start), '-map', '0:v:0', '-map', '0:a:0',
+        '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-movflags', '+faststart', outputPath
+    ], COMMAND_TIMEOUT_MS);
+    if (Math.abs(await mediaDuration(outputPath) - (end - start)) > 0.5) {
+        throw new Error('Clip preview duration does not match the verified range');
+    }
 }
 
 async function uploadPreviewClip(channelID: string, recommendationID: string, candidateID: string, filePath: string): Promise<{ key: string; url: string }> {
@@ -278,37 +294,6 @@ function buildCandidateDocument(candidate: AudioCandidate) {
     };
 }
 
-function isPayloadTooLargeError(error: unknown): boolean {
-    const message = error instanceof Error ? error.message : String(error);
-    return /\b413\b|payload|too large|request entity/i.test(message);
-}
-
-interface VerifyVideoBatchInput {
-    videos: Array<{ videoPath: string; reason: string; startSeconds: number; endSeconds: number }>;
-    channelID: string;
-    modelID: string;
-    language: ClipRecommendationLanguage;
-}
-
-async function verifyVideoBatchResilient(input: VerifyVideoBatchInput): Promise<VideoVerificationResult[]> {
-    try {
-        return await verifyCandidateVideosBatch(input);
-    } catch (error) {
-        if (input.videos.length <= 1 || !isPayloadTooLargeError(error)) throw error;
-        const midpoint = Math.ceil(input.videos.length / 2);
-        await logWarn({
-            worker: 'clip_recommendations',
-            message: 'Video verification batch rejected for payload size; halving batch',
-            channelID: input.channelID,
-            batchSize: input.videos.length,
-            error: error instanceof Error ? error.message : String(error)
-        }, { channelId: input.channelID, destination: 'console' });
-        const firstHalf = await verifyVideoBatchResilient({ ...input, videos: input.videos.slice(0, midpoint) });
-        const secondHalf = await verifyVideoBatchResilient({ ...input, videos: input.videos.slice(midpoint) });
-        return [...firstHalf, ...secondHalf];
-    }
-}
-
 async function updateLastAnalyzedAt(channelID: string): Promise<void> {
     try {
         await ClipRecommendationConfigSchema.updateOne(
@@ -412,7 +397,7 @@ export async function runVodClipRecommendationWorkflow(input: RunVodClipRecommen
 } = {}): Promise<RunVodClipRecommendationResult> {
     const channelID = normalizeValue(input.channelID);
     const vodUrl = normalizeValue(input.vodUrl);
-    const modelID = normalizeValue(input.modelID) || CLIP_RECOMMENDATION_MODEL_ID;
+    const modelID = CLIP_RECOMMENDATION_MODEL_ID;
     const queueJobID = normalizeValue(input.queueJobID);
     const recommendationID = randomUUID();
     const workDir = path.join(os.tmpdir(), `clip-recommendations-${recommendationID}`);
@@ -607,61 +592,32 @@ export async function runVodClipRecommendationWorkflow(input: RunVodClipRecommen
         workDirCreated = true;
         await downloadVod(vodUrl, vodPath);
 
-        // Extract audio in 1-hour segments at 12 kbps to stay under OpenRouter's 8 MB upload limit.
-        // We make one OpenRouter request per segment (least amount of requests possible) and
-        // merge candidates back with offset-adjusted timestamps.
-        const totalSeconds = Math.max(60, Math.ceil(durationMinutes * 60));
-        const segmentSeconds = AUDIO_SEGMENT_MINUTES * 60;
-        const segmentCount = Math.max(1, Math.ceil(totalSeconds / segmentSeconds));
-        const perSegmentCandidates: AudioCandidate[][] = [];
-
-        for (let segmentIndex = 0; segmentIndex < segmentCount; segmentIndex += 1) {
+        const totalSeconds = await mediaDuration(vodPath);
+        if (totalSeconds < 5) throw new PermanentRequestError('The VOD is too short for a clip.');
+        const windows = audioWindows(totalSeconds);
+        const discovered: AudioCandidate[] = [];
+        const request = { channelID, recommendationID: recommendationObjectID, language: outputLanguage, assertActive: input.assertActive };
+        const audioPath = path.join(workDir, 'audio.mp3');
+        for (const { start, ...window } of windows) {
             await input.assertActive?.();
-            const segmentStartSeconds = segmentIndex * segmentSeconds;
-            const segmentDurationSeconds = Math.min(segmentSeconds, totalSeconds - segmentStartSeconds);
-            if (segmentDurationSeconds <= 0) break;
-            const segmentAudioPath = path.join(workDir, `segment-${segmentIndex}.mp3`);
-
-            await extractAudioSegment(vodPath, segmentAudioPath, segmentStartSeconds, segmentDurationSeconds);
-            const segmentCandidates = await analyzeVodAudioForClipMoments({
-                audioPath: segmentAudioPath,
-                channelID,
-                modelID,
-                durationSeconds: segmentDurationSeconds,
-                segmentStartSeconds,
-                language: outputLanguage
-            });
-
-            // Adjust candidate timestamps by the segment offset so they reference the full VOD timeline.
-            for (const candidate of segmentCandidates) {
-                candidate.startSeconds += segmentStartSeconds;
-                candidate.endSeconds += segmentStartSeconds;
-            }
-            perSegmentCandidates.push(segmentCandidates);
-
-            // Free disk space between segments — the segment file isn't needed anymore.
-            await fs.unlink(segmentAudioPath).catch(() => undefined);
-
-            // Persist progress so far so partial work is visible in the DB during very long VODs.
-            const flatSoFar = perSegmentCandidates.flat();
-            const partialDocs = flatSoFar.map(buildCandidateDocument);
-            recommendation.candidates = partialDocs as any;
-            recommendation.candidateCount = partialDocs.length;
-            await input.assertActive?.();
-            await recommendation.save();
+            await extractAudioSegment(vodPath, audioPath, start, window.durationSeconds);
+            const local = await analyzeVodAudioForClipMoments({ ...request, ...window, audioPath });
+            discovered.push(...local.map(candidate => shiftCandidate(candidate, start)));
+            await fs.unlink(audioPath);
         }
 
-        const audioCandidates = perSegmentCandidates.flat();
+        const audioCandidates = shortlist(discovered, totalSeconds);
+        // Persist IDs before uploading so recovery can reconstruct every preview key.
         const candidateDocs = audioCandidates.map(buildCandidateDocument);
         recommendation.candidates = candidateDocs as any;
         recommendation.candidateCount = candidateDocs.length;
         await input.assertActive?.();
         await recommendation.save();
 
-        // Fail loudly if audio analysis produced zero candidates so provider or
-        // prompt failures are visible and the user is not charged for no output.
+        // Preserve the uncharged outcome when discovery returns no candidates.
         if (audioCandidates.length === 0) {
-            const message = 'Audio analysis returned zero candidates. The model may not be processing the audio input correctly (provider routing or prompt issue). No credits were charged.';
+            // The dashboard recognizes "zero candidates" and localizes the empty result.
+            const message = 'Audio analysis returned zero candidates. No credits were charged.';
             await ClipRecommendationSchema.findByIdAndUpdate(recommendationObjectID, {
                 $set: {
                     status: 'failed',
@@ -674,7 +630,7 @@ export async function runVodClipRecommendationWorkflow(input: RunVodClipRecommen
                 message: 'Audio analysis returned zero candidates',
                 channelID,
                 recommendationID: recommendationObjectID,
-                segmentCount: perSegmentCandidates.length
+                segmentCount: windows.length
             }, { channelId: channelID, destination: 'both' });
             return {
                 error: true,
@@ -688,54 +644,44 @@ export async function runVodClipRecommendationWorkflow(input: RunVodClipRecommen
             };
         }
 
-        // Batched video verification: candidates from all audio segments are pooled and
-        // verified in fixed-size batches. Short clip payloads are far below the upload
-        // limits that force 1h audio segmentation, so batches can be much larger than
-        // the per-segment candidate count. Oversized batches are halved automatically.
-        const videoBatchSize = Math.max(1, Number(process.env.CLIP_RECOMMENDATION_VIDEO_BATCH_SIZE) || 16);
+        const reviewPath = path.join(workDir, 'review.mp4');
+        const previewPath = path.join(workDir, 'preview.mp4');
         let approvedCount = 0;
-
-        for (let batchStart = 0; batchStart < audioCandidates.length; batchStart += videoBatchSize) {
+        for (const [index, candidate] of audioCandidates.entries()) {
             await input.assertActive?.();
-            const batch = audioCandidates.slice(batchStart, Math.min(audioCandidates.length, batchStart + videoBatchSize));
-
-            const videoInputs = await Promise.all(batch.map(async (candidate, localIdx) => {
-                const segmentPath = path.join(workDir, `candidate-c${batchStart + localIdx}.mp4`);
-                await cutVideoSegment(vodPath, segmentPath, candidate.startSeconds, candidate.endSeconds);
-                return {
-                    videoPath: segmentPath,
-                    reason: candidate.reason,
-                    startSeconds: candidate.startSeconds,
-                    endSeconds: candidate.endSeconds
-                };
-            }));
-
-            const verifications = await verifyVideoBatchResilient({
-                videos: videoInputs,
-                channelID,
-                modelID,
-                language: outputLanguage
+            const { start, durationSeconds, candidate: relative } = reviewWindow(candidate, totalSeconds);
+            await renderReviewWindow(vodPath, reviewPath, start, durationSeconds);
+            const result = await verifyCandidateVideo({
+                ...request, videoPath: reviewPath, durationSeconds, candidate: relative
             });
-
-            for (let localIdx = 0; localIdx < batch.length; localIdx += 1) {
-                const candidateDoc = recommendation.candidates[batchStart + localIdx];
-                const verification = verifications[localIdx] || { approved: false, why: 'No result' };
-
-                candidateDoc.videoApproved = verification.approved;
-                candidateDoc.videoWhy = verification.why;
-                candidateDoc.status = verification.approved ? 'approved' : 'rejected';
-
-                if (verification.approved) {
-                    await input.assertActive?.();
-                    const segmentPath = videoInputs[localIdx].videoPath;
-                    const candidateID = String(candidateDoc._id || randomUUID());
-                    const upload = await uploadPreviewClip(channelID, recommendationObjectID, candidateID, segmentPath);
-                    candidateDoc.s3Key = upload.key;
-                    candidateDoc.previewUrl = upload.url;
-                    approvedCount += 1;
-                }
+            await fs.unlink(reviewPath);
+            const doc = recommendation.candidates[index];
+            const range = {
+                startSeconds: start + result.startSeconds,
+                endSeconds: Math.min(totalSeconds, start + result.endSeconds)
+            };
+            // The verifier can move two distinct audio proposals onto the same event.
+            const duplicate = result.approved && recommendation.candidates.some(
+                other => other.videoApproved && duplicateCut(other, range)
+            );
+            doc.videoApproved = result.approved && !duplicate;
+            doc.videoWhy = duplicate
+                ? (outputLanguage === 'es' ? 'Este momento ya está incluido en otro clip.' : 'This moment is already in another clip.')
+                : result.why;
+            doc.status = doc.videoApproved ? 'approved' : 'rejected';
+            if (doc.videoApproved) {
+                if (result.title) doc.reason = result.title;
+                doc.startSeconds = range.startSeconds;
+                doc.endSeconds = range.endSeconds;
+                await input.assertActive?.();
+                await cutVideoSegment(vodPath, previewPath, doc.startSeconds, doc.endSeconds);
+                await input.assertActive?.();
+                const upload = await uploadPreviewClip(channelID, recommendationObjectID, String(doc._id), previewPath);
+                doc.s3Key = upload.key;
+                doc.previewUrl = upload.url;
+                approvedCount++;
+                await fs.unlink(previewPath);
             }
-
             recommendation.approvedCount = approvedCount;
             await input.assertActive?.();
             await recommendation.save();
@@ -887,7 +833,7 @@ export async function runVodClipRecommendationWorkflow(input: RunVodClipRecommen
                 phase: billingCompleted ? 'notification' : 'billing'
             };
         }
-        return { error: true, status: 'failed', message, retryable: true, phase: 'analysis' };
+        return { error: true, status: 'failed', message, retryable: !(error instanceof PermanentRequestError), phase: 'analysis' };
     } finally {
         if (workDirCreated) await fs.rm(workDir, { recursive: true, force: true }).catch(() => undefined);
     }
