@@ -1137,6 +1137,13 @@
       "ttsTextLabel": "Message text",
       "ttsTextPlaceholder": "What should be spoken when this item is triggered?",
       "ttsCustomHint": "Viewers type their own message in the extension when they redeem this item. Custom messages are spoken immediately and cannot be saved for later.",
+      "ttsCustomRow": "Viewer writes the message · up to {{max}} characters",
+      "maxChars": {
+        "label": "Longest viewer message",
+        "unit": "characters",
+        "hint": "A whole number from 1 to {{max}}. Viewers can't type more than this in the extension. With an AI voice, the cost follows this limit.",
+        "invalid": "Enter a whole number of characters from 1 to {{max}}."
+      },
       "ttsVoiceLabel": "Voice",
       "ttsVoiceDefault": "Channel voice (from Text to Speech)",
       "ttsLanguageLabel": "Language",
@@ -1173,7 +1180,7 @@
         "standardHint": "Kokoro voices in English, Spanish and more. Never uses credits.",
         "freeTag": "Free",
         "ai": "AI voice",
-        "aiHint": "Any voice from the AI Voices library. Each play uses your channel's AI credits.",
+        "aiHint": "Any voice from the AI Voices library. Bits help pay for it (800 AI credits for every 5 Bits); anything they don't cover uses your channel's AI credits.",
         "creditsTag": "Uses credits",
         "quickGroup": "Item language",
         "aiVoiceLabel": "AI voice",
@@ -1183,13 +1190,20 @@
         "aiRequired": "Choose an AI voice, or switch back to the Standard voice.",
         "costFixed": "Each play uses {{credits}} AI credits.",
         "costCustom": "Each play uses up to {{credits}} AI credits (viewer messages up to {{max}} characters).",
-        "costRate": "AI voices use 1.5 credits per character, rounded up, from your channel's AI credits. Viewers still pay only the Bits price.",
+        "costRate": "AI voices use 1.5 credits per character, rounded up (the standard charge). Viewers still pay only the Bits price.",
+        "coverBits": "Each Bits play, also with saved Bits, covers up to {{credits}} of these AI credits: 800 for every 5 Bits. Unused coverage doesn't carry over.",
+        "coverFull": "Fully covered: Bits plays work even when your channel has 0 AI credits.",
+        "coverPartial": "Your channel's AI credits pay the rest: up to {{credits}} per Bits play.",
+        "coverFree": "Free item: every play uses your channel's AI credits.",
+        "coverNormal": "Plays paid with channel credits and tests from this dashboard use your channel's AI credits at the normal price.",
         "costTest": "Test on stream uses about {{credits}} credits and asks first.",
-        "consent": "I understand this item uses my channel's AI credits every time it plays.",
+        "consent": "I understand this item uses my channel's AI credits for anything Bits don't cover, including free plays, plays paid with channel credits and tests.",
         "consentRequired": "Tick the box to confirm the credit use, or switch back to the Standard voice.",
         "accessNeeded": "AI voices spend the channel's AI credits, so choosing one also needs Text to Speech manage access.",
         "accessLocked": "This item speaks with an AI voice, which spends the channel's AI credits. Saving changes to it needs Text to Speech manage access.",
         "aiRowTag": "AI voice · uses credits",
+        "aiRowCovered": "AI voice · covered by Bits",
+        "aiRowPartial": "AI voice · Bits cover part",
         "unnamedAi": "AI voice {{id}}"
       },
       "itemCooldown": {
@@ -3932,7 +3946,15 @@
       "lockedBody": "Itemized transactions are available on the Pro plan.",
       "lockedCta": "Upgrade to {{tier}}",
       "today": "Today",
-      "yesterday": "Yesterday"
+      "yesterday": "Yesterday",
+      "coverage": {
+        "label": "Price breakdown",
+        "full": "Full price",
+        "included": "Included with {{bits}} Bits",
+        "includedOne": "Included with 1 Bit",
+        "charged": "Charged",
+        "credits": "{{value}} credits"
+      }
     },
     "units": {
       "characters": "characters",

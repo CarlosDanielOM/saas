@@ -339,6 +339,24 @@
                           {{ formatTime(transaction.occurredAt) }}
                         </time>
                       </div>
+                      @if (transactionCoverage(transaction); as receipt) {
+                        <div class="lf-tx__receipt" role="group" [attr.aria-label]="t('usage.transactions.coverage.label')" data-testid="dimafx-coverage">
+                          <dl>
+                            <div class="lf-tx__receipt-line">
+                              <dt>{{ t('usage.transactions.coverage.full') }}</dt>
+                              <dd>{{ receipt.gross }}</dd>
+                            </div>
+                            <div class="lf-tx__receipt-line lf-tx__receipt-line--included">
+                              <dt>{{ receipt.bitsLabel }}</dt>
+                              <dd>{{ receipt.included }}</dd>
+                            </div>
+                            <div class="lf-tx__receipt-line lf-tx__receipt-line--total">
+                              <dt>{{ t('usage.transactions.coverage.charged') }}</dt>
+                              <dd>{{ receipt.charged }}</dd>
+                            </div>
+                          </dl>
+                        </div>
+                      }
                     </li>
                   }
                 </ul>

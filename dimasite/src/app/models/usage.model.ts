@@ -99,6 +99,13 @@ export interface AiUsageSummary {
   categories: AiUsageCategoryBreakdown[];
 }
 
+/** DimaFX speech partly paid by a viewer's Bits; the row's `credits` stays the net charge. */
+export interface AiUsageDimafxCoverage {
+  fundedBits: number;
+  grossCredits: number;
+  coveredCredits: number;
+}
+
 export interface AiUsageTransaction {
   id: string;
   requestId: string | null;
@@ -114,6 +121,7 @@ export interface AiUsageTransaction {
   resourceType: AiUsageResourceType | null;
   resourceId: string | null;
   itemized: boolean;
+  dimafxCoverage?: AiUsageDimafxCoverage | null;
 }
 
 export interface AiUsageSummaryData {

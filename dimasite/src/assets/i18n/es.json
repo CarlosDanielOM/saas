@@ -1137,6 +1137,13 @@
       "ttsTextLabel": "Texto del mensaje",
       "ttsTextPlaceholder": "¿Qué debe decirse cuando se active este elemento?",
       "ttsCustomHint": "Los espectadores escriben su propio mensaje en la extensión al canjear este elemento. Los mensajes personalizados se reproducen de inmediato y no se pueden guardar para después.",
+      "ttsCustomRow": "El espectador escribe el mensaje · hasta {{max}} caracteres",
+      "maxChars": {
+        "label": "Mensaje más largo del espectador",
+        "unit": "caracteres",
+        "hint": "Un número entero del 1 al {{max}}. Los espectadores no pueden escribir más en la extensión. Con una voz de IA, el costo sigue este límite.",
+        "invalid": "Escribe un número entero de caracteres del 1 al {{max}}."
+      },
       "ttsVoiceLabel": "Voz",
       "ttsVoiceDefault": "Voz del canal (de Texto a voz)",
       "ttsLanguageLabel": "Idioma",
@@ -1173,7 +1180,7 @@
         "standardHint": "Voces Kokoro en español, inglés y más. Nunca usa créditos.",
         "freeTag": "Gratis",
         "ai": "Voz de IA",
-        "aiHint": "Cualquier voz de la biblioteca de Voces IA. Cada reproducción usa los créditos de IA de tu canal.",
+        "aiHint": "Cualquier voz de la biblioteca de Voces IA. Los Bits ayudan a pagarla (800 créditos de IA por cada 5 Bits); lo que no cubran usa los créditos de IA de tu canal.",
         "creditsTag": "Usa créditos",
         "quickGroup": "Idioma del artículo",
         "aiVoiceLabel": "Voz de IA",
@@ -1183,13 +1190,20 @@
         "aiRequired": "Elige una voz de IA o regresa a la voz Estándar.",
         "costFixed": "Cada reproducción usa {{credits}} créditos de IA.",
         "costCustom": "Cada reproducción usa hasta {{credits}} créditos de IA (mensajes de espectadores de hasta {{max}} caracteres).",
-        "costRate": "Las voces de IA usan 1.5 créditos por carácter, redondeado hacia arriba, de los créditos de IA de tu canal. Los espectadores solo pagan el precio en Bits.",
+        "costRate": "Las voces de IA usan 1.5 créditos por carácter, redondeado hacia arriba (el cobro estándar). Los espectadores solo pagan el precio en Bits.",
+        "coverBits": "Cada reproducción con Bits, también con Bits guardados, cubre hasta {{credits}} de estos créditos de IA: 800 por cada 5 Bits. Lo que no se usa no se acumula.",
+        "coverFull": "Cubierto por completo: las reproducciones con Bits funcionan aunque tu canal tenga 0 créditos de IA.",
+        "coverPartial": "Los créditos de IA de tu canal pagan el resto: hasta {{credits}} por reproducción con Bits.",
+        "coverFree": "Artículo gratis: cada reproducción usa los créditos de IA de tu canal.",
+        "coverNormal": "Las reproducciones pagadas con créditos del canal y las pruebas desde este panel usan los créditos de IA de tu canal al precio normal.",
         "costTest": "Probar en stream usa unos {{credits}} créditos y te pregunta antes.",
-        "consent": "Entiendo que este artículo usa los créditos de IA de mi canal cada vez que se reproduce.",
+        "consent": "Entiendo que este artículo usa los créditos de IA de mi canal en todo lo que no cubran los Bits, incluidas reproducciones gratis, reproducciones pagadas con créditos del canal y pruebas.",
         "consentRequired": "Marca la casilla para confirmar el uso de créditos o regresa a la voz Estándar.",
         "accessNeeded": "Las voces de IA gastan los créditos de IA del canal, así que elegir una también necesita permiso para administrar Texto a voz.",
         "accessLocked": "Este artículo habla con una voz de IA, que gasta los créditos de IA del canal. Guardar cambios necesita permiso para administrar Texto a voz.",
         "aiRowTag": "Voz de IA · usa créditos",
+        "aiRowCovered": "Voz de IA · cubierta por Bits",
+        "aiRowPartial": "Voz de IA · los Bits cubren una parte",
         "unnamedAi": "Voz de IA {{id}}"
       },
       "itemCooldown": {
@@ -3932,7 +3946,15 @@
       "lockedBody": "Las transacciones detalladas están disponibles en el plan Pro.",
       "lockedCta": "Mejorar a {{tier}}",
       "today": "Hoy",
-      "yesterday": "Ayer"
+      "yesterday": "Ayer",
+      "coverage": {
+        "label": "Desglose del precio",
+        "full": "Precio completo",
+        "included": "Incluido con {{bits}} Bits",
+        "includedOne": "Incluido con 1 Bit",
+        "charged": "Cobrado",
+        "credits": "{{value}} créditos"
+      }
     },
     "units": {
       "characters": "caracteres",

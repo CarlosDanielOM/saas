@@ -13,7 +13,19 @@ export interface DimafxTtsConfig {
    */
   voice: string;
   language: DimafxTtsLanguage;
+  /**
+   * "Viewer writes it" items only: the longest message a viewer may type, a whole number from 1 to
+   * DIMAFX_TTS_MAX_CHARS_LIMIT. New items start at the limit; items saved before the field existed read 280.
+   */
+  maxChars?: number;
 }
+
+/** Highest `tts.maxChars` the API accepts, and the value a new "viewer writes it" item starts with. */
+export const DIMAFX_TTS_MAX_CHARS_LIMIT = 500;
+/** `tts.maxChars` of an item saved before the field existed. */
+export const DIMAFX_TTS_LEGACY_MAX_CHARS = 280;
+/** Bits plays (also paid with saved Bits) cover this many AI credits for every 5 verified Bits, up to the standard Fish charge. */
+export const DIMAFX_AI_CREDITS_PER_5_BITS = 800;
 
 /** Prefix of an AI (Fish) voice in `tts.voice`. */
 export const DIMAFX_FISH_VOICE_PREFIX = 'fish:';

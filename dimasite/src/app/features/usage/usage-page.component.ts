@@ -409,6 +409,34 @@ export class UsagePageComponent {
     return this.formatCredits(transaction.credits);
   }
 
+  /** Receipt lines for DimaFX speech partly paid by a viewer's Bits; null for every other row. */
+  transactionCoverage(
+    transaction: AiUsageTransaction
+  ): { gross: string; included: string; charged: string; bitsLabel: string } | null {
+    const coverage = transaction.dimafxCoverage;
+    if (!coverage || this.isAdjustment(transaction)) {
+      return null;
+    }
+    const { fundedBits, grossCredits, coveredCredits } = coverage;
+    const valid = [fundedBits, grossCredits, coveredCredits].every(
+      (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0
+    );
+    if (!valid || fundedBits <= 0 || coveredCredits <= 0 || grossCredits - coveredCredits !== transaction.credits) {
+      return null;
+    }
+    const exact = (value: number) =>
+      this.t('usage.transactions.coverage.credits', { value: this.formatNumber(Math.round(value)) });
+    return {
+      gross: exact(grossCredits),
+      included: `−${exact(coveredCredits)}`,
+      charged: exact(transaction.credits),
+      bitsLabel: this.t(
+        fundedBits === 1 ? 'usage.transactions.coverage.includedOne' : 'usage.transactions.coverage.included',
+        { bits: this.formatNumber(fundedBits) }
+      )
+    };
+  }
+
   transactionQuantity(transaction: AiUsageTransaction): string | null {
     if (transaction.quantity === null || !transaction.unit) {
       return null;

@@ -8,6 +8,9 @@
 //   - AI (Fish) voices per item: never pre-selected, cost shown before saving (fixed text and viewer text), explicit
 //     credit opt-in sent as confirmVoiceCost, the shared AI voice browser (pick, Escape keeps the editor), a paid test that
 //     asks first and sends expectedVoice + confirmVoiceCost, and without tts:manage no AI voice pick, save, test or re-enable.
+//   - Bits coverage of AI voices (800 AI credits per 5 Bits, saved Bits too, up to the standard charge): fully covered
+//     rows and cost box, free items and channel-credit plays and tests at the normal price.
+//   - "Viewer writes it" items: tts.maxChars (1–500, new items 500, items without it 280) validated, saved and shown.
 //   - Cooldowns: per-item cooldownSeconds (empty = 0, out of range refused), channel timers (everyone / each viewer) saved
 //     with PATCH /cooldowns, read-only without edit permission.
 //   - Keyboard only: every action (new item, kind, price, save, edit, delete, skip, clear) works without a mouse, dialogs
@@ -285,7 +288,7 @@ await withBrowser(async (browser) => {
     const created = state.writes.find((write) => write.method === 'POST').body;
     assert.equal(created.bitsPrice, 1050);
     assert.equal(created.category, 'tts');
-    assert.deepEqual(created.tts, { mode: 'custom', text: '', voice: '', language: 'es' });
+    assert.deepEqual(created.tts, { mode: 'custom', text: '', voice: '', language: 'es', maxChars: 500 }, 'a new viewer-text item allows 500 characters');
     assert.equal(created.cooldownSeconds, 0, 'an empty item cooldown saves as 0 (only the channel timers)');
     assert.equal('confirmVoiceCost' in created, false, 'no credit opt-in for a Standard voice');
     await until(() => page.locator('[data-dialog="editor"]').count().then((n) => n === 0), 'editor closes after saving');
@@ -301,6 +304,7 @@ await withBrowser(async (browser) => {
     assert.equal(await chosen(editPrice), '7 Bits');
     assert.match(await dialog.locator('#dimafx-price-hint').innerText(), /no longer in the list/);
     assert.equal(await chosen(dialog.getByRole('combobox', { name: 'Voice', exact: true })), 'Michael', 'a former Piper voice shows as the Standard voice that replaced it');
+    assert.equal(await dialog.getByLabel('Longest viewer message', { exact: true }).inputValue(), '280', 'an item saved before the limit existed reads 280');
     const name = dialog.getByLabel('Name', { exact: true });
     await name.focus();
     await page.keyboard.press('End');
@@ -311,6 +315,7 @@ await withBrowser(async (browser) => {
     assert.equal(patch.body.name, 'Say anything!');
     assert.equal('bitsPrice' in patch.body, false, 'an unchanged price is not re-sent');
     assert.equal(patch.body.tts.voice, 'en_US-ryan-medium', 'the stored voice is kept');
+    assert.equal(patch.body.tts.maxChars, 280, 'the 280-character limit is kept');
     assert.equal(patch.body.cooldownSeconds, 0);
     await until(async () => (await focused(page)).name === 'Edit Say anything!', 'focus back on the Edit button');
 
@@ -345,12 +350,15 @@ await withBrowser(async (browser) => {
     const esDialog = page.locator('[data-dialog="editor"]');
     await esDialog.getByRole('radio', { name: /Leer un mensaje/ }).check();
     await esDialog.getByRole('radio', { name: /Voz de IA/ }).check();
-    assert.match(await esDialog.locator('.lf-cost').innerText(), /hasta 420 créditos de IA[\s\S]*1\.5 créditos por carácter/);
+    assert.match(await esDialog.locator('.lf-cost').innerText(),
+      /hasta 750 créditos de IA \(mensajes de espectadores de hasta 500 caracteres\)[\s\S]*1\.5 créditos por carácter[\s\S]*Bits guardados, cubre hasta 750[\s\S]*800 por cada 5 Bits[\s\S]*no se acumula[\s\S]*Cubierto por completo[\s\S]*0 créditos de IA[\s\S]*créditos del canal y las pruebas[\s\S]*precio normal/);
+    assert.equal(await esDialog.getByLabel('Mensaje más largo del espectador', { exact: true }).inputValue(), '500');
     assert.match(await esDialog.locator('#dimafx-item-cooldown-hint').innerText(), /Vacío o 0: solo aplican los tiempos del canal/);
     await page.keyboard.press('Escape');
     const esCooldowns = page.locator('.lf-cooldowns');
     assert.match(await esCooldowns.innerText(), /Tiempos de espera[\s\S]*Todos: apagado · Cada espectador: 10 s[\s\S]*10 segundos/);
-    assert.match(await page.locator('.lf-item', { hasText: 'Gojo greets' }).innerText(), /Voz de IA · usa créditos[\s\S]*30 s/);
+    assert.match(await page.locator('.lf-item', { hasText: 'Gojo greets' }).innerText(), /Voz de IA · cubierta por Bits[\s\S]*30 s/);
+    assert.match(await page.locator('.lf-item', { hasText: 'Say anything' }).innerText(), /El espectador escribe el mensaje · hasta 280 caracteres/);
     view.assertClean({ label: 'es-MX' });
     await view.close();
   }
@@ -374,13 +382,30 @@ await withBrowser(async (browser) => {
     const { page, state, ...view } = await openPage(browser, { layout: { width: 390, height: 844, theme: 'dark' } });
     await ready(page);
     const row = page.locator('.lf-item', { hasText: 'Gojo greets' });
-    assert.match(await row.innerText(), /AI voice · uses credits[\s\S]*30 s/, 'AI voice rows say they use credits and show their cooldown');
+    assert.match(await row.innerText(), /AI voice · covered by Bits[\s\S]*30 s/, 'a 50-Bits AI voice row says Bits cover it and shows its cooldown');
+    assert.match(await page.locator('.lf-item', { hasText: 'Say anything' }).innerText(), /Viewer writes the message · up to 280 characters/, 'viewer-text rows show their limit');
     await page.getByRole('button', { name: 'New item', exact: true }).click();
     const dialog = page.locator('[data-dialog="editor"]');
     await dialog.getByRole('radio', { name: /Read a message/ }).check();
     await dialog.getByRole('radio', { name: /AI voice/ }).check();
-    // Viewer text: the cost is for the longest message (280 characters × 1.5).
-    assert.match(await dialog.locator('.lf-cost').innerText(), /up to 420 AI credits \(viewer messages up to 280 characters\)[\s\S]*1\.5 credits per character[\s\S]*Test on stream uses about 45 credits and asks first/);
+    // Viewer text: the cost is for the longest message (500 characters × 1.5); 5 Bits cover 800, so it is fully covered.
+    const cost = () => dialog.locator('.lf-cost').innerText();
+    assert.match(await cost(), /up to 750 AI credits \(viewer messages up to 500 characters\)[\s\S]*1\.5 credits per character[\s\S]*also with saved Bits, covers up to 750 of these AI credits: 800 for every 5 Bits\. Unused coverage doesn't carry over\.[\s\S]*Fully covered: Bits plays work even when your channel has 0 AI credits\.[\s\S]*Plays paid with channel credits and tests from this dashboard use your channel's AI credits at the normal price\.[\s\S]*Test on stream uses about 45 credits and asks first/);
+    // The limit: whole numbers from 1 to 500 only; the cost follows it.
+    const maxChars = dialog.getByLabel('Longest viewer message', { exact: true });
+    for (const bad of ['0', '501', '12.5', 'abc', '']) {
+      await maxChars.fill(bad);
+      assert.equal(await maxChars.getAttribute('aria-invalid'), 'true', `max characters "${bad}" refused`);
+    }
+    assert.equal(await dialog.getByText('Enter a whole number of characters from 1 to 500.').count(), 1);
+    await maxChars.fill('120');
+    assert.equal(await maxChars.getAttribute('aria-invalid'), 'false');
+    assert.match(await cost(), /up to 180 AI credits \(viewer messages up to 120 characters\)[\s\S]*covers up to 180 of these/);
+    // A free item: every play uses the channel's AI credits.
+    await dialog.getByLabel('Price', { exact: true }).selectOption('0');
+    assert.match(await cost(), /Free item: every play uses your channel's AI credits\.[\s\S]*at the normal price/);
+    assert.doesNotMatch(await cost(), /Fully covered/);
+    await dialog.getByLabel('Price', { exact: true }).selectOption('5');
     // Fixed text: 'Hello there chat' is 16 characters, 24 credits.
     await dialog.getByRole('radio', { name: 'Fixed message', exact: true }).check();
     await dialog.getByLabel('Message text', { exact: true }).fill('Hello   there chat ');

@@ -845,6 +845,60 @@
   white-space: nowrap;
 }
 
+/* DimaFX speech partly paid by a viewer's Bits: full price, Bits share, net charge. */
+.lf-tx__receipt {
+  grid-column: 1 / -1;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--btn);
+}
+
+.lf-tx__receipt dl {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+}
+
+.lf-tx__receipt-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.15rem 0.75rem;
+  font-size: 0.8rem;
+}
+
+.lf-tx__receipt-line dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.lf-tx__receipt-line dd {
+  margin: 0 0 0 auto;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lf-tx__receipt-line--included dd {
+  color: var(--ok);
+}
+
+.lf-tx__receipt-line--total {
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.lf-tx__receipt-line--total dt {
+  color: var(--fg);
+  font-weight: 800;
+}
+
+.lf-tx__receipt-line--total dd {
+  font-weight: 800;
+}
+
 .lf-ledger__footer {
   display: flex;
   justify-content: center;
@@ -958,6 +1012,10 @@
 }
 
 @media (min-width: 640px) {
+  .lf-tx__receipt {
+    grid-column: 2 / -1;
+  }
+
   .lf-main {
     padding: 1.5rem 1.25rem 4rem;
   }

@@ -16,7 +16,7 @@ import { TriggersService } from '../triggers/triggers.service';
 import { LazyVideoFrameDirective } from '../triggers/lazy-video-frame.directive';
 import {
   ChannelExtensionItem, DEFAULT_DIMAFX_COOLDOWNS, DIMAFX_FISH_VOICE_PREFIX, DIMAFX_MAX_COOLDOWN_SECONDS, DimafxCategory, DimafxCooldownSettings,
-  DimafxQueue, DimafxQueueEntry, DimafxTtsLanguage, DimafxTtsMode
+  DimafxQueue, DimafxQueueEntry, DimafxTtsLanguage, DimafxTtsMode, DIMAFX_AI_CREDITS_PER_5_BITS, DIMAFX_TTS_LEGACY_MAX_CHARS, DIMAFX_TTS_MAX_CHARS_LIMIT
 } from './dimafx.model';
 import { DimafxService } from './dimafx.service';
 import { LfIconComponent } from '../../shared/lf-icon/lf-icon.component';
@@ -61,8 +61,6 @@ const LEGACY_VOICE_NAMES: Record<string, string> = { 'en_us-ryan-medium': 'am_mi
 
 /** AI Voices price (mirrors TTS_CREDITS_PER_CHARACTER.fish in dimabot/src/utils/tts_usage.ts): credits per character, rounded up. */
 const FISH_CREDITS_PER_CHARACTER = 1.5;
-/** Longest viewer message a "viewer writes it" item reads (DIMAFX_TTS_VIEWER_TEXT_MAX in dimabot/src/server/services/dimafx.service.ts). */
-const VIEWER_TEXT_MAX = 280;
 /** "Test on stream" reads this fixed phrase for a "viewer writes it" item (POST /items/:id/test in dimabot/src/server/routes/dimafx.route.ts). */
 const TEST_PHRASE = 'This is a DimaFX test trigger.';
 /** Standard voice ids start with their language code (a/b English, e Spanish, …). Item language first, then the rest. */
@@ -73,6 +71,25 @@ const KOKORO_LANGUAGE_ORDER: Record<DimafxTtsLanguage, string[]> = {
 
 function fishCredits(characters: number): number {
   return Math.ceil(Math.max(0, characters) * FISH_CREDITS_PER_CHARACTER);
+}
+
+/** AI credits a Bits play covers: 800 for every 5 verified Bits (0 for a free item). */
+function bitsCoverage(bitsPrice: number): number {
+  return Math.floor(Math.max(0, Number(bitsPrice) || 0) / 5) * DIMAFX_AI_CREDITS_PER_5_BITS;
+}
+
+/** A whole number of characters from 1 to 500, or null. */
+function parseMaxChars(raw: string): number | null {
+  const text = raw.trim();
+  if (!/^\d{1,3}$/.test(text)) return null;
+  const value = Number(text);
+  return value >= 1 && value <= DIMAFX_TTS_MAX_CHARS_LIMIT ? value : null;
+}
+
+/** The longest viewer message an item allows (items saved before the field existed: 280). */
+function itemMaxChars(item: ChannelExtensionItem): number {
+  const value = item.tts?.maxChars;
+  return Number.isInteger(value) && value! >= 1 && value! <= DIMAFX_TTS_MAX_CHARS_LIMIT ? value! : DIMAFX_TTS_LEGACY_MAX_CHARS;
 }
 
 /** The Fish voice ID inside `tts.voice` ('' for any Standard choice). */
@@ -135,7 +152,7 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   readonly mediaSearchQuery = signal('');
   readonly mediaFilter = signal<MediaFilter>('all');
   readonly filterOptions: MediaFilter[] = ['all', 'audio', 'video', 'image'];
-  readonly viewerTextMax = VIEWER_TEXT_MAX;
+  readonly maxCharsLimit = DIMAFX_TTS_MAX_CHARS_LIMIT;
 
   readonly selectedAssetID = signal('');
   readonly name = signal('');
@@ -150,6 +167,9 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   readonly ttsText = signal('');
   readonly ttsVoice = signal('');
   readonly ttsLanguage = signal<DimafxTtsLanguage>('en');
+  /** "Longest viewer message" as typed (text, so a half-typed value is never wiped). */
+  readonly ttsMaxCharsText = signal(String(DIMAFX_TTS_MAX_CHARS_LIMIT));
+  readonly ttsMaxChars = computed(() => parseMaxChars(this.ttsMaxCharsText()));
   /** Standard choice ('' channel voice, female/male, a Standard id or a former voice); used while the tier is Standard. */
   readonly voiceTier = signal<VoiceTier>('standard');
   readonly fishVoiceId = signal('');
@@ -286,8 +306,13 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   /** The edited item speaks with an AI voice, or one is chosen, but this account can't manage Text to Speech. */
   readonly paidVoiceLocked = computed(() => this.isTtsCategory() && !this.canUsePaidVoice()
     && (this.voiceTier() === 'fish' || Boolean(fishVoiceIdOf(this.savedVoice()))));
-  /** AI credits one play uses: the fixed message, or the longest viewer message. */
-  readonly fishPlayCredits = computed(() => fishCredits(this.ttsMode() === 'fixed' ? this.normalizedText(this.ttsText()).length : VIEWER_TEXT_MAX));
+  /** The viewer-message limit the cost uses (the API limit while the field holds no valid number). */
+  readonly costMaxChars = computed(() => this.ttsMaxChars() ?? DIMAFX_TTS_MAX_CHARS_LIMIT);
+  /** Standard AI credit charge of one play: the fixed message, or the longest viewer message. */
+  readonly fishPlayCredits = computed(() => fishCredits(this.ttsMode() === 'fixed' ? this.normalizedText(this.ttsText()).length : this.costMaxChars()));
+  /** What a Bits play covers (also paid with saved Bits), never more than the charge; the rest comes from the channel's AI credits. */
+  readonly bitsCovered = computed(() => Math.min(bitsCoverage(this.bitsPrice()), this.fishPlayCredits()));
+  readonly bitsShortfall = computed(() => Math.max(0, this.fishPlayCredits() - bitsCoverage(this.bitsPrice())));
   readonly fishTestCredits = computed(() => fishCredits(this.ttsMode() === 'fixed' ? this.normalizedText(this.ttsText()).length : TEST_PHRASE.length));
   readonly fishVoiceName = computed(() => this.fishVoiceLabel(this.fishVoiceId()));
 
@@ -295,6 +320,7 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
     name: !this.name().trim(),
     media: !this.isTtsCategory() && !this.selectedAssetID(),
     ttsText: this.isTtsCategory() && this.ttsMode() === 'fixed' && !this.ttsText().trim(),
+    maxChars: this.isTtsCategory() && this.ttsMode() === 'custom' && this.ttsMaxChars() === null,
     fishVoice: this.isTtsCategory() && this.voiceTier() === 'fish' && !this.fishVoiceId(),
     paidConsent: this.paidConsentNeeded() && !this.paidConsent(),
     paidAccess: this.paidVoiceLocked(),
@@ -632,6 +658,7 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
     this.ttsText.set('');
     this.ttsVoice.set('');
     this.ttsLanguage.set('en');
+    this.ttsMaxCharsText.set(String(DIMAFX_TTS_MAX_CHARS_LIMIT));
     this.voiceTier.set('standard');
     this.fishVoiceId.set('');
     this.itemCooldownText.set('');
@@ -659,6 +686,7 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
     this.fishVoiceId.set(fishId);
     this.ttsVoice.set(fishId ? '' : item.tts?.voice || '');
     this.ttsLanguage.set(item.tts?.language === 'es' ? 'es' : 'en');
+    this.ttsMaxCharsText.set(String(itemMaxChars(item)));
     this.itemCooldownText.set(item.cooldownSeconds > 0 ? String(item.cooldownSeconds) : '');
     this.openEditor();
   }
@@ -747,7 +775,9 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
                 mode: this.ttsMode(),
                 text: this.ttsMode() === 'fixed' ? this.ttsText().trim() : '',
                 voice: this.voiceValue(),
-                language: this.ttsLanguage()
+                language: this.ttsLanguage(),
+                // Only "viewer writes it" items have a message limit (validated 1–500 above).
+                ...(this.ttsMode() === 'custom' ? { maxChars: this.ttsMaxChars()! } : {})
               }
             }
           : {})
@@ -797,6 +827,16 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   /** Whether testing this item uses AI credits (it speaks with an AI voice). */
   usesAiVoice(item: ChannelExtensionItem): boolean {
     return item.category === 'tts' && Boolean(fishVoiceIdOf(item.tts?.voice));
+  }
+
+  /**
+   * Row tag of an AI voice item: free items use the channel's AI credits on every play; Bits items say whether the
+   * Bits cover the whole standard charge of a play (fixed message, or the longest viewer message) or only part of it.
+   */
+  aiRowTag(item: ChannelExtensionItem): string {
+    if (item.bitsPrice <= 0) return this.t('modules.dimafx.voice.aiRowTag');
+    const charge = fishCredits(item.tts?.mode === 'fixed' ? this.normalizedText(item.tts.text).length : itemMaxChars(item));
+    return this.t(bitsCoverage(item.bitsPrice) >= charge ? 'modules.dimafx.voice.aiRowCovered' : 'modules.dimafx.voice.aiRowPartial');
   }
 
   /** AI credits one test of the item uses: its fixed message, or the fixed test phrase. */
@@ -888,6 +928,7 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
   }
   setTtsMode(value: string): void { this.ttsMode.set(value === 'fixed' ? 'fixed' : 'custom'); }
   setTtsText(value: string): void { this.ttsText.set(value); }
+  setTtsMaxChars(value: string): void { this.ttsMaxCharsText.set(value); }
   setTtsVoice(value: string): void { this.ttsVoice.set(value); }
   setVoiceTier(value: VoiceTier): void {
     if (value === 'fish' && !this.canUsePaidVoice()) return;
@@ -1038,7 +1079,7 @@ export class DimafxPageComponent implements OnInit, OnDestroy {
 
   itemSummary(item: ChannelExtensionItem): string {
     if (item.category === 'tts') {
-      return item.tts?.mode === 'fixed' ? `“${item.tts.text}”` : this.t('modules.dimafx.ttsModeCustom');
+      return item.tts?.mode === 'fixed' ? `“${item.tts.text}”` : this.t('modules.dimafx.ttsCustomRow', { max: itemMaxChars(item) });
     }
     return item.description || '';
   }

@@ -163,7 +163,7 @@
                 </div>
                 <p class="lf-item__meta">
                   <span class="lf-item__tag">{{ categoryLabel(item.category) }}</span>
-                  @if (usesAiVoice(item)) { <span class="lf-item__tag lf-item__tag--gold">{{ t('modules.dimafx.voice.aiRowTag') }}</span> }
+                  @if (usesAiVoice(item)) { <span class="lf-item__tag lf-item__tag--gold">{{ aiRowTag(item) }}</span> }
                   @if (item.cooldownSeconds > 0) {
                     <span class="lf-item__tag">
                       <app-lf-icon name="timer" [size]="11"></app-lf-icon><span class="lf-sr">{{ t('modules.dimafx.itemCooldown.rowLabel') }}</span>
@@ -394,6 +394,20 @@
               }
             } @else {
               <p class="lf-note">{{ t('modules.dimafx.ttsCustomHint') }}</p>
+              <!-- The longest message a viewer may type for this item (1–500); AI voice costs follow it. -->
+              <div class="lf-field">
+                <label class="lf-label" for="dimafx-tts-max-chars">{{ t('modules.dimafx.maxChars.label') }}</label>
+                <div class="lf-suffix">
+                  <input id="dimafx-tts-max-chars" type="text" inputmode="numeric" autocomplete="off" maxlength="3"
+                    [value]="ttsMaxCharsText()" (input)="setTtsMaxChars($any($event.target).value)"
+                    aria-describedby="dimafx-tts-max-chars-hint" [attr.aria-invalid]="formErrors().maxChars" />
+                  <span aria-hidden="true">{{ t('modules.dimafx.maxChars.unit') }}</span>
+                </div>
+                <span class="lf-note" id="dimafx-tts-max-chars-hint">{{ t('modules.dimafx.maxChars.hint', { max: maxCharsLimit }) }}</span>
+                @if (formErrors().maxChars) {
+                  <p class="lf-error" role="alert">{{ t('modules.dimafx.maxChars.invalid', { max: maxCharsLimit }) }}</p>
+                }
+              </div>
             }
             <label class="lf-field">
               <span class="lf-label">{{ t('modules.dimafx.ttsLanguageLabel') }}</span>
@@ -478,8 +492,18 @@
                   <div>
                     <strong>{{ ttsMode() === 'fixed'
                       ? t('modules.dimafx.voice.costFixed', { credits: fishPlayCredits() })
-                      : t('modules.dimafx.voice.costCustom', { credits: fishPlayCredits(), max: viewerTextMax }) }}</strong>
+                      : t('modules.dimafx.voice.costCustom', { credits: fishPlayCredits(), max: costMaxChars() }) }}</strong>
                     <span>{{ t('modules.dimafx.voice.costRate') }}</span>
+                    <!-- Bits coverage: 800 AI credits per 5 verified Bits (saved Bits too), up to the standard charge, no carryover. -->
+                    @if (bitsPrice() > 0) {
+                      <span>{{ t('modules.dimafx.voice.coverBits', { credits: bitsCovered() }) }}</span>
+                      <span>{{ bitsShortfall() === 0
+                        ? t('modules.dimafx.voice.coverFull')
+                        : t('modules.dimafx.voice.coverPartial', { credits: bitsShortfall() }) }}</span>
+                    } @else {
+                      <span>{{ t('modules.dimafx.voice.coverFree') }}</span>
+                    }
+                    <span>{{ t('modules.dimafx.voice.coverNormal') }}</span>
                     <span>{{ t('modules.dimafx.voice.costTest', { credits: fishTestCredits() }) }}</span>
                   </div>
                 </div>

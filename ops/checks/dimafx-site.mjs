@@ -40,6 +40,15 @@ for (const [language, testLabel, voiceDefault] of [
     'accessNeeded', 'accessLocked', 'aiRowTag']) assert.ok(dimafx.voice?.[key], `${language} missing modules.dimafx.voice.${key}`);
   assert.ok(dimafx.voice.costFixed.includes('{{credits}}') && dimafx.voice.costTest.includes('{{credits}}'), `${language} voice costs name the credits`);
   assert.ok(dimafx.voice.costCustom.includes('{{credits}}') && dimafx.voice.costCustom.includes('{{max}}'), `${language} viewer-text cost`);
+  // Bits coverage of AI voices (800 AI credits per 5 Bits, saved Bits too, no carryover) and the normal price elsewhere.
+  for (const key of ['coverBits', 'coverPartial']) assert.ok(dimafx.voice[key]?.includes('{{credits}}'), `${language} voice.${key} names the credits`);
+  for (const key of ['coverFull', 'coverFree', 'coverNormal', 'aiRowCovered', 'aiRowPartial']) assert.ok(dimafx.voice[key], `${language} missing modules.dimafx.voice.${key}`);
+  assert.match(dimafx.voice.coverBits, /800[\s\S]*5 Bits/, `${language} coverage rate`);
+  assert.match(dimafx.voice.coverFull, /\b0\b/, `${language} fully covered works at a zero AI credit balance`);
+  // Per-item viewer message limit (tts.maxChars 1–500).
+  for (const key of ['label', 'unit', 'hint', 'invalid']) assert.ok(dimafx.maxChars?.[key], `${language} missing modules.dimafx.maxChars.${key}`);
+  for (const key of ['hint', 'invalid']) assert.ok(dimafx.maxChars[key].includes('{{max}}'), `${language} maxChars.${key} names the limit`);
+  assert.ok(dimafx.ttsCustomRow?.includes('{{max}}'), `${language} ttsCustomRow shows the limit`);
   for (const key of ['testPaidNamed', 'testPaidConfirm', 'testPaidConfirmAria', 'testPaidHint']) assert.ok(dimafx[key].includes('{{credits}}'), `${language} ${key} says what it costs`);
   assert.ok(dimafx.testPaidConfirmAria.startsWith(dimafx.testPaidConfirm), `${language} paid test name starts with its visible text`);
   for (const key of ['testPaidLocked', 'onSalePaidLocked']) assert.ok(dimafx[key].includes('{{name}}'), `${language} ${key} names the item`);
@@ -74,8 +83,10 @@ for (const marker of ['/overlay-status', 'ttsVoice', 'ttsLanguage', 'ttsModeCust
   '/queue/skip', '/queue/clear', 'modules.dimafx.queue.', 'modules.dimafx.priceBands.',
   // AI voices (Fish) per item, the paid-test body and the cooldown settings.
   'fish:', 'confirmVoiceCost', 'expectedVoice', 'tts:manage', 'app-fish-voice-browser', 'modules.dimafx.voice.', '/cooldowns', 'cooldownSeconds',
-  'modules.dimafx.cooldowns.']) {
+  'modules.dimafx.cooldowns.',
+  // Per-item viewer message limit and Bits coverage of AI voices.
+  'maxChars', 'modules.dimafx.maxChars.', 'modules.dimafx.voice.cover', 'modules.dimafx.ttsCustomRow']) {
   assert.ok(bundle.includes(marker), `dimafx page bundle includes ${marker}`);
 }
 
-console.log('PASS DimaFX i18n strings (EN/ES) and compiled dashboard chunk (overlay status, TTS form with Standard + AI voices and credit opt-in, live queue, grouped Bits prices, cooldowns)');
+console.log('PASS DimaFX i18n strings (EN/ES) and compiled dashboard chunk (overlay status, TTS form with Standard + AI voices and credit opt-in, live queue, grouped Bits prices, cooldowns, viewer message limit, Bits coverage of AI voices)');
