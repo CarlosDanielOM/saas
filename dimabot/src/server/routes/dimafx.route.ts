@@ -1,3 +1,4 @@
+import { isDimafxPaidVoice, mayManageDimafxSpeech, prepareDimafxFishText, validateDimafxVoice } from '../services/dimafx-voices.service.js';
 import { dimafxItemsRevision, invalidateDimafxItems } from '../../utils/dimafx_revisions.js';
 import { mapInventory } from '../services/dimafx-fulfillment.service.js';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -31,12 +32,37 @@ import {
 } from '../services/dimafx.service.js';
 import { dimafxQueueHandler, type DimafxQueueSource, type DimafxWidgetFacts } from '../../handlers/dimafx_queue.handler.js';
 import { DimafxPlaybackSchema } from '../../schemas/dimafx_playback.schema.js';
-import { DIMAFX_VIEWER_COOLDOWN_MS, makeGoodDimafx, saveDimafxPurchaseOnce, admitFreeDimafx, saveFreeDimafx } from '../services/dimafx-fulfillment.service.js';
+import { makeGoodDimafx, saveDimafxPurchaseOnce, admitFreeDimafx, saveFreeDimafx } from '../services/dimafx-fulfillment.service.js';
 import { moderateDimafxViewerText, admitDimafxTtsCheck, type DimafxTextDecision } from '../../utils/moderation/dimafx_tts.js';
 import { refundDeletedDimafxItem } from '../services/dimafx-deletion.service.js';
 import { createDimafxSpend, recoverDimafxSpend } from '../services/dimafx-spend.service.js';
 import { dimafxOverlayUrl } from '../services/dimafx-overlay.service.js';
 import type { IExtensionWalletTransaction } from '../../schemas/extension_wallet_transaction.schema.js';
+import {
+    DIMAFX_COOLDOWN_MAX_MS,
+    admitDimafxCooldown,
+    applyDimafxCooldown,
+    clampDimafxCooldowns,
+    dimafxBitsCooldownEntries,
+    dimafxCooldownEntries,
+    dimafxViewerKeys,
+    getDimafxCooldownSettings,
+    isDimafxCooldownBlocking,
+    parseDimafxBitsCooldown,
+    parseDimafxCooldownSeconds,
+    planDimafxCooldown,
+    readDimafxCooldowns,
+    readDimafxFreePace,
+    recordDimafxBitsCooldown,
+    releaseDimafxCooldown,
+    updateDimafxCooldownSettings,
+    type DimafxBitsCooldown,
+    type DimafxCooldownEntry,
+    type DimafxCooldownGrant,
+    type DimafxCooldownSettings,
+    type DimafxCooldownView,
+    type DimafxFreePaceGate
+} from '../services/dimafx-cooldown.service.js';
 
 interface DimafxRequest extends Request {
     user?: {
@@ -48,6 +74,7 @@ interface DimafxRequest extends Request {
 }
 
 interface ChannelExtensionItemPayload {
+    confirmVoiceCost?: boolean;
     assetID?: string;
     channelName?: string;
     name?: string;
@@ -59,6 +86,7 @@ interface ChannelExtensionItemPayload {
     volume?: number;
     isEnabled?: boolean;
     sortOrder?: number;
+    cooldownSeconds?: unknown;
     tts?: unknown;
 }
 
@@ -142,7 +170,7 @@ function normalizeCategoryInput(value: unknown, fallback: ChannelExtensionItemCa
     return isChannelExtensionItemCategory(value) ? value : fallback;
 }
 
-function mapChannelExtensionItem(item: IChannelExtensionItem, asset: IMediaAsset | null): Record<string, unknown> {
+function mapChannelExtensionItem(item: IChannelExtensionItem, asset: IMediaAsset | null, viewer = false): Record<string, unknown> {
     // thumbnailUrl resolution order:
     //   1. auto-generated thumbnail (always serves from api.domdimabot.com)
     //   2. asset's own playback URL (works for image/gif assets)
@@ -179,6 +207,7 @@ function mapChannelExtensionItem(item: IChannelExtensionItem, asset: IMediaAsset
         volume: item.volume,
         isEnabled: item.isEnabled,
         sortOrder: item.sortOrder,
+        cooldownSeconds: parseDimafxCooldownSeconds(item.cooldownSeconds) ?? 0,
         createdAt: item.createdAt,
         updatedAt: item.updatedAt,
         asset: asset ? {
@@ -196,7 +225,7 @@ function mapChannelExtensionItem(item: IChannelExtensionItem, asset: IMediaAsset
             ? {
                 mode: item.tts.mode,
                 text: item.tts.text,
-                voice: item.tts.voice,
+                ...(viewer ? {} : { voice: item.tts.voice }),
                 language: item.tts.language
             }
             : null
@@ -231,6 +260,33 @@ async function ensureDimafxPermission(req: DimafxRequest, res: Response, channel
         return false;
     }
 
+    return true;
+}
+
+// Paid synthesis is charged to the channel. DimaFX editors with no TTS
+// management rights can still turn an item off, but cannot enable, edit or test it.
+async function allowPaidVoice(req: DimafxRequest, res: Response, channelID: string, voice: string, language: 'en' | 'es', previous?: string) {
+    if (!isDimafxPaidVoice(voice)) return true;
+    if (!req.user?.id || !await mayManageDimafxSpeech(req.user.id, channelID)) {
+        res.status(403).json({ error: true, status: 403, message: 'TTS Manage permission required to use AI voices' });
+        return false;
+    }
+    if (voice.toLowerCase() === previous?.trim().toLowerCase()) return true;
+    if (req.body?.confirmVoiceCost !== true) {
+        res.status(409).json({ error: true, status: 409, code: 'VOICE_COST_CONFIRMATION', message: 'Confirm the AI voice credit usage' });
+        return false;
+    }
+    let valid;
+    try {
+        valid = await validateDimafxVoice(channelID, voice, language);
+    } catch {
+        res.status(503).json({ error: true, status: 503, message: 'Voice catalog is temporarily unavailable' });
+        return false;
+    }
+    if (!valid) {
+        res.status(400).json({ error: true, status: 400, message: 'This AI voice is unavailable' });
+        return false;
+    }
     return true;
 }
 
@@ -321,11 +377,11 @@ async function queueChannelExtensionItem(
     channelID: string,
     item: IChannelExtensionItem,
     asset: IMediaAsset | null,
-    options: { triggerID?: string; viewerText?: string; refundOnFailure?: { userID: string; priceBits: number }; source: DimafxQueueSource; widget?: DimafxWidgetFacts; viewerUserID?: string; moderation?: DimafxTextDecision }
+    options: { triggerID?: string; cooldownOwner?: string; viewerText?: string; refundOnFailure?: { userID: string; priceBits: number }; source: DimafxQueueSource; widget?: DimafxWidgetFacts; viewerUserID?: string; moderation?: DimafxTextDecision }
 ): Promise<Record<string, unknown>> {
     const result = await dimafxQueueHandler.enqueue({
         channelID,
-        triggerID: options.triggerID,
+        triggerID: options.triggerID, cooldownOwner: options.cooldownOwner,
         item,
         asset,
         viewerText: options.viewerText,
@@ -363,6 +419,8 @@ async function markPurchaseFulfillment(ledgerID: Types.ObjectId, fulfillment: Pu
 
 interface BitsPurchaseContext {
     ledgerID: Types.ObjectId;
+    /** The receipt ledger's creation time: every cooldown of this receipt counts from it. */
+    createdAt?: Date;
     priceBits: number;
     channelID: string;
     itemData: { item: IChannelExtensionItem; asset: IMediaAsset | null };
@@ -407,7 +465,7 @@ async function fulfillBitsPurchase(ctx: BitsPurchaseContext): Promise<PurchaseRe
             data = { inventory: mapInventory(inventory) };
         } else {
             data = await queueChannelExtensionItem(ctx.channelID, item, asset, {
-                triggerID: `bits-${ctx.ledgerID}`,
+                triggerID: `bits-${ctx.ledgerID}`, cooldownOwner: `bits-${ctx.ledgerID}`,
                 viewerText: ctx.viewerText,
                 source: 'bits_purchase',
                 viewerUserID: ctx.identityShared ? ctx.userID : undefined, moderation: ctx.moderation,
@@ -422,6 +480,8 @@ async function fulfillBitsPurchase(ctx: BitsPurchaseContext): Promise<PurchaseRe
         if (!(error instanceof DimafxQueueError)) throw error;
         return refundBitsPurchase({ _id: ctx.ledgerID, channelID: ctx.channelID, userID: ctx.userID, amountBits: ctx.priceBits, channelExtensionItemID: item._id });
     }
+    await startBitsCooldown({ ledgerID: ctx.ledgerID, createdAt: ctx.createdAt, channelID: ctx.channelID, userID: ctx.userID,
+        opaqueUserID: ctx.opaqueUserID, itemID: String(item._id), itemSeconds: item.cooldownSeconds, action: ctx.action });
     // If this write fails, retry uses the same job ID/atomic save receipt.
     await markPurchaseFulfillment(ctx.ledgerID, 'fulfilled');
     return { status: 200, body: { error: false, status: 200, message: ctx.action === 'save' ? 'Item saved to inventory' : 'DimaFX item queued for stream playback', data } };
@@ -433,7 +493,11 @@ async function recoverBitsPurchase(existing: IExtensionWalletTransaction): Promi
     if (fulfillment === 'refunded') return refundBitsPurchase(existing);
     if (fulfillment === 'fulfilled') {
         const playback = await dimafxQueueHandler.outcome(channelID, `bits-${existing._id}`);
-        if (playback?.state === 'refunded') return refundBitsPurchase(existing);
+        if (playback?.state === 'refunding') return { status: 503, body: { error: true, status: 503, message: 'Playback refund in progress' } };
+        if (playback?.state === 'refunded') {
+            return refundBitsPurchase(existing);
+        }
+        // A replay never rewrites timers that were shortened or released.
         const inventory = existing.userID ? await UserExtensionInventorySchema.findOne(inventoryIdentityFilter(channelID, existing.userID)).lean() : null;
         return { status: 200, body: { error: false, status: 200, message: 'DimaFX purchase already processed', data: { duplicate: true, inventory: inventory ? mapInventory(inventory) : null } } };
     }
@@ -455,6 +519,8 @@ async function recoverBitsPurchase(existing: IExtensionWalletTransaction): Promi
     );
     if (!claimed.modifiedCount) return { status: 503, body: { error: true, status: 503, message: 'DimaFX purchase is being recovered; retry this receipt' } };
     if (queued || saved) {
+        await startBitsCooldown({ ledgerID: existing._id, createdAt: existing.createdAt, channelID, userID: existing.userID,
+            opaqueUserID: existing.opaqueUserID, itemID: String(existing.channelExtensionItemID || ''), action });
         await markPurchaseFulfillment(existing._id, 'fulfilled');
         return { status: 200, body: { error: false, status: 200, message: 'DimaFX purchase recovered', data: { duplicate: true, ...(queued?.ok ? { queued: true, triggerID: queued.triggerID, queueLength: queued.queueLength } : {}), ...(saved ? { inventory: mapInventory(saved) } : {}) } } };
     }
@@ -471,7 +537,7 @@ async function recoverBitsPurchase(existing: IExtensionWalletTransaction): Promi
         if (!moderation.allowed) return refundBitsPurchase({ ...existing, metadata: { ...existing.metadata, blocked: true } });
     }
     return fulfillBitsPurchase({
-        ledgerID: existing._id, priceBits: existing.amountBits, channelID, itemData,
+        ledgerID: existing._id, createdAt: existing.createdAt, priceBits: existing.amountBits, channelID, itemData,
         userID: existing.userID || undefined, opaqueUserID: existing.opaqueUserID || undefined,
         action, moderation, identityShared: existing.metadata?.identityShared === true, viewerText: typeof existing.metadata?.viewerText === 'string' ? existing.metadata.viewerText : undefined,
     });
@@ -517,36 +583,112 @@ function recoverOnOpen(channelID: string): void {
 
 type Admission = { allowed: boolean; durationMs: number; until: number };
 
-// Measure at response time: moderation and enqueue may already have used most of the window.
-function cooldownMeta(viewer?: Admission, tts?: Admission) {
+const NO_TIMERS: DimafxCooldownView = { channelUntil: null, channelMs: 0, timers: [] };
+
+/**
+ * What a response reports as running: the free-item pace (`viewer`, as before), the streamer's timers
+ * (`viewer`, `channel`, `item`) and the TTS check limit.
+ */
+interface CooldownReport {
+    viewer?: Admission;
+    freePace?: DimafxFreePaceGate;
+    view?: DimafxCooldownView;
+    tts?: Admission;
+    entries?: DimafxCooldownEntry[];
+}
+
+function cooldownList(report: CooldownReport): DimafxCooldownEntry[] {
+    // Measure at response time: moderation and enqueue may already have used most of the window.
     const now = Date.now();
-    const cooldowns = [];
-    for (const [scope, gate] of [['viewer', viewer], ['tts', tts]] as const) {
-        if (!gate || gate.until <= now || (scope === 'tts' && gate.allowed)) continue;
-        cooldowns.push({ scope, durationMs: gate.durationMs, remainingMs: Math.min(gate.durationMs, gate.until - now) });
-    }
+    const free = report.freePace ?? (report.viewer ? { until: report.viewer.until, durationMs: report.viewer.durationMs } : undefined);
+    const cooldowns = [...(report.entries ?? dimafxCooldownEntries(report.view ?? NO_TIMERS, now, free))];
+    const tts = report.tts;
+    if (tts && !tts.allowed && tts.until > now) cooldowns.push({ scope: 'tts', durationMs: tts.durationMs, remainingMs: Math.min(tts.durationMs, tts.until - now) });
+    return cooldowns;
+}
+
+function cooldownMeta(report: CooldownReport = {}) {
+    const cooldowns = cooldownList(report);
     return cooldowns.length ? { meta: { cooldowns } } : {};
 }
 
-// A confirmed Bits receipt must always be fulfilled, including during another
-// countdown. Report a viewer pause only after a successful play or save. The
-// original ledger timestamp keeps retries and reauthorization on one deadline.
-function bitsCooldown(createdAt?: Date) {
-    if (!createdAt) return {};
-    return cooldownMeta({ allowed: true, durationMs: DIMAFX_VIEWER_COOLDOWN_MS, until: createdAt.getTime() + DIMAFX_VIEWER_COOLDOWN_MS });
+function cooldownResponse(res: Response, report: CooldownReport) {
+    const message = report.tts ? 'At most ten TTS checks per minute'
+        : report.viewer && !report.viewer.allowed ? 'Wait ten seconds between free DimaFX items'
+            : 'This DimaFX item is cooling down';
+    return res.status(429).json({ error: true, status: 429, code: 'COOLDOWN_ACTIVE', message, ...cooldownMeta(report) });
 }
 
+function cooldownErrorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * A confirmed Bits receipt is always fulfilled, also while a timer runs; it then starts the timers
+ * from its ledger time. Best effort: a cooldown store problem never holds back the receipt.
+ */
+async function startBitsCooldown(input: {
+    ledgerID: Types.ObjectId; createdAt?: Date; channelID: string; userID?: string | null; opaqueUserID?: string | null;
+    itemID: string; itemSeconds?: unknown; action: DimafxPurchaseAction;
+}): Promise<void> {
+    try {
+        const createdAt = input.createdAt ?? (await ExtensionWalletTransactionSchema.findById(input.ledgerID).select('createdAt').lean())?.createdAt;
+        if (!createdAt) return;
+        const kind = input.action === 'save' ? 'save' : 'play';
+        let itemSeconds = input.itemSeconds;
+        if (kind === 'play' && itemSeconds === undefined && Types.ObjectId.isValid(input.itemID)) {
+            // Recovery paths skip loading the item; a deleted item still keeps the pause it had.
+            itemSeconds = (await ChannelExtensionItemSchema.findOne({ _id: input.itemID, channelID: input.channelID }).select('cooldownSeconds').lean())?.cooldownSeconds;
+        }
+        const plan = await planDimafxCooldown(input.channelID, { keys: dimafxViewerKeys(input), itemID: input.itemID, itemSeconds, kind });
+        const snapshot = await recordDimafxBitsCooldown(input.ledgerID, plan);
+        const owner = `bits-${input.ledgerID}`;
+        await applyDimafxCooldown(input.channelID, snapshot, createdAt, owner);
+        // The player can report failure before the cooldown write finishes.
+        if (kind === 'play' && await DimafxPlaybackSchema.exists({ _id: owner, state: { $in: ['refunding','refunded'] } })) {
+            await releaseDimafxCooldown(input.channelID, {owner});
+        }
+    } catch (error) {
+        console.error('DimaFX Bits cooldown could not be started', { channelID: input.channelID, error: cooldownErrorMessage(error) });
+    }
+}
+
+// A receipt is an upper bound. Only report pauses the streamer has kept active.
+async function receiptTimers(channelID: string, snapshot: DimafxBitsCooldown | null, createdAt?: Date) {
+    const entries = dimafxBitsCooldownEntries(snapshot, createdAt);
+    if (!snapshot || !entries.length) return entries;
+    const active = dimafxCooldownEntries(await readDimafxCooldowns(channelID, snapshot.keys, snapshot.itemID));
+    return entries.flatMap(entry => {
+        const live = active.find(timer => timer.scope === entry.scope && timer.itemID === entry.itemID);
+        return live ? [{...live, remainingMs: Math.min(live.remainingMs, entry.remainingMs)}] : [];
+    });
+}
+
+/** Gives back the timers of a free, credit or saved play that was not confirmed as queued. Never throws. */
+async function releaseCooldown(channelID: string, grant: DimafxCooldownGrant | null | undefined): Promise<void> {
+    if (!grant) return;
+    try { await releaseDimafxCooldown(channelID, grant); }
+    catch (error) { console.error('DimaFX cooldown could not be released', { channelID, error: cooldownErrorMessage(error) }); }
+}
+
+/**
+ * Report a Bits pause only after a successful play or save. The original ledger timestamp and the
+ * lengths frozen on the ledger keep retries and reauthorization on one deadline.
+ */
 async function respondToBitsReceipt(res: Response, ledger: IExtensionWalletTransaction) {
     const result = await recoverBitsPurchase(ledger);
     const data = result.body.data as { madeGood?: unknown } | undefined;
-    const cooldown = result.status === 200 && data && !data.madeGood ? bitsCooldown(ledger.createdAt) : {};
+    let cooldown = {};
+    if (result.status === 200 && data && !data.madeGood) {
+        const stored = await ExtensionWalletTransactionSchema.findById(ledger._id).select('createdAt metadata.cooldown').lean().catch(() => null);
+        cooldown = cooldownMeta({ entries: await receiptTimers(ledger.channelID, parseDimafxBitsCooldown(stored?.metadata?.cooldown), stored?.createdAt ?? ledger.createdAt).catch(() => []) });
+    }
     return res.status(result.status).json({ ...result.body, ...cooldown });
 }
 
-function cooldownResponse(res: Response, viewer?: Admission, tts?: Admission) {
-    return res.status(429).json({ error: true, status: 429, code: 'COOLDOWN_ACTIVE',
-        message: tts ? 'At most ten TTS checks per minute' : 'Wait ten seconds between free DimaFX items',
-        ...cooldownMeta(viewer, tts) });
+/** A credit or saved play is confirmed only once queued; anything else gives its timers back. */
+function spendQueued(result: { status: number; data?: Record<string, unknown> }): boolean {
+    return result.status === 200 && result.data?.queued === true && !result.data?.duplicate;
 }
 
 router.get('/internal/channels/:channelID/overlay-status', internalServiceAuth, async (req: Request, res: Response) => {
@@ -559,20 +701,44 @@ router.get('/internal/channels/:channelID/overlay-status', internalServiceAuth, 
     }
 });
 
+/**
+ * The same status for a logged-in viewer, plus their running pauses in `meta.cooldowns`. The extension
+ * server puts the viewer's verified IDs in the body (never in the URL). Read only: polling writes nothing.
+ */
+router.post('/internal/channels/:channelID/overlay-status', internalServiceAuth, async (req: Request, res: Response) => {
+    try {
+        const channelID = getParamValue(req.params.channelID);
+        const userID = typeof req.body?.userID === 'string' && req.body.userID ? req.body.userID : undefined;
+        const opaqueUserID = typeof req.body?.opaqueUserID === 'string' && req.body.opaqueUserID.startsWith('U') ? req.body.opaqueUserID : undefined;
+        const [connected, view, freePace] = await Promise.all([
+            dimafxQueueHandler.isOverlayConnected(channelID),
+            readDimafxCooldowns(channelID, dimafxViewerKeys({ userID, opaqueUserID })),
+            readDimafxFreePace(channelID, userID || opaqueUserID),
+        ]);
+        res.setHeader('Cache-Control', 'no-store');
+        return res.json({ meta: { cooldownsComplete: true, cooldowns: cooldownList({ view, freePace }) }, error: false, status: 200, data: { connected, itemsRev: dimafxItemsRevision(channelID) } });
+    } catch {
+        return res.status(503).json({ error: true, status: 503, message: 'DimaFX connection status unavailable' });
+    }
+});
+
 router.get('/internal/channels/:channelID/items', internalServiceAuth, async (req: Request, res: Response) => {
     try {
         const channelID = getParamValue(req.params.channelID);
         const itemsRev = dimafxItemsRevision(channelID);
         recoverOnOpen(channelID);
-        const items = await ChannelExtensionItemSchema.find({ channelID, isEnabled: true, deletedAt: null }).sort({ sortOrder: 1, createdAt: -1 }).lean();
+        const [items, cooldownSettings] = await Promise.all([
+            ChannelExtensionItemSchema.find({ channelID, isEnabled: true, deletedAt: null }).sort({ sortOrder: 1, createdAt: -1 }).lean(),
+            getDimafxCooldownSettings(channelID),
+        ]);
         const assetMap = await getAssetMap(items.map((item) => item.assetID));
 
         return res.status(200).json({
             error: false,
             message: 'DimaFX items fetched successfully',
-            meta: { itemsRev },
+            meta: { itemsRev, cooldownSettings },
             status: 200,
-            data: items.map((item) => mapChannelExtensionItem(item, assetMap.get(String(item.assetID)) || null))
+            data: items.map((item) => mapChannelExtensionItem(item, assetMap.get(String(item.assetID)) || null, true))
         });
     } catch (error) {
         console.error('Error in GET /extensions/dimafx/internal/channels/:channelID/items:', {
@@ -596,20 +762,26 @@ router.post('/internal/channels/:channelID/viewers/:userID/init', internalServic
             return res.status(400).json({ error: true, message: 'Missing user ID', status: 400 });
         }
 
-        // Restore the remaining pause even if Twitch rebuilt the iframe without
-        // session storage. The existing channel/user/createdAt index bounds this read.
+        // Restore the remaining pause of the latest Bits play even if Twitch rebuilt the iframe without
+        // session storage (the 5 s status poll then reports every running timer). The existing
+        // channel/user/createdAt index bounds this read.
         const [inventory, recent] = await Promise.all([
             getOrCreateInventory(channelID, userID, displayName),
             ExtensionWalletTransactionSchema.findOne({
                 channelID, userID, type: 'bits_purchase', 'metadata.fulfillment': 'fulfilled',
-                createdAt: { $gt: new Date(Date.now() - DIMAFX_VIEWER_COOLDOWN_MS) },
-            }).sort({ createdAt: -1 }).select('createdAt').lean(),
+                createdAt: { $gt: new Date(Date.now() - DIMAFX_COOLDOWN_MAX_MS) },
+            }).sort({ createdAt: -1 }).select('createdAt metadata.cooldown').lean(),
         ]);
-        // OBS can refund an already queued play without changing the original ledger.
-        const refunded = recent && await DimafxPlaybackSchema.exists({
+        const snapshot = parseDimafxBitsCooldown(recent?.metadata?.cooldown);
+        let entries = recent ? await receiptTimers(channelID, snapshot, recent.createdAt) : [];
+        // OBS can refund an already queued play without changing the original ledger: it gives its pauses back.
+        if (recent && entries.length && await DimafxPlaybackSchema.exists({
             _id: `bits-${recent._id}`, channelID, state: { $in: ['refunding', 'refunded'] },
-        });
-        return res.status(200).json({ ...bitsCooldown(refunded ? undefined : recent?.createdAt), error: false, message: 'Inventory initialized', status: 200, data: mapInventory(inventory) });
+        })) {
+            entries = [];
+            if (snapshot) await releaseCooldown(channelID, {owner: `bits-${recent._id}`});
+        }
+        return res.status(200).json({ ...cooldownMeta({ entries }), error: false, message: 'Inventory initialized', status: 200, data: mapInventory(inventory) });
     } catch (error) {
         console.error('Error initializing DimaFX inventory:', {
             channelID: req.params.channelID,
@@ -687,10 +859,14 @@ router.post('/internal/channels/:channelID/items/:itemID/tts-check', internalSer
         const userID = typeof req.body?.userID === 'string' ? req.body.userID : '';
         if (!userID) return res.status(403).json({ error: true, status: 403, message: 'Shared Twitch identity required' });
         const tts = await admitDimafxTtsCheck(channelID, userID);
-        if (!tts.allowed) return cooldownResponse(res, undefined, tts);
+        if (!tts.allowed) return cooldownResponse(res, { tts });
         const item = await getActiveChannelItem(channelID, getParamValue(req.params.itemID));
         const text = sanitizeDimafxViewerTtsText(req.body?.ttsText);
         if (!item || !dimafxItemUsesViewerInput(item.item) || !text) return res.status(200).json({ error: false, status: 200, data: { allowed: false, reason: 'invalid' } });
+        if (isDimafxPaidVoice(item.item.tts?.voice) &&
+            !(await prepareDimafxFishText(channelID, item.item.channelName, text, 'custom')).trim()) {
+            return res.status(200).json({ error: false, status: 200, data: { allowed: false, reason: 'invalid' } });
+        }
         const decision = await moderateDimafxViewerText({ channelID, userID, text });
         return res.status(200).json({ error: false, status: 200, data: { allowed: decision.allowed, ...(!decision.allowed ? { reason: decision.verdict } : {}) } });
     } catch { return res.status(200).json({ error: false, status: 200, data: { allowed: false, reason: 'unavailable' } }); }
@@ -698,8 +874,10 @@ router.post('/internal/channels/:channelID/items/:itemID/tts-check', internalSer
 
 router.post('/internal/channels/:channelID/items/:itemID/purchase', internalServiceAuth, async (req: Request, res: Response) => {
     let viewer: Admission | undefined;
+    let grant: DimafxCooldownGrant | null = null;
+    let view: DimafxCooldownView | undefined;
+    const channelID = getParamValue(req.params.channelID);
     try {
-        const channelID = getParamValue(req.params.channelID);
         const itemID = getParamValue(req.params.itemID);
         const body = (req.body || {}) as ExtensionIdentityBody;
         const action = normalizeDimafxPurchaseAction(body.action);
@@ -751,36 +929,54 @@ router.post('/internal/channels/:channelID/items/:itemID/purchase', internalServ
         const viewerText = custom ? sanitizeDimafxViewerTtsText(body.ttsText) : undefined;
         if ((action === 'save' || custom) && !body.userID) return res.status(403).json({ error: true, status: 403, message: 'Share your identity to save or use custom content' });
         if (custom && (action === 'save' || !viewerText)) return res.status(400).json({ error: true, status: 400, message: 'Custom TTS requires text and immediate playback' });
+        const keys = dimafxViewerKeys(body);
+        if (action !== 'save') {
+            // Fail fast, before the free pace or a model call is used up. The atomic check comes later.
+            const running = await readDimafxCooldowns(channelID, keys, itemID);
+            if (isDimafxCooldownBlocking(running, keys, itemID)) {
+                return cooldownResponse(res, { view: running, freePace: await readDimafxFreePace(channelID, body.userID || body.opaqueUserID) });
+            }
+        }
         // Pace before moderation so a refused free message still counts and can't drive unlimited model calls.
         viewer = await admitFreeDimafx(channelID, body.userID || body.opaqueUserID);
-        if (!viewer.allowed) return cooldownResponse(res, viewer);
+        if (!viewer.allowed) return cooldownResponse(res, { viewer });
         if (custom) {
             const tts = await admitDimafxTtsCheck(channelID, body.userID!);
-            if (!tts.allowed) return cooldownResponse(res, viewer, tts);
+            if (!tts.allowed) return cooldownResponse(res, { viewer, tts });
         }
         const moderation = custom ? await moderateDimafxViewerText({ channelID, userID: body.userID!, text: viewerText! }) : undefined;
-        if (moderation && !moderation.allowed) return res.status(200).json({ ...cooldownMeta(viewer), error: false, status: 200, data: { blocked: true, reason: moderation.verdict } });
-        if (!await dimafxQueueHandler.isOverlayConnected(channelID)) return res.status(409).json({ ...cooldownMeta(viewer), error: true, status: 409, message: 'DimaFX overlay is disconnected' });
+        if (moderation && !moderation.allowed) return res.status(200).json({ ...cooldownMeta({ viewer }), error: false, status: 200, data: { blocked: true, reason: moderation.verdict } });
+        if (!await dimafxQueueHandler.isOverlayConnected(channelID)) return res.status(409).json({ ...cooldownMeta({ viewer }), error: true, status: 409, message: 'DimaFX overlay is disconnected' });
         const triggerID = `free-${randomUUID()}`;
         if (action === 'save') {
+            // Saving plays nothing: only the free pace applies, as before.
             await getOrCreateInventory(channelID, body.userID!);
             const inventory = await saveFreeDimafx(channelID, body.userID!, itemID);
-            if (!inventory) return res.status(429).json({ ...cooldownMeta(viewer), error: true, status: 429, code: 'FREE_SAVED_LIMIT', message: 'You can keep at most twenty free saved copies per channel' });
-            return res.status(200).json({ ...cooldownMeta(viewer), error: false, status: 200, data: { inventory: mapInventory(inventory) } });
+            if (!inventory) return res.status(429).json({ ...cooldownMeta({ viewer }), error: true, status: 429, code: 'FREE_SAVED_LIMIT', message: 'You can keep at most twenty free saved copies per channel' });
+            return res.status(200).json({ ...cooldownMeta({ viewer }), error: false, status: 200, data: { inventory: mapInventory(inventory) } });
         }
-        const data = await queueChannelExtensionItem(channelID, itemData.item, itemData.asset, { triggerID, viewerText, source: 'bits_purchase', viewerUserID: body.userID, moderation,
+        const admission = await admitDimafxCooldown(channelID, await planDimafxCooldown(channelID, {
+            keys, itemID, itemSeconds: itemData.item.cooldownSeconds, kind: 'play',
+        }));
+        if (!admission.allowed) return cooldownResponse(res, { viewer, view: admission.view });
+        grant = admission.grant;
+        view = admission.view;
+        const data = await queueChannelExtensionItem(channelID, itemData.item, itemData.asset, { triggerID, cooldownOwner: grant?.owner, viewerText, source: 'bits_purchase', viewerUserID: body.userID, moderation,
             widget: { bits: null, credits: null, buyerId: body.userID ?? null, message: viewerText ?? null } });
-        return res.status(200).json({ ...cooldownMeta(viewer), error: false, status: 200, data });
+        return res.status(200).json({ ...cooldownMeta({ viewer, view }), error: false, status: 200, data });
     } catch (error) {
         const status = error instanceof DimafxQueueError ? error.status : 500;
         console.error('DimaFX purchase processing failed', error);
-        return res.status(status).json({ ...cooldownMeta(viewer), error: true, status, ...(status === 429 ? { code: 'QUEUE_FULL' } : {}), message: status === 500 ? 'Purchase recovery pending; retry your receipt' : String(error) });
+        // Not confirmed as queued: the play gives its streamer timers back (the free pace still counts).
+        await releaseCooldown(channelID, grant);
+        return res.status(status).json({ ...cooldownMeta({ viewer }), error: true, status, ...(status === 429 ? { code: 'QUEUE_FULL' } : {}), message: status === 500 ? 'Purchase recovery pending; retry your receipt' : String(error) });
     }
 });
 
 router.post('/internal/channels/:channelID/items/:itemID/use-credit', internalServiceAuth, async (req: Request, res: Response) => {
+    let grant: DimafxCooldownGrant | null = null;
+    const channelID = getParamValue(req.params.channelID);
     try {
-        const channelID = getParamValue(req.params.channelID);
         const itemID = getParamValue(req.params.itemID);
         const body = (req.body || {}) as ExtensionIdentityBody;
         const action = normalizeDimafxPurchaseAction(body.action);
@@ -815,13 +1011,42 @@ router.post('/internal/channels/:channelID/items/:itemID/use-credit', internalSe
         }
 
         if (itemData.item.bitsPrice === 0) return res.status(400).json({ error: true, status: 400, message: 'Use the free purchase route for free items' });
+        // Saving plays nothing, so the streamer's timers neither refuse nor start on a save.
+        const play = action !== 'save';
+        const keys = dimafxViewerKeys(body);
+        if (play) {
+            const running = await readDimafxCooldowns(channelID, keys, itemID);
+            if (isDimafxCooldownBlocking(running, keys, itemID)) return cooldownResponse(res, { view: running });
+        }
         if (isCustomTts) {
             const tts = await admitDimafxTtsCheck(channelID, body.userID);
-            if (!tts.allowed) return cooldownResponse(res, undefined, tts);
+            if (!tts.allowed) return cooldownResponse(res, { tts });
         }
-        const result = await createDimafxSpend({ channelID, userID: body.userID, item: itemData.item, asset: itemData.asset, action, viewerText });
-        return res.status(result.status).json({ error: result.status >= 400, status: result.status, message: result.message, data: result.data });
+        if (!await UserExtensionInventorySchema.exists({ ...inventoryIdentityFilter(channelID, body.userID), balance: { $gte: itemData.item.bitsPrice } })) {
+            return res.status(402).json({error: true, status: 402, message: 'Not enough DimaFX credits'});
+        }
+        const moderation = isCustomTts ? await moderateDimafxViewerText({ channelID, userID: body.userID, text: viewerText! }) : undefined;
+        if (moderation && !moderation.allowed) return res.json({error: false, status: 200, data: {blocked: true, reason: moderation.verdict}});
+        let view: DimafxCooldownView | undefined;
+        if (play) {
+            // Atomic: of parallel plays by one viewer (or, with a shared pause, by anyone) only one passes.
+            const admission = await admitDimafxCooldown(channelID, await planDimafxCooldown(channelID, {
+                keys, itemID, itemSeconds: itemData.item.cooldownSeconds, kind: 'play',
+            }));
+            if (!admission.allowed) return cooldownResponse(res, { view: admission.view });
+            grant = admission.grant;
+            view = admission.view;
+        }
+        const result = await createDimafxSpend({ channelID, userID: body.userID, item: itemData.item, asset: itemData.asset, action, viewerText, moderation, cooldownOwner: grant?.owner });
+        if (grant && !spendQueued(result)) {
+            await releaseCooldown(channelID, grant);
+            grant = null;
+            view = undefined;
+        }
+        return res.status(result.status).json({ ...cooldownMeta({ view }), error: result.status >= 400, status: result.status, message: result.message, data: result.data });
     } catch (error) {
+        // Not confirmed as queued (a recovered spend still plays later, without a pause).
+        await releaseCooldown(channelID, grant);
         console.error('Error using DimaFX credits:', {
             channelID: req.params.channelID,
             itemID: req.params.itemID,
@@ -834,8 +1059,10 @@ router.post('/internal/channels/:channelID/items/:itemID/use-credit', internalSe
 
 router.post('/internal/channels/:channelID/items/:itemID/redeem', internalServiceAuth, async (req: Request, res: Response) => {
     let viewer: Admission | undefined;
+    let grant: DimafxCooldownGrant | null = null;
+    let view: DimafxCooldownView | undefined;
+    const channelID = getParamValue(req.params.channelID);
     try {
-        const channelID = getParamValue(req.params.channelID);
         const itemID = getParamValue(req.params.itemID);
         const body = (req.body || {}) as ExtensionIdentityBody;
 
@@ -869,13 +1096,30 @@ router.post('/internal/channels/:channelID/items/:itemID/redeem', internalServic
             });
         }
 
+        const keys = dimafxViewerKeys(body);
+        const running = await readDimafxCooldowns(channelID, keys, itemID);
+        if (isDimafxCooldownBlocking(running, keys, itemID)) {
+            return cooldownResponse(res, { view: running, ...(savedItem.purchasePriceBits === 0 ? { freePace: await readDimafxFreePace(channelID, body.userID) } : {}) });
+        }
         if (savedItem.purchasePriceBits === 0) {
             viewer = await admitFreeDimafx(channelID, body.userID);
-            if (!viewer.allowed) return cooldownResponse(res, viewer);
+            if (!viewer.allowed) return cooldownResponse(res, { viewer });
         }
-        const result = await createDimafxSpend({ channelID, userID: body.userID, item: itemData.item, asset: itemData.asset, action: 'use_now', savedItem });
-        return res.status(result.status).json({ ...cooldownMeta(viewer), error: result.status >= 400, status: result.status, message: result.message, data: result.data });
+        const admission = await admitDimafxCooldown(channelID, await planDimafxCooldown(channelID, {
+            keys, itemID, itemSeconds: itemData.item.cooldownSeconds, kind: 'play',
+        }));
+        if (!admission.allowed) return cooldownResponse(res, { viewer, view: admission.view });
+        grant = admission.grant;
+        view = admission.view;
+        const result = await createDimafxSpend({ channelID, userID: body.userID, item: itemData.item, asset: itemData.asset, action: 'use_now', savedItem, cooldownOwner: grant?.owner });
+        if (!spendQueued(result)) {
+            await releaseCooldown(channelID, grant);
+            grant = null;
+            view = undefined;
+        }
+        return res.status(result.status).json({ ...cooldownMeta({ viewer, view }), error: result.status >= 400, status: result.status, message: result.message, data: result.data });
     } catch (error) {
+        await releaseCooldown(channelID, grant);
         console.error('Error redeeming DimaFX item:', {
             channelID: req.params.channelID,
             itemID: req.params.itemID,
@@ -883,7 +1127,7 @@ router.post('/internal/channels/:channelID/items/:itemID/redeem', internalServic
             stack: error instanceof Error ? error.stack : undefined,
             timestamp: new Date().toISOString()
         });
-        return res.status(500).json({ ...cooldownMeta(viewer), error: true, message: 'Internal server error', status: 500 });
+        return res.status(500).json({ ...cooldownMeta({ viewer }), error: true, message: 'Internal server error', status: 500 });
     }
 });
 
@@ -940,6 +1184,13 @@ router.post('/:channelID/items/:itemID/test', authMiddleware as any, async (req:
             return res.status(404).json({ error: true, message: 'DimaFX item not found', status: 404 });
         }
 
+        const voice = itemData.item.tts?.voice;
+        if (voice && isDimafxPaidVoice(voice)) {
+            if (!await allowPaidVoice(req, res, channelID, voice, itemData.item.tts!.language, voice)) return;
+            if (req.body?.expectedVoice !== voice || req.body?.confirmVoiceCost !== true) {
+                return res.status(409).json({ error: true, status: 409, message: 'Review the current voice and confirm the AI credit usage' });
+            }
+        }
         // The dashboard tests the voice with an application-owned fixed sample.
         // No viewer-authored content or caller-supplied text enters this path.
         const testItem: IChannelExtensionItem = dimafxItemUsesViewerInput(itemData.item) ? {
@@ -981,7 +1232,10 @@ router.get('/:channelID/items', authMiddleware as any, async (req: DimafxRequest
         if (!await ensureDimafxPermission(req, res, channelID, ['dimafx:view'])) return;
 
         recoverOnOpen(channelID);
-        const items = await ChannelExtensionItemSchema.find({ channelID, deletedAt: null }).sort({ sortOrder: 1, createdAt: -1 }).lean();
+        const [items, cooldownSettings] = await Promise.all([
+            ChannelExtensionItemSchema.find({ channelID, deletedAt: null }).sort({ sortOrder: 1, createdAt: -1 }).lean(),
+            getDimafxCooldownSettings(channelID),
+        ]);
         const assetMap = await getAssetMap(items.map((item) => item.assetID));
 
         return res.status(200).json({
@@ -989,7 +1243,7 @@ router.get('/:channelID/items', authMiddleware as any, async (req: DimafxRequest
             message: 'DimaFX items fetched successfully',
             status: 200,
             data: items.map((item) => mapChannelExtensionItem(item, assetMap.get(String(item.assetID)) || null)),
-            meta: { allowedBitPrices: getAllowedDimafxBitPrices() }
+            meta: { allowedBitPrices: getAllowedDimafxBitPrices(), cooldownSettings }
         });
     } catch (error) {
         console.error('Error in GET /extensions/dimafx/:channelID/items:', {
@@ -1002,6 +1256,44 @@ router.get('/:channelID/items', authMiddleware as any, async (req: DimafxRequest
     }
 });
 
+const COOLDOWN_RANGE_MESSAGE = 'must be a whole number of seconds from 0 to 21600';
+
+/** Channel-wide pauses: `globalSeconds` (everyone, after any play) and `userSeconds` (each viewer, after their play). */
+router.patch('/:channelID/cooldowns', authMiddleware as any, async (req: DimafxRequest, res: Response) => {
+    try {
+        const channelID = getParamValue(req.params.channelID);
+        if (!await ensureDimafxPermission(req, res, channelID, ['dimafx:edit'])) return;
+
+        const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+        const patch: Partial<DimafxCooldownSettings> = {};
+        for (const field of ['globalSeconds', 'userSeconds'] as const) {
+            if (body[field] === undefined) continue;
+            const value = parseDimafxCooldownSeconds(body[field]);
+            if (value === null) return res.status(400).json({ error: true, status: 400, message: `${field} ${COOLDOWN_RANGE_MESSAGE}` });
+            patch[field] = value;
+        }
+        if (!Object.keys(patch).length) return res.status(400).json({ error: true, status: 400, message: 'Send globalSeconds or userSeconds' });
+
+        const data = await updateDimafxCooldownSettings(channelID, patch);
+        invalidateDimafxItems(channelID);
+        return res.status(200).json({ error: false, message: 'DimaFX cooldowns updated', status: 200, data });
+    } catch (error) {
+        console.error('Error updating DimaFX cooldowns:', {
+            channelID: req.params.channelID,
+            error: error instanceof Error ? error.message : String(error),
+            timestamp: new Date().toISOString()
+        });
+        return res.status(500).json({ error: true, message: 'Internal server error', status: 500 });
+    }
+});
+
+/** `cooldownSeconds` on an item write: absent keeps the current value (0 on create); anything else must be valid. */
+function readItemCooldown(body: ChannelExtensionItemPayload): { ok: true; value: number | undefined } | { ok: false } {
+    if (body.cooldownSeconds === undefined) return { ok: true, value: undefined };
+    const value = parseDimafxCooldownSeconds(body.cooldownSeconds);
+    return value === null ? { ok: false } : { ok: true, value };
+}
+
 router.post('/:channelID/items', authMiddleware as any, async (req: DimafxRequest, res: Response) => {
     try {
         const channelID = getParamValue(req.params.channelID);
@@ -1013,6 +1305,8 @@ router.post('/:channelID/items', authMiddleware as any, async (req: DimafxReques
         if (!sku) {
             return res.status(400).json({ error: true, message: 'Unsupported Bits price for DimaFX SKU map', status: 400, data: { allowedBitPrices: getAllowedDimafxBitPrices() } });
         }
+        const cooldown = readItemCooldown(body);
+        if (!cooldown.ok) return res.status(400).json({ error: true, status: 400, message: `cooldownSeconds ${COOLDOWN_RANGE_MESSAGE}` });
 
         const baseFields = {
             channelID,
@@ -1024,7 +1318,8 @@ router.post('/:channelID/items', authMiddleware as any, async (req: DimafxReques
             sku,
             volume: normalizeVolume(body.volume),
             isEnabled: typeof body.isEnabled === 'boolean' ? body.isEnabled : true,
-            sortOrder: normalizePositiveInteger(body.sortOrder, 0)
+            sortOrder: normalizePositiveInteger(body.sortOrder, 0),
+            cooldownSeconds: cooldown.value ?? 0
         };
 
         if (body.category === 'tts') {
@@ -1035,6 +1330,7 @@ router.post('/:channelID/items', authMiddleware as any, async (req: DimafxReques
                 return res.status(400).json({ error: true, message: ttsError instanceof Error ? ttsError.message : 'Invalid TTS configuration', status: 400 });
             }
 
+            if (!await allowPaidVoice(req, res, channelID, ttsConfig.voice, ttsConfig.language)) return;
             const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : 'TTS message';
             const item = await ChannelExtensionItemSchema.create({
                 ...baseFields,
@@ -1113,6 +1409,10 @@ router.patch('/:channelID/items/:itemID', authMiddleware as any, async (req: Dim
         }
 
         const body = (req.body || {}) as ChannelExtensionItemPayload;
+        const cooldown = readItemCooldown(body);
+        if (!cooldown.ok) return res.status(400).json({ error: true, status: 400, message: `cooldownSeconds ${COOLDOWN_RANGE_MESSAGE}` });
+        const previousCooldownSeconds = parseDimafxCooldownSeconds(existing.cooldownSeconds) ?? 0;
+        if (cooldown.value !== undefined) existing.cooldownSeconds = cooldown.value;
         if (typeof body.name === 'string' && body.name.trim()) existing.name = body.name.trim();
         if (typeof body.description === 'string') existing.description = body.description.trim();
         if (body.category !== undefined) {
@@ -1134,9 +1434,17 @@ router.patch('/:channelID/items/:itemID', authMiddleware as any, async (req: Dim
             }
             existing.category = body.category;
         }
+        const previousVoice = existing.tts?.voice;
+        const disablingOnly = body.isEnabled === false && Object.keys(body).length === 1;
+        if (!disablingOnly && previousVoice && isDimafxPaidVoice(previousVoice) &&
+            !await mayManageDimafxSpeech(req.user!.id!, channelID)) {
+            return res.status(403).json({error: true, status: 403, message: 'TTS Manage permission required to edit AI voices'});
+        }
         if (existing.category === 'tts' && body.tts !== undefined) {
             try {
-                existing.tts = normalizeDimafxTtsConfig(body.tts);
+                const next = normalizeDimafxTtsConfig(body.tts);
+                if (!next) throw new Error('Invalid TTS configuration');
+                existing.tts = next;
             } catch (ttsError) {
                 return res.status(400).json({
                     error: true,
@@ -1162,8 +1470,15 @@ router.patch('/:channelID/items/:itemID', authMiddleware as any, async (req: Dim
             existing.sku = sku;
         }
 
+        if (existing.tts?.voice && existing.tts.voice !== previousVoice &&
+            !await allowPaidVoice(req, res, channelID, existing.tts.voice, existing.tts.language, previousVoice)) return;
         await existing.save();
         invalidateDimafxItems(channelID);
+        if (cooldown.value !== undefined && cooldown.value < previousCooldownSeconds) {
+            // A shorter item pause also shortens the ones already running for it (best effort: the edit is saved).
+            await clampDimafxCooldowns(channelID, { itemID: String(existing._id), itemMs: cooldown.value * 1000 })
+                .catch((error) => console.error('DimaFX item cooldowns could not be shortened', { channelID, error: cooldownErrorMessage(error) }));
+        }
         const asset = await MediaAssetSchema.findOne({ _id: existing.assetID, deletedAt: null }).lean();
 
         return res.status(200).json({ error: false, message: 'DimaFX item updated', status: 200, data: mapChannelExtensionItem(existing.toObject(), asset) });

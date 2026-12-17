@@ -1,5 +1,6 @@
 import { Schema, model, type HydratedDocument, Types } from "mongoose";
 import type { MediaAssetType } from "./media_asset.schema.js";
+import { DIMAFX_COOLDOWN_MAX_SECONDS } from "./dimafx_cooldown.schema.js";
 
 export type ChannelExtensionItemCategory = "video" | "audio" | "gif" | "tts";
 export type ChannelExtensionItemTtsMode = "fixed" | "custom";
@@ -35,6 +36,11 @@ export interface IChannelExtensionItem {
   volume: number;
   isEnabled: boolean;
   sortOrder: number;
+  /**
+   * Extra pause, per viewer, before the same viewer can play this item again (seconds, 0–21600).
+   * 0 or absent: only the channel and per-viewer pauses apply. Rows created before 2026-12 have none.
+   */
+  cooldownSeconds?: number;
   tts?: ChannelExtensionItemTtsConfig | null;
   deletedAt: Date | null;
   refundSavedPending?: boolean;
@@ -79,6 +85,7 @@ const channelExtensionItemSchema = new Schema<IChannelExtensionItem>(
     volume: { type: Number, default: 100, min: 0, max: 100 },
     isEnabled: { type: Boolean, default: true, index: true },
     sortOrder: { type: Number, default: 0, index: true },
+    cooldownSeconds: { type: Number, default: 0, min: 0, max: DIMAFX_COOLDOWN_MAX_SECONDS },
     tts: {
       type: new Schema<ChannelExtensionItemTtsConfig>(
         {

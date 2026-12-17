@@ -170,12 +170,13 @@ const LEGACY_PIPER_VOICES = new Set(["en_us-ryan-medium", "es_mx-ald-medium"]);
 
 /**
  * An item's voice: '' (the channel's Standard voice), 'female' / 'male' (that featured Standard voice in
- * the item language, so a language change follows), a Standard voice id, or a former Piper voice.
+ * the item language, so a language change follows), a Standard voice id, a former Piper voice, or a Fish reference.
+ * Syntax only. The dashboard checks channel permission and catalog access before accepting a new paid choice.
  */
 export function isValidDimafxTtsVoice(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const voice = value.trim().toLowerCase();
-  return isStandardGender(voice) || !!resolveKokoroVoice(voice) || LEGACY_PIPER_VOICES.has(voice);
+  return isStandardGender(voice) || !!resolveKokoroVoice(voice) || LEGACY_PIPER_VOICES.has(voice) || /^fish:[a-f0-9]{32}$/.test(voice);
 }
 
 /** The Standard voice an item speaks with, or null for the channel's own voice. */

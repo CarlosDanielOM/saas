@@ -8,11 +8,14 @@ import type { IChannelExtensionItem } from "../schemas/channel_extension_item.sc
 import type { IMediaAsset } from "../schemas/media_asset.schema.js";
 import { DimafxPlaybackSchema, DimafxQueueGateSchema, type IDimafxPlayback } from "../schemas/dimafx_playback.schema.js";
 import { makeGoodDimafx } from "../server/services/dimafx-fulfillment.service.js";
-import { getChannelTtsSettings } from "../schemas/channel_tts_settings.schema.js";
 import { getIO } from "../server/websocket.js";
 import { buildMediaPlaybackUrl } from "../server/services/media_library.service.js";
 import { kokoroTtsService } from "../server/services/tts/kokoro_tts.service.js";
-import { resolveDimafxVoice } from "../server/services/dimafx.service.js";
+import { fishTtsService } from "../server/services/tts/fish_tts.service.js";
+import {
+  DIMAFX_FISH_UNAVAILABLE, chargeDimafxFishSpeech, checkDimafxFishBilling, prepareDimafxFishText, resolveDimafxSpeechVoice,
+  type DimafxVoiceProvider,
+} from "../server/services/dimafx-voices.service.js";
 import { resolveStandardVoice } from "../utils/tts/kokoro_voices.util.js";
 import { getAudioFileDurationMs } from "../utils/tts/tts_playback_timeout.util.js";
 import { promiseWithTimeout } from "../utils/tts/tts_deadline.util.js";
@@ -66,6 +69,7 @@ export interface DimafxEnqueueInput {
   /** Sanitized viewer text for custom TTS items. */
   viewerText?: string;
   /** Credits the viewer if the queued trigger fails before/during dispatch. */
+  cooldownOwner?: string;
   refundOnFailure?: { userID: string; priceBits: number };
   source: DimafxQueueSource;
   moderation?: DimafxTextDecision;
@@ -83,8 +87,13 @@ export interface DimafxQueueItem {
   mediaType?: string;
   volume: number;
   durationMs: number;
-  tts?: { text: string; voice: string; language: "en" | "es" };
+  /**
+   * `provider` absent = the Standard voice (jobs stored before AI Voices). `fish`: `voice` is the Fish reference id,
+   * chosen by the streamer on the item and paid by the streamer in AI credits per play.
+   */
+  tts?: { text: string; voice: string; language: "en" | "es"; provider?: DimafxVoiceProvider };
   ttsMode?: "fixed" | "custom";
+  cooldownOwner?: string;
   refundOnFailure?: { userID: string; priceBits: number };
   source: DimafxQueueSource;
   enqueuedAt: number;
@@ -208,12 +217,22 @@ export class DimafxQueueHandler {
     let tts: DimafxQueueItem['tts'];
     if (isTts) {
       const config = item.tts;
-      const text = config?.mode === 'fixed' ? config.text : (input.viewerText || '');
-      if (!text.trim()) return { ok: false, status: 400, message: 'TTS text is required for this item' };
+      const mode = config?.mode === 'fixed' ? 'fixed' : 'custom';
+      let text = (mode === 'fixed' ? config?.text ?? '' : (input.viewerText || '')).trim();
+      if (!text) return { ok: false, status: 400, message: 'TTS text is required for this item' };
       const language = config?.language === 'es' ? 'es' : 'en';
-      // Empty = the channel's Standard voice for the item language; 'female'/'male' = that featured voice.
-      const voice = resolveDimafxVoice(config?.voice, language) ?? (await getChannelTtsSettings(channelID, item.channelName || '')).voices[language];
-      tts = { text: text.trim(), voice, language };
+      // The streamer's voice for this item (dimafx-voices.service.ts); the viewer never picks it.
+      const speech = await resolveDimafxSpeechVoice(channelID, item.channelName || '', config?.voice, language);
+      if (!speech) return { ok: false, status: 400, message: 'This item has an invalid voice' };
+      if (speech.provider === 'fish') {
+        // Refused before it is queued (the caller makes the viewer good); dispatch checks again before speaking.
+        const billing = await checkDimafxFishBilling(channelID);
+        if (!billing.ok) return { ok: false, status: billing.reason === 'credit_check_failed' ? 503 : 402, message: DIMAFX_FISH_UNAVAILABLE[billing.reason] };
+        // Only the tags the channel allows reach the AI Voice; the spoken text is also what the player shows.
+        text = await prepareDimafxFishText(channelID, item.channelName || '', text, mode);
+        if (!text) return { ok: false, status: 400, message: 'TTS text is required for this item' };
+      }
+      tts = { text, voice: speech.voice, language, ...(speech.provider === 'fish' ? { provider: 'fish' as const } : {}) };
     }
     let viewer: DimafxQueueItem['viewer'];
     if (isTts && item.tts?.mode !== 'fixed') {
@@ -233,6 +252,7 @@ export class DimafxQueueHandler {
       volume: Math.max(0, Math.min(100, Number(item.volume ?? 100))),
       durationMs: Math.max(0, Number(item.durationMs || 0)),
       ...(tts ? { tts, ttsMode: item.tts?.mode === 'fixed' ? 'fixed' as const : 'custom' as const } : {}),
+      ...(input.cooldownOwner ? { cooldownOwner: input.cooldownOwner } : {}),
       ...(input.refundOnFailure ? { refundOnFailure: input.refundOnFailure } : {}),
       ...(viewer ? { viewer } : {}), ...(input.moderation ? { moderation: input.moderation } : {}),
       source: input.source, enqueuedAt: Date.now(), ...(input.widget ? { widget: input.widget } : {}),
@@ -381,21 +401,38 @@ export class DimafxQueueHandler {
     try {
       if (queueItem.tts) {
         const startedAt = Date.now();
+        const fish = queueItem.tts.provider === "fish";
         let synthesis: Awaited<ReturnType<typeof kokoroTtsService.synthesize>>;
         // Jobs stored before 2026-11-24 may carry a Piper voice: speak them with the Standard voice that replaced it.
-        const voice = resolveStandardVoice(queueItem.tts.voice, queueItem.tts.language === "es" ? "es" : "en");
+        const voice = fish ? queueItem.tts.voice : resolveStandardVoice(queueItem.tts.voice, queueItem.tts.language === "es" ? "es" : "en");
+        const actorID = queueItem.viewer?.userID ?? queueItem.widget?.buyerId ?? null;
+        let billing: Awaited<ReturnType<typeof checkDimafxFishBilling>> | null = null;
+        if (fish) {
+          // Credits may have run out while the play waited. An AI Voice never speaks unpaid or with another voice:
+          // the play fails and the viewer is made good.
+          billing = await checkDimafxFishBilling(channelID, stop);
+          if (stop?.aborted) return;
+          if (!billing.ok) {
+            recordActivity({
+              kind: "voice", name: "fish", channelID, outcome: "skipped", reason: billing.reason,
+              actor: actorID ? { id: actorID } : null, ref: queueItem.triggerID, durationMs: Date.now() - startedAt,
+              dedupeKey: `${queueItem.triggerID}:skipped`, data: { source: "dimafx", chars: queueItem.tts.text.length, voice },
+            });
+            throw new Error(DIMAFX_FISH_UNAVAILABLE[billing.reason]);
+          }
+        }
         // The timeout (or a skip) also stops the request, so no late file is written after a refund or skip started.
         const deadline = new AbortController();
         const timer = setTimeout(() => deadline.abort(new Error("DimaFX TTS synthesis timed out")), TTS_SYNTHESIS_TIMEOUT_MS);
         try {
           synthesis = await promiseWithTimeout(
-            kokoroTtsService.synthesize({
+            (fish ? fishTtsService : kokoroTtsService).synthesize({
               signal: stop ? AbortSignal.any([deadline.signal, stop]) : deadline.signal,
               deadlineAt: Date.now() + TTS_SYNTHESIS_TIMEOUT_MS,
               channelID,
               speechID: queueItem.triggerID,
               mode: "speak",
-              provider: "kokoro",
+              provider: fish ? "fish" : "kokoro",
               text: queueItem.tts.text,
               language: queueItem.tts.language,
               voice,
@@ -413,20 +450,31 @@ export class DimafxQueueHandler {
         // A request the skip aborted is the broadcaster's choice, not a voice failure.
         const skipped = failed && stop?.aborted === true;
         const outcome = skipped ? "skipped" : failed ? "failed" : "ok";
-        // Extension voice is free and has no usage receipt; the owner's activity log is its only trace.
+        // The Standard voice is free here and has no usage receipt; the owner's activity log is its only trace. An AI
+        // Voice also gets its usage receipt below.
         recordActivity({
-          kind: "voice", name: "kokoro", channelID, outcome, reason: skipped ? "removed_by_broadcaster" : failed ? "synthesis_failed" : null,
+          kind: "voice", name: fish ? "fish" : "kokoro", channelID, outcome, reason: skipped ? "removed_by_broadcaster" : failed ? "synthesis_failed" : null,
           actor: queueItem.widget?.buyerId ? { id: queueItem.widget.buyerId } : null, ref: queueItem.triggerID,
           durationMs: Date.now() - startedAt,
           // A retried playback job synthesizes again; it is still one request.
           dedupeKey: `${queueItem.triggerID}:${outcome}`,
-          data: { source: "dimafx", chars: Array.from(String(queueItem.tts.text ?? "")).length, voice,
-            backend: synthesis.backend, fallbackReason: synthesis.fallbackReason, error: failed && !skipped ? synthesis.message : undefined },
+          data: { source: "dimafx", chars: fish ? String(queueItem.tts.text ?? "").length : Array.from(String(queueItem.tts.text ?? "")).length, voice,
+            backend: fish ? synthesis.providerCost?.backend : synthesis.backend, fallbackReason: synthesis.fallbackReason, error: failed && !skipped ? synthesis.message : undefined },
         });
         if (skipped) return;
 
         if (synthesis.error || !synthesis.outputPath || !synthesis.publicPath) {
+          // An AI Voice that fails is never replaced by another voice: the play fails and the viewer is made good.
           throw new Error(synthesis.message || "DimaFX TTS synthesis failed");
+        }
+        if (fish && billing?.ok) {
+          // Once per play (one usage entry per trigger ID): a retried or recovered job is not charged again. Charged
+          // as soon as the provider produced the audio, also when a skip arrives afterwards (the provider charged us).
+          // Usage that cannot be recorded durably fails the play.
+          this.ttsFiles.set(key, synthesis.outputPath);
+          await chargeDimafxFishSpeech({ channelID, streamer: billing.streamer, triggerID: queueItem.triggerID, text: queueItem.tts.text,
+            voice, providerCost: synthesis.providerCost, actorID });
+          if (stop?.aborted) return;
         }
 
         this.ttsFiles.set(key, synthesis.outputPath);
@@ -613,6 +661,10 @@ export class DimafxQueueHandler {
     if ((await this.outcome(job.channelID, job._id))?.state === 'removed_by_broadcaster') return;
     const refund = job.payload.refundOnFailure;
     if (refund) await makeGoodDimafx(job.channelID, refund.userID, refund.priceBits, `refund:${job._id}`, job.payload.itemID);
+    if (job.payload.cooldownOwner) {
+      const { releaseDimafxCooldown } = await import('../server/services/dimafx-cooldown.service.js');
+      await releaseDimafxCooldown(job.channelID, { owner: job.payload.cooldownOwner });
+    }
     await DimafxPlaybackSchema.updateOne({ _id: job._id, leaseOwner: this.owner }, { $set: { state: 'refunded' } });
   }
 

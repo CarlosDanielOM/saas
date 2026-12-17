@@ -45,9 +45,10 @@ const { DimafxPlaybackSchema: Jobs, DimafxQueueGateSchema: Gates, DimafxFreePace
 const { MediaAssetSchema: Assets } = await import('../../schemas/media_asset.schema.js');
 const { refundDeletedDimafxItem } = await import('./dimafx-deletion.service.js');
 const { deleteChannelDimafxData } = await import('../../utils/dimafx_data.js');
+const { DimafxCooldownStateSchema: Timers, DimafxCooldownSettingsSchema: CooldownSettings } = await import('../../schemas/dimafx_cooldown.schema.js');
 await mongoose.connect(uri, { dbName: 'saas_ops_dimafx_money' });
 // Reproduce the actual production legacy NON-UNIQUE transaction index.
-await Promise.all([Ledgers.init(), Claims.init(), Jobs.init(), Gates.init(), Wallets.init(), Pace.init(), Items.init()]);
+await Promise.all([Ledgers.init(), Claims.init(), Jobs.init(), Gates.init(), Wallets.init(), Pace.init(), Items.init(), Timers.init(), CooldownSettings.init()]);
 assert.equal((await Ledgers.collection.indexes()).find(index => index.name === 'twitchTransactionID_1')?.unique, undefined);
 const app = express(); app.use(express.json()); app.use('/extensions/dimafx', dimafxRoute);
 const server = app.listen(0, '127.0.0.1');
@@ -522,4 +523,304 @@ test('free saves and zero-value redeems share the persisted deadline, including 
   assert.equal(played.status, 200);
   assert.equal(played.body.meta.cooldowns[0].durationMs, 10000);
   await f.drained();
+});
+
+// Streamer cooldowns: shared channel pause, personal pause and per-item pause, running side by side.
+type CooldownEntry = { scope: string; itemID?: string; durationMs: number; remainingMs: number; freeOnly?: boolean };
+const cooldownsOf = (body: { meta?: { cooldowns?: CooldownEntry[] } }) => body.meta?.cooldowns ?? [];
+const cooldownOf = (body: { meta?: { cooldowns?: CooldownEntry[] } }, scope: string, itemID?: string) =>
+  cooldownsOf(body).find(entry => entry.scope === scope && (itemID === undefined || entry.itemID === itemID));
+const asViewer = (id: string) => ({ userID: id, opaqueUserID: `U${id}` });
+const dashboard = async (method: string, path: string, body?: object) => {
+  const response = await fetch(`${base}/${path}`, { method, headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  return { status: response.status, body: await response.json() };
+};
+const setCooldowns = (channelID: string, body: object) => dashboard('PATCH', `${channelID}/cooldowns`, body);
+const pollStatus = async (channelID: string, identity?: object) => {
+  const headers = { 'content-type': 'application/json', 'x-dimafx-service-token': 'fixture-service-token' };
+  const response = await fetch(`${base}/internal/channels/${channelID}/overlay-status`,
+    identity ? { method: 'POST', headers, body: JSON.stringify(identity) } : { headers });
+  assert.equal(response.status, 200);
+  return response.json();
+};
+const fund = (channelID: string, userID: string) => Wallets.create({ channelID, userID, balance: 100 });
+const timerEnd = async (channelID: string, key: string) =>
+  (await Timers.findById(channelID).lean())?.timers.find(timer => timer.k === key)?.u;
+const shiftViewerPause = (channelID: string, id: string, until: Date) => Timers.collection.updateOne({ _id: channelID } as import("mongodb").Document,
+  { $set: { 'timers.$[t].u': until } }, { arrayFilters: [{ 't.k': { $in: [`v:u:${id}`, `v:o:U${id}`] } }] });
+
+test('cooldown settings: defaults, strict validation, permission, item field and account deletion', async () => {
+  const f = await fixture();
+  const listed = await dashboard('GET', `${f.channelID}/items`);
+  assert.equal(listed.status, 200);
+  assert.deepEqual(listed.body.meta.cooldownSettings, { globalSeconds: 0, userSeconds: 10 });
+  await Items.collection.updateOne({ _id: f.item._id }, { $unset: { cooldownSeconds: '' } });
+  assert.equal((await dashboard('GET', `${f.channelID}/items`)).body.data[0].cooldownSeconds, 0, 'rows without the field read as 0');
+  for (const bad of [-1, 21601, 1.5, '5', null, true]) {
+    assert.equal((await setCooldowns(f.channelID, { globalSeconds: bad })).status, 400, `globalSeconds ${String(bad)}`);
+    assert.equal((await setCooldowns(f.channelID, { userSeconds: bad })).status, 400, `userSeconds ${String(bad)}`);
+  }
+  assert.equal((await setCooldowns(f.channelID, {})).status, 400);
+  requester = 'intruder';
+  assert.equal((await setCooldowns(f.channelID, { globalSeconds: 3 })).status, 403);
+  requester = '';
+  assert.equal(await CooldownSettings.countDocuments({ _id: f.channelID }), 0, 'refused writes store nothing');
+  const saved = await setCooldowns(f.channelID, { globalSeconds: 3, userSeconds: 21600 });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.body.data, { globalSeconds: 3, userSeconds: 21600 });
+  assert.deepEqual((await setCooldowns(f.channelID, { userSeconds: 0 })).body.data, { globalSeconds: 3, userSeconds: 0 });
+  assert.deepEqual((await dashboard('GET', `${f.channelID}/items`)).body.meta.cooldownSettings, { globalSeconds: 3, userSeconds: 0 });
+
+  for (const bad of [21601, -1, 2.5, '60']) {
+    assert.equal((await dashboard('POST', `${f.channelID}/items`, { category: 'tts', name: 'Bad', bitsPrice: 25, cooldownSeconds: bad })).status, 400);
+  }
+  const created = await dashboard('POST', `${f.channelID}/items`, { category: 'tts', name: 'Paused', bitsPrice: 25, cooldownSeconds: 60 });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.data.cooldownSeconds, 60);
+  assert.equal((await dashboard('POST', `${f.channelID}/items`, { category: 'tts', name: 'Plain', bitsPrice: 25 })).body.data.cooldownSeconds, 0);
+  const itemPath = `${f.channelID}/items/${created.body.data.id}`;
+  assert.equal((await dashboard('PATCH', itemPath, { cooldownSeconds: -5 })).status, 400);
+  assert.equal((await dashboard('PATCH', itemPath, { name: 'Renamed' })).body.data.cooldownSeconds, 60, 'omitted keeps the value');
+  assert.equal((await dashboard('PATCH', itemPath, { cooldownSeconds: 0 })).body.data.cooldownSeconds, 0);
+  const internal = await fetch(`${base}/internal/channels/${f.channelID}/items`, { headers: { 'x-dimafx-service-token': 'fixture-service-token' } });
+  const storefront = await internal.json();
+  assert.deepEqual(storefront.meta.cooldownSettings, { globalSeconds: 3, userSeconds: 0 });
+  assert.ok(storefront.data.every((item: { cooldownSeconds: unknown }) => item.cooldownSeconds === 0));
+
+  assert.equal((await f.post(asViewer('buyer'), 'use-credit')).status, 200);
+  assert.equal(await Timers.countDocuments({ _id: f.channelID }), 1);
+  await f.drained();
+  await deleteChannelDimafxData(f.channelID);
+  assert.equal(await CooldownSettings.countDocuments({ _id: f.channelID }), 0);
+  assert.equal(await Timers.countDocuments({ _id: f.channelID }), 0);
+});
+
+test('default personal pause: one paid play per viewer every ten seconds, saves never paused, other viewers free to play', async () => {
+  const f = await fixture();
+  const first = await f.post(asViewer('buyer'), 'use-credit');
+  assert.equal(first.status, 200); assert.equal(first.body.data.queued, true);
+  const pause = cooldownOf(first.body, 'viewer')!;
+  assert.equal(pause.durationMs, 10000); assert.ok(pause.remainingMs > 9000 && pause.remainingMs <= 10000);
+  assert.equal(cooldownOf(first.body, 'channel'), undefined); assert.equal(cooldownOf(first.body, 'item'), undefined);
+  const again = await f.post(asViewer('buyer'), 'use-credit');
+  assert.equal(again.status, 429); assert.equal(again.body.code, 'COOLDOWN_ACTIVE'); assert.ok(cooldownOf(again.body, 'viewer'));
+  assert.equal(await f.balance(), 95);
+  const save = await f.post({ ...asViewer('buyer'), action: 'save' }, 'use-credit');
+  assert.equal(save.status, 200); assert.equal(save.body.meta, undefined); assert.equal(await f.balance(), 90);
+  await Wallets.updateOne({ _id: f.wallet._id }, { $push: { items: { channelExtensionItemID: f.item._id, quantity: 1, purchasePriceBits: 5, acquiredAt: new Date(), source: 'bits_purchase' } } });
+  const redeem = await f.post(asViewer('buyer'), 'redeem');
+  assert.equal(redeem.status, 429); assert.ok(cooldownOf(redeem.body, 'viewer'));
+  assert.equal((await Wallets.findById(f.wallet._id).lean())!.items.reduce((sum, item) => sum + item.quantity, 0), 2, 'refused redeem keeps the copy');
+  await fund(f.channelID, 'other');
+  assert.equal((await f.post(asViewer('other'), 'use-credit')).status, 200);
+  // The logged-in opaque ID alone sees the same pause (unsharing identity cannot skip it).
+  const polled = await pollStatus(f.channelID, { opaqueUserID: 'Ubuyer' });
+  assert.equal(polled.data.connected, true); assert.ok(polled.data.itemsRev);
+  assert.ok(cooldownOf(polled, 'viewer'));
+  // Lowering the personal pause shortens the running one, counted from its start.
+  assert.equal((await setCooldowns(f.channelID, { userSeconds: 2 })).status, 200);
+  const shorter = cooldownOf(await pollStatus(f.channelID, asViewer('buyer')), 'viewer')!;
+  assert.equal(shorter.durationMs, 2000); assert.ok(shorter.remainingMs <= 2000);
+  await f.drained();
+});
+
+test('shared pause: after any play everyone waits, and the longest running timer wins', async () => {
+  const f = await fixture();
+  await setCooldowns(f.channelID, { globalSeconds: 3, userSeconds: 10 });
+  await fund(f.channelID, 'late');
+  const a = await f.post(asViewer('buyer'), 'use-credit');
+  assert.equal(a.status, 200);
+  assert.equal(cooldownOf(a.body, 'channel')!.durationMs, 3000); assert.equal(cooldownOf(a.body, 'viewer')!.durationMs, 10000);
+  const blocked = await f.post(asViewer('late'), 'use-credit');
+  assert.equal(blocked.status, 429); assert.ok(cooldownOf(blocked.body, 'channel')); assert.equal(cooldownOf(blocked.body, 'viewer'), undefined);
+  // A played at 0 s and D plays at 9 s: the shared pause ended and A has one second of their own left.
+  await Timers.collection.updateOne({ _id: f.channelID } as import("mongodb").Document, { $set: { channelUntil: new Date(Date.now() - 1) } });
+  await shiftViewerPause(f.channelID, 'buyer', new Date(Date.now() + 1000));
+  assert.equal((await f.post(asViewer('late'), 'use-credit')).status, 200);
+  const waiting = await f.post(asViewer('buyer'), 'use-credit');
+  assert.equal(waiting.status, 429);
+  const shared = cooldownOf(waiting.body, 'channel')!, own = cooldownOf(waiting.body, 'viewer')!;
+  assert.ok(shared.remainingMs > 2000 && own.remainingMs <= 1000, JSON.stringify(waiting.body.meta));
+  const polled = await pollStatus(f.channelID, asViewer('buyer'));
+  assert.ok(cooldownOf(polled, 'channel') && cooldownOf(polled, 'viewer'));
+  const anonymous = await pollStatus(f.channelID);
+  assert.equal(anonymous.meta, undefined, 'the legacy GET status is unchanged');
+  assert.equal(anonymous.data.connected, true);
+  await f.drained();
+});
+
+test('per-item pause is per viewer and per item; an item at 0 follows only the shared and personal pauses', async () => {
+  const f = await fixture();
+  await setCooldowns(f.channelID, { userSeconds: 0 });
+  await Items.updateOne({ _id: f.item._id }, { $set: { cooldownSeconds: 60 } });
+  const plain = await Items.create({ channelID: f.channelID, channelName: 'fixture', createdByUserID: f.channelID, assetID: f.item.assetID, name: 'Plain', category: 'video', mediaType: 'video', durationMs: 50, bitsPrice: 5, sku: 'bits5' });
+  await fund(f.channelID, 'other');
+  const first = await f.post(asViewer('buyer'), 'use-credit');
+  assert.equal(first.status, 200);
+  assert.equal(cooldownOf(first.body, 'item', String(f.item._id))!.durationMs, 60000);
+  assert.equal(cooldownOf(first.body, 'viewer'), undefined);
+  assert.equal((await f.post(asViewer('buyer'), 'use-credit')).status, 429);
+  for (let i = 0; i < 2; i++) assert.equal((await f.post(asViewer('buyer'), 'use-credit', String(plain._id))).status, 200);
+  assert.equal((await f.post(asViewer('other'), 'use-credit')).status, 200);
+  const polled = await pollStatus(f.channelID, asViewer('buyer'));
+  assert.deepEqual(cooldownsOf(polled).map(entry => [entry.scope, entry.itemID]), [['item', String(f.item._id)]]);
+  assert.equal((await dashboard('PATCH', `${f.channelID}/items/${f.item._id}`, { cooldownSeconds: 5 })).status, 200);
+  const shorter = cooldownOf(await pollStatus(f.channelID, asViewer('buyer')), 'item', String(f.item._id))!;
+  assert.equal(shorter.durationMs, 5000); assert.ok(shorter.remainingMs <= 5000);
+  await f.drained();
+});
+
+test('parallel credit and saved plays by one viewer, and parallel free plays under a shared pause, let exactly one through', async () => {
+  const f = await fixture();
+  await Wallets.updateOne({ _id: f.wallet._id }, { $push: { items: { channelExtensionItemID: f.item._id, quantity: 5, purchasePriceBits: 5, acquiredAt: new Date(), source: 'bits_purchase' } } });
+  const results = await Promise.all([
+    ...Array.from({ length: 6 }, () => f.post(asViewer('buyer'), 'use-credit')),
+    ...Array.from({ length: 6 }, () => f.post(asViewer('buyer'), 'redeem')),
+  ]);
+  assert.equal(results.filter(result => result.status === 200).length, 1, JSON.stringify(results.map(result => result.status)));
+  assert.equal(results.filter(result => result.status === 429).length, 11);
+  const wallet = (await Wallets.findById(f.wallet._id).lean())!;
+  assert.equal((100 - wallet.balance) / 5 + (5 - wallet.items[0].quantity), 1, 'one debit in total');
+  await f.drained();
+  assert.equal(await Jobs.countDocuments({ channelID: f.channelID }), 1);
+
+  const free = await fixture(0);
+  await setCooldowns(free.channelID, { globalSeconds: 30, userSeconds: 0 });
+  const plays = await Promise.all(Array.from({ length: 8 }, (_, i) => free.post({ ...asViewer(`viewer-${i}`), sku: 'free' })));
+  assert.equal(plays.filter(result => result.status === 200).length, 1, JSON.stringify(plays.map(result => result.status)));
+  assert.ok(plays.filter(result => result.status === 429).every(result => cooldownOf(result.body, 'channel')));
+  await free.drained();
+  assert.equal(await Jobs.countDocuments({ channelID: free.channelID }), 1);
+});
+
+test('confirmed Bits are never paused, start timers from the receipt time, and retries never restart them', async () => {
+  const f = await fixture();
+  await setCooldowns(f.channelID, { globalSeconds: 3, userSeconds: 10 });
+  await Items.updateOne({ _id: f.item._id }, { $set: { cooldownSeconds: 60 } });
+  assert.equal((await f.post(asViewer('buyer'), 'use-credit')).status, 200);
+  const paid = await f.post(f.bits('paused-bits'));
+  assert.equal(paid.status, 200); assert.equal(paid.body.data.queued, true); assert.equal(paid.body.data.madeGood, undefined);
+  assert.equal(cooldownOf(paid.body, 'channel')!.durationMs, 3000);
+  assert.equal(cooldownOf(paid.body, 'item', String(f.item._id))!.durationMs, 60000);
+  const ledger = (await Ledgers.findOne({ twitchTransactionID: 'paused-bits' }).lean())!;
+  const frozen = ledger.metadata.cooldown as Record<string, unknown>;
+  assert.deepEqual([frozen.channelMs, frozen.viewerMs, frozen.itemMs, frozen.itemID], [3000, 10000, 60000, String(f.item._id)]);
+  const itemKey = `i:u:buyer:${f.item._id}`;
+  const started = (await timerEnd(f.channelID, itemKey))!;
+  assert.equal(started.getTime(), ledger.createdAt.getTime() + 60000);
+  // Raising the pauses later changes neither the running timers nor this receipt's retries.
+  await setCooldowns(f.channelID, { globalSeconds: 60, userSeconds: 600 });
+  await Items.updateOne({ _id: f.item._id }, { $set: { cooldownSeconds: 600 } });
+  const retry = await f.post(f.bits('paused-bits'));
+  assert.equal(retry.status, 200); assert.equal(retry.body.data.duplicate, true);
+  assert.equal(cooldownOf(retry.body, 'item', String(f.item._id))!.durationMs, 60000);
+  assert.equal((await timerEnd(f.channelID, itemKey))!.getTime(), started.getTime());
+  assert.equal(await Jobs.countDocuments({ channelID: f.channelID }), 2);
+  await f.drained();
+
+  // A Bits save starts only the personal pause; a credit save stays possible, a credit play waits.
+  const s = await fixture();
+  const saved = await s.post(s.bits('saved-bits', { action: 'save' }));
+  assert.equal(saved.status, 200); assert.ok(saved.body.data.inventory);
+  assert.deepEqual(cooldownsOf(saved.body).map(entry => entry.scope), ['viewer']);
+  assert.deepEqual(cooldownsOf(await pollStatus(s.channelID, asViewer('buyer'))).map(entry => entry.scope), ['viewer']);
+  assert.equal((await s.post({ ...asViewer('buyer'), action: 'save' }, 'use-credit')).status, 200);
+  assert.equal((await s.post(asViewer('buyer'), 'use-credit')).status, 429);
+  assert.equal(await Jobs.countDocuments({ channelID: s.channelID }), 0);
+});
+
+test('plays that do not happen give their timers back: refused queue, missing credits, refused speech, Bits refunded by OBS', async () => {
+  const f = await fixture();
+  await setCooldowns(f.channelID, { globalSeconds: 3 });
+  const reject = mock.method(handler, 'enqueue', async () => ({ ok: false as const, status: 429, message: 'full' }));
+  try {
+    const refused = await f.post(asViewer('buyer'), 'use-credit');
+    assert.equal(refused.status, 200); assert.equal(refused.body.data.madeGood.credits, 5); assert.equal(refused.body.meta, undefined);
+  } finally { reject.mock.restore(); }
+  assert.equal(cooldownsOf(await pollStatus(f.channelID, asViewer('buyer'))).length, 0);
+  await Wallets.updateOne({ _id: f.wallet._id }, { $set: { balance: 0 } });
+  assert.equal((await f.post(asViewer('buyer'), 'use-credit')).status, 402);
+  assert.equal(cooldownsOf(await pollStatus(f.channelID, asViewer('buyer'))).length, 0);
+  await Wallets.updateOne({ _id: f.wallet._id }, { $set: { balance: 100 } });
+  assert.equal((await f.post(asViewer('buyer'), 'use-credit')).status, 200);
+  await f.drained();
+
+  const c = await customFixture(); decisionMode = 0.5;
+  const blocked = await c.post({ ...asViewer('buyer'), ttsText: 'Refused cooldown words' }, 'use-credit');
+  assert.equal(blocked.status, 200); assert.equal(blocked.body.data.blocked, true);
+  assert.equal(await Timers.countDocuments({ _id: c.channelID, 'timers.u': { $gt: new Date() } }), 0);
+  decisionMode = 0;
+
+  const b = await fixture(); autoAck = 'failed';
+  await Items.updateOne({ _id: b.item._id }, { $set: { cooldownSeconds: 60 } });
+  assert.equal((await b.post(b.bits('obs-refund'))).status, 200);
+  await b.drained();
+  assert.equal(await b.balance(), 105);
+  assert.equal(cooldownsOf(await pollStatus(b.channelID, asViewer('buyer'))).length, 0, 'OBS failure clears timers without reloading or retrying');
+  const retried = await b.post(b.bits('obs-refund'));
+  assert.equal(retried.body.data.madeGood.credits, 5); assert.equal(retried.body.meta, undefined);
+  assert.equal(cooldownsOf(await pollStatus(b.channelID, asViewer('buyer'))).length, 0);
+  autoAck = 'completed';
+  assert.equal((await b.post(asViewer('buyer'), 'use-credit')).status, 200);
+  await b.drained();
+});
+
+test('free items keep their own ten-second pace with the personal pause off, and status polls never write', async () => {
+  const f = await fixture(0);
+  await setCooldowns(f.channelID, { userSeconds: 0 });
+  assert.deepEqual((await pollStatus(f.channelID, asViewer('buyer'))).meta, {cooldownsComplete:true, cooldowns:[]});
+  assert.equal(await Timers.countDocuments({ _id: f.channelID }), 0);
+  assert.equal(await Pace.countDocuments({ channelID: f.channelID }), 0);
+  const played = await f.post({ ...asViewer('buyer'), sku: 'free' });
+  assert.equal(played.status, 200);
+  const pace = cooldownOf(played.body, 'viewer')!;
+  assert.equal(pace.durationMs, 10000); assert.equal(pace.freeOnly, true);
+  assert.equal(await Timers.countDocuments({ _id: f.channelID }), 0, 'nothing to start, nothing stored');
+  assert.equal((await f.post({ ...asViewer('buyer'), sku: 'free' })).status, 429);
+  assert.equal(cooldownOf(await pollStatus(f.channelID, asViewer('buyer')), 'viewer')!.freeOnly, true);
+  await f.drained();
+});
+
+test('only the authorized streamer side can assign an AI voice and approve its charges', async () => {
+  const f = await fixture();
+  const voice = 'fish:7b5626abdaa044babfc3829ec15acf31';
+  const baseItem = { category: 'tts', name: 'Streamer selection', bitsPrice: 25, tts: { mode: 'custom', language: 'en', voice } };
+  const write = (method: string, suffix: string, body: object) => fetch(base + '/' + f.channelID + '/items' + suffix,
+    { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal((await write('POST', '', baseItem)).status,409);
+  assert.equal((await write('POST', '', { ...baseItem, tts: {voice: 'fish:unknown'}, confirmVoiceCost:true })).status,400);
+  const added = await write('POST', '', { ...baseItem, confirmVoiceCost:true });
+  assert.equal(added.status,201);
+  const {data} = await added.json();
+  assert.equal(data.tts.voice, voice);
+  const id = '/' + data.id;
+  assert.equal((await write('POST', id+'/test', {})).status,409);
+  assert.equal((await write('POST', id+'/test', {confirmVoiceCost:true, expectedVoice:'fish:wrong'})).status,409);
+  const read = await fetch(base + '/internal/channels/' + f.channelID + '/items', {headers:{'x-dimafx-service-token':'fixture-service-token'}});
+  assert.equal(read.status,200);
+  assert.equal(JSON.stringify(await read.json()).includes(voice),false);
+  assert.equal((await write('PATCH', id, { tts: {voice:'af_bella',language:'en'} })).status,200);
+  assert.equal((await write('PATCH', id, { tts: {voice} })).status,409);
+  assert.equal((await Items.findById(data.id).lean())?.tts?.voice,'af_bella');
+  assert.equal((await write('PATCH', id, { tts: {voice}, confirmVoiceCost:true })).status,200);
+  assert.equal((await Items.findById(data.id).lean())?.tts?.voice,voice);
+  assert.equal(await Jobs.countDocuments({channelID:f.channelID}),0);
+});
+
+test('refunded credit plays release long waits immediately and old Bits replies cannot restore removed pauses', async () => {
+  const f = await fixture();
+  await setCooldowns(f.channelID,{globalSeconds:3,userSeconds:10});
+  await Items.updateOne({_id:f.item._id},{$set:{cooldownSeconds:60}});
+  autoAck = 'failed';
+  assert.equal((await f.post(asViewer('buyer'), 'use-credit')).status,200);
+  await f.drained();
+  assert.equal(cooldownsOf(await pollStatus(f.channelID, asViewer('buyer'))).length,0);
+  autoAck = 'completed';
+  const paid = f.bits('reduce-pauses');
+  assert.equal((await f.post(paid)).status,200);
+  await f.drained();
+  await setCooldowns(f.channelID,{globalSeconds:0,userSeconds:0});
+  assert.equal((await dashboard('PATCH', `${f.channelID}/items/${f.item._id}`, {cooldownSeconds:0})).status,200);
+  assert.equal(cooldownsOf((await f.post(paid)).body).length,0);
+  assert.equal(cooldownsOf(await pollStatus(f.channelID, asViewer('buyer'))).length,0);
 });

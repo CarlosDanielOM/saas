@@ -10,6 +10,7 @@ import type { IMediaAsset } from '../../schemas/media_asset.schema.js';
 
 export interface SpendIntent {
   channelID: string; userID: string; item: IChannelExtensionItem; asset: IMediaAsset | null;
+  cooldownOwner?: string;
   action: 'save' | 'use_now'; viewerText?: string; moderation?: DimafxTextDecision; savedItem?: IUserExtensionInventoryItem;
 }
 export type SpendResult = { status: number; data?: Record<string, unknown>; message?: string };
@@ -17,7 +18,7 @@ export type SpendResult = { status: number; data?: Record<string, unknown>; mess
 /** Journal first; wallet debit and debit receipt are one atomic document update. */
 export async function createDimafxSpend(input: SpendIntent): Promise<SpendResult> {
   if (dimafxItemUsesViewerInput(input.item)) {
-    input.moderation = await moderateDimafxViewerText({ channelID: input.channelID, userID: input.userID, text: input.viewerText || '' });
+    input.moderation ??= await moderateDimafxViewerText({ channelID: input.channelID, userID: input.userID, text: input.viewerText || '' });
     if (!input.moderation.allowed) return { status: 200, data: { blocked: true, reason: input.moderation.verdict } };
   }
   const ledger = await ExtensionWalletTransactionSchema.create({
@@ -100,7 +101,7 @@ export async function recoverDimafxSpend(ledger: IExtensionWalletTransaction): P
   // Throws after persistence are AMBIGUOUS. Leave the debit/intent pending; a
   // restart/retry checks the stable job/reservation before attempting compensation.
   const queued = await dimafxQueueHandler.enqueue({ channelID: ledger.channelID, triggerID, item: input.item, asset: input.asset,
-    viewerText: input.viewerText, viewerUserID: input.userID, moderation: input.moderation, source: input.savedItem ? 'redeem_saved' : 'credit_purchase',
+    cooldownOwner: input.cooldownOwner, viewerText: input.viewerText, viewerUserID: input.userID, moderation: input.moderation, source: input.savedItem ? 'redeem_saved' : 'credit_purchase',
     refundOnFailure: { userID: ledger.userID, priceBits: ledger.amountBits },
     widget: { bits: null, credits: input.savedItem ? null : ledger.amountBits, buyerId: ledger.userID, message: input.viewerText ?? null },
   });

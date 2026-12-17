@@ -165,3 +165,12 @@ test('a channel without a Polar customer is counted locally only', async () => {
     providerCost: { backend: 'fish-audio/drama-3', bytes: 10, generationId: 'gen-tts-4' } });
   assert.equal(ingest.mock.callCount() + create.mock.callCount() + debit.mock.callCount(), 0);
 });
+
+test('a DimaFX Fish event already queued for retry is durable even if the Polar flush failed', async () => {
+  reset();
+  ingest.mock.mockImplementationOnce(async () => ({ error: true, queued: true }));
+  const result = await trackTtsUsage({ channelID: 'test', streamer, provider: 'fish', characters: 10, text: 'Hello chat',
+    requireDurableUsage: true, providerCost: { backend: 's2.1-pro', bytes: 10 }, usage: { entryId: 'fx-test', source: 'dimafx' } });
+  assert.equal(result.creditsConsumed, 15);
+  assert.equal(ingest.mock.callCount(), 1);
+});

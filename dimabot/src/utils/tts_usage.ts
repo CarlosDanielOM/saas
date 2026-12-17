@@ -199,7 +199,9 @@ export async function trackTtsUsage(
 
     const costUsd = listPriceCostUsd(provider, cost.backend, cost.bytes);
     const ingestion = await sendTtsUsageEvent(event, costUsd);
-    if (options.requireDurableUsage && ingestion.error) throw new Error('TTS usage recording unavailable');
+    // A DimaFX play paid for by a durable event must still play during a temporary Polar flush outage.
+    const queuedPlay = options.usage?.source === 'dimafx' && ingestion.queued === true;
+    if (options.requireDurableUsage && ingestion.error && !queuedPlay) throw new Error('TTS usage recording unavailable');
   }
 
   return usage;
