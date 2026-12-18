@@ -1,0 +1,714 @@
+@if (scopeBlocked(); as blocked) {
+  <div class="lf-status lf-status--muted wk-scope" role="status">
+    <app-icon name="info" />
+    <div class="lf-status__body">
+      @if (blocked === 'channel') {
+        <p class="lf-status__title">Cron workers run system-wide, not per streamer</p>
+        <p class="lf-status__text">Worker telemetry has no channel scope. Clear the streamer filter to view all {{ activeExpected() }} active workers.</p>
+        <div class="lf-status__actions">
+          <button type="button" class="lf-btn lf-btn--sm lf-btn--primary" (click)="clearChannel.emit()">Show all channels</button>
+        </div>
+      } @else {
+        <p class="lf-status__title">Service filter hides cron workers</p>
+        <p class="lf-status__text">Worker telemetry is reported under the Workers (cron) service.</p>
+        <div class="lf-status__actions">
+          <button type="button" class="lf-btn lf-btn--sm lf-btn--primary" (click)="selectCronService.emit()">Show Workers service</button>
+        </div>
+      }
+    </div>
+  </div>
+} @else {
+  @if (answer(); as status) {
+    <div class="lf-status wk-status" [class]="'lf-status--' + status.tone" role="status">
+      <app-icon [name]="status.icon" />
+      <div class="lf-status__body">
+        <p class="lf-status__title">{{ status.title }}</p>
+        <p class="lf-status__text">{{ status.text }}</p>
+      </div>
+    </div>
+  }
+
+  @if (view().fleetMode === 'mixed') {
+    <p class="lf-notice wk-mixed-note" role="status">
+      Mixed runtime window: {{ view().goTotals.reporting }} Trio Go and {{ view().tsTotals.reporting }} TypeScript fallback workers are kept separate and never combined in totals.
+    </p>
+  }
+
+  @if (view().fleetMode === 'go' || view().fleetMode === 'mixed') {
+    @let go = view().goTotals;
+    <section class="lf-metrics" aria-label="Trio Go worker summary">
+      <article class="lf-metric">
+        <span class="lf-metric__label">Go workers reporting</span>
+        <strong class="lf-metric__value wk-figure">{{ go.reporting }} / {{ activeExpected() }}</strong>
+        <span class="lf-metric__note">{{ go.activeRecent }} active (recent) · {{ go.stale }} stale · {{ go.missing }} missing</span>
+      </article>
+      <article class="lf-metric" [class.wk-metric--bad]="go.issueWorkers > 0">
+        <span class="lf-metric__label">Workers with issues</span>
+        <strong class="lf-metric__value wk-figure">{{ go.issueWorkers }}</strong>
+        <span class="lf-metric__note">{{ goIssuesNote() }}</span>
+      </article>
+      <article class="lf-metric">
+        <span class="lf-metric__label">Pending (recent sample)</span>
+        <strong class="lf-metric__value wk-figure">{{ goPendingHeadline() }}</strong>
+        <span class="lf-metric__note">{{ goPendingNote() }}</span>
+      </article>
+      <article class="lf-metric">
+        <span class="lf-metric__label">Go passes &amp; retries</span>
+        <strong class="lf-metric__value wk-figure">{{ num(go.busyPasses) }}</strong>
+        <span class="lf-metric__note">busy · {{ num(go.idlePasses) }} idle · {{ num(go.retries) }} retries</span>
+      </article>
+    </section>
+  }
+
+  @if (view().fleetMode === 'ts') {
+    @let ts = view().tsTotals;
+    <section class="lf-metrics" aria-label="TypeScript fallback worker summary">
+      <article class="lf-metric">
+        <span class="lf-metric__label">TS fallback reporting</span>
+        <strong class="lf-metric__value wk-figure">{{ ts.reporting }} / {{ activeExpected() }}</strong>
+        <span class="lf-metric__note">{{ ts.batchCovered }} batch-only · {{ ts.runtimeOnly }} runtime-only · {{ ts.missing }} missing</span>
+      </article>
+      <article class="lf-metric" [class.wk-metric--bad]="ts.issueWorkers > 0">
+        <span class="lf-metric__label">TS workers with issues</span>
+        <strong class="lf-metric__value wk-figure">{{ ts.issueWorkers }}</strong>
+        <span class="lf-metric__note">{{ tsIssuesNote() }}</span>
+      </article>
+      <article class="lf-metric">
+        <span class="lf-metric__label">Batch passes (TS)</span>
+        <strong class="lf-metric__value wk-figure">{{ num(ts.batchPasses) }}</strong>
+        <span class="lf-metric__note">Busy + idle combined (not split in TS)</span>
+      </article>
+      <article class="lf-metric">
+        <span class="lf-metric__label">Legacy health pending</span>
+        <strong class="lf-metric__value wk-figure">{{ tsHealthHeadline() }}</strong>
+        <span class="lf-metric__note">{{ tsHealthNote() }}</span>
+      </article>
+    </section>
+  }
+
+  @if (view().fleetMode === 'mixed') {
+    @let ts = view().tsTotals;
+    <div class="lf-tile wk-ts-strip" aria-label="TypeScript fallback totals (separate from Go)">
+      <span class="lf-chip lf-chip--accent">TS fallback (separate · batch-only)</span>
+      <span class="wk-ts-strip__text">
+        {{ ts.reporting }} workers ({{ ts.batchCovered }} batch · {{ ts.runtimeOnly }} runtime-only) · {{ num(ts.batchPasses) }} combined batch passes · {{ num(ts.batchErrors) }} batch failures · {{ num(ts.restarts) }} restarts@if (ts.processErrors > 0) { · {{ num(ts.processErrors) }} proc errors }
+      </span>
+    </div>
+  }
+
+  <section class="lf-tile lf-tile--flush" aria-labelledby="wk-list-title">
+    <div class="lf-tile__head wk-head">
+      <div>
+        <h2 class="lf-h2" id="wk-list-title"><app-icon name="timer" />Cron workers</h2>
+        <p class="lf-note">
+          {{ activeExpected() }} active workers from the cron registry ·
+          @if (view().disabledWorkers.length) { EventSub reconciliation disabled by default } @else { EventSub reconciliation enabled &amp; reporting }
+          · last {{ rangeLong() }}.
+        </p>
+      </div>
+    </div>
+
+    <div class="wk-toolbar">
+      <div class="wk-chips" role="group" aria-label="Filter workers">
+        <button type="button" class="lf-chip" [attr.aria-pressed]="filter() === 'all'" (click)="setFilter('all')">
+          Active <span class="wk-count">{{ counts().all }}</span>
+        </button>
+        <button type="button" class="lf-chip" [attr.aria-pressed]="filter() === 'attention'" (click)="setFilter('attention')">
+          Needs look <span class="wk-count">{{ counts().attention }}</span>
+        </button>
+        <button type="button" class="lf-chip" [attr.aria-pressed]="filter() === 'backlog'" (click)="setFilter('backlog')">
+          Backlog <span class="wk-count">{{ counts().backlog }}</span>
+        </button>
+        @if (view().fleetMode === 'go' || view().fleetMode === 'mixed') {
+          <button type="button" class="lf-chip" [attr.aria-pressed]="filter() === 'active'" (click)="setFilter('active')">
+            Running (recent) <span class="wk-count">{{ counts().active }}</span>
+          </button>
+        }
+        <button type="button" class="lf-chip" [attr.aria-pressed]="filter() === 'stale'" (click)="setFilter('stale')">
+          Stale / missing <span class="wk-count">{{ counts().stale }}</span>
+        </button>
+        @if (view().fleetMode === 'mixed') {
+          <button type="button" class="lf-chip" [attr.aria-pressed]="filter() === 'go'" (click)="setFilter('go')">
+            Trio Go <span class="wk-count">{{ counts().go }}</span>
+          </button>
+          <button type="button" class="lf-chip" [attr.aria-pressed]="filter() === 'ts'" (click)="setFilter('ts')">
+            TS fallback <span class="wk-count">{{ counts().ts }}</span>
+          </button>
+        }
+        @if (counts().disabled > 0) {
+          <button type="button" class="lf-chip" [attr.aria-pressed]="filter() === 'disabled'" (click)="setFilter('disabled')">
+            Disabled <span class="wk-count">{{ counts().disabled }}</span>
+          </button>
+        }
+      </div>
+
+      <div class="wk-toolbar__row">
+        <div class="wk-sort" role="group" aria-label="Sort workers">
+          <button type="button" [attr.aria-pressed]="sort() === 'attention'" (click)="setSort('attention')">Attention</button>
+          <button type="button" [attr.aria-pressed]="sort() === 'slowest'" (click)="setSort('slowest')">Slowest</button>
+          <button type="button" [attr.aria-pressed]="sort() === 'backlog'" (click)="setSort('backlog')">Backlog</button>
+          <button type="button" [attr.aria-pressed]="sort() === 'registry'" (click)="setSort('registry')">Registry</button>
+        </div>
+        <label class="lf-search wk-search">
+          <app-icon name="search" />
+          <span class="sr-only">Find a worker</span>
+          <input
+            class="lf-input"
+            type="search"
+            placeholder="Find a worker or unit"
+            [value]="query()"
+            (input)="query.set($any($event.target).value)"
+          />
+        </label>
+      </div>
+    </div>
+
+    <div class="wk-colhead" aria-hidden="true">
+      <span>Worker</span>
+      <span>Pending (recent)</span>
+      <span>Speed (p95 / p99)</span>
+      <span>Wait / Oldest</span>
+      <span>Errors &amp; health</span>
+    </div>
+
+    @if (filteredWorkers().length) {
+      <ul class="lf-rows wk-list">
+        @for (w of filteredWorkers(); track w.entry.name) {
+          <li class="wk-item" [class.wk-item--live]="w.severity === 'live'" [class.wk-item--warn]="w.severity === 'warn'" [class.is-open]="isSelected(w)">
+            <button
+              type="button"
+              class="wk-row"
+              [attr.aria-expanded]="isSelected(w)"
+              [attr.aria-controls]="isSelected(w) ? 'wk-detail-' + w.entry.name : null"
+              (click)="toggleWorker(w.entry.name)"
+            >
+              <span class="wk-row__id">
+                <span class="wk-row__title">
+                  <strong>{{ w.entry.label }}</strong>
+                  <span class="lf-chip wk-tiny" [class]="chipClass(w)">{{ w.statusLabel }}</span>
+                  @if (w.staleBadgeLabel) {
+                    <span class="lf-chip lf-chip--warn wk-tiny">{{ w.staleBadgeLabel }}</span>
+                  }
+                  @if (w.source === 'go' && (w.primaryTiming?.anyOverflow || w.waitMs?.anyOverflow || w.idleMs?.anyOverflow)) {
+                    <span class="lf-chip lf-chip--warn wk-tiny">&gt; 5 min</span>
+                  }
+                </span>
+                <span class="wk-row__meta">
+                  <span class="wk-mono">{{ w.entry.name }}</span>
+                  @if (w.source === 'go') {
+                    @if (w.heartbeat; as hb) { · Heartbeat {{ sampleAge(hb.ageMs) }} }
+                    @if (unitsSummary(w)) { · {{ unitsSummary(w) }} }
+                    @if (w.passMs || w.idleMs) { · {{ num(w.passMs?.count ?? 0) }} busy / {{ num(w.idleMs?.count ?? 0) }} idle }
+                  } @else if (w.source === 'ts') {
+                    · {{ w.tsCoverage === 'batch' ? 'TS fallback · batch-only' : 'TS fallback · runtime-only' }}
+                    @if (w.rolledBackFromGo) { · fresher than stale Go }
+                    @if (w.tsBatchMs; as b) { · {{ num(b.count) }} batches }
+                    @if (unitsSummary(w)) { · {{ unitsSummary(w) }} }
+                  } @else if (w.source === 'disabled') {
+                    · {{ w.entry.enabledEnv }} off by default
+                  } @else {
+                    · No Go or TS metrics in this range
+                  }
+                </span>
+              </span>
+
+              <span class="wk-cell">
+                <span class="wk-cell__label">Pending (recent)</span>
+                <span class="wk-cell__val" [class.wk-warn]="w.pending && w.pending.reading.stale">
+                  {{ pendingShort(w) }}
+                </span>
+                <span class="wk-cell__sub">
+                  @if (w.pending && w.pending.reading.stale) {
+                    stale sample
+                  } @else if (w.pending?.kind === 'capped') {
+                    capped min
+                  } @else if (w.pending?.kind === 'estimated') {
+                    TTS estimated
+                  } @else if (w.processing; as proc) {
+                    proc {{ gauge(proc.value) }}
+                  } @else if (w.pending?.kind !== 'estimated' && w.estimatedBacklog; as est) {
+                    ~{{ gauge(est.value) }} est.
+                  } @else if (w.source === 'go' && !w.pending) {
+                    Not probed
+                  } @else {
+                    —
+                  }
+                </span>
+              </span>
+
+              <span class="wk-cell">
+                <span class="wk-cell__label">Speed</span>
+                @if (w.primaryTiming; as t) {
+                  <span class="wk-cell__val" [class.wk-warn]="t.p95Overflow || t.p99Overflow">
+                    <span>{{ bound(t.p95, t.count) }}</span>
+                    <span class="wk-kind">{{ timingKindLabel(w) }}</span>
+                  </span>
+                  <span class="wk-cell__sub">p99 {{ bound(t.p99, t.count) }} · avg {{ ms(t.average) }}</span>
+                } @else if (w.idleMs; as idle) {
+                  <span class="wk-cell__val wk-val--muted" [class.wk-warn]="idle.p95Overflow || idle.p99Overflow">Idle only</span>
+                  <span class="wk-cell__sub">Idle p95 {{ bound(idle.p95, idle.count) }} · avg {{ ms(idle.average) }}</span>
+                } @else {
+                  <span class="wk-cell__val">—</span>
+                  <span class="wk-cell__sub">No timing</span>
+                }
+              </span>
+
+              <span class="wk-cell">
+                <span class="wk-cell__label">Wait / Oldest</span>
+                <span class="wk-cell__val" [class.wk-warn]="w.waitMs?.p95Overflow || w.oldest.reading?.stale">
+                  @if (w.waitMs; as wt) {
+                    <span>{{ bound(wt.p95, wt.count) }}</span>
+                    <span class="wk-kind">Wait p95</span>
+                  } @else if (w.oldest.reading; as old) {
+                    <span>{{ ms(old.value) }}</span>
+                    <span class="wk-kind">Oldest</span>
+                  } @else if (w.oldest.nonePending) {
+                    None pending
+                  } @else {
+                    —
+                  }
+                </span>
+                <span class="wk-cell__sub">
+                  @if (w.waitMs && w.oldest.reading; as old) {
+                    oldest {{ ms(old.value) }}
+                  } @else if (w.waitMs; as wt) {
+                    avg {{ ms(wt.average) }}
+                  } @else if (w.oldest.omittedStale) {
+                    stale omitted
+                  } @else if (w.oldest.reading?.stale) {
+                    stale sample
+                  } @else if (w.source === 'ts') {
+                    not split in TS
+                  } @else {
+                    —
+                  }
+                </span>
+              </span>
+
+              <span class="wk-cell">
+                <span class="wk-cell__label">Errors &amp; health</span>
+                <span class="wk-cell__val" [class.wk-bad]="hasRowBadSignal(w)">
+                  {{ rowErrorPrimary(w) }}
+                </span>
+                <span class="wk-cell__sub">
+                  @if (w.watchdogs > 0) {
+                    <span class="wk-bad">{{ num(w.watchdogs) }} watchdogs</span>
+                  } @else if (w.goRestarts > 0 || w.goProcessErrors > 0) {
+                    <span class="wk-bad">@if (w.goRestarts > 0) { {{ num(w.goRestarts) }} restarts }@if (w.goRestarts > 0 && w.goProcessErrors > 0) { · }@if (w.goProcessErrors > 0) { {{ num(w.goProcessErrors) }} proc err }</span>
+                  } @else if (w.dead && !w.dead.stale && w.dead.value > 0) {
+                    <span class="wk-bad">{{ gauge(w.dead.value) }} dead</span>
+                  } @else if (w.tsRestarts > 0 || w.tsProcessErrors > 0) {
+                    <span class="wk-bad">@if (w.tsRestarts > 0) { {{ num(w.tsRestarts) }} restarts }@if (w.tsRestarts > 0 && w.tsProcessErrors > 0) { · }@if (w.tsProcessErrors > 0) { {{ num(w.tsProcessErrors) }} proc err }</span>
+                  } @else if (w.retries > 0) {
+                    {{ num(w.retries) }} retries
+                  } @else if (w.probeErrors > 0) {
+                    <span class="wk-warn">{{ num(w.probeErrors) }} probe err</span>
+                  } @else if (w.lastSuccessAgeMs; as lsa) {
+                    @if (lsa.stale) {
+                      <span class="wk-warn">success sample stale ({{ sampleAge(lsa.ageMs) }})</span>
+                    } @else {
+                      work {{ ms(lsa.value) }} ago
+                    }
+                  } @else {
+                    —
+                  }
+                </span>
+              </span>
+
+              <app-icon class="wk-chev" name="down" />
+            </button>
+
+            @if (isSelected(w)) {
+              <div class="wk-detail" [id]="'wk-detail-' + w.entry.name">
+                <div class="wk-detail__intro">
+                  <div>
+                    <p class="wk-detail__role">{{ w.entry.role }}</p>
+                    <p class="wk-fine">
+                      Registry <code class="wk-mono">{{ w.entry.name }}</code> · Prefix <code class="wk-mono">{{ w.entry.prefix }}</code> · Unit: {{ w.entry.unitPlural }}
+                      @if (w.entry.enabledEnv) { · Toggle <code class="wk-mono">{{ w.entry.enabledEnv }}</code> }
+                    </p>
+                  </div>
+                  @if (w.source === 'go') {
+                    <span class="lf-chip lf-chip--ok">Trio Go · cron_worker</span>
+                  } @else if (w.source === 'ts') {
+                    <span class="lf-chip lf-chip--accent">TypeScript fallback · {{ w.tsCoverage === 'batch' ? 'batch-only' : 'runtime-only' }}</span>
+                  } @else if (w.source === 'disabled') {
+                    <span class="lf-chip lf-chip--muted">Disabled by default</span>
+                  } @else {
+                    <span class="lf-chip lf-chip--muted">Missing telemetry</span>
+                  }
+                </div>
+
+                @if (w.source === 'go') {
+                  <div class="wk-detail__section">
+                    <h3 class="wk-h3">Recent activity &amp; stall diagnostics</h3>
+                    <p class="wk-fine">Gauge values are latest bucket averages from overview, not instantaneous snapshots.</p>
+                    <dl class="wk-facts">
+                      <div>
+                        <dt>Heartbeat</dt>
+                        <dd [class.wk-warn]="!w.heartbeat || w.heartbeat.stale">
+                          @if (w.heartbeat; as hb) {
+                            {{ hb.stale ? 'Stale' : 'Fresh' }} ({{ sampleAge(hb.ageMs) }})
+                            <small>{{ hb.lastAt | date: 'HH:mm:ss' }}</small>
+                          } @else {
+                            Not reported
+                          }
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Running pass (active)</dt>
+                        <dd [class.wk-warn]="w.active?.stale">
+                          {{ activeText(w) }}
+                          @if (w.active; as a) {
+                            <small>Recent sample · {{ a.lastAt | date: 'HH:mm:ss' }}{{ a.stale ? ' (stale)' : '' }}</small>
+                          }
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Current pass age (active_ms)</dt>
+                        <dd [class.wk-warn]="w.activeMs?.stale">
+                          @if (w.activeMs; as am) {
+                            {{ ms(am.value) }}
+                            <small>Max in range {{ ms(am.max) }} · {{ am.lastAt | date: 'HH:mm:ss' }}{{ am.stale ? ' (stale)' : '' }}</small>
+                          } @else {
+                            Not reported
+                          }
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Last nonempty success</dt>
+                        <dd [class.wk-warn]="w.lastSuccessAgeMs?.stale">
+                          @if (w.lastSuccessAgeMs; as lsa) {
+                            @if (lsa.stale) {
+                              Stale sample ({{ ms(lsa.value) }} before {{ lsa.lastAt | date: 'HH:mm:ss' }})
+                              <small>Sampled {{ sampleAge(lsa.ageMs) }} (stale)</small>
+                            } @else {
+                              {{ ms(lsa.value) }} ago at sample
+                              <small>Sampled {{ lsa.lastAt | date: 'HH:mm:ss' }}</small>
+                            }
+                          } @else {
+                            No nonempty success recorded
+                          }
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Stall check (5 min+ no progress)</dt>
+                        <dd [class.wk-bad]="w.stalledNow" [class.wk-warn]="w.stalledEarlier || w.stalled?.stale">
+                          @if (w.stalled; as st) {
+                            @if (st.stale) {
+                              {{ st.value > 0 ? 'Stalled in last sample' : 'Last sample clear' }} · current state unknown
+                            } @else if (w.stalledNow) {
+                              Stalled ({{ st.value >= 0.995 ? '1' : Math.round(st.value * 100) + '% of bucket' }})
+                            } @else if (w.stalledEarlier) {
+                              Not stalled now · stalled earlier in range
+                            } @else {
+                              Not stalled (0)
+                            }
+                            <small>{{ st.lastAt | date: 'HH:mm:ss' }}{{ st.stale ? ' (stale)' : '' }}</small>
+                          } @else {
+                            Unknown (not reported)
+                          }
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Watchdog expirations</dt>
+                        <dd [class.wk-bad]="w.watchdogs > 0">
+                          {{ num(w.watchdogs) }}
+                          <small>Sum of deadline expirations in range</small>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Supervisor restarts &amp; errors</dt>
+                        <dd [class.wk-bad]="w.goRestarts > 0 || w.goProcessErrors > 0">
+                          {{ num(w.goRestarts) }} restarts · {{ num(w.goProcessErrors) }} proc errors
+                          <small>Canonical cron_worker sums in range</small>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Retries</dt>
+                        <dd>
+                          {{ num(w.retries) }}
+                          <small>Retry events in range</small>
+                        </dd>
+                      </div>
+                      @if (w.probeErrors > 0) {
+                        <div>
+                          <dt>Probe errors</dt>
+                          <dd class="wk-warn">
+                            {{ num(w.probeErrors) }}
+                            <small>Health or queue probe failures</small>
+                          </dd>
+                        </div>
+                      }
+                    </dl>
+                  </div>
+
+                  <div class="wk-detail__section">
+                    <h3 class="wk-h3">Queue, backlog &amp; claimed items</h3>
+                    @if (w.pending || w.estimatedBacklog || w.processing || w.oldest.reading || w.oldest.omittedStale || w.oldest.nonePending || w.dead) {
+                      <dl class="wk-facts">
+                        @if (w.pending; as p) {
+                          <div>
+                            <dt>
+                              @if (p.kind === 'capped') { Pending lower bound (pending_min) }
+                              @else if (p.kind === 'estimated') { Estimated TTS backlog }
+                              @else if (p.kind === 'boolean') { Pending work indicator }
+                              @else { Pending unclaimed (pending) }
+                            </dt>
+                            <dd [class.wk-warn]="p.reading.stale">
+                              {{ pendingShort(w) }}
+                              <small>
+                                Recent sample {{ p.reading.lastAt | date: 'HH:mm:ss' }} · max {{ gauge(p.reading.max) }}
+                                @if (p.preferredOverOther) { · preferred fresher over {{ p.kind === 'capped' ? 'pending' : 'pending_min' }} }
+                                @if (p.reading.stale) { · stale }
+                              </small>
+                            </dd>
+                          </div>
+                        }
+                        @if (w.pending?.kind !== 'estimated' && w.estimatedBacklog; as est) {
+                          <div>
+                            <dt>Estimated TTS backlog (backlog)</dt>
+                            <dd [class.wk-warn]="est.stale">
+                              ~{{ gauge(est.value) }} {{ w.entry.unitPlural }}
+                              <small>Estimated outstanding · {{ est.lastAt | date: 'HH:mm:ss' }}</small>
+                            </dd>
+                          </div>
+                        }
+                        @if (w.processing; as proc) {
+                          <div>
+                            <dt>Processing (claimed items)</dt>
+                            <dd [class.wk-warn]="proc.stale">
+                              {{ gauge(proc.value) }}
+                              <small>Recent sample {{ proc.lastAt | date: 'HH:mm:ss' }} · max {{ gauge(proc.max) }}{{ proc.stale ? ' · stale' : '' }}</small>
+                            </dd>
+                          </div>
+                        }
+                        @if (w.oldest.reading; as old) {
+                          <div>
+                            <dt>Oldest queued / overdue</dt>
+                            <dd [class.wk-warn]="old.stale">
+                              {{ ms(old.value) }}
+                              <small>Recent sample {{ old.lastAt | date: 'HH:mm:ss' }} · max {{ ms(old.max) }}{{ old.stale ? ' · stale' : '' }}</small>
+                            </dd>
+                          </div>
+                        } @else if (w.oldest.omittedStale) {
+                          <div>
+                            <dt>Oldest queued / overdue</dt>
+                            <dd>
+                              None pending
+                              <small>Earlier oldest_ms sample ({{ w.oldest.omittedAt | date: 'HH:mm:ss' }}) omitted because fresher pending is 0</small>
+                            </dd>
+                          </div>
+                        } @else if (w.oldest.nonePending) {
+                          <div>
+                            <dt>Oldest queued / overdue</dt>
+                            <dd>None pending</dd>
+                          </div>
+                        }
+                        @if (w.dead; as d) {
+                          <div>
+                            <dt>Dead letters</dt>
+                            <dd [class.wk-bad]="!d.stale && d.value > 0" [class.wk-warn]="d.stale && d.value > 0">
+                              {{ gauge(d.value) }}
+                              <small>Recent sample {{ d.lastAt | date: 'HH:mm:ss' }} · max {{ gauge(d.max) }}{{ d.stale ? ' · stale' : '' }}</small>
+                            </dd>
+                          </div>
+                        }
+                      </dl>
+                    } @else {
+                      <p class="wk-fine">No queue depth, backlog, or dead-letter probes reported by this worker in this range.</p>
+                    }
+                  </div>
+
+                  <div class="wk-detail__section">
+                    <h3 class="wk-h3">Timings &amp; throughput</h3>
+                    @if (w.reportedUnits !== null) {
+                      <p class="wk-units-line">
+                        <strong>{{ unitsSummary(w) }}</strong> reported across {{ num(w.reportedUnitPasses) }} successful nonempty {{ w.reportedUnitPasses === 1 ? 'pass' : 'passes' }}.
+                      </p>
+                    }
+                    @if (timingsFor(w).length) {
+                      <div class="wk-timings__head" aria-hidden="true">
+                        <span>Metric</span><span>Count</span><span>Errors</span><span>Avg</span><span>p95</span><span>p99</span><span>Max</span>
+                      </div>
+                      <ul class="wk-timings" [attr.aria-label]="w.entry.label + ' timings'">
+                        @for (t of timingsFor(w); track t.metric) {
+                          <li class="wk-timings__row" [class.wk-timings__row--bad]="t.errors > 0">
+                            <div class="wk-timings__name">
+                              <strong>{{ t.label }}</strong>
+                              <span class="wk-fine"><code class="wk-mono">{{ t.metric }}</code> · {{ t.hint }}</span>
+                            </div>
+                            <div class="wk-tcell"><span class="wk-cell__label">Count</span> {{ num(t.count) }}</div>
+                            <div class="wk-tcell" [class.wk-bad]="t.errors > 0"><span class="wk-cell__label">Errors</span> {{ num(t.errors) }}</div>
+                            <div class="wk-tcell"><span class="wk-cell__label">Avg</span> {{ ms(t.average) }}</div>
+                            <div class="wk-tcell" [class.wk-warn]="t.p95Overflow"><span class="wk-cell__label">p95</span> {{ bound(t.p95, t.count) }}</div>
+                            <div class="wk-tcell" [class.wk-warn]="t.p99Overflow"><span class="wk-cell__label">p99</span> {{ bound(t.p99, t.count) }}</div>
+                            <div class="wk-tcell"><span class="wk-cell__label">Max</span> {{ ms(t.max) }}</div>
+                          </li>
+                        }
+                      </ul>
+                    } @else {
+                      <p class="wk-fine">No item, wait, busy pass, or idle pass durations recorded in this range.</p>
+                    }
+                    @if (w.missingGoMetrics.length) {
+                      <p class="wk-fine wk-missing-list">Not reported by this worker in range: {{ w.missingGoMetrics.join(', ') }}</p>
+                    }
+                  </div>
+                } @else if (w.source === 'ts') {
+                  <div class="wk-ts-banner" role="note">
+                    <strong>Batch-only coverage (TypeScript fallback)</strong>
+                    <span>
+                      Only global <code class="wk-mono">worker.{{ w.entry.prefix }}.*</code>, <code class="wk-mono">queue_run.{{ w.entry.prefix }}.project_batch</code>, and process runtime gauges are available. Idle pass splits, per-item durations, per-item waits, retries, and stall checks are not measured in TypeScript.
+                      @if (w.rolledBackFromGo) {
+                        Fresh TS telemetry was preferred over stale historical Trio Go readings (last Go sample {{ w.historicalGoAt | date: 'HH:mm:ss' }}).
+                      }
+                    </span>
+                  </div>
+
+                  <div class="wk-detail__section">
+                    <h3 class="wk-h3">Batch passes &amp; legacy health</h3>
+                    @if (w.reportedUnits !== null) {
+                      <p class="wk-units-line">
+                        <strong>{{ unitsSummary(w) }}</strong> reported across {{ num(w.reportedUnitPasses) }} {{ w.reportedUnitPasses === 1 ? 'batch' : 'batches' }} (<code class="wk-mono">{{ w.entry.prefix }}.{{ w.entry.batchMetric }}</code>).
+                      </p>
+                    }
+                    @if (w.tsBatchMs; as b) {
+                      <div class="wk-timings__head" aria-hidden="true">
+                        <span>Metric</span><span>Count</span><span>Errors</span><span>Avg</span><span>p95</span><span>p99</span><span>Max</span>
+                      </div>
+                      <ul class="wk-timings" [attr.aria-label]="w.entry.label + ' TypeScript batch timings'">
+                        <li class="wk-timings__row" [class.wk-timings__row--bad]="b.errors > 0">
+                          <div class="wk-timings__name">
+                            <strong>{{ b.label }}</strong>
+                            <span class="wk-fine"><code class="wk-mono">{{ w.entry.prefix }}.project_batch</code> · {{ b.hint }}</span>
+                          </div>
+                          <div class="wk-tcell"><span class="wk-cell__label">Count</span> {{ num(b.count) }}</div>
+                          <div class="wk-tcell" [class.wk-bad]="b.errors > 0"><span class="wk-cell__label">Errors</span> {{ num(b.errors) }}</div>
+                          <div class="wk-tcell"><span class="wk-cell__label">Avg</span> {{ ms(b.average) }}</div>
+                          <div class="wk-tcell" [class.wk-warn]="b.p95Overflow"><span class="wk-cell__label">p95</span> {{ bound(b.p95, b.count) }}</div>
+                          <div class="wk-tcell" [class.wk-warn]="b.p99Overflow"><span class="wk-cell__label">p99</span> {{ bound(b.p99, b.count) }}</div>
+                          <div class="wk-tcell"><span class="wk-cell__label">Max</span> {{ ms(b.max) }}</div>
+                        </li>
+                      </ul>
+                    } @else {
+                      <p class="wk-fine">No <code class="wk-mono">project_batch</code> timings reported for this TypeScript worker.</p>
+                    }
+
+                    @if (w.tsHealthStatus || w.pending || w.oldest.reading || w.oldest.omittedStale || w.dead || w.lastSuccessAgeMs || w.tsRestarts > 0 || w.tsProcessErrors > 0) {
+                      <dl class="wk-facts">
+                        @if (w.tsHealthStatus) {
+                          <div><dt>Legacy health probe</dt><dd>{{ w.tsHealthStatus }}</dd></div>
+                        }
+                        @if (w.pending; as p) {
+                          <div>
+                            <dt>Pending (legacy probe)</dt>
+                            <dd [class.wk-warn]="p.reading.stale">{{ pendingShort(w) }}<small>{{ p.reading.lastAt | date: 'HH:mm:ss' }}{{ p.reading.stale ? ' (stale)' : '' }}</small></dd>
+                          </div>
+                        }
+                        @if (w.oldest.reading; as old) {
+                          <div>
+                            <dt>Oldest (legacy probe)</dt>
+                            <dd [class.wk-warn]="old.stale">{{ ms(old.value) }}<small>{{ old.lastAt | date: 'HH:mm:ss' }}{{ old.stale ? ' (stale)' : '' }}</small></dd>
+                          </div>
+                        } @else if (w.oldest.omittedStale) {
+                          <div><dt>Oldest (legacy probe)</dt><dd>None pending<small>Stale oldest sample omitted because pending is 0</small></dd></div>
+                        }
+                        @if (w.dead; as d) {
+                          <div>
+                            <dt>Dead letters (legacy probe)</dt>
+                            <dd [class.wk-bad]="!d.stale && d.value > 0" [class.wk-warn]="d.stale && d.value > 0">{{ gauge(d.value) }}<small>{{ d.lastAt | date: 'HH:mm:ss' }}{{ d.stale ? ' (stale)' : '' }}</small></dd>
+                          </div>
+                        }
+                        @if (w.lastSuccessAgeMs; as lsa) {
+                          <div>
+                            <dt>Last nonempty success</dt>
+                            <dd [class.wk-warn]="lsa.stale">
+                              @if (lsa.stale) {
+                                Stale sample ({{ ms(lsa.value) }} before {{ lsa.lastAt | date: 'HH:mm:ss' }})
+                                <small>Sampled {{ sampleAge(lsa.ageMs) }} (stale)</small>
+                              } @else {
+                                {{ ms(lsa.value) }} ago at sample
+                                <small>{{ lsa.lastAt | date: 'HH:mm:ss' }}</small>
+                              }
+                            </dd>
+                          </div>
+                        }
+                        @if (w.tsRestarts > 0 || w.tsProcessErrors > 0) {
+                          <div><dt>Supervisor restarts / errors</dt><dd class="wk-bad">{{ num(w.tsRestarts) }} restarts · {{ num(w.tsProcessErrors) }} errors</dd></div>
+                        }
+                      </dl>
+                    }
+                  </div>
+                } @else if (w.source === 'disabled') {
+                  <p class="wk-fine">
+                    This worker is disabled by default (<code class="wk-mono">{{ w.entry.enabledEnv }}</code>). It does not run or emit telemetry unless explicitly enabled.
+                  </p>
+                } @else {
+                  <p class="wk-fine">
+                    No Trio Go (<code class="wk-mono">cron_worker</code>) or TypeScript (<code class="wk-mono">worker</code> / <code class="wk-mono">project_batch</code> / <code class="wk-mono">runtime</code>) metrics were recorded for this worker in the last {{ rangeLong() }}.
+                  </p>
+                }
+
+                @if (w.runtime; as rt) {
+                  <div class="wk-detail__section">
+                    <h3 class="wk-h3">Process runtime (recent sample)</h3>
+                    <dl class="wk-facts">
+                      <div><dt>Memory (RSS)</dt><dd>{{ bytes(rt.rss) }}</dd></div>
+                      <div><dt>Heap</dt><dd>{{ bytes(rt.heap) }}</dd></div>
+                      <div><dt>CPU (share of 1 core)</dt><dd>{{ pct(rt.cpu) }}</dd></div>
+                      <div><dt>{{ w.source === 'go' ? 'Scheduler p99' : 'Event loop p99' }}</dt><dd [class.wk-warn]="(rt.lag ?? 0) >= 200">{{ ms(rt.lag) }}</dd></div>
+                      @if (rt.dropped !== null) {
+                        <div><dt>Drop counter (since start)</dt><dd [class.wk-warn]="rt.dropped > 0">{{ num(rt.dropped) }}</dd></div>
+                      }
+                      @if (rt.lastAt) {
+                        <div><dt>Runtime sampled</dt><dd [class.wk-warn]="rt.stale">{{ rt.lastAt | date: 'HH:mm:ss' }}{{ rt.stale ? ' (stale)' : '' }}</dd></div>
+                      }
+                    </dl>
+                  </div>
+                }
+              </div>
+            }
+          </li>
+        }
+      </ul>
+    } @else {
+      <div class="lf-empty">
+        <app-icon name="timer" />
+        <strong>No workers match</strong>
+        <span>{{ query() ? 'Try a different worker name or unit.' : 'No workers match this filter in the selected range.' }}</span>
+      </div>
+    }
+
+    @if (filter() !== 'disabled' && view().disabledWorkers.length && !query()) {
+      <details class="lf-more wk-disabled-group">
+        <summary>
+          Disabled by default ({{ view().disabledWorkers.length }})
+          <app-icon name="down" />
+        </summary>
+        <div class="lf-more__body">
+          @for (d of view().disabledWorkers; track d.entry.name) {
+            <div class="wk-disabled-row">
+              <div>
+                <strong>{{ d.entry.label }}</strong>
+                <span class="wk-fine"><code class="wk-mono">{{ d.entry.name }}</code> · {{ d.entry.role }}</span>
+              </div>
+              <span class="lf-chip lf-chip--muted">{{ d.statusLabel }}</span>
+            </div>
+          }
+        </div>
+      </details>
+    }
+
+    <details class="lf-more">
+      <summary>How to read worker telemetry<app-icon name="down" /></summary>
+      <div class="lf-more__body">
+        <p class="wk-fine">
+          Gauge values (<code class="wk-mono">active</code>, <code class="wk-mono">active_ms</code>, <code class="wk-mono">pending</code>, <code class="wk-mono">pending_min</code>, <code class="wk-mono">backlog</code>, <code class="wk-mono">processing</code>, <code class="wk-mono">oldest_ms</code>, <code class="wk-mono">dead</code>, <code class="wk-mono">stalled</code>, <code class="wk-mono">last_success_age_ms</code>) use overview's latest bucket average and represent recent samples rather than instantaneous state. Readings older than 90 seconds are marked stale.
+        </p>
+        <p class="wk-fine">
+          Percentiles (p95, p99) are histogram upper bounds up to 5 min (300,000 ms); <code class="wk-mono">&gt; 5 min</code> indicates overflow above the top bucket while average and max remain exact. When both <code class="wk-mono">pending</code> and capped <code class="wk-mono">pending_min</code> exist, the fresher sample is shown. Stale <code class="wk-mono">oldest_ms</code> readings are omitted when a fresher pending count is 0. Trio Go and TypeScript fallback statistics are never combined.
+        </p>
+      </div>
+    </details>
+  </section>
+}

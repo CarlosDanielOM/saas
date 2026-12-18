@@ -14,6 +14,7 @@ export const KIND_LABEL: Record<string, string> = {
   queue_run: 'Running',
   queue_total: 'Start to finish',
   queue: 'Queue gauge',
+  cron_worker: 'Cron worker',
   lifecycle: 'Stream',
   runtime: 'Process',
 };

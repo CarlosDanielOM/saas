@@ -23,6 +23,8 @@ import { IconComponent } from '../../shared/icon/icon.component';
 import { SkeletonComponent } from '../../shared/skeleton/skeleton.component';
 import { ObservabilityServersComponent } from './observability-servers.component';
 import { ObservabilityVersionsComponent } from './observability-versions.component';
+import { ObservabilityWorkersComponent } from './observability-workers.component';
+import { WORKER_BATCH_METRICS, buildWorkersView, goWorkerAttention } from './observability-workers.model';
 import { formatBytes, infraIssues, type InfraBlock } from './observability-infra';
 
 interface NamedChannels {
@@ -30,6 +32,7 @@ interface NamedChannels {
 }
 interface Summary {
   count: number;
+  sum?: number;
   average: number | null;
   p50: number | null;
   p95: number | null;
@@ -135,11 +138,11 @@ interface ProcessView {
   };
 }
 
-export type Tab = 'overview' | 'endpoints' | 'chat' | 'queues' | 'resources' | 'traces' | 'logs' | 'versions' | 'access';
+export type Tab = 'overview' | 'endpoints' | 'chat' | 'queues' | 'workers' | 'resources' | 'traces' | 'logs' | 'versions' | 'access';
 type CallKind = 'all' | 'http' | 'http_client' | 'database' | 'cache';
 type CallSort = 'busiest' | 'slowest' | 'failing';
 
-const TABS: Tab[] = ['overview', 'endpoints', 'chat', 'queues', 'resources', 'traces', 'logs', 'versions', 'access'];
+const TABS: Tab[] = ['overview', 'endpoints', 'chat', 'queues', 'workers', 'resources', 'traces', 'logs', 'versions', 'access'];
 const RANGES = [
   { minutes: 15, label: '15m', long: '15 minutes' },
   { minutes: 60, label: '1h', long: 'hour' },
@@ -153,6 +156,7 @@ const TAB_LABEL: Record<Tab, string> = {
   endpoints: 'Calls',
   chat: 'Chat & events',
   queues: 'Queues',
+  workers: 'Workers',
   resources: 'Servers',
   traces: 'Traces',
   logs: 'Logs',
@@ -215,7 +219,7 @@ const CHART_TOP = 12;
 
 @Component({
   selector: 'app-observability-page',
-  imports: [DatePipe, IconComponent, AvatarComponent, SkeletonComponent, ObservabilityAccessComponent, ObservabilityTraceComponent, ObservabilityServersComponent, ObservabilityVersionsComponent],
+  imports: [DatePipe, IconComponent, AvatarComponent, SkeletonComponent, ObservabilityAccessComponent, ObservabilityTraceComponent, ObservabilityServersComponent, ObservabilityVersionsComponent, ObservabilityWorkersComponent],
   templateUrl: './observability-page.component.html',
   styleUrl: './observability-page.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -244,6 +248,7 @@ export class ObservabilityPageComponent implements OnInit {
   /** Host + container stats; series are refetched only when the range/container changes or they age out. */
   readonly infra = signal<InfraBlock | null>(null);
   readonly selectedContainer = signal<string | null>(null);
+  readonly selectedWorker = signal<string | null>(null);
   private infraKey = '';
   private infraAt = 0;
   readonly spans = signal<Span[]>([]);
@@ -274,9 +279,18 @@ export class ObservabilityPageComponent implements OnInit {
   readonly hoverIndex = signal<number | null>(null);
 
 
+  readonly canViewWorkers = computed(() => {
+    const grant = this.grant();
+    if (!grant) return false;
+    if (grant.channels.length) return false;
+    if (grant.services.length && !grant.services.includes('cron')) return false;
+    return true;
+  });
+
   readonly tabs = computed(() => {
     const grant = this.grant();
     const result: Tab[] = ['overview', 'endpoints', 'chat', 'queues'];
+    if (this.canViewWorkers()) result.push('workers');
     if (!grant?.channels.length) result.push('resources');
     if (grant?.role !== 'viewer') result.push('traces', 'logs');
     // Versions reads the owner-only admin API (not analytics), so only the owner gets it.
@@ -300,19 +314,43 @@ export class ObservabilityPageComponent implements OnInit {
     return options.map((id) => ({ id, label: SERVICE_LABEL[id] }));
   });
   readonly groups = computed(() => this.data()?.groups ?? []);
+  readonly workersView = computed(() => buildWorkersView(this.groups(), this.data()?.generatedAt));
   readonly stale = computed(() => {
     const data = this.data();
     return !!data?.lastAt && Date.parse(data.generatedAt) - Date.parse(data.lastAt) > 90000;
   });
   readonly failures = computed(() => {
+    const groups = this.groups();
+    const goWorkers = this.workersView().activeWorkers.filter((w) => w.source === 'go');
+    const goPrefixes = new Set(goWorkers.map((w) => w.entry.prefix));
+    const tsBatchPrefixes = new Set<string>();
+    for (const row of groups) {
+      if (row.service === 'cron' && row.channel === '' && row.kind === 'queue_run' && row.name.endsWith('.project_batch')) {
+        tsBatchPrefixes.add(row.name.slice(0, -'.project_batch'.length));
+      }
+    }
     let api = 0,
       chat = 0,
       other = 0;
-    for (const row of this.groups()) {
+    for (const row of groups) {
       if (!row.errors || this.isRefreshPhase(row) || this.isRefreshHealth(row)) continue;
       if (row.kind === 'http') api += row.errors;
       else if (row.kind === 'chat') chat += row.errors;
-      else if (row.kind !== 'chat_stage' && row.kind !== 'command_body' && row.kind !== 'queue_total') other += row.errors;
+      else if (row.kind === 'chat_stage' || row.kind === 'command_body' || row.kind === 'queue_total' || row.kind === 'cron_worker') continue;
+      else if (row.service === 'cron' && row.channel === '' && row.kind === 'queue_run' && goPrefixes.has(this.queueKey(row.name))) continue;
+      else if (row.service === 'cron' && row.channel === '' && row.kind === 'worker') {
+        const prefix = this.queueKey(row.name);
+        if (goPrefixes.has(prefix)) continue;
+        const metric = row.name.slice(prefix.length + 1);
+        if (tsBatchPrefixes.has(prefix) && WORKER_BATCH_METRICS.get(prefix) === metric) continue;
+        other += row.errors;
+      } else {
+        other += row.errors;
+      }
+    }
+    for (const w of goWorkers) {
+      // Canonical Go failures counted once without summing items + passes or losing custom workers.
+      other += Math.max(w.itemErrors, w.passErrors, w.watchdogs) + w.probeErrors + Math.max(w.goRestarts, w.goProcessErrors);
     }
     return { api, chat, other, total: api + chat + other };
   });
@@ -369,7 +407,11 @@ export class ObservabilityPageComponent implements OnInit {
         action: { label: 'See failing calls', tab: 'endpoints', kind: storage[0].kind as CallKind, sort: 'failing' },
       });
     }
-    const jobFails = failing('queue_run').filter((row) => !this.isRefreshPhase(row));
+    const workers = this.workersView();
+    const goPrefixes = new Set(workers.activeWorkers.filter((w) => w.source === 'go').map((w) => w.entry.prefix));
+    const jobFails = failing('queue_run').filter(
+      (row) => !this.isRefreshPhase(row) && !(row.service === 'cron' && row.channel === '' && goPrefixes.has(this.queueKey(row.name))),
+    );
     const jobErrors = jobFails.reduce((sum, g) => sum + g.errors, 0);
     if (jobErrors) {
       items.push({
@@ -378,6 +420,11 @@ export class ObservabilityPageComponent implements OnInit {
         text: `In ${this.unique(jobFails.map((g) => this.queueLabel(this.queueKey(g.name)))).slice(0, 3).join(', ')}.`,
         action: { label: 'Open queues', tab: 'queues' },
       });
+    }
+    if (this.canViewWorkers() && !this.channel() && (!this.service() || this.service() === 'cron')) {
+      for (const issue of goWorkerAttention(workers)) {
+        items.push({ ...issue, action: { label: 'Open workers', tab: 'workers' } });
+      }
     }
     const slow = groups
       .filter((g) => g.kind === 'http' && !this.isStream(g) && g.count >= 5 && (g.p95 === null || g.p95 >= SLOW_API_MS))
@@ -732,6 +779,8 @@ export class ObservabilityPageComponent implements OnInit {
     if (tab && TABS.includes(tab)) this.tab.set(tab);
     const container = params.get('container');
     if (container && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(container)) this.selectedContainer.set(container);
+    const worker = params.get('worker');
+    if (worker && /^[a-z0-9][a-z0-9-]{0,63}$/.test(worker)) this.selectedWorker.set(worker);
     const kind = params.get('kind') as CallKind | null;
     if (kind && CALL_KINDS.some((k) => k.id === kind)) this.callKind.set(kind);
     const sort = params.get('sort') as CallSort | null;
@@ -808,6 +857,10 @@ export class ObservabilityPageComponent implements OnInit {
     if (name) void this.refresh();
     else this.updateUrl();
   }
+  openWorker(name: string | null): void {
+    this.selectedWorker.set(name);
+    this.updateUrl();
+  }
   setCallKind(kind: CallKind): void {
     this.callKind.set(kind);
     this.callLimit.set(CALL_PAGE);
@@ -831,6 +884,7 @@ export class ObservabilityPageComponent implements OnInit {
         kind: calls && this.callKind() !== 'all' ? this.callKind() : null,
         sort: calls && this.callSort() !== 'busiest' ? this.callSort() : null,
         container: this.tab() === 'resources' ? this.selectedContainer() : null,
+        worker: this.tab() === 'workers' ? this.selectedWorker() : null,
       },
       replaceUrl: true,
     });
@@ -926,6 +980,7 @@ export class ObservabilityPageComponent implements OnInit {
         this.resources.set([]);
         this.infra.set(null);
         this.infraKey = '';
+        this.selectedWorker.set(null);
         this.spans.set([]);
         this.logs.set([]);
         this.grants.set([]);

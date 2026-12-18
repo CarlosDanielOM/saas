@@ -583,6 +583,30 @@
             }
           }
 
+          <!-- ================= Workers ================= -->
+          @if (tab() === 'workers' && canViewWorkers()) {
+            @if (data(); as overview) {
+              <app-obs-workers
+                [groups]="overview.groups"
+                [generatedAt]="overview.generatedAt"
+                [minutes]="minutes()"
+                [rangeLong]="rangeLong()"
+                [service]="service()"
+                [channel]="channel()"
+                [selectedWorker]="selectedWorker()"
+                [loading]="loading()"
+                (selectWorker)="openWorker($event)"
+                (clearChannel)="setChannel('')"
+                (selectCronService)="setService('cron')"
+              />
+            } @else if (loading()) {
+              <div class="lf-status" role="status" aria-label="Loading worker telemetry">
+                <app-skeleton variant="circle" width="1.35rem" height="1.35rem" />
+                <div class="lf-status__body"><app-skeleton width="45%" height="1.1rem" /><app-skeleton width="70%" height="0.9rem" /></div>
+              </div>
+            }
+          }
+
           <!-- ================= Servers ================= -->
           @if (tab() === 'resources') {
             <app-obs-servers [infra]="infra()" [minutes]="minutes()" [rangeLong]="rangeLong()" [loading]="loading()" [selected]="selectedContainer()" (select)="openContainer($event)" />
