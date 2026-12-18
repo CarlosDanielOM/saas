@@ -159,7 +159,17 @@ const leaseDuration = time.Minute
 
 // The lease serializes provider calls. State tokens independently guard each
 // acknowledgement so manual edits can replace a deadline during a slow call.
-func (s *Availability) synchronize(ctx context.Context, a adapter, id any, channel string) (err error) {
+func (s *Availability) synchronize(ctx context.Context, a adapter, id any, channel string) error {
+	return s.synchronizeWith(ctx, a, id, channel, false)
+}
+
+func (s *Availability) synchronizeWith(ctx context.Context, a adapter, id any, channel string, recordTelemetry bool) (err error) {
+	var endItem func(error)
+	defer func() {
+		if endItem != nil {
+			endItem(err)
+		}
+	}()
 	owner := doc.NewUUID()
 	now := s.now()
 	claim := bson.M{"_id": id, "channelID": channel, "$or": bson.A{
@@ -197,6 +207,9 @@ func (s *Availability) synchronize(ctx context.Context, a adapter, id any, chann
 		restore := doc.Time(state, "restoreAt")
 		now := s.now()
 		if !restore.IsZero() && !restore.After(now) {
+			if recordTelemetry && endItem == nil {
+				endItem = core.BeginWorkerItem(s.env, doc.Time(state, "nextAt"))
+			}
 			previous := doc.Bool(state, "previousEnabled")
 			_, err = s.db.update(ctx, a, guard, bson.M{"$set": bson.M{a.enabled: previous, "availability": newState(previous, now, nil)}})
 			if err != nil {
@@ -207,6 +220,9 @@ func (s *Availability) synchronize(ctx context.Context, a adapter, id any, chann
 		if !doc.Bool(state, "pending") {
 			return nil
 		}
+		if recordTelemetry && endItem == nil {
+			endItem = core.BeginWorkerItem(s.env, doc.Time(state, "nextAt"))
+		}
 		if failure := s.publish(ctx, a, row); failure != nil {
 			next := s.now().Add(30 * time.Second)
 			if !restore.IsZero() && restore.Before(next) {
@@ -215,6 +231,9 @@ func (s *Availability) synchronize(ctx context.Context, a adapter, id any, chann
 			_, err = s.db.update(ctx, a, guard, bson.M{"$set": bson.M{"availability.nextAt": next}})
 			if err != nil {
 				return err
+			}
+			if recordTelemetry {
+				core.WorkerRetry(s.env)
 			}
 			return fmt.Errorf("State saved; synchronization will retry automatically: %w", failure)
 		}
@@ -244,7 +263,7 @@ func (s *Availability) Recover(ctx context.Context) error {
 			for _, row := range rows[start:min(start+5, len(rows))] {
 				wg.Go(func() {
 					channel := doc.String(row, "channelID")
-					if err := s.synchronize(ctx, a, row["_id"], channel); err != nil {
+					if err := s.synchronizeWith(ctx, a, row["_id"], channel, true); err != nil {
 						s.env.Log.Error("Availability synchronization will retry", core.Fields{"kind": a.kind, "channelID": channel})
 					}
 				})

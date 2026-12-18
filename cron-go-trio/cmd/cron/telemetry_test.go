@@ -114,6 +114,7 @@ func TestWorkerInbox(t *testing.T) {
 		env.Vars = core.MapVars{"DRAGONFLY_HOST": "offline", "CRON_SUPERVISOR": "true", "CRON_WORKER_NAME": "raid-analytics"}
 		env.Mongo, env.Redis, env.HTTP = emptyRaids(t, 5), nil, nil
 		i := &inbox{t: t}
+		env.TelemetryPhase = 10 * time.Second
 		env.NewTelemetryClient = i.open
 		code := run(ctx, env, io.Discard, supervisor.Run, env.Close)
 		if code != 0 || i.opens != 1 || i.closes != 1 || len(i.batches) != 2 {
@@ -123,7 +124,10 @@ func TestWorkerInbox(t *testing.T) {
 			i.check(0, "worker", "raid_analytics.backlog_channels", "ok", 1) != 0 {
 			t.Error("unexpected health probe")
 		}
+		i.check(0, "cron_worker", "raid-analytics.heartbeat", "ok", 1)
+		i.check(0, "cron_worker", "raid-analytics.pending", "ok", 1)
 		for batch, count := range []int{4, 1} {
+			i.check(batch, "cron_worker", "raid-analytics.idle_ms", "ok", count)
 			i.check(batch, "worker", "raid_analytics.batch_channels", "idle", count)
 			i.check(batch, "queue_run", "raid_analytics.project_batch", "idle", count)
 			i.check(batch, "queue_run", "raid_analytics.phase.claimMs", "idle", count)
@@ -148,6 +152,7 @@ func TestWorkerInboxOnceAndDryRun(t *testing.T) {
 				env.Mongo = emptyRaids(t, 1)
 			}
 			i := &inbox{t: t}
+			env.TelemetryPhase = 10 * time.Second
 			env.NewTelemetryClient = i.open
 			code := run(t.Context(), env, io.Discard, supervisor.Run, env.Close)
 			if code != 0 || i.opens != want || i.closes != want || len(i.batches) != want {
@@ -170,6 +175,7 @@ func TestProcessSamplingWithoutSharedLoop(t *testing.T) {
 			env := core.NewEnv(strings.Fields(args))
 			env.Vars = core.MapVars{"DRAGONFLY_HOST": "offline"}
 			i := &inbox{t: t}
+			env.TelemetryPhase = 10 * time.Second
 			env.NewTelemetryClient = i.open
 			code := run(t.Context(), env, io.Discard, func(context.Context, *core.Env) error {
 				time.Sleep(11 * time.Second)
@@ -191,6 +197,7 @@ func TestSupervisorWorkerWithoutConnections(t *testing.T) {
 		env.Vars = core.MapVars{"DRAGONFLY_HOST": "offline"}
 		env.Mongo, env.Redis, env.HTTP = nil, nil, nil
 		i := &inbox{t: t}
+		env.TelemetryPhase = 10 * time.Second
 		env.NewTelemetryClient = i.open
 		err := supervisor.Run(t.Context(), env)
 		if err != nil || len(i.batches) != 1 {
@@ -217,6 +224,7 @@ func TestNonLoopFailureDrainsBeforeStoresClose(t *testing.T) {
 		env := core.NewEnv([]string{"--worker=domain-events"})
 		env.Vars = core.MapVars{"DRAGONFLY_HOST": "offline"}
 		i := &inbox{t: t}
+		env.TelemetryPhase = 10 * time.Second
 		env.NewTelemetryClient = func(opts *redis.Options) core.TelemetryClient {
 			i.open(opts)
 			return delayedInbox{i}

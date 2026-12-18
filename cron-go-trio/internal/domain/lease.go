@@ -13,6 +13,11 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
+var (
+	errDeliveryRetry = errors.New("domain event delivery retry")
+	errDeliveryDead  = errors.New("domain event delivery dead-lettered")
+)
+
 type Lease struct {
 	EventKey string `json:"eventKey"`
 	Token    string `json:"leaseToken"`
@@ -120,16 +125,31 @@ func (s *Store) process(stop context.Context, def Definition, rt Runtime, e Even
 	if err = checkLease(rt, lease, now); err != nil {
 		return "", err
 	}
+	var due time.Time
+	switch {
+	case d.Status == "retry" && !d.NextAttempt.IsZero():
+		due = d.NextAttempt
+	case d.Status == "processing" && !d.LockedUntil.IsZero():
+		due = d.LockedUntil
+	default:
+		due = e.JournaledAt
+	}
+	endItem := core.BeginWorkerItem(s.env, due)
+	var itemErr error
+	defer func() { endItem(itemErr) }()
+
 	var set bson.M
+	var handlerErr error
 	refund := false
 	if status, reason = def.policy(e, now); status != "" {
 		set = policyResult(status, reason, now, elapsed(started, now))
 		refund = true
 	} else {
-		handlerErr := Validate(e)
+		handlerErr = Validate(e)
 		if handlerErr == nil {
 			handlerErr, err = s.execute(ctx, rt, def, e, claimed.ID, &lease)
 			if err != nil {
+				itemErr = err
 				return "", err
 			}
 		}
@@ -139,6 +159,7 @@ func (s *Store) process(stop context.Context, def Definition, rt Runtime, e Even
 	}
 	now = s.env.Clock.Now()
 	if err = checkLease(rt, lease, now); err != nil {
+		itemErr = err
 		return "", err
 	}
 	write, cancel := finishWrite(stop)
@@ -149,6 +170,7 @@ func (s *Store) process(stop context.Context, def Definition, rt Runtime, e Even
 		// failure write a no-op on an already completed receipt.
 		now = s.env.Clock.Now()
 		if lost := checkLease(rt, lease, now); lost != nil {
+			itemErr = lost
 			return "", lost
 		}
 		set, refund = outcome(e, errors.New("domain event completion write failed"), claimed.Attempts, s.MaxAttempts, now, elapsed(started, now))
@@ -156,12 +178,29 @@ func (s *Store) process(stop context.Context, def Definition, rt Runtime, e Even
 		ok, err = s.update(write, fence(claimed.ID, lease.Token, now), set, refund)
 	}
 	if err != nil {
+		itemErr = err
 		return "", err
 	}
 	if !ok {
 		err = errors.New("domain event completion lost ownership")
+		itemErr = err
 		rt.Lost(err)
 		return "", err
+	}
+	switch status {
+	case "retry":
+		core.WorkerRetry(s.env)
+		if handlerErr != nil {
+			itemErr = handlerErr
+		} else {
+			itemErr = errDeliveryRetry
+		}
+	case "dead":
+		if handlerErr != nil {
+			itemErr = handlerErr
+		} else {
+			itemErr = errDeliveryDead
+		}
 	}
 	if status != "succeeded" {
 		fields := core.Fields{"consumer": def.ID, "worker": def.ID, "function": "processDomainEventDelivery",

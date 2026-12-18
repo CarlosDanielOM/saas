@@ -38,13 +38,16 @@ func (s *scheduler) tick(ctx context.Context, cadence queue.Cadence, when schedu
 	}
 	s.last[cadence] = period
 	s.mu.Unlock()
+	endPass := core.BeginWorkerPass(s.env)
 	ids, err := s.channels(ctx)
 	if err != nil {
+		endPass(0, err)
 		return err
 	}
 	enqueued := 0
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
+			endPass(0, err)
 			return err
 		}
 		res, err := s.enqueue(ctx, queue.MaintenanceInput{
@@ -55,12 +58,14 @@ func (s *scheduler) tick(ctx context.Context, cadence queue.Cadence, when schedu
 			RequestedBy: "stream_memory_worker_scheduler",
 		})
 		if err != nil {
+			endPass(0, err)
 			return err
 		}
 		if res.Enqueued {
 			enqueued++
 		}
 	}
+	endPass(enqueued, nil)
 	if len(ids) > 0 {
 		s.env.Log.Info("Scheduled maintenance jobs for cadence", core.Fields{"cadence": cadence, "periodToken": period, "channels": len(ids), "enqueued": enqueued})
 	}

@@ -31,6 +31,13 @@ func processName(e *Env) string {
 	if name != "roulette-actions" && name != "activation-reminder" {
 		name = strings.ReplaceAll(name, "-", "_")
 	}
+	if name == "domain_events" {
+		for _, arg := range e.Args {
+			if id, ok := strings.CutPrefix(arg, "--consumer="); ok && id != "" {
+				return name + "." + id + ".worker"
+			}
+		}
+	}
 	return name + ".worker"
 }
 

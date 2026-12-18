@@ -122,7 +122,11 @@ func (w *worker) optimize(parent context.Context, a *asset, terminal bool) (succ
 			delay = time.Hour
 		}
 		next := w.env.Clock.Now().Add(delay)
-		_, err = j.finish(media.StatusPending, attempts, &next)
+		var stored bool
+		stored, err = j.finish(media.StatusPending, attempts, &next)
+		if stored && err == nil {
+			core.WorkerRetry(w.env)
+		}
 	}
 	w.env.Log.Warn("media-optimize: Job failed", core.Fields{"id": a.ID.Hex(), "attempts": attempts})
 	return false, err

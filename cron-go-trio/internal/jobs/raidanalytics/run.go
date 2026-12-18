@@ -18,7 +18,7 @@ func Run(ctx context.Context, env *core.Env) error {
 			if err != nil {
 				return core.Runtime{}, err
 			}
-			worker := raids.NewAnalytics(db, env.Clock)
+			worker := raids.NewAnalytics(db, env)
 			idle := core.IdleBackoff()
 			return core.Runtime{
 				Pass:   func(ctx context.Context) (core.Outcome, error) { return worker.Project(ctx, env.Clock.Now()) },

@@ -139,6 +139,8 @@ func (s *service) processBaseline(ctx context.Context, phases core.Phases) (int,
 	if err != nil || len(next) == 0 || next[0].Score > float64(s.ms()) {
 		return 0, err
 	}
+	finish := core.BeginWorkerItem(s.env, time.UnixMilli(int64(next[0].Score)))
+	defer func() { finish(err) }()
 	channel := str(next[0].Member)
 	schedule := func(phase string, d time.Duration) error {
 		return timed(s.env.Clock, phases, phase, func() error {
@@ -149,6 +151,7 @@ func (s *service) processBaseline(ctx context.Context, phases core.Phases) (int,
 		return 0, err
 	}
 	if err = s.refreshBaseline(ctx, channel, s.now(), phases); err != nil {
+		core.WorkerRetry(s.env)
 		return 0, err
 	}
 	if err = schedule("rescheduleMs", time.Hour); err != nil {

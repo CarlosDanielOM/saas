@@ -2,6 +2,7 @@ package activationreminder
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -15,6 +16,11 @@ import (
 const (
 	workerLabel    = "activation_reminder"
 	releaseTimeout = 3 * time.Second
+)
+
+var (
+	errSweepPartial = errors.New("activation reminder sweep partial failure")
+	errLockLost     = errors.New("activation reminder lock lost")
 )
 
 // Sender abstracts email delivery and URL/From configuration for offline tests.
@@ -140,11 +146,13 @@ func runLoop(ctx context.Context, env *core.Env, cfg Config, sweeper *Sweeper) e
 // Sweep acquires the Redis lock, queries eligible inactive users, sends
 // localized HTML/text emails with signed 1-hour JWT links, and marks sent users.
 func (s *Sweeper) Sweep(ctx context.Context) (SweepStats, error) {
+	endPass := core.BeginWorkerPass(s.env)
 	startedAt := s.env.Clock.Now().UTC()
 	lockOwner := fmt.Sprintf("%d-%d", os.Getpid(), startedAt.UnixMilli())
 
 	acquired, err := s.locker.Acquire(ctx, s.cfg.LockKey, lockOwner, s.cfg.LockTTL)
 	if err != nil {
+		endPass(0, err)
 		logError(s.env, "Unexpected error during activation reminder sweep", core.Fields{
 			"worker":     workerLabel,
 			"step":       "acquire_lock",
@@ -153,6 +161,7 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepStats, error) {
 		return SweepStats{}, err
 	}
 	if !acquired {
+		endPass(0, nil)
 		logWarn(s.env, "Another activation-reminder worker is active. Skipping this run.", core.Fields{
 			"worker": workerLabel,
 		})
@@ -178,6 +187,7 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepStats, error) {
 
 	users, err := s.store.FindEligibleUsers(ctx, cutoff, s.cfg.BatchSize)
 	if err != nil {
+		endPass(0, err)
 		logError(s.env, "Unexpected error during activation reminder sweep", core.Fields{
 			"worker":     workerLabel,
 			"step":       "find_users",
@@ -188,6 +198,7 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepStats, error) {
 
 	stats := SweepStats{Total: len(users)}
 	if len(users) == 0 {
+		endPass(0, nil)
 		logInfo(s.env, "No users found needing activation reminder", core.Fields{
 			"worker": workerLabel,
 		})
@@ -199,6 +210,7 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepStats, error) {
 		"count":  len(users),
 	})
 
+	lockLost := false
 	for idx, user := range users {
 		if ctx.Err() != nil {
 			break
@@ -206,6 +218,7 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepStats, error) {
 		if idx > 0 && idx%lockRefreshEveryNUsers == 0 {
 			owned, refErr := s.locker.Refresh(ctx, s.cfg.LockKey, lockOwner, s.cfg.LockTTL)
 			if refErr != nil || !owned {
+				lockLost = true
 				logWarn(s.env, "Lost activation reminder lock during sweep; stopping batch", core.Fields{
 					"worker": workerLabel,
 					"step":   "refresh_lock",
@@ -224,9 +237,16 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepStats, error) {
 			continue
 		}
 
+		var due time.Time
+		if !user.CreatedAt.IsZero() {
+			due = user.CreatedAt.AddDate(0, 0, s.cfg.ReminderDays)
+		}
+		endItem := core.BeginWorkerItem(s.env, due)
+
 		now := s.env.Clock.Now().UTC()
 		token, err := email.SignActivationToken(s.env, candidate.UserID, candidate.TwitchLogin, now)
 		if err != nil {
+			endItem(err)
 			stats.Failed++
 			logError(s.env, "Error signing activation reminder token", core.Fields{
 				"worker": workerLabel,
@@ -243,6 +263,7 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepStats, error) {
 		})
 
 		if _, err := s.sender.Send(ctx, msg); err != nil {
+			endItem(err)
 			stats.Failed++
 			logWarn(s.env, "Failed to send activation reminder email", core.Fields{
 				"worker":   workerLabel,
@@ -253,6 +274,7 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepStats, error) {
 		}
 
 		if err := s.store.MarkReminderSent(ctx, candidate.RawID, s.env.Clock.Now().UTC()); err != nil {
+			endItem(err)
 			stats.Failed++
 			logError(s.env, "Error marking activation reminder as sent", core.Fields{
 				"worker": workerLabel,
@@ -261,10 +283,20 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepStats, error) {
 			continue
 		}
 
+		endItem(nil)
 		stats.Sent++
 		logInfo(s.env, "Sent activation reminder email", core.Fields{
 			"worker": workerLabel,
 		})
+	}
+
+	switch {
+	case lockLost:
+		endPass(0, errLockLost)
+	case stats.Failed > 0:
+		endPass(0, errSweepPartial)
+	default:
+		endPass(stats.Sent, nil)
 	}
 
 	logInfo(s.env, "Activation reminder sweep completed", core.Fields{

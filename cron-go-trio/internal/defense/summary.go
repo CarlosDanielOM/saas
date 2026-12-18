@@ -176,7 +176,17 @@ func summaryMessage(count int64, language string, attack *totals) string {
 	return n + " additional " + words + " received while announcements were paused. Thanks for following!"
 }
 
+var errSummarySendFailed = errors.New("follow defense summary send failed")
+
+func msTime(ms int64) time.Time {
+	if ms <= 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(ms).UTC()
+}
+
 type summaryDelivery struct {
+	env         *core.Env
 	preferences func(context.Context, string) (preference, error)
 	claim       func(context.Context, string, string) (M, error)
 	outcomes    func(context.Context, string, M) (*totals, error)
@@ -186,29 +196,50 @@ type summaryDelivery struct {
 }
 
 func (d summaryDelivery) deliver(ctx context.Context, channel string) (sent bool, err error) {
+	_, sent, _, err = d.deliverClaimed(ctx, channel)
+	return sent, err
+}
+
+func (d summaryDelivery) deliverClaimed(ctx context.Context, channel string) (claimed, sent, failed bool, err error) {
 	token := doc.NewUUID()
 	prefs, err := d.preferences(ctx, channel)
 	if err != nil {
-		return false, err
+		return false, false, false, err
 	}
 	summary, err := d.claim(ctx, channel, token)
 	if err != nil || summary == nil {
-		return false, err
+		return false, false, false, err
 	}
+	claimed = true
+	endItem := core.BeginWorkerItem(d.env, msTime(integer(summary["notBefore"])))
+	var itemErr error
+	defer func() {
+		if itemErr == nil {
+			itemErr = err
+		}
+		if failed {
+			core.WorkerRetry(d.env)
+		}
+		endItem(itemErr)
+	}()
 	completed := !prefs.enabled || d.now() > integer(summary["notBefore"])+300000
 	defer func() { err = errors.Join(err, d.ack(ctx, channel, token, summary, completed)) }()
 	if completed {
-		return false, nil
+		return true, false, false, nil
 	}
 	var attack *totals
 	if summary["attack"] == true {
 		attack, err = d.outcomes(ctx, channel, summary)
 		if err != nil {
-			return false, err
+			return true, false, false, err
 		}
 	}
 	completed = d.send(ctx, channel, summaryMessage(integer(summary["count"]), prefs.language, attack))
-	return completed, nil
+	if !completed {
+		failed = true
+		itemErr = errSummarySendFailed
+	}
+	return true, completed, failed, nil
 }
 
 func (s *service) claimSummary(ctx context.Context, channel, token string) (M, error) {
@@ -238,19 +269,32 @@ func (s *service) ackSummary(ctx context.Context, channel, token string, summary
 }
 
 func (s *service) sendSummaries(ctx context.Context) error {
+	_, _, err := s.sendSummariesCount(ctx)
+	return err
+}
+
+func (s *service) sendSummariesCount(ctx context.Context) (int, int, error) {
 	channels, err := s.cache.ZRangeByScore(ctx, summaries, &redis.ZRangeBy{Min: "0", Max: decimal(s.ms()), Count: 25}).Result()
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
-	d := summaryDelivery{preferences: s.summaryPreferences, claim: s.claimSummary, outcomes: s.outcomes, ack: s.ackSummary, now: s.ms,
+	d := summaryDelivery{env: s.env, preferences: s.summaryPreferences, claim: s.claimSummary, outcomes: s.outcomes, ack: s.ackSummary, now: s.ms,
 		send: func(ctx context.Context, ch, msg string) bool { return !s.chat(ctx, ch, msg).failed }}
+	claimedCount, failedCount := 0, 0
 	for _, channel := range channels {
 		if stop := s.stopping(ctx); stop != nil {
-			return stop
+			return claimedCount, failedCount, stop
 		}
-		if _, err = d.deliver(ctx, channel); err != nil {
-			return err
+		claimed, _, failed, err := d.deliverClaimed(ctx, channel)
+		if claimed {
+			claimedCount++
+		}
+		if failed {
+			failedCount++
+		}
+		if err != nil {
+			return claimedCount, failedCount, err
 		}
 	}
-	return nil
+	return claimedCount, failedCount, nil
 }

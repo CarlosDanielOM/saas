@@ -20,12 +20,13 @@ const (
 )
 
 type Analytics struct {
+	env                      *core.Env
 	clock                    core.Clock
 	history, summary, events *mongo.Collection
 }
 
-func NewAnalytics(db *mongo.Database, clock core.Clock) *Analytics {
-	return &Analytics{clock: clock, history: journal(db, histories), summary: db.Collection(summaries), events: db.Collection("domain_events")}
+func NewAnalytics(db *mongo.Database, env *core.Env) *Analytics {
+	return &Analytics{env: env, clock: env.Clock, history: journal(db, histories), summary: db.Collection(summaries), events: db.Collection("domain_events")}
 }
 
 func (a *Analytics) Health(ctx context.Context) (core.Health, error) {
@@ -85,6 +86,8 @@ func (a *Analytics) Project(ctx context.Context, now time.Time) (out core.Outcom
 	if err != nil || state == nil {
 		return out, err
 	}
+	finish := core.BeginWorkerItem(a.env, date(state["nextRefreshAt"]))
+	defer func() { finish(err) }()
 	out.Ready = true
 	p := &projection{Analytics: a, now: now, id: str(state["_id"]), owner: owner, phases: out.Phases}
 	stop := p.heartbeat(ctx)

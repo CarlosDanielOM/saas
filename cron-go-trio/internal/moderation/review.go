@@ -2,12 +2,25 @@ package moderation
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"dimacron/internal/billing"
+	"dimacron/internal/core"
 	"dimacron/internal/doc"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
+
+var errReviewProviderFailed = errors.New("moderation review provider failed")
+
+func isProviderFailure(status string) bool {
+	switch status {
+	case "timeout", "rate_limited", "unavailable", "invalid_response", "invalid_configuration":
+		return true
+	default:
+		return false
+	}
+}
 
 func (c *Client) balance(ctx context.Context, owner any, channel string) (bool, string) {
 	const unavailable = "credits_unavailable"
@@ -95,14 +108,19 @@ func audit(result Result, latency int64) bson.M {
 }
 
 func (c *Client) finish(ctx context.Context, d bson.D, start time.Time) error {
+	_, err := c.finishResult(ctx, d, start)
+	return err
+}
+
+func (c *Client) finishResult(ctx context.Context, d bson.D, start time.Time) (Result, error) {
 	channel := doc.String(d, "channelID")
 	owner, err := c.owner(ctx, channel)
 	if err != nil {
-		return err
+		return Result{}, err
 	}
 	settings, err := decode(c.db.Collection("channel_moderation_settings").FindOne(ctx, bson.M{"channelID": channel}))
 	if err != nil {
-		return err
+		return Result{}, err
 	}
 	result, price := c.review(ctx, d, owner, settings)
 	id := doc.Get(d, "_id")
@@ -111,13 +129,13 @@ func (c *Client) finish(ctx context.Context, d bson.D, start time.Time) error {
 	fields["verdict"], fields["status"], fields["charge"], fields["state"] = result.Verdict, result.Status, price, "completed"
 	update, err := c.decisions().UpdateOne(ctx, bson.M{"_id": id, "state": "processing", "deadline": bson.M{"$gt": now}}, bson.M{"$set": fields})
 	if err != nil {
-		return err
+		return result, err
 	}
 	if update.ModifiedCount == 0 {
 		// A late answer is audit-only. Do not overwrite a timeout or add a charge.
 		_, err = c.decisions().UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$set": audit(result, c.now().Sub(start).Milliseconds())})
 	}
-	return err
+	return result, err
 }
 
 func (c *Client) NextDecision(ctx context.Context) error {
@@ -125,10 +143,19 @@ func (c *Client) NextDecision(ctx context.Context) error {
 	if err != nil || d == nil {
 		return err
 	}
+	endItem := core.BeginWorkerItem(c.env, doc.Time(d, "createdAt"))
 	start := c.now()
-	if err = c.finish(ctx, d, start); err != nil {
+	result, finishErr := c.finishResult(ctx, d, start)
+	if finishErr != nil {
 		_, err = c.decisions().UpdateOne(ctx, bson.M{"_id": doc.Get(d, "_id"), "state": "processing"},
 			bson.M{"$set": bson.M{"state": "completed", "verdict": "uncertain", "status": "unavailable", "latencyMs": doc.NumberValue(float64(c.now().Sub(start).Milliseconds()))}})
+		endItem(finishErr)
+		return err
 	}
-	return err
+	if isProviderFailure(result.Status) {
+		endItem(errReviewProviderFailed)
+	} else {
+		endItem(nil)
+	}
+	return nil
 }

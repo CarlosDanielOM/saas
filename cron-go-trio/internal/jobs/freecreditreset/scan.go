@@ -27,6 +27,7 @@ type scanner struct {
 var errLost = errors.New("free credit reset lock lost")
 var errGrant = errors.New("Polar credit reset failed, pending grant will retry")
 var errComplete = errors.New("Polar accepted reset but ledger completion failed, stable event ID will protect retry")
+var errScanPartial = errors.New("free credit reset scan had account failures")
 
 func (s scanner) process(ctx context.Context, u user) (string, error) {
 	channel := u.channel()
@@ -40,12 +41,26 @@ func (s scanner) process(ctx context.Context, u user) (string, error) {
 	if decision.Action == freereset.Skip {
 		return "skipped", nil
 	}
+	var due time.Time
+	if decision.Action != freereset.Initialize {
+		if (u.Previous == nil || u.Previous.Status != "pending") && now.Sub(period.Start) < 2*time.Minute {
+			return "skipped", nil
+		}
+		due = period.Start
+	}
+	endItem := core.BeginWorkerItem(s.env, due)
+	res, err := s.processClaimed(ctx, u, channel, userID, now, period, decision)
+	if errors.Is(err, errGrant) || errors.Is(err, errComplete) {
+		core.WorkerRetry(s.env)
+	}
+	endItem(err)
+	return res, err
+}
+
+func (s scanner) processClaimed(ctx context.Context, u user, channel, userID string, now time.Time, period freereset.Period, decision freereset.Decision) (string, error) {
 	if u.Previous == nil || u.Previous.Status != "pending" || decision.Action == freereset.Initialize {
 		status := "initialized"
 		if decision.Action != freereset.Initialize {
-			if now.Sub(period.Start) < 2*time.Minute {
-				return "skipped", nil
-			}
 			prior, ok := freereset.ResolvePeriod(u.Created, period.Start.Add(-time.Millisecond))
 			if !ok || !prior.End.Equal(period.Start) {
 				return "", errors.New("cannot resolve previous Free credit period")
@@ -109,12 +124,17 @@ func (s scanner) process(ctx context.Context, u user) (string, error) {
 }
 
 func (s scanner) scan(ctx context.Context, size int) error {
+	_, _, err := s.scanCounts(ctx, size)
+	return err
+}
+
+func (s scanner) scanCounts(ctx context.Context, size int) (int, int, error) {
 	counts := map[string]int{"examined": 0, "initialized": 0, "granted": 0, "zero": 0, "skipped": 0, "failed": 0}
 	var last *bson.ObjectID
 	for ctx.Err() == nil {
 		users, err := s.ledger.list(ctx, last, size, s.env.Clock.Now())
 		if err != nil {
-			return err
+			return 0, counts["failed"], err
 		}
 		for _, u := range users {
 			if ctx.Err() != nil {
@@ -123,7 +143,7 @@ func (s scanner) scan(ctx context.Context, size int) error {
 			counts["examined"]++
 			result, err := s.process(ctx, u)
 			if errors.Is(err, errLost) {
-				return err
+				return 0, counts["failed"], err
 			}
 			if err != nil {
 				counts["failed"]++
@@ -146,5 +166,5 @@ func (s scanner) scan(ctx context.Context, size int) error {
 		fields[k] = v
 	}
 	s.env.Log.Info("Free credit reset scan completed", fields)
-	return nil
+	return counts["initialized"] + counts["granted"] + counts["zero"], counts["failed"], nil
 }

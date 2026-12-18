@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"dimacron/internal/ast"
@@ -11,6 +12,8 @@ import (
 	"dimacron/internal/core"
 	"dimacron/internal/roulette"
 )
+
+var errWinnerActionFailed = errors.New("roulette winner action failed")
 
 func winnerContext(id string, job roulette.WinnerAction, owner *ast.Streamer) ast.SpecialContext {
 	plan, name := ast.PlanFree, ""
@@ -74,8 +77,30 @@ func Run(ctx context.Context, env *core.Env) (err error) {
 	}()
 	execute := executor(client)
 	for ctx.Err() == nil {
-		if err := service.RunDueActions(pass, ctx, execute); err != nil {
+		endPass := core.BeginWorkerPass(env)
+		var items, failed atomic.Int64
+		err := service.RunDueActions(pass, ctx, func(execCtx context.Context, id string, job roulette.WinnerAction) error {
+			items.Add(1)
+			var due time.Time
+			if job.DueAt > 0 {
+				due = time.UnixMilli(int64(job.DueAt)).UTC()
+			}
+			endItem := core.BeginWorkerItem(env, due)
+			execErr := execute(execCtx, id, job)
+			if execErr != nil {
+				failed.Add(1)
+			}
+			endItem(execErr)
+			return execErr
+		})
+		if err != nil {
+			endPass(0, err)
 			return err
+		}
+		if failed.Load() > 0 {
+			endPass(0, errWinnerActionFailed)
+		} else {
+			endPass(int(items.Load()), nil)
 		}
 		if env.HasArg("--once") {
 			break

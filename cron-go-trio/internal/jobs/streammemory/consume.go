@@ -11,6 +11,23 @@ import (
 	"dimacron/internal/queue"
 )
 
+var (
+	errWorkflowInterrupted = errors.New("stream memory workflow interrupted")
+	errWorkflowUncertain   = errors.New("stream memory workflow uncertain")
+	errWorkflowFailed      = errors.New("stream memory workflow failed")
+	errWorkflowDead        = errors.New("stream memory workflow dead")
+)
+
+func jobDue(job queue.Job) time.Time {
+	if requested, ok := job.RequestedTime(); ok {
+		return queue.DueAt(job, requested)
+	}
+	if nb := job.NotBeforeUnix(); nb > 0 {
+		return time.Unix(int64(nb), 0).UTC()
+	}
+	return time.Time{}
+}
+
 type durable interface {
 	Claim(context.Context, queue.Job, string, string) (queue.ClaimResult, error)
 	Active(context.Context, queue.Claim) (bool, error)
@@ -80,12 +97,16 @@ func (c *consumer) process(work context.Context, raw string, r queue.ClaimResult
 	channel := c.channelLock(c.config.channelPrefix+":"+ch, c.owner+":"+claim.Token, c.config.channelTTL)
 	held, err := channel.Acquire(work)
 	if err != nil || !held {
-		return finish(func(ctx context.Context) error {
+		finishErr := finish(func(ctx context.Context) error {
 			if err != nil {
 				return queue.RequireClaim(c.intents.Uncertain(ctx, claim, "Stream memory channel lock failed"))
 			}
 			return queue.RequireClaim(c.intents.Retry(ctx, claim, job, c.env.Clock.Now().Add(c.config.requeue)))
 		})
+		if finishErr == nil && err == nil {
+			core.WorkerRetry(c.env)
+		}
+		return finishErr
 	}
 	defer release(channel)
 
@@ -115,6 +136,7 @@ func (c *consumer) process(work context.Context, raw string, r queue.ClaimResult
 		return queue.RequireClaim(channel.Extend(ctx))
 	}
 	in := memory.Input{ChannelID: ch, SessionID: doc.Trimmed(job.Data, "sessionID"), StreamID: doc.Trimmed(job.Data, "streamID"), Source: source(job.Job), Active: active}
+	endItem := core.BeginWorkerItem(c.env, jobDue(job))
 	started := c.env.Clock.Now()
 	var result memory.Result
 	workflowErr := active(work)
@@ -123,6 +145,8 @@ func (c *consumer) process(work context.Context, raw string, r queue.ClaimResult
 	}
 	heartbeat.Stop()
 	interrupted := workflowErr != nil || work.Err() != nil || heartbeat.Lost()
+	var itemErr error
+	retried := false
 	err = finish(func(ctx context.Context) error {
 		if err := queue.RequireClaim(c.intents.Active(ctx, claim)); err != nil {
 			return err
@@ -132,17 +156,25 @@ func (c *consumer) process(work context.Context, raw string, r queue.ClaimResult
 			interrupted = err != nil || !held
 		}
 		if interrupted {
+			itemErr = workflowErr
+			if itemErr == nil {
+				itemErr = errWorkflowInterrupted
+			}
 			c.env.Log.Error("Stream memory job outcome uncertain", nil)
 			return queue.RequireClaim(c.intents.Uncertain(ctx, claim, "Stream memory workflow interrupted"))
 		}
 		switch {
 		case result.Uncertain:
+			itemErr = errWorkflowUncertain
 			return queue.RequireClaim(c.intents.Uncertain(ctx, claim, result.Message))
 		case !result.Failed:
 			return queue.RequireClaim(c.intents.Complete(ctx, claim))
 		case queue.Attempt(job) < c.config.attempts:
+			retried = true
+			itemErr = errWorkflowFailed
 			return queue.RequireClaim(c.intents.Retry(ctx, claim, queue.WithNextAttempt(job), c.env.Clock.Now().Add(c.config.requeue)))
 		default:
+			itemErr = errWorkflowDead
 			if err := queue.RequireClaim(c.intents.Dead(ctx, claim, result.Message)); err != nil {
 				return err
 			}
@@ -152,6 +184,14 @@ func (c *consumer) process(work context.Context, raw string, r queue.ClaimResult
 			return nil
 		}
 	})
+	if err != nil {
+		endItem(err)
+	} else {
+		if retried {
+			core.WorkerRetry(c.env)
+		}
+		endItem(itemErr)
+	}
 	// Best-effort metrics must not consume the receipt budget.
 	if work.Err() == nil {
 		if len(result.Actions) > 0 {

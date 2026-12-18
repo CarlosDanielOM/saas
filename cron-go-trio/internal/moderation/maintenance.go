@@ -2,13 +2,17 @@ package moderation
 
 import (
 	"context"
+	"errors"
 	"math"
 
 	"dimacron/internal/billing"
+	"dimacron/internal/core"
 	"dimacron/internal/doc"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
+
+var errChargeIngestFailed = errors.New("moderation charge ingest failed")
 
 func charge(id, customer string, tokens int, tracked bool) bson.M {
 	const rate = 0.042
@@ -56,35 +60,58 @@ func pendingCharges() bson.M {
 // A failed enqueue leaves the same external ID pending for the next sweep.
 // Replays after an ambiguous acknowledgement use billing's debit fence.
 func (c *Client) record(ctx context.Context, rows []bson.D, mark func(string) error) error {
+	_, _, err := c.recordCounts(ctx, rows, mark)
+	return err
+}
+
+func (c *Client) recordCounts(ctx context.Context, rows []bson.D, mark func(string) error) (int, int, error) {
+	recorded, failed := 0, 0
 	for _, row := range rows {
 		if err := ctx.Err(); err != nil {
-			return err
+			return recorded, failed, err
 		}
 		if _, err := c.billing.Ingest(ctx, usage(row)); err != nil {
+			core.WorkerRetry(c.env)
+			failed++
 			continue
 		}
 		if err := mark(doc.String(row, "_id")); err != nil {
-			return err
+			return recorded, failed, err
 		}
+		recorded++
 	}
-	return nil
+	return recorded, failed, nil
 }
 
 func (c *Client) Maintain(ctx context.Context) error {
-	err := c.expire(ctx, c.decisions(), []string{"pending", "processing"}, bson.M{"state": "completed", "verdict": "uncertain", "status": "timeout", "consequence.status": "allowed_fallback"})
+	endPass := core.BeginWorkerPass(c.env)
+	expired, err := c.expireCount(ctx, c.decisions(), []string{"pending", "processing"}, bson.M{"state": "completed", "verdict": "uncertain", "status": "timeout", "consequence.status": "allowed_fallback"})
 	if err != nil {
+		endPass(0, err)
 		return err
 	}
 	cursor, err := c.decisions().Find(ctx, pendingCharges(), options.Find().SetSort(bson.D{{Key: "createdAt", Value: 1}}).SetLimit(10))
 	if err != nil {
+		endPass(0, err)
 		return err
 	}
 	var rows []bson.D
 	if err = cursor.All(ctx, &rows); err != nil {
+		endPass(0, err)
 		return err
 	}
-	return c.record(ctx, rows, func(id string) error {
+	recorded, failed, err := c.recordCounts(ctx, rows, func(id string) error {
 		_, err := c.decisions().UpdateOne(ctx, bson.M{"_id": id, "charge.status": "pending"}, bson.M{"$set": bson.M{"charge.status": "recorded"}})
 		return err
 	})
+	if err != nil {
+		endPass(0, err)
+		return err
+	}
+	if failed > 0 {
+		endPass(0, errChargeIngestFailed)
+	} else {
+		endPass(int(expired)+recorded, nil)
+	}
+	return nil
 }

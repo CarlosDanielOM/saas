@@ -77,7 +77,13 @@ func dispatch(ctx context.Context, env *core.Env, c config, store dispatcher, wa
 	}
 	env.Log.Info("Domain event dispatcher ready", core.Fields{"consumers": len(definitions), "runOnce": c.once})
 	for ctx.Err() == nil {
+		endPass := core.BeginWorkerPass(env)
 		n, err := store.Dispatch(ctx, definitions)
+		if err != nil {
+			endPass(0, err)
+		} else {
+			endPass(n, nil)
+		}
 		if ctx.Err() != nil {
 			break
 		}

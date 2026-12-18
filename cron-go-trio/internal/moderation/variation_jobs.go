@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"dimacron/internal/core"
 	"dimacron/internal/doc"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -131,9 +132,13 @@ func (c *Client) NextVariation(ctx context.Context) error {
 	if err != nil || job == nil {
 		return err
 	}
-	if err = c.completeVariations(ctx, job); err != nil {
+	endItem := core.BeginWorkerItem(c.env, doc.Time(job, "createdAt"))
+	if compErr := c.completeVariations(ctx, job); compErr != nil {
 		_, err = c.jobs().UpdateOne(ctx, bson.M{"_id": doc.Get(job, "_id"), "state": "processing"},
-			bson.M{"$set": bson.M{"state": "failed", "error": generationCode(err)}})
+			bson.M{"$set": bson.M{"state": "failed", "error": generationCode(compErr)}})
+		endItem(compErr)
+		return err
 	}
-	return err
+	endItem(nil)
+	return nil
 }

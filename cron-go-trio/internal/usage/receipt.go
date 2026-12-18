@@ -133,6 +133,7 @@ type QueuedReceipt struct {
 	ChannelID     string
 	CustomerID    string
 	ReceiptSource *string
+	EnqueuedAt    time.Time `json:"-" bson:"-"`
 }
 
 var (
@@ -223,7 +224,10 @@ func ParseQueuedReceipt(raw string) (QueuedReceipt, bool) {
 	}
 	quantityRaw, hasQuantity := get("quantity")
 	actorID, actorLogin, actorName := receiptActor(Actor{parsed["actorId"], parsed["actorLogin"], parsed["actorName"]})
+	queued, _ := parsed["enqueuedAt"].(string)
+	enqueuedAt, _ := time.Parse(time.RFC3339Nano, queued)
 	receipt := QueuedReceipt{
+		EnqueuedAt: enqueuedAt,
 		ChannelID:  jsToString(channelID),
 		CustomerID: jsToString(customerID),
 		Transaction: Transaction{

@@ -36,7 +36,7 @@ func billingReceipts(ctx context.Context, s *lab.Suite) error {
 	}
 
 	makeRow := func(id string, credits int, extra bson.M) string {
-		row := bson.M{"id": id, "channelID": "601", "customerId": billingCustomer, "occurredAt": at, "credits": credits, "category": "tts", "provider": "fish", "source": "ast", "itemized": true}
+		row := bson.M{"enqueuedAt": now.Add(-3 * time.Second), "id": id, "channelID": "601", "customerId": billingCustomer, "occurredAt": at, "credits": credits, "category": "tts", "provider": "fish", "source": "ast", "itemized": true}
 		for key, value := range extra {
 			row[key] = value
 		}
@@ -86,10 +86,16 @@ func billingReceipts(ctx context.Context, s *lab.Suite) error {
 	if err := collMod(bson.M{"entryId": bson.M{"$ne": "e1"}}); err != nil {
 		return err
 	}
+	if err := s.Redis.Del(ctx, "observability:v1:inbox").Err(); err != nil {
+		return err
+	}
 	_, err = s.Exec(ctx, map[string]string{"AI_USAGE_RECEIPTS_BATCH_SIZE": "3"}, "--once")
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 		return fmt.Errorf("partial receipt failure expected exit 1, got %v", err)
+	}
+	if err := receiptMetrics(ctx, s); err != nil {
+		return err
 	}
 	retry := q + ":attempts:" + billingHash(first)
 	if err := errors.Join(b.list(q, debit, expired, pro, free, first), b.list(q+":dead", malformed),
@@ -147,4 +153,47 @@ func billingReceipts(ctx context.Context, s *lab.Suite) error {
 		b.value(generation, "4"), b.absent(q, processing, lock, "locks:ai-usage-write:"+billingHash(`["601","11111111-1111-4111-8111-111111111111"]`)),
 		billingFields(status, map[string]any{"queue": "receipts", "pending": 0.0, "processing": 0.0, "dead": 1.0, "failures": 2.0, "reasons": []any{"dead_letters"}}),
 		b.ttl(health+":snapshot", 300*time.Second), b.ttl(health+":alert", 300*time.Second), b.ttl("ai-usage:queue-health:backfills:snapshot", 300*time.Second))
+}
+
+// The first claim fails and requeues, the second is a valid grant, the
+// third is malformed with no queue timestamp. None should be counted twice.
+func receiptMetrics(ctx context.Context, s *lab.Suite) error {
+	batches, err := s.Redis.LRange(ctx, "observability:v1:inbox", 0, 99).Result()
+	if err != nil {
+		return err
+	}
+	counts := map[string]int{}
+	for _, raw := range batches {
+		var batch struct {
+			Service string
+			Metrics []struct {
+				Kind, Name, Channel, Outcome string
+				Count                        int
+				Histogram                    []int
+				Sum                          float64
+			}
+		}
+		if json.Unmarshal([]byte(raw), &batch) != nil || batch.Service != "cron" {
+			return errors.New("bad receipt telemetry batch")
+		}
+		for _, row := range batch.Metrics {
+			if row.Kind != "cron_worker" {
+				continue
+			}
+			name, ok := strings.CutPrefix(row.Name, "ai-usage-receipts.")
+			if !ok || row.Channel != "" || len(row.Histogram) != 16 {
+				return errors.New("invalid receipt metric scope")
+			}
+			if name == "wait_ms" && (row.Sum < 3000*float64(row.Count) || row.Sum > 60000*float64(row.Count)) {
+				return errors.New("receipt wait must use enqueue time")
+			}
+			counts[name+"."+row.Outcome] += row.Count
+		}
+	}
+	for metric, want := range map[string]int{"item_ms.ok": 1, "item_ms.error": 2, "pass_ms.error": 1, "wait_ms.ok": 2, "retries.ok": 1, "items.ok": 0} {
+		if counts[metric] != want {
+			return fmt.Errorf("receipt metric %s count %d want %d", metric, counts[metric], want)
+		}
+	}
+	return nil
 }

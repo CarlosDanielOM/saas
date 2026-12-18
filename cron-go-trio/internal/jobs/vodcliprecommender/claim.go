@@ -2,12 +2,18 @@ package vodcliprecommender
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"dimacron/internal/clips"
 	"dimacron/internal/core"
 	"dimacron/internal/doc"
 	"dimacron/internal/queue"
+)
+
+var (
+	errClipDead  = errors.New("clip job moved to dead letter")
+	errClipRetry = errors.New("clip job retried")
 )
 
 func (w *worker) receive(ctx context.Context, raw string) (bool, error) {
@@ -64,12 +70,14 @@ func (w *worker) process(ctx context.Context, raw string, claim queue.Claim, j q
 	requested, valid := j.RequestedTime()
 	var decision clips.Disposition
 	var workflowErr error
+	var endItem func(error)
 	switch {
 	case !valid || now.Unix()-requested.Unix() > int64(w.maxAge) || j.Channel() == "":
 		decision = clips.Dead
 	case j.NotBeforeUnix() > float64(now.Unix()):
 		decision = clips.Retry
 	default:
+		endItem = core.BeginWorkerItem(w.env, queue.DueAt(j, requested))
 		decision, workflowErr = w.service.Process(ctx, j, active)
 		if workflowErr == nil && decision == clips.Retry {
 			failure := queue.FailureDisposition(j, int64(w.attempts))
@@ -82,7 +90,7 @@ func (w *worker) process(ctx context.Context, raw string, claim queue.Claim, j q
 	// Join before the final ownership check and CAS. A concurrent renewal
 	// must never see a successful transition as a lost claim.
 	renewal.Stop()
-	return w.transport.Finish(ctx, raw, func(receipt context.Context) error {
+	finishErr := w.transport.Finish(ctx, raw, func(receipt context.Context) error {
 		if renewal.Lost() {
 			return queue.ErrClaimLost
 		}
@@ -109,4 +117,22 @@ func (w *worker) process(ctx context.Context, raw string, claim queue.Claim, j q
 			return queue.RequireClaim(w.q.Complete(receipt, claim))
 		}
 	})
+	if endItem != nil {
+		switch {
+		case finishErr != nil:
+			endItem(finishErr)
+		case workflowErr != nil:
+			endItem(workflowErr)
+		case ctx.Err() != nil:
+			endItem(ctx.Err())
+		case decision == clips.Dead:
+			endItem(errClipDead)
+		case decision == clips.Retry:
+			core.WorkerRetry(w.env)
+			endItem(errClipRetry)
+		default:
+			endItem(nil)
+		}
+	}
+	return finishErr
 }

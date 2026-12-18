@@ -28,6 +28,7 @@ type SendChat func(ctx context.Context, channelID, message string) ChatResult
 
 // Processor runs one bounded stage of one gift per call.
 type Processor struct {
+	Env      *core.Env
 	Store    Store
 	Provider Provider
 	Now      func() time.Time
@@ -96,6 +97,7 @@ func (p *Processor) ProcessOne(ctx context.Context) (Result, error) {
 	if err != nil || g == nil {
 		return Result{}, err
 	}
+	finish := core.BeginWorkerItem(p.Env, g.NextAttemptAt)
 	r := &run{p: p, g: g, token: token, delay: 5 * time.Second}
 	res := Result{Processed: true}
 	var failure error
@@ -128,6 +130,14 @@ func (p *Processor) ProcessOne(ctx context.Context) (Result, error) {
 	}
 	if err := p.Store.Release(ctx, g.ID, token, r.now().Add(r.delay)); err != nil {
 		failure = err
+	}
+	if res.Failed {
+		finish(core.ErrPassFailed)
+		if failure == nil && g.Status != StatusNeedsSupport && g.AnnouncementStoppedAt.IsZero() {
+			core.WorkerRetry(p.Env)
+		}
+	} else {
+		finish(failure)
 	}
 	return res, failure
 }

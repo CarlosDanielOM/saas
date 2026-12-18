@@ -142,7 +142,7 @@ func TestLeaseAndJournalPredicates(t *testing.T) {
 	if filter["pending"] != true || len(doc.Array(filter, "$or")) != 2 || doc.Time(update, "$set", "leaseUntil") != now.UTC().Add(5*time.Minute) {
 		t.Fatal(filter, update)
 	}
-	row := request{"abc", 8}
+	row := request{ID: "abc", Revision: 8}
 	match, ack := acknowledgement(row, "ABC", now, errors.New("retry"))
 	if match["revision"] != int32(8) || match["leaseToken"] != "ABC" || doc.Time(match, "leaseUntil", "$gt") != now.UTC() || doc.Time(ack, "$set", "nextAttemptAt") != now.UTC().Add(time.Minute) || doc.Get(ack, "$set", "pending") != nil {
 		t.Fatal(match, ack)

@@ -44,7 +44,7 @@ func (s *telemetrySender) disconnect() {
 
 // Keep telemetry independent of the worker pool. A failed send is counted
 // as loss, never retried or returned as a business failure.
-func (s *telemetrySender) send(ctx context.Context, env *Env, payload []byte) error {
+func (s *telemetrySender) prepare(env *Env) error {
 	if s.client == nil {
 		opts, err := RedisOptions(env.Vars)
 		if err != nil {
@@ -57,6 +57,13 @@ func (s *telemetrySender) send(ctx context.Context, env *Env, payload []byte) er
 		} else {
 			s.client = redis.NewClient(opts)
 		}
+	}
+	return nil
+}
+
+func (s *telemetrySender) send(ctx context.Context, env *Env, payload []byte) error {
+	if err := s.prepare(env); err != nil {
+		return err
 	}
 	err := s.client.Eval(ctx, enqueueTelemetry, []string{"observability:v1:inbox", "observability:v1:overflow"}, payload).Err()
 	if err != nil {

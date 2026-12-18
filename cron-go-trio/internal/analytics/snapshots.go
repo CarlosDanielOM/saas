@@ -273,13 +273,20 @@ func (s *Service) helixGet(ctx context.Context, target string, headers http.Head
 
 // CollectLiveViewerSnapshots samples every live session once. Failures are
 // logged per session and never fail the tick, like the source.
-func (s *Service) CollectLiveViewerSnapshots(ctx context.Context) {
-	if err := s.collect(ctx); err != nil {
+func (s *Service) CollectLiveViewerSnapshots(ctx context.Context) (int, error) {
+	var sampled int
+	var failed bool
+	if err := s.collect(ctx, &sampled, &failed); err != nil {
 		s.env.Log.Error("Failed collecting live viewer snapshots", core.Fields{"worker": snapshotLogWorker, "function": "collectLiveViewerSnapshots"})
+		return 0, err
 	}
+	if failed {
+		return 0, core.ErrPassFailed
+	}
+	return sampled, nil
 }
 
-func (s *Service) collect(ctx context.Context) error {
+func (s *Service) collect(ctx context.Context, sampled *int, failed *bool) error {
 	s.reconcileFromBoard(ctx, "snapshot_tick")
 	db, err := s.env.Mongo.Database(ctx, "stream-analytics")
 	if err != nil {
@@ -316,7 +323,12 @@ func (s *Service) collect(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err := s.sample(ctx, db, &active[i], live, checked); err != nil {
+		endItem := core.BeginWorkerItem(s.env, time.Time{})
+		err := s.sample(ctx, db, &active[i], live, checked)
+		endItem(err)
+		*sampled++
+		if err != nil {
+			*failed = true
 			s.env.Log.Error("Failed to sample a live session", core.Fields{"worker": snapshotLogWorker, "function": "collectLiveViewerSnapshots"})
 		}
 	}

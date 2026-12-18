@@ -44,6 +44,7 @@ func Run(ctx context.Context, env *core.Env) error {
 
 func newProcessor(env *core.Env, store gifts.Store, activity ast.ActivityRecorder) *gifts.Processor {
 	return &gifts.Processor{
+		Env:      env,
 		Store:    store,
 		Provider: gifts.NewProvider(env),
 		Now:      env.Clock.Now,

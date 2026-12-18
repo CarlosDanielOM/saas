@@ -145,7 +145,7 @@ type Deps struct {
 	// Reconcile is recoverStreamOperationsReconciliations.
 	Reconcile func(ctx context.Context, env *core.Env) error
 	// Collect is collectLiveViewerSnapshots.
-	Collect func(ctx context.Context)
+	Collect func(ctx context.Context) (int, error)
 	// CloseGrowth drains the growth producer.
 	CloseGrowth func(ctx context.Context) error
 	// Owner is the lock owner id; empty means "<pid>-<ms>".
@@ -230,7 +230,9 @@ func run(ctx context.Context, env *core.Env, deps Deps, cfg Config) error {
 
 	work, stopWork := graceful(ctx)
 	defer stopWork()
+	endStartup := core.BeginWorkerPass(env)
 	deps.Startup(work)
+	endStartup(-1, nil)
 	if cfg.RunOnce {
 		if err := w.tick(work, "run_once"); err != nil {
 			// Like the source, a failed run exits without releasing the lock.
@@ -293,20 +295,25 @@ func graceful(ctx context.Context) (context.Context, context.CancelFunc) {
 var errLockLost = errors.New("Worker lock lost; another stream analytics worker appears active")
 
 func (w *worker) tick(ctx context.Context, reason string) error {
+	endPass := core.BeginWorkerPass(w.env)
 	valid, err := w.refresh(ctx)
 	if err != nil {
+		endPass(0, err)
 		return err
 	}
 	if !valid {
+		endPass(0, errLockLost)
 		return errLockLost
 	}
 	w.env.Log.Info("Running stream analytics snapshot tick", core.Fields{"worker": logWorker, "reason": reason})
 	// Authorization restoration reconciles current Twitch state separately
 	// from historical stream-transition deliveries.
-	if err := w.deps.Reconcile(ctx, w.env); err != nil {
+	reconcileErr := w.deps.Reconcile(ctx, w.env)
+	if reconcileErr != nil {
 		w.env.Log.Error("Stream analytics authorization reconciliation failed", core.Fields{"worker": logWorker, "operation": "authorization_reconciliation"})
 	}
-	w.deps.Collect(ctx)
+	n, collectErr := w.deps.Collect(ctx)
+	endPass(n, errors.Join(reconcileErr, collectErr))
 	return nil
 }
 

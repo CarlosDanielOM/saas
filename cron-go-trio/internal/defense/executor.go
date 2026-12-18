@@ -18,6 +18,18 @@ const executor = "@executor"
 const lease = time.Minute
 const idle = 250 * time.Millisecond
 
+var (
+	errActionRetry  = errors.New("follow defense action retry")
+	errActionFailed = errors.New("follow defense action failed")
+)
+
+func actionDue(a M) time.Time {
+	if at := date(a["nextAttemptAt"]); !at.IsZero() {
+		return at
+	}
+	return date(a["createdAt"])
+}
+
 type Executor struct {
 	*service
 	nextAudit time.Time
@@ -32,22 +44,23 @@ func NewExecutor(ctx context.Context, env *core.Env, send SendChat) (*Executor, 
 	return &Executor{service: s}, nil
 }
 
-func (e *Executor) Tick(ctx context.Context) (time.Duration, error) {
-	delay, err := e.process(ctx, e.execute)
+func (e *Executor) Tick(ctx context.Context) (time.Duration, core.Outcome, error) {
+	var out core.Outcome
+	delay, err := e.process(ctx, e.execute, &out)
 	if err == nil && !e.now().Before(e.nextAudit) {
 		err = e.reconcile(ctx)
 		if err == nil {
 			e.nextAudit = e.now().Add(time.Second)
 		}
 	}
-	return delay, err
+	return delay, out, err
 }
 
 func (e *Executor) fence(token string) M {
 	return M{"_id": executor, "leaseToken": token, "lockedUntil": M{"$gt": e.now()}}
 }
 
-func (e *Executor) process(ctx context.Context, execute func(context.Context, M) response) (delay time.Duration, err error) {
+func (e *Executor) process(ctx context.Context, execute func(context.Context, M) response, out *core.Outcome) (delay time.Duration, err error) {
 	now := e.now()
 	if err = e.retain(ctx, executor, epoch); err != nil {
 		return idle, err
@@ -87,7 +100,8 @@ func (e *Executor) process(ctx context.Context, execute func(context.Context, M)
 		if a == nil {
 			continue
 		}
-		if err = e.enforce(ctx, global, channel, a, execute); err != nil {
+		out.Events = 1
+		if err = e.enforce(ctx, global, channel, a, execute, out); err != nil {
 			return idle, err
 		}
 		return 20 * time.Millisecond, nil
@@ -156,7 +170,16 @@ func checked(result *mongo.UpdateResult, err error, reason string) error {
 	return nil
 }
 
-func (e *Executor) enforce(ctx context.Context, global, channel, a M, execute func(context.Context, M) response) error {
+func (e *Executor) enforce(ctx context.Context, global, channel, a M, execute func(context.Context, M) response, out *core.Outcome) (err error) {
+	endItem := core.BeginWorkerItem(e.env, actionDue(a))
+	var itemErr error
+	defer func() {
+		if itemErr == nil {
+			itemErr = err
+		}
+		out.Failed = itemErr != nil
+		endItem(itemErr)
+	}()
 	token := str(global["leaseToken"])
 	actionFence := func() M {
 		return M{"_id": a["_id"], "leaseToken": token, "status": "processing", "lockedUntil": M{"$gt": e.now()}}
@@ -202,6 +225,13 @@ func (e *Executor) enforce(ctx context.Context, global, channel, a M, execute fu
 		"completedAt": completed, "auditPending": a["kind"] == "ban", "updatedAt": e.now()}})
 	if err = checked(res, err, "Follow defense action lease lost after request"); err != nil {
 		return err
+	}
+	switch o.status {
+	case "pending":
+		core.WorkerRetry(e.env)
+		itemErr = errActionRetry
+	case "failed":
+		itemErr = errActionFailed
 	}
 	if a["kind"] == "ban" && !r.failed {
 		reason, initiator := "follow_bot", "automatic"

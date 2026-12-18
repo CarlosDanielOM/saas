@@ -31,6 +31,9 @@ const (
 	maxAge         = 60000
 )
 
+// MaintenanceDueQueues returns the sorted sets drained by one maintenance pass.
+func MaintenanceDueQueues() []string { return []string{queue, activeChannels, summaries} }
+
 var epoch = time.UnixMilli(0).UTC()
 
 // SendChat is supplied by the jobs so command functions may depend on the

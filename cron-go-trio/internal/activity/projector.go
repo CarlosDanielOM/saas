@@ -157,6 +157,9 @@ func ProjectStreamActivityBatch(ctx context.Context, env *core.Env, limit int) (
 	if err := cursor.All(ctx, &rows); err != nil {
 		return 0, err
 	}
+	for _, row := range rows {
+		core.WorkerWait(env, now, row.OccurredAt)
+	}
 
 	order := []string{}
 	changes := map[string]*aggregateChange{}

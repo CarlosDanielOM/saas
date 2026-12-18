@@ -19,6 +19,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import threading
 import time
@@ -325,6 +326,45 @@ class SmokeLog:
               f"recent lifecycle events {list(self.events)}")
 
 
+def worker_metrics(end):
+    # The disposable lab has no analytics daemon. Consume its inbox ourselves
+    # while the full supervisor is running, never printing worker payloads.
+    seen, depths = set(), set()
+    required = {"ai-usage-receipts", "ai-usage-backfill", "stream-memory",
+                "vod-clip-recommender", "follow-ledger", "follow-defense", "stream-activity",
+                "dashboard-activity", "domain-events", "credit-gifts", "duel", "widgets",
+                "roulette-actions", "roulette-completion", "semantic-moderation",
+                "follow-defense-actions", "media-optimize"}
+    deadline = min(end, time.monotonic() + 16)
+    with socket.create_connection(("redis", 6379), timeout=2) as sock, sock.makefile("rb") as stream:
+        while time.monotonic() < deadline:
+            sock.sendall(b"RPOP observability:v1:inbox\r\n")
+            header = stream.readline(40)
+            require(header.startswith(b"$"), "Invalid inbox reply")
+            size = int(header[1:])
+            if size == -1:
+                if seen == set(WORKERS) and required <= depths:
+                    print("Verified 31 worker heartbeats and Redis/Mongo queue probes")
+                    return
+                time.sleep(0.1)
+                continue
+            require(0 < size <= 256000, "Invalid telemetry batch size")
+            batch = json.loads(stream.read(size))
+            require(stream.read(2) == b"\r\n" and batch["service"] == "cron"
+                    and len(batch["metrics"]) <= 100, "Invalid telemetry envelope")
+            for row in batch["metrics"]:
+                if row["kind"] != "cron_worker":
+                    continue
+                worker, field = row["name"].split(".")
+                require(worker in WORKERS and not row["channel"] and len(row["histogram"]) == 16
+                        and sum(row["histogram"]) == row["count"], "Invalid worker metric")
+                if field == "heartbeat" and row["sum"] == 1:
+                    seen.add(worker)
+                if field == "pending" and row["sum"] == 0:
+                    depths.add(worker)
+    raise RuntimeError(f"Missing heartbeats {sorted(set(WORKERS)-seen)}, depths {sorted(required-depths)}")
+
+
 def smoke(end):
     pids = Pids()
     logs = SmokeLog()
@@ -332,7 +372,9 @@ def smoke(end):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            with process([CRON], observe=logs.record, stderr=subprocess.STDOUT) as supervisor:
+            # Enable the real exporter only in the guarded child tree.
+            with process([CRON], observe=logs.record, stderr=subprocess.STDOUT,
+                         env=dict(os.environ, OBSERVABILITY_DISABLED="false")) as supervisor:
                 before = stable(supervisor, pids=pids, end=end)
                 victim = "dashboard-activity"
                 print(f"Stable startup, restarting {victim} pid={before[victim]}")
@@ -341,6 +383,8 @@ def smoke(end):
                 print(f"Stable restart, {victim} pid={after[victim]}")
                 require(Qdrant.listed.wait(min(5, end - time.monotonic())),
                         "Retention never reached the loopback facet endpoint")
+                worker_metrics(end)
+                require(tree(supervisor, []) == after, "Tree changed during telemetry sampling")
                 supervisor.terminate()
                 require(supervisor.wait(min(30, end - time.monotonic())) == 0, "Supervisor failed on SIGTERM")
                 require(not others(), f"Processes survived SIGTERM: {others()}")

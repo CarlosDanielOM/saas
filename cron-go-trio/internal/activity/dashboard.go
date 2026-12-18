@@ -134,6 +134,9 @@ func ProjectDashboardActivityBatch(ctx context.Context, env *core.Env, limit int
 	if err := cursor.All(find, &rows); err != nil {
 		return 0, err
 	}
+	for _, row := range rows {
+		core.WorkerWait(env, now, row.OccurredAt)
+	}
 	seq := active.Seq
 	order := []string{}
 	changes := map[string]*dailyChange{}

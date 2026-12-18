@@ -66,7 +66,8 @@ func (s slot) monitor(ctx context.Context, p *process) error {
 				p.wake()
 			}
 		case <-tick:
-			if w.expired(clock.Now()) {
+			if !failed && w.expired(clock.Now()) {
+				core.WorkerWatchdog(s.env)
 				kill("Execution, lease, or shutdown watchdog expired")
 			}
 			tick = clock.After(check)

@@ -3,6 +3,7 @@ package roulette
 import (
 	"context"
 	"errors"
+	"time"
 
 	"dimacron/internal/core"
 	"dimacron/internal/doc"
@@ -80,6 +81,7 @@ func (m mongoStore) due(ctx context.Context, field string, now float64, limit in
 }
 
 type Service struct {
+	env   *core.Env
 	store store
 	now   func() float64
 	roll  func(int) int
@@ -87,7 +89,7 @@ type Service struct {
 }
 
 func New(db *mongo.Database, env *core.Env) *Service {
-	return &Service{store: mongoStore{db.Collection("roulette_channels")}, now: func() float64 { return float64(env.Clock.Now().UnixMilli()) }, roll: ticket, log: env.Log}
+	return &Service{env: env, store: mongoStore{db.Collection("roulette_channels")}, now: func() float64 { return float64(env.Clock.Now().UnixMilli()) }, roll: ticket, log: env.Log}
 }
 
 func (s *Service) settled(ctx context.Context, id string) (*channelDoc, bool, float64, error) {
@@ -133,7 +135,9 @@ func (s *Service) SettleDue(ctx, stop context.Context) (core.Outcome, error) {
 		if stop.Err() != nil {
 			return outcome, nil
 		}
+		finish := core.BeginWorkerItem(s.env, time.Time{})
 		row, changed, now, err := s.settled(ctx, id)
+		finish(err)
 		if err != nil {
 			return outcome, err
 		}

@@ -135,11 +135,12 @@ func (r *recorder) deps(lock *fakeLock, reconcileErr error, collect func()) Deps
 			r.add("reconcile")
 			return reconcileErr
 		},
-		Collect: func(context.Context) {
+		Collect: func(context.Context) (int, error) {
 			r.add("collect")
 			if collect != nil {
 				collect()
 			}
+			return 0, nil
 		},
 		CloseGrowth: func(context.Context) error { r.mu.Lock(); r.closed++; r.mu.Unlock(); return nil },
 		Owner:       "me",

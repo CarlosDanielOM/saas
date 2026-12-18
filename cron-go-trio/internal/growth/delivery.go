@@ -206,6 +206,9 @@ func Delivery(stopping context.Context, env *core.Env) (core.Runtime, error) {
 			d := drain{store: q, now: env.Clock.Now, stopping: stopping, deliver: send, counts: &counts}
 			err := d.run(ctx)
 			if err == nil {
+				for range d.retried {
+					core.WorkerRetry(env)
+				}
 				counts.rejected += d.rejected
 				counts.exhausted += d.exhausted
 			}

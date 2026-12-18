@@ -93,7 +93,8 @@ func TestAFailedChildRestartsAloneAfterTheDelay(t *testing.T) {
 	if name := workerName(h.launcher.commands()[2]); name != "first" {
 		t.Fatalf("restarted %q", name)
 	}
-	want := []metricRow{{"worker", "p_first.errors", 1, "error"}, {"worker", "p_first.restarts", 1, "error"}}
+	want := []metricRow{{"worker", "p_first.errors", 1, "error"}, {"cron_worker", "first.process_errors", 1, "error"},
+		{"worker", "p_first.restarts", 1, "error"}, {"cron_worker", "first.restarts", 1, "error"}}
 	if got := h.rec.metrics(); !slices.Equal(got, want) {
 		t.Fatalf("metrics = %v", got)
 	}

@@ -34,7 +34,10 @@ end
 `
 )
 
-var errLeaseLost = errors.New("AI usage backfill consumer lease lost")
+var (
+	errLeaseLost  = errors.New("AI usage backfill consumer lease lost")
+	errInvalidJob = errors.New("invalid AI usage backfill job")
+)
 
 type config struct {
 	enabled, runOnStart bool
@@ -249,9 +252,11 @@ func delayToNextUTCMidnight(now time.Time) time.Duration {
 // sweep queues one job per billed Twitch channel, at most once per lock
 // period across processes.
 func (c *consumer) sweep(ctx context.Context, reason string) (int, error) {
+	endPass := core.BeginWorkerPass(c.env)
 	sweepOwner := owner(c.env.Clock.Now())
 	acquired, err := usage.SetNX(ctx, c.cache, sweepLockKey, sweepOwner, c.cfg.sweepLockSeconds)
 	if err != nil || !acquired {
+		endPass(0, err)
 		return 0, err
 	}
 	enqueued := 0
@@ -282,8 +287,10 @@ func (c *consumer) sweep(ctx context.Context, reason string) (int, error) {
 		err = releaseErr // a failed release in the finally block replaces the outcome
 	}
 	if err != nil {
+		endPass(0, err)
 		return 0, err
 	}
+	endPass(enqueued, nil)
 	return enqueued, nil
 }
 
@@ -298,39 +305,63 @@ func userCustomer(user *usage.BillingUser) (string, bool) {
 // processOne returns false when the queue is empty. Jobs run on work (not
 // cancelled by stopping); pacing sleeps on idle.
 func (c *consumer) processOne(work, idle context.Context) (bool, error) {
+	endPass := core.BeginWorkerPass(c.env)
 	raw, ok, err := usage.ClaimJob(work, c.cache, usage.BackfillsQueue, c.env.Clock.Now())
 	if err != nil {
+		endPass(0, err)
 		return false, err
 	}
 	if !ok || raw == "" {
+		endPass(0, nil)
 		return false, nil
 	}
 	job, valid := usage.ParseBackfillJob(raw)
 	if !valid {
+		endItem := core.BeginWorkerItem(c.env, time.Time{})
 		if _, err := usage.FailJob(work, c.cache, usage.BackfillsQueue, raw, true, c.cfg.maxAttempts); err != nil {
+			endItem(err)
+			endPass(0, err)
 			return false, err
 		}
+		endItem(errInvalidJob)
+		endPass(0, errInvalidJob)
 		c.env.Log.Warn("Invalid backfill job moved to dead-letter queue", core.Fields{"worker": "ai_usage_backfill"})
 		return true, nil
 	}
+	queuedAt, _ := time.Parse(time.RFC3339Nano, job.RequestedAt)
+	endItem := core.BeginWorkerItem(c.env, queuedAt)
 	skipped := false
 	cause := c.handleOrSkip(work, raw, job, &skipped)
 	if cause != nil {
 		if work.Err() != nil {
+			endItem(errLeaseLost)
+			endPass(0, errLeaseLost)
 			return false, errLeaseLost
 		}
 		outcome, err := usage.FailJob(work, c.cache, usage.BackfillsQueue, raw, false, c.cfg.maxAttempts)
 		if err != nil {
+			endItem(err)
+			endPass(0, err)
 			return false, err
 		}
 		message := "AI usage backfill requeued after failure"
+		if outcome == usage.FailRequeued {
+			core.WorkerRetry(c.env)
+		}
 		if outcome == usage.FailDead {
 			if _, err := usage.ReleaseLock(work, c.cache, job.DedupeKey, job.ID); err != nil {
+				endItem(err)
+				endPass(0, err)
 				return false, err
 			}
 			message = "AI usage backfill exhausted retries"
 		}
+		endItem(cause)
+		endPass(0, cause)
 		c.env.Log.Error(message, core.Fields{"worker": "ai_usage_backfill", "channelID": job.ChannelID, "error": cause.Error()})
+	} else {
+		endItem(nil)
+		endPass(1, nil)
 	}
 	if skipped {
 		return true, nil

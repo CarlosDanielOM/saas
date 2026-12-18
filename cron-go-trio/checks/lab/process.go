@@ -204,6 +204,13 @@ func (s *Suite) invoke(ctx context.Context, overrides map[string]string, args ..
 	if err != nil {
 		return "", "", err
 	}
+	// Exercise the real exporter against this suite's private Redis. Keep
+	// arbitrary overrides forbidden and all other cases isolated as before.
+	if s.Name == "ai-usage-receipts" && slices.Equal(args, []string{"--once"}) {
+		if i := slices.Index(env, "OBSERVABILITY_DISABLED=true"); i >= 0 {
+			env[i] = "OBSERVABILITY_DISABLED=false"
+		}
+	}
 	argv, err := flags(s.Name, args)
 	if err != nil {
 		return "", "", err

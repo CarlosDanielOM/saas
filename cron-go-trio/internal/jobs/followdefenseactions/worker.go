@@ -36,23 +36,32 @@ func Run(ctx context.Context, env *core.Env) error {
 		// transport ignores cancellation. The supervisor replaces this process.
 		type result struct {
 			delay time.Duration
+			out   core.Outcome
 			err   error
 		}
+		endPass := core.BeginWorkerPass(env)
 		done := make(chan result, 1)
 		pass, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		go func() {
-			delay, err := executor.Tick(pass)
-			done <- result{delay, err}
+			delay, out, err := executor.Tick(pass)
+			done <- result{delay, out, err}
 		}()
 		select {
 		case <-env.Clock.After(40 * time.Second):
 			cancel()
+			endPass(0, core.ErrWatchdog)
+			core.WorkerWatchdog(env)
 			env.Log.Error("Follow defense action watchdog expired", nil)
 			return core.ErrWatchdog
 		case r := <-done:
 			cancel()
 			if r.err != nil {
+				endPass(0, r.err)
 				env.Log.Error("Follow defense action tick failed", core.Fields{"errorCode": fmt.Sprintf("%T", r.err)})
+			} else if r.out.Failed {
+				endPass(0, core.ErrPassFailed)
+			} else {
+				endPass(r.out.Events, nil)
 			}
 			if env.HasArg("--once") {
 				return nil

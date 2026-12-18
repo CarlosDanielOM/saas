@@ -162,10 +162,13 @@ func (s *Sessions) admit(ctx, stop context.Context) (count int, err error) {
 		if stop.Err() != nil {
 			return i, nil
 		}
+		finish := core.BeginWorkerItem(s.env, time.Time{})
 		if err = s.enqueue(ctx, follower, request); err != nil {
+			finish(err)
 			return 0, err
 		}
 		_, err = s.followers.UpdateOne(ctx, M{"_id": follower["_id"], "sessionID": request["sessionID"]}, M{"$addToSet": M{"queuedRequestIDs": request["_id"]}})
+		finish(err)
 		if err != nil {
 			return 0, err
 		}

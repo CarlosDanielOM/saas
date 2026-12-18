@@ -15,6 +15,11 @@ import (
 	"dimacron/internal/twitch"
 )
 
+var (
+	errSyncFailed   = errors.New("follow-ledger channel sync failed")
+	errDailyPartial = errors.New("daily follow-ledger sync had channel failures")
+)
+
 type runner struct {
 	config
 	env         *core.Env
@@ -132,6 +137,8 @@ func (r *runner) sync(ctx context.Context, id string, queued bool) bool {
 }
 
 func (r *runner) daily(ctx context.Context) error {
+	endPass := core.BeginWorkerPass(r.env)
+	processed, failed := 0, 0
 	lock := r.q.Lock(dailyKey, strconv.FormatInt(r.env.Clock.Now().UnixMilli(), 10), r.dailyTTL)
 	ok, err := r.locked(ctx, lock, func(ctx context.Context) error {
 		start := r.env.Clock.Now()
@@ -140,14 +147,17 @@ func (r *runner) daily(ctx context.Context) error {
 			return err
 		}
 		r.env.Log.Info("Starting daily follow-ledger sync queue", core.Fields{"worker": worker, "channels": len(ids), "requestDelayMs": r.requestDelay.Milliseconds(), "writeBatchSize": r.batch})
-		processed, failed := 0, 0
 		for _, id := range ids {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 			acquired, err := r.locked(ctx, r.channelLock(id, "daily_utc_sweep"), func(ctx context.Context) error {
+				endItem := core.BeginWorkerItem(r.env, time.Time{})
 				if r.sync(ctx, id, false) {
 					failed++
+					endItem(errSyncFailed)
+				} else {
+					endItem(ctx.Err())
 				}
 				processed++
 				return ctx.Err()
@@ -164,6 +174,14 @@ func (r *runner) daily(ctx context.Context) error {
 	})
 	if !ok && err == nil {
 		r.env.Log.Warn("Daily follow-ledger sync already running. Skipping duplicate run.", core.Fields{"worker": worker})
+	}
+	switch {
+	case err != nil:
+		endPass(0, err)
+	case failed > 0:
+		endPass(0, errDailyPartial)
+	default:
+		endPass(processed, nil)
 	}
 	return err
 }
@@ -202,9 +220,15 @@ func (r *runner) handle(ctx context.Context, raw string) error {
 		return r.q.ClearDedupe(ctx, job.DedupeKey)
 	}
 	reason := cmp.Or(doc.String(job.Data, "reason"), "queued_request")
+	queuedAt, _ := job.RequestedTime()
 	acquired, err := r.locked(ctx, r.channelLock(id, "queue:"+reason), func(ctx context.Context) error {
+		endItem := core.BeginWorkerItem(r.env, queuedAt)
 		r.env.Log.Info("Processing queued follow-ledger sync job", core.Fields{"worker": worker, "channelID": id})
-		r.sync(ctx, id, true)
+		if r.sync(ctx, id, true) {
+			endItem(errSyncFailed)
+		} else {
+			endItem(ctx.Err())
+		}
 		return ctx.Err()
 	})
 	// BLPOP has no processing list. Restore an interrupted delivery just like a
@@ -215,6 +239,7 @@ func (r *runner) handle(ctx context.Context, raw string) error {
 		if pushErr := r.jobs.PushBack(cleanup, queue.Serialize(job)); pushErr != nil {
 			return errors.Join(err, pushErr)
 		}
+		core.WorkerRetry(r.env)
 		if err != nil {
 			return err
 		}

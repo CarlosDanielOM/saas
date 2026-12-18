@@ -41,10 +41,11 @@ type asset struct {
 	Type     media.MediaType `bson:"mediaType"`
 	Bytes    int64           `bson:"bytes"`
 	State    struct {
-		Token    string                 `bson:"claim"`
-		Attempts int                    `bson:"attempts"`
-		Reasons  []media.OptimizeReason `bson:"reasons"`
-		Pending  []string               `bson:"pendingKeys"`
+		NextAttempt time.Time              `bson:"nextAttemptAt"`
+		Token       string                 `bson:"claim"`
+		Attempts    int                    `bson:"attempts"`
+		Reasons     []media.OptimizeReason `bson:"reasons"`
+		Pending     []string               `bson:"pendingKeys"`
 	} `bson:"optimize"`
 }
 
@@ -181,7 +182,13 @@ func (w *worker) pass(ctx context.Context) (core.Outcome, error) {
 		if q != exhausted {
 			w.preferBackfill = q == fresh
 		}
+		finish := core.BeginWorkerItem(w.env, job.State.NextAttempt)
 		success, err := w.optimize(ctx, job, q == exhausted)
+		if !success {
+			finish(core.ErrPassFailed)
+		} else {
+			finish(err)
+		}
 		if err != nil {
 			return core.Outcome{}, err
 		}

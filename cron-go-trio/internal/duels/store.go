@@ -11,8 +11,9 @@ import (
 )
 
 type channel struct {
-	ID        string  `bson:"_id"`
-	Lease     float64 `bson:"leaseUntil"`
+	ID        string   `bson:"_id"`
+	DueAt     *float64 `bson:"dueAt"`
+	Lease     float64  `bson:"leaseUntil"`
 	Challenge *struct {
 		ID      string  `bson:"id"`
 		Expires float64 `bson:"expiresAt"`

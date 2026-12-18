@@ -47,6 +47,21 @@ const release = `if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call
 const extend = `if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("EXPIRE", KEYS[1], ARGV[2]) end return 0`
 
 func lockedScan(ctx context.Context, s scanner, cache *redis.Client, c config) (err error) {
+	endPass := core.BeginWorkerPass(s.env)
+	var worked, failed int
+	var lockLost bool
+	defer func() {
+		switch {
+		case err != nil:
+			endPass(0, err)
+		case lockLost:
+			endPass(0, errLost)
+		case failed > 0:
+			endPass(0, errScanPartial)
+		default:
+			endPass(worked, nil)
+		}
+	}()
 	owner := rand.Text()
 	ttl := time.Duration(c.TTLSeconds) * time.Second
 	acquired, err := cache.SetNX(ctx, c.LockKey, owner, ttl).Result()
@@ -79,8 +94,9 @@ func lockedScan(ctx context.Context, s scanner, cache *redis.Client, c config) (
 		value, err := cache.Get(ctx, c.LockKey).Result()
 		return err == nil && value == owner
 	}
-	err = s.scan(active, c.BatchSize)
+	worked, failed, err = s.scanCounts(active, c.BatchSize)
 	if ctx.Err() == nil && (active.Err() != nil || errors.Is(err, errLost)) {
+		lockLost = true
 		s.env.Log.Warn("Free credit reset lock lost", core.Fields{"worker": "free_credit_reset"})
 		return nil
 	}

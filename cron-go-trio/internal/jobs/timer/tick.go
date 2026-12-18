@@ -17,6 +17,11 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+var (
+	errTimerTickFailed     = errors.New("timer tick had delivery failures")
+	errTimerDeliveryFailed = errors.New("timer delivery failed")
+)
+
 type tick struct {
 	env       *core.Env
 	cache     cache
@@ -28,19 +33,36 @@ type tick struct {
 }
 
 func (t tick) run(ctx context.Context) error {
+	endPass := core.BeginWorkerPass(t.env)
 	channels, err := t.cache.Do(ctx, "SMEMBERS", activeKey).StringSlice()
 	if err != nil {
+		endPass(0, err)
 		return err
 	}
+	fired, failed := 0, 0
 	for _, channel := range channels {
 		if ctx.Err() != nil {
+			endPass(0, ctx.Err())
 			return ctx.Err()
 		}
-		if err = t.channel(ctx, channel); err != nil {
+		chFired, chFailed, err := t.channelCount(ctx, channel)
+		fired += chFired
+		failed += chFailed
+		if err != nil {
+			failed++
 			t.env.Log.Error("Error processing channel timers", core.Fields{"channelID": channel})
 		}
 	}
-	return ctx.Err()
+	runErr := ctx.Err()
+	switch {
+	case runErr != nil:
+		endPass(0, runErr)
+	case failed > 0:
+		endPass(0, errTimerTickFailed)
+	default:
+		endPass(fired, nil)
+	}
+	return runErr
 }
 
 // Redis uses RESP2. Retain HGETALL order for ObjectID keys and put canonical
@@ -65,17 +87,23 @@ func entries(pairs []string) []entry {
 }
 
 func (t tick) channel(ctx context.Context, channel string) error {
+	_, _, err := t.channelCount(ctx, channel)
+	return err
+}
+
+func (t tick) channelCount(ctx context.Context, channel string) (int, int, error) {
 	pairs, err := t.cache.Do(ctx, "HGETALL", channelKey(channel)).StringSlice()
 	if err != nil || len(pairs) == 0 {
-		return err
+		return 0, 0, err
 	}
 	streamer, err := t.account(ctx, channel)
 	if err != nil || streamer == nil {
-		return err
+		return 0, 0, err
 	}
+	firedCount, failedCount := 0, 0
 	for _, item := range entries(pairs) {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return firedCount, failedCount, ctx.Err()
 		}
 		row, err := doc.ParseObject([]byte(item.raw))
 		if err == nil && doc.Truthy(doc.Get(row, "active")) {
@@ -89,13 +117,21 @@ func (t tick) channel(ctx context.Context, channel string) error {
 				value = doc.Number(raw)
 			}
 			frequency := timers.Frequency{Value: value, Unit: doc.String(row, "frequencyUnit")}
-			err = t.process(ctx, channel, id, doc.String(row, "name"), doc.String(row, "message"), frequency, streamer)
+			var didFire, didFail bool
+			didFire, didFail, err = t.processCount(ctx, channel, id, doc.String(row, "name"), doc.String(row, "message"), frequency, streamer)
+			if didFire {
+				firedCount++
+			}
+			if didFail {
+				failedCount++
+			}
 		}
 		if err != nil {
+			failedCount++
 			t.env.Log.Error("Error parsing timer from cache", core.Fields{"channelID": channel, "timerID": item.key})
 		}
 	}
-	return nil
+	return firedCount, failedCount, nil
 }
 
 func (t tick) get(ctx context.Context, key string) (string, error) {
@@ -107,27 +143,32 @@ func (t tick) get(ctx context.Context, key string) (string, error) {
 }
 
 func (t tick) process(ctx context.Context, channel, id, name, message string, frequency timers.Frequency, streamer *twitch.Account) error {
+	_, _, err := t.processCount(ctx, channel, id, name, message, frequency, streamer)
+	return err
+}
+
+func (t tick) processCount(ctx context.Context, channel, id, name, message string, frequency timers.Frequency, streamer *twitch.Account) (bool, bool, error) {
 	key, marker := heartbeatKey(channel, id), heartbeatUnitKey(channel, id)
 	raw, err := t.get(ctx, key)
 	if err != nil {
-		return err
+		return false, false, err
 	}
 	unit, err := t.get(ctx, marker)
 	if err != nil {
-		return err
+		return false, false, err
 	}
 	next := frequency.NextHeartbeat(raw, unit)
 	set := func(key, value string) error { return t.cache.Do(ctx, "SET", key, value).Err() }
 	if unit != timers.Minutes {
 		if err = set(marker, timers.Minutes); err != nil {
-			return err
+			return false, false, err
 		}
 	}
 	if !(next >= frequency.IntervalMinutes()) {
-		return set(key, doc.FormatNumber(next))
+		return false, false, set(key, doc.FormatNumber(next))
 	}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return false, false, ctx.Err()
 	}
 	// Once delivery starts, allow the current send and heartbeat reset to
 	// finish together on shutdown. Leave time to release the lock and flush.
@@ -142,6 +183,7 @@ func (t tick) process(ctx context.Context, channel, id, name, message string, fr
 	defer cancel()
 	defer stop()
 	ctx = firing
+	endItem := core.BeginWorkerItem(t.env, time.Time{})
 	reset := func() error {
 		if err := set(key, "0"); err != nil {
 			return err
@@ -156,9 +198,11 @@ func (t tick) process(ctx context.Context, channel, id, name, message string, fr
 			CommandResult: ast.CommandResult{Outcome: outcome, Reason: reason}, Error: detail,
 		})
 	}
+	var itemErr error
 	result, err := t.fire(ctx, channel, name, message, streamer)
 	if err == nil {
 		if result.Error {
+			itemErr = errTimerDeliveryFailed
 			record("failed", "send_failed", result.Message)
 		} else {
 			record("ok", "", "")
@@ -169,11 +213,18 @@ func (t tick) process(ctx context.Context, channel, id, name, message string, fr
 		err = reset()
 	}
 	if err != nil {
+		itemErr = err
 		record("failed", "error", err.Error())
 		t.env.Log.Error("Error processing timer", core.Fields{"channelID": channel, "timerName": name})
-		return reset()
+		resetErr := reset()
+		if resetErr != nil {
+			itemErr = resetErr
+		}
+		endItem(itemErr)
+		return true, true, resetErr
 	}
-	return nil
+	endItem(itemErr)
+	return true, itemErr != nil, nil
 }
 
 func (t tick) fire(ctx context.Context, channel, name, message string, streamer *twitch.Account) (ast.SendResult, error) {

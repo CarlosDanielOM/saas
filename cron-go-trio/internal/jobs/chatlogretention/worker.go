@@ -130,8 +130,10 @@ func (r *runner) pass(ctx context.Context) (core.Outcome, error) {
 		r.run.queue = r.run.queue[1:]
 		events = 1
 
+		finish := core.BeginWorkerItem(r.env, r.run.startedAt)
 		outcome := ProcessRetentionChannel(ctx, r.qdrant, channelID, r.run.startedAt, r.resolveTier)
 		if outcome.Result != nil {
+			finish(nil)
 			r.run.deleted += outcome.Result.Deleted
 			logInfo(r.env, "Chat log retention applied", core.Fields{
 				"worker":  workerLabel,
@@ -139,6 +141,7 @@ func (r *runner) pass(ctx context.Context) (core.Outcome, error) {
 				"cutoff":  outcome.Result.Cutoff,
 			})
 		} else {
+			finish(core.ErrPassFailed)
 			failed = true
 			r.rateLimited = outcome.RateLimited
 			r.run.skipped++

@@ -3,6 +3,7 @@ package widgets
 import (
 	"context"
 	"errors"
+	"time"
 
 	"dimacron/internal/core"
 	"dimacron/internal/doc"
@@ -28,13 +29,14 @@ func Pass(ctx, stopping context.Context, env *core.Env, client *twitch.Client, r
 	s := newStore(db, false)
 	w := worker{s, func() float64 { return float64(env.Clock.Now().UnixMilli()) }, random, twitchPoll(client), render}
 	filter := bson.M{"dueAt": bson.M{"$ne": nil, "$lte": w.clock()}}
-	opts := options.Find().SetSort(bson.D{{Key: "dueAt", Value: 1}}).SetLimit(10).SetProjection(bson.M{"_id": 1})
+	opts := options.Find().SetSort(bson.D{{Key: "dueAt", Value: 1}}).SetLimit(10).SetProjection(bson.M{"_id": 1, "dueAt": 1})
 	cursor, err := s.channels.Find(ctx, filter, opts)
 	if err != nil {
 		return core.Outcome{}, err
 	}
 	var rows []struct {
-		ID string `bson:"_id"`
+		ID  string  `bson:"_id"`
+		Due float64 `bson:"dueAt"`
 	}
 	if err = cursor.All(ctx, &rows); err != nil {
 		return core.Outcome{}, err
@@ -44,7 +46,10 @@ func Pass(ctx, stopping context.Context, env *core.Env, client *twitch.Client, r
 		if stopping.Err() != nil {
 			break
 		}
-		if err = w.advance(ctx, row.ID); err != nil {
+		finish := core.BeginWorkerItem(env, time.UnixMilli(int64(row.Due)))
+		err = w.advance(ctx, row.ID)
+		finish(err)
+		if err != nil {
 			return out, err
 		}
 		out.Events++

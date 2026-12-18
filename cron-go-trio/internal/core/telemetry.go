@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	jitter "math/rand/v2"
 	"slices"
 	"strings"
 	"sync"
@@ -32,6 +33,7 @@ type metric struct {
 }
 
 type telemetry struct {
+	worker      atomic.Pointer[workerStats]
 	env         *Env
 	instance    string
 	active      atomic.Bool
@@ -104,7 +106,13 @@ func (t *telemetry) start() {
 
 func (t *telemetry) run() {
 	defer close(t.done)
-	ticker := time.NewTicker(10 * time.Second)
+	// Spread the process tree across the inbox drain window after a restart.
+	delay := t.env.TelemetryPhase
+	if delay <= 0 || delay > 10*time.Second {
+		delay = time.Second + jitter.N(9*time.Second)
+	}
+	ticker := time.NewTimer(delay)
+	var nextProbe time.Time
 	defer ticker.Stop()
 	usage := newUsage(t.env)
 	for {
@@ -112,7 +120,17 @@ func (t *telemetry) run() {
 		case <-t.stop:
 			return
 		case <-ticker.C:
+			ticker.Reset(10 * time.Second)
 			usage.record(t)
+			if s := t.worker.Load(); s != nil {
+				now := t.env.Clock.Now()
+				if !now.Before(nextProbe) {
+					s.sample(now)
+					s.probeQueue()
+					s.probeDocuments(now)
+					nextProbe = now.Add(HealthInterval)
+				}
+			}
 			_ = t.Flush(context.Background())
 		}
 	}

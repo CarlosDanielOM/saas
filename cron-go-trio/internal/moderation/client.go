@@ -57,6 +57,14 @@ func (c *Client) claim(ctx context.Context, collection *mongo.Collection) (bson.
 }
 
 func (c *Client) expire(ctx context.Context, collection *mongo.Collection, states []string, fields bson.M) error {
-	_, err := collection.UpdateMany(ctx, bson.M{"state": bson.M{"$in": states}, "deadline": bson.M{"$lte": c.now()}}, bson.M{"$set": fields})
+	_, err := c.expireCount(ctx, collection, states, fields)
 	return err
+}
+
+func (c *Client) expireCount(ctx context.Context, collection *mongo.Collection, states []string, fields bson.M) (int64, error) {
+	res, err := collection.UpdateMany(ctx, bson.M{"state": bson.M{"$in": states}, "deadline": bson.M{"$lte": c.now()}}, bson.M{"$set": fields})
+	if err != nil || res == nil {
+		return 0, err
+	}
+	return res.ModifiedCount, nil
 }

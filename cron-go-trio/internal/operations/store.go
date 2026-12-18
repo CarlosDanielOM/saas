@@ -133,8 +133,9 @@ func (s *service) auth(ctx context.Context, id string) (string, error) {
 }
 
 type request struct {
-	ID       string `bson:"_id"`
-	Revision int64  `bson:"revision"`
+	ID            string    `bson:"_id"`
+	Revision      int64     `bson:"revision"`
+	NextAttemptAt time.Time `bson:"nextAttemptAt"`
 }
 
 func claim(now time.Time, token string) (bson.M, bson.M) {
@@ -178,13 +179,18 @@ func RecoverReconciliations(ctx context.Context, env *core.Env) error {
 		if err != nil {
 			return err
 		}
+		endItem := core.BeginWorkerItem(env, row.NextAttemptAt)
 		failed := r.reconcile(ctx, row.ID, row.Revision)
 		match, ack := acknowledgement(row, token, env.Clock.Now(), failed)
-		_, err = s.requests.UpdateOne(ctx, match, ack)
+		acknowledged, err := s.requests.UpdateOne(ctx, match, ack)
 		// Revision changes must not clear the new request. Release only this token.
 		release, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		_, releaseErr := s.requests.UpdateOne(release, bson.M{"_id": row.ID, "leaseToken": token}, bson.M{"$unset": bson.M{"leaseToken": 1, "leaseUntil": 1}})
 		cancel()
+		if failed != nil && err == nil && acknowledged.MatchedCount > 0 {
+			core.WorkerRetry(env)
+		}
+		endItem(errors.Join(failed, err, releaseErr))
 		if err != nil || releaseErr != nil {
 			return errors.Join(err, releaseErr)
 		}

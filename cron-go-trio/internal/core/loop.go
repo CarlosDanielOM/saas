@@ -106,12 +106,14 @@ func (l *loop) run(once bool) error {
 				break
 			}
 		}
+		endPass := BeginWorkerPass(l.env)
 		started := clock.Now()
 		passCtx, cancel := detached(l.ctx)
 		outcome, stalled, err := within(passCtx, clock, l.spec.Watchdog, rt.Pass)
 		cancel() // after a stall this tells the abandoned pass to stop
 		if stalled {
 			stop()
+			endPass(0, ErrWatchdog)
 			return l.stall("pass", func() { l.metrics.batch(0, clock.Now().Sub(started), false, nil) })
 		}
 		if err != nil {
@@ -119,6 +121,11 @@ func (l *loop) run(once bool) error {
 			outcome.Events = 0 // an aborted pass reports no events, only the phases it finished
 		}
 		succeeded := err == nil && !outcome.Failed
+		if succeeded {
+			endPass(outcome.Events, nil)
+		} else {
+			endPass(0, ErrPassFailed)
+		}
 		l.metrics.batch(outcome.Events, clock.Now().Sub(started), succeeded, outcome.Phases)
 		if succeeded && outcome.Events > 0 {
 			lastSuccess = clock.Now()
@@ -161,6 +168,7 @@ func (l *loop) probe(health func(context.Context) (Health, error), lastSuccess t
 		age = now.Sub(lastSuccess)
 	}
 	l.metrics.health(values, ok, age)
+	workerHealth(l.env, values, ok)
 	return now
 }
 
@@ -189,6 +197,7 @@ func (l *loop) healthValues(health func(context.Context) (Health, error)) (Healt
 // operation must not outlive its lease, so Run returns at once and leaves the
 // abandoned call behind for the process exit to end.
 func (l *loop) stall(what string, report func()) error {
+	WorkerWatchdog(l.env)
 	seconds := strconv.FormatFloat(l.spec.Watchdog.Seconds(), 'f', -1, 64)
 	l.env.Log.Error(what+" exceeded the "+seconds+"-second watchdog", Fields{"worker": l.spec.Name})
 	if report != nil {

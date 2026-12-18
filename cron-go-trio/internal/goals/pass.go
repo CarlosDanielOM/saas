@@ -2,6 +2,7 @@ package goals
 
 import (
 	"context"
+	"time"
 
 	"dimacron/internal/core"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -39,7 +40,10 @@ func NewPass(stop context.Context, env *core.Env, deliver Deliver) (func(context
 			if err := cursor.Decode(&row); err != nil {
 				return result, err
 			}
-			if err := s.settle(ctx, row.Channel, env.Clock.Now().UnixMilli(), deliver); err != nil {
+			finish := core.BeginWorkerItem(env, time.Time{})
+			err := s.settle(ctx, row.Channel, env.Clock.Now().UnixMilli(), deliver)
+			finish(err)
+			if err != nil {
 				env.Log.Error("Goal evaluation failed", core.Fields{"channel": row.Channel})
 				result.Failed = true
 				continue

@@ -73,12 +73,18 @@ func (s *Service) timeout(ctx context.Context, id string, b *battle) error {
 }
 
 func (s *Service) restore(ctx context.Context, r restore) error {
+	_, _, err := s.restoreOne(ctx, r)
+	return err
+}
+
+func (s *Service) restoreOne(ctx context.Context, r restore) (bool, bool, error) {
 	now := s.now()
 	r.Lease = now + 30000
 	claimed, err := s.store.lock(ctx, r, now)
 	if err != nil || !claimed {
-		return err
+		return false, false, err
 	}
+	endItem := core.BeginWorkerItem(s.env, msTime(r.DueAt))
 	// A previous add may have succeeded even if its response was lost.
 	exists, err := s.roles.moderator(ctx, r.Channel, r.User)
 	if err == nil && !exists {
@@ -88,10 +94,14 @@ func (s *Service) restore(ctx context.Context, r restore) error {
 		err = s.store.ack(ctx, r)
 	}
 	if err == nil {
-		return nil
+		endItem(nil)
+		return true, false, nil
 	}
+	core.WorkerRetry(s.env)
 	if s.log != nil {
 		s.log.Error("duel-restore-moderator", core.Fields{"channelId": r.Channel, "userId": r.User})
 	}
-	return s.store.retry(ctx, r, s.now()+30000)
+	retryErr := s.store.retry(ctx, r, s.now()+30000)
+	endItem(err)
+	return true, true, retryErr
 }

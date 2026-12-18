@@ -42,13 +42,17 @@ func (w worker) pass(ctx context.Context) (core.Outcome, error) {
 			break
 		}
 		out.Events++
+		finish := core.BeginWorkerItem(w.env, row.OccurredAt)
 		if row.Queued {
 			// The queue already owns the event, including its provider charge.
 			if err = w.polar.Flush(ctx, row.ChannelID); err != nil {
 				out.Failed = true
-				if err = w.rows.retry(ctx, row, now.Add(time.Minute), "Polar flush failed", true); err != nil {
+				err = w.rows.retry(ctx, row, now.Add(time.Minute), "Polar flush failed", true)
+				finish(core.ErrPassFailed)
+				if err != nil {
 					return out, err
 				}
+				core.WorkerRetry(w.env)
 				continue
 			}
 		} else {
@@ -64,9 +68,13 @@ func (w worker) pass(ctx context.Context) (core.Outcome, error) {
 					out.Failed = true
 					message = lookupErr.Error()
 				}
-				if err = w.rows.retry(ctx, row, now.Add(20*time.Second), message, false); err != nil {
+				err = w.rows.retry(ctx, row, now.Add(20*time.Second), message, false)
+				if err != nil {
+					finish(err)
 					return out, err
 				}
+				finish(lookupErr)
+				core.WorkerRetry(w.env)
 				continue
 			default:
 				usd = tts.ListPriceCostUSD(row.Provider, row.Backend, row.Bytes)
@@ -81,9 +89,12 @@ func (w worker) pass(ctx context.Context) (core.Outcome, error) {
 			result, deliveryErr := w.polar.Ingest(ctx, row.Event(usd))
 			if deliveryErr != nil {
 				out.Failed = true
-				if err = w.rows.retry(ctx, row, now.Add(time.Minute), "Polar ingest failed", result.Queued); err != nil {
+				err = w.rows.retry(ctx, row, now.Add(time.Minute), "Polar ingest failed", result.Queued)
+				finish(deliveryErr)
+				if err != nil {
 					return out, err
 				}
+				core.WorkerRetry(w.env)
 				message := "Voice usage could not be sent to Polar, retrying"
 				if result.Queued {
 					message = "Polar unavailable, the voice usage waits in the durable queue"
@@ -92,7 +103,9 @@ func (w worker) pass(ctx context.Context) (core.Outcome, error) {
 				continue
 			}
 		}
-		if err = w.rows.remove(ctx, row); err != nil {
+		err = w.rows.remove(ctx, row)
+		finish(err)
+		if err != nil {
 			return out, err
 		}
 		sent++

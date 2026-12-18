@@ -125,7 +125,7 @@ func Run(stopping context.Context, env *core.Env) error {
 	stopReconcile := context.AfterFunc(stopping, cancelReconcile)
 	defer stopReconcile()
 	defer cancelReconcile()
-	if _, err = w.service.Reconcile(reconcileCtx, w.q, w.batch, w.interval, w.active); err != nil {
+	if _, err = w.reconcile(reconcileCtx); err != nil {
 		if stopping.Err() != nil {
 			return nil
 		}
@@ -133,7 +133,7 @@ func Run(stopping context.Context, env *core.Env) error {
 	}
 	wg.Go(func() {
 		for env.Clock.Sleep(reconcileCtx, w.interval) == nil && stopping.Err() == nil {
-			n, err := w.service.Reconcile(reconcileCtx, w.q, w.batch, w.interval, w.active)
+			n, err := w.reconcile(reconcileCtx)
 			if err != nil && reconcileCtx.Err() == nil {
 				env.Log.Error("Clip recommendation reconciliation failed", nil)
 			}
@@ -150,6 +150,17 @@ func Run(stopping context.Context, env *core.Env) error {
 		return context.Cause(ctx)
 	}
 	return err
+}
+
+func (w *worker) reconcile(ctx context.Context) (int, error) {
+	endPass := core.BeginWorkerPass(w.env)
+	n, err := w.service.Reconcile(ctx, w.q, w.batch, w.interval, w.active)
+	if err != nil {
+		endPass(0, err)
+	} else {
+		endPass(n, nil)
+	}
+	return n, err
 }
 
 func (w *worker) refresh(ctx context.Context) error {

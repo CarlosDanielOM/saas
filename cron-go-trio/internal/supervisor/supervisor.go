@@ -39,6 +39,8 @@ func runChild(ctx context.Context, env *core.Env, name string, lookup func(strin
 	if !ok || w.Run == nil {
 		return errorf("unknown worker %q", name)
 	}
+	env.StartTelemetry()
+	env.BindWorker(w.Name, registry.QueueFor(w.Name))
 	return w.Run(ctx, env)
 }
 

@@ -192,6 +192,7 @@ func unit[T any](w *worker, ctx context.Context, step func(context.Context) (T, 
 		return r.value, r.err
 	case <-w.env.Clock.After(w.limit):
 		cancel(errUnitTimeout)
+		core.WorkerWatchdog(w.env)
 		var zero T
 		return zero, errUnitTimeout
 	}
@@ -272,6 +273,15 @@ func (w *worker) processNext(ctx context.Context, c *counts) (int, error) {
 	}
 	c.processed++
 	receipt, valid := usage.ParseQueuedReceipt(raw)
+	finish := core.BeginWorkerItem(w.env, receipt.EnqueuedAt)
+	handled := false
+	defer func() {
+		if handled {
+			finish(nil)
+		} else {
+			finish(core.ErrPassFailed)
+		}
+	}()
 	if !valid {
 		c.invalid++
 		if _, err := usage.FailJob(ctx, w.cache, usage.ReceiptsQueue, raw, true, maxAttempts); err != nil {
@@ -281,13 +291,18 @@ func (w *worker) processNext(ctx context.Context, c *counts) (int, error) {
 	}
 	if cause := w.handle(ctx, raw, receipt, c); cause != nil {
 		c.failed++
-		if _, err := usage.FailJob(ctx, w.cache, usage.ReceiptsQueue, raw, false, maxAttempts); err != nil {
+		decision, err := usage.FailJob(ctx, w.cache, usage.ReceiptsQueue, raw, false, maxAttempts)
+		if err != nil {
 			return 0, err
+		}
+		if decision == usage.FailRequeued {
+			core.WorkerRetry(w.env)
 		}
 		w.env.Log.Error("Receipt persistence failed; requeued or retained in dead letters",
 			core.Fields{"worker": "ai_usage_receipts", "channelID": receipt.ChannelID, "error": cause.Error()})
 		return receiptFailed, nil
 	}
+	handled = true
 	return receiptHandled, nil
 }
 

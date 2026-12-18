@@ -65,6 +65,9 @@ type Env struct {
 	Metrics Metrics
 	Stdout  io.Writer
 
+	// Optional fixed first export delay for deterministic clock tests.
+	// Zero selects a random phase within the first ten seconds.
+	TelemetryPhase time.Duration
 	// Optional factory for the exporter's dedicated connection. Configure
 	// before starting the process. The exporter owns and closes each client.
 	NewTelemetryClient func(*redis.Options) TelemetryClient

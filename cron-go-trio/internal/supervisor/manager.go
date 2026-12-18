@@ -170,6 +170,7 @@ func (m *manager) scheduleRestart(i int) {
 	c.restarts++
 	c.pending = true
 	m.d.metrics.Observe("worker", c.worker.Prefix+".restarts", 1, "error")
+	m.d.metrics.Observe("cron_worker", c.worker.Name+".restarts", 1, "error")
 	after := m.d.clock.After(m.cfg.RestartDelay)
 	go func() {
 		select {
@@ -185,6 +186,7 @@ func (m *manager) scheduleRestart(i int) {
 
 func (m *manager) workerError(c *child, step string, err error) {
 	m.d.metrics.Observe("worker", c.worker.Prefix+".errors", 1, "error")
+	m.d.metrics.Observe("cron_worker", c.worker.Name+".process_errors", 1, "error")
 	m.d.log.Error("Cron worker process failed", core.Fields{"worker": "cron_supervisor", "name": c.worker.Name,
 		"step": step, "code": errorCode(err)})
 }
