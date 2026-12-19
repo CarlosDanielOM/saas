@@ -79,6 +79,7 @@ type classification struct{ kind, category, operation, source, provider string }
 var reasons = map[string]classification{
 	"tts_fish":                {"usage", "tts", "synthesize", "tts_queue", "fish"},
 	"tts_kokoro":              {"usage", "tts", "synthesize", "tts_queue", "kokoro"},
+	"tts_minimax":             {"usage", "tts", "synthesize", "tts_queue", "minimax"},
 	"tts_piper":               {"usage", "tts", "synthesize", "tts_queue", "piper"},
 	"messages":                {"usage", "ai_chat", "message", "chat", "openrouter"},
 	"harness_tools":           {"usage", "ai_chat", "tool_reasoning", "chat", "openrouter"},

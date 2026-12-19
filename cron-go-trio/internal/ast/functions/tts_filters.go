@@ -46,8 +46,11 @@ func ttsNormalizeSettings(raw bson.M) ttsSettings {
 		skipEmotes: on("filters.skipEmotes"), stripLinks: on("filters.stripLinks"), normalizeWhitespace: on("filters.normalizeWhitespace"),
 		freeform: doc.Bool(raw, "filters.freeformTags"), tags: doc.Map(raw, "filters.expressiveTags"),
 		maxLength: limit("filters.maxLength", 30, 500, 280), maxItems: limit("queue.maxItems", 1, 20, 5)}
-	if doc.String(raw, "provider") == "fish" {
+	switch doc.String(raw, "provider") {
+	case "fish":
 		s.provider = "fish"
+	case "minimax", "quality":
+		s.provider = "minimax"
 	}
 	if doc.String(raw, "defaultLanguage") == "en" {
 		s.language = "en"

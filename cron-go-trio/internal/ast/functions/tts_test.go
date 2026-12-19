@@ -144,12 +144,12 @@ func TestTtsQueueRefusalAndAmbiguousFailure(t *testing.T) {
 	if got, _ := s.speak(c, "tts"); got != "TTS is disabled for this channel" || rows[3].Data["provider"] != nil {
 		t.Fatal(got)
 	}
-	if got, _ := s.speak(c, "tts.quality"); got != "Quality voices are coming soon." {
+	if got, _ := s.speak(c, "tts.quality"); got != "TTS is disabled for this channel" {
 		t.Fatal(got)
 	}
 	s.settings = func(*ast.Call) (ttsSettings, error) { return ttsSettings{}, errors.New("offline") }
-	if got, _ := s.speak(c, "tts.quality"); got != "Las voces de Calidad llegarán pronto." || requests != 2 {
-		t.Fatal(got)
+	if _, err := s.speak(c, "tts.quality"); err == nil || requests != 2 {
+		t.Fatal(err, requests)
 	}
 }
 
@@ -159,6 +159,8 @@ func TestTtsLegacyParsingAndUTF8Filtering(t *testing.T) {
 		{"tts.speak", "af_heart hola", "", "af_heart hola"},
 		{"tts.piper", "af_heart hola", "", "af_heart hola"},
 		{"tts.standard", "af_heart", "", "af_heart"},
+		{"tts.quality", "english_trustworth_man hello chat", "English_Trustworth_Man", "hello chat"},
+		{"tts.quality", "hello chat", "", "hello chat"},
 		{"tts.ai", "VOICE : gojo 🔊", "gojo", "🔊"},
 		{"tts.clone", "gojo escucha", "gojo", "escucha"},
 		{"tts.kokoro", "ef_dora habla", "ef_dora", "habla"},

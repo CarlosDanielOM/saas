@@ -41,7 +41,7 @@ type classification struct{ entryKind, category, operation, source, provider str
 
 func classifyLegacyReason(reason string) classification {
 	switch reason {
-	case "tts_fish", "tts_kokoro", "tts_piper":
+	case "tts_fish", "tts_kokoro", "tts_minimax", "tts_piper":
 		return classification{"usage", "tts", "synthesize", "tts_queue", reason[4:]}
 	case "messages":
 		return classification{"usage", "ai_chat", "message", "chat", "openrouter"}

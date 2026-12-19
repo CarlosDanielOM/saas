@@ -39,7 +39,7 @@ func newEntryID() string {
 
 func (o TrackOptions) line(now time.Time) (Pending, Price) {
 	provider := o.Provider
-	if provider != "fish" {
+	if provider != "fish" && provider != "minimax" {
 		provider = "kokoro"
 	}
 	var characters int

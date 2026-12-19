@@ -1,6 +1,6 @@
 {
-  "version": "58646bc16e0c",
-  "generatedAt": "2026-11-24T18:17:06.471Z",
+  "version": "2d07018f2dc9",
+  "generatedAt": "2026-12-19T02:23:35.201Z",
   "model": "lfm2.5-embedding-350m",
   "dim": 1024,
   "functionCount": 142,
@@ -2615,7 +2615,7 @@
     },
     {
       "name": "tts",
-      "description": "Speaks a message out loud with the channel's default voice tier (Standard or AI Voices, set on the Text to Speech page).",
+      "description": "Speaks a message out loud with the channel's default voice tier (Standard, Quality or AI Voices, set on the Text to Speech page).",
       "syntax": "tts message",
       "category": "tts",
       "examples": [
@@ -2672,11 +2672,12 @@
     },
     {
       "name": "tts.quality",
-      "description": "Quality voices are coming soon. Until they launch this queues nothing, spends no credits and replies that Quality is coming soon.",
-      "syntax": "tts.quality message",
+      "description": "Speaks a message with the Quality voice (powered by MiniMax; models may change to offer the best quality at this price): the channel's female or male Quality voice for the message language. Put a Quality voice id first (e.g. English_Trustworth_Man, Spanish_SereneWoman) to use that voice. 1 credit per 5 characters, rounded up; uses the Standard voice when credits run out or the Quality voice fails.",
+      "syntax": "tts.quality [voice_id] message",
       "category": "tts",
       "examples": [
-        "tts.quality Hello chat!"
+        "tts.quality Hello chat!",
+        "tts.quality Spanish_SereneWoman ¡Hola chat!"
       ],
       "aliases": [],
       "minUserLevel": 1,
@@ -2684,8 +2685,9 @@
         "tts",
         "quality",
         "calidad",
-        "coming soon",
-        "próximamente"
+        "minimax",
+        "natural voice",
+        "voz de calidad"
       ],
       "destructive": false,
       "surfaces": [

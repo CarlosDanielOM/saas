@@ -56,7 +56,7 @@ func (c *Client) RecordTTSCompleted(channel, speechID, provider, spoken, source 
 		return
 	}
 	m := M{"type": "module_used", "module": "tts", "receipt": receipt, "voice_tier": "standard", "input_origin": "unknown"}
-	if provider == "fish" {
+	if provider == "fish" || provider == "minimax" {
 		m["voice_tier"] = "ai"
 	}
 	switch source {

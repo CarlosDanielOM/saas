@@ -17,6 +17,8 @@ func CalculateUsage(provider string, characters int) Price {
 	switch provider {
 	case "fish":
 		return price(characters, math.Ceil(n*1.5))
+	case "minimax":
+		return price(characters, math.Ceil(n/5))
 	case "kokoro":
 		return price(characters, math.Ceil(n/15))
 	default:
@@ -51,11 +53,13 @@ func ListPriceCostUSD(provider, backend string, byteCount int) float64 {
 		perMillion = 15
 	case "hexgrad/kokoro-82m":
 		perMillion = .62
-	case "kokoro-82m/self-hosted":
+	case "kokoro-82m/self-hosted", "minimax/speech-2.8-turbo":
 		return 0
 	default:
 		if provider == "fish" {
 			perMillion = 15
+		} else if provider == "minimax" {
+			return 0
 		} else {
 			perMillion = .62
 		}

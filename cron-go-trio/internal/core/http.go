@@ -24,6 +24,8 @@ func httpProvider(v Vars, u *url.URL) string {
 	switch u.Hostname() {
 	case "api.twitch.tv":
 		return "twitch"
+	case "api.minimax.io":
+		return "minimax"
 	case "openrouter.ai":
 		return "openrouter"
 	case "dima-server", "127.0.0.1":

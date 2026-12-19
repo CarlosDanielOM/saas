@@ -89,6 +89,14 @@ func ttsParse(c *ast.Call, name string) (ttsLine, string) {
 		if len(words) > 1 && ttsVoices[strings.ToLower(words[0])] {
 			line.voice, line.text = strings.ToLower(words[0]), strings.Join(words[1:], " ")
 		}
+	case "tts.quality":
+		line.provider = "minimax"
+		words := strings.FieldsFunc(line.text, doc.IsJSSpace)
+		if len(words) > 1 {
+			if canonical, ok := ttsQualityVoices[strings.ToLower(words[0])]; ok {
+				line.voice, line.text = canonical, strings.Join(words[1:], " ")
+			}
+		}
 	case "tts.speak", "tts.piper":
 		line.provider = "kokoro"
 	case "tts.ai":
@@ -140,12 +148,6 @@ func (s ttsService) speak(c *ast.Call, name string) (ast.Value, error) {
 		return usage, nil
 	}
 	settings, err := s.settings(c)
-	if name == "tts.quality" {
-		if err == nil && settings.language == "en" {
-			return "Quality voices are coming soon.", nil
-		}
-		return "Las voces de Calidad llegarán pronto.", nil
-	}
 	if err != nil {
 		s.refused(c.Exec, line.text, "", ttsFailure{message: "TTS settings unavailable"})
 		return nil, err
