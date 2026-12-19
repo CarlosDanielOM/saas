@@ -1,3 +1,4 @@
+import '/tmp/saas-fixtures/private-s3.mjs';
 // saas-ops only: disposable Mongo/Redis, fixture identities and provider mocks.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';

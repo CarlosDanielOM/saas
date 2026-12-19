@@ -11,10 +11,11 @@ API, Angular picker and preview component without importing the overlay editor.
 - Allowances are decimal bytes: Free 100 MB, Premium 500 MB, Pro 5 GB. These are
   independent of trigger storage. Uploads are capped at 50 MB and 2,000 assets.
 - `asset_libraries` stores per-owner metadata and atomic quota reservations.
-  `private_assets.files` / `private_assets.chunks` hold durable MongoDB GridFS data.
-  No public S3 objects or container filesystem paths are used for permanent storage.
+  New files are private S3 objects at `private-assets/<owner>/<id>`. The API
+  streams authorized reads, including byte ranges. Only unmarked legacy records
+  use GridFS. Upload failures never fall back to database storage.
 - Image/video signatures and dimensions are checked with the installed `ffprobe`.
-  Accepted formats: PNG, JPEG, GIF, WebP, MP4 and WebM. SVG/HTML are rejected.
+  Accepted formats include PNG, JPEG, GIF, WebP, MP4, WebM, WAV, MP3 and Ogg. SVG/HTML are rejected.
 - All management endpoints require the channel owner's bearer token. Preview tickets
   last 15 minutes and authorize one asset only. Persist **asset IDs**, never tickets.
 - OBS reads through its revocable published-overlay capability. It can read only
@@ -24,8 +25,9 @@ API, Angular picker and preview component without importing the overlay editor.
 - A downgrade preserves assets; new uploads are refused above the current allowance.
   Deletion releases quota only after removing bytes. Failed/interrupted transfers
   are cleaned up; stale reservations are reconciled on the owner's next list/upload.
-- The existing database backup procedure includes these collections. Capacity for
-  design files must be included when sizing the database and its backups.
+- MongoDB backups cover metadata only for S3 assets. Protect the objects separately.
+  Temporary clip and speech playback uses the private `overlay-playback/` prefix.
+  MongoDB records when to delete each object, including interrupted uploads.
 
 ## Add an editor
 

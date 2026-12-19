@@ -1,3 +1,4 @@
+import { objects, faults } from '/tmp/saas-fixtures/private-s3.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
@@ -47,6 +48,68 @@ await new Promise(resolve => setTimeout(resolve, 150));
 const asset = await upload(accounts.pro);
 assert.equal(asset.mime, 'image/png'); assert.equal(asset.width, 32); assert.equal(asset.bytes, png.length);
 const movie = await upload(accounts.pro, video, 'loop.mp4', 'video/mp4'); assert.equal(movie.kind, 'video');
+// The same signed reads work before and after the migration, even after GridFS cleanup.
+const db = mongo.connection.db;
+const files = db.collection('private_assets.files'), chunks = db.collection('private_assets.chunks');
+const objectKey = (owner, id) => `private-assets/${owner}/${id}`;
+assert.equal(await files.countDocuments(), 0);
+assert.equal(await chunks.countDocuments(), 0);
+assert.deepEqual(objects.get(objectKey(accounts.pro, asset.id)), png);
+assert.deepEqual(objects.get(objectKey(accounts.pro, movie.id)), video);
+const prior = (await Libraries.findById(accounts.pro).lean()).usedBytes;
+faults.add('PUT');
+await upload(accounts.pro, png, 'failed.png', 'image/png', 500);
+faults.clear();
+assert.equal((await Libraries.findById(accounts.pro).lean()).usedBytes, prior);
+assert.equal(await chunks.countDocuments(), 0);
+const doomed = await upload(accounts.pro);
+faults.add('DELETE');
+await req('DELETE', `/asset-library/${accounts.pro}/${doomed.id}`, null, 500);
+assert.equal((await Libraries.findById(accounts.pro).lean()).usedBytes, prior + png.length);
+faults.clear();
+assert.equal((await data('GET', `/asset-library/${accounts.pro}`)).usedBytes, prior);
+assert(!objects.has(objectKey(accounts.pro, doomed.id)));
+
+const legacy = new mongo.mongo.ObjectId(), legacyKey = objectKey(accounts.pro, String(legacy));
+const bucket = new mongo.mongo.GridFSBucket(db, { bucketName: 'private_assets' });
+const stream = bucket.openUploadStreamWithId(legacy, 'legacy.png', { metadata: { owner: accounts.pro, mime: 'image/png' } });
+await new Promise((resolve, reject) => stream.on('finish', resolve).on('error', reject).end(png));
+const original = { ...asset, id: String(legacy), name: 'legacy.png', state: 'ready' };
+delete original.storage;
+await Libraries.updateOne({ _id: accounts.pro }, { $inc: { usedBytes: png.length }, $push: { assets: original } });
+const oldTicket = (await data('GET', `/asset-library/${accounts.pro}/${legacy}/access`)).path;
+const readOld = async () => assert.deepEqual(Buffer.from(await (await req('GET', oldTicket, null, 200, '')).arrayBuffer()), png);
+await readOld();
+const { promisify } = await import('node:util');
+const { execFile } = await import('node:child_process');
+const migrate = (...args) => promisify(execFile)(process.execPath, ['/app/dist/scripts/migrate_private_assets.script.js', ...args]);
+await migrate();
+assert(!objects.has(legacyKey));
+for (const fault of ['corrupt', 'public']) {
+  faults.add(fault);
+  await assert.rejects(migrate('--copy'), fault === 'public' ? /Anonymous access/ : /content mismatch/);
+  faults.clear();
+  assert.equal((await Libraries.findById(accounts.pro).lean()).assets.find(a => a.id === String(legacy)).storage, undefined);
+  await readOld();
+}
+await migrate('--copy');
+assert.deepEqual(objects.get(legacyKey), png);
+assert.equal(await files.countDocuments(), 1);
+assert.equal((await Libraries.findById(accounts.pro).lean()).assets.find(a => a.id === String(legacy)).storage, 's3');
+await readOld();
+faults.add('GET');
+await req('GET', oldTicket, null, 500, ''); // Never silently fall back to the old copy.
+faults.clear();
+faults.add('corrupt');
+await assert.rejects(migrate('--purge', String(legacy)), /content mismatch/);
+faults.clear();
+assert.equal(await files.countDocuments(), 1);
+await migrate('--purge', String(legacy));
+assert.equal(await files.countDocuments(), 0);
+assert.equal(await chunks.countDocuments(), 0);
+await readOld();
+await req('DELETE', `/asset-library/${accounts.pro}/${legacy}`);
+assert(!objects.has(legacyKey));
 const freeAsset = await upload(accounts.free); const premiumAsset = await upload(accounts.premium);
 assert.equal((await data('GET', `/asset-library/${accounts.pro}`)).usedBytes, png.length + video.length);
 await req('POST', `/asset-library/${accounts.pro}`, new FormData(), 400);
@@ -114,6 +177,7 @@ state = await data('POST', `/overlay-studio/${accounts.pro}/scenes/${scene.id}/p
 await req('GET', `/overlay-studio/public/${rotated}/assets/${asset.id}`, null, 404, '');
 await req('DELETE', `/asset-library/${accounts.pro}/${asset.id}`);
 await req('GET', access.path, null, 404, '');
+assert(!objects.has(objectKey(accounts.pro, asset.id)));
 assert.equal(await mongo.connection.db.collection('private_assets.chunks').countDocuments({ files_id: new mongo.mongo.ObjectId(asset.id) }), 0);
 assert.equal((await data('GET', `/asset-library/${accounts.pro}`)).usedBytes, video.length);
 // Downgrade keeps existing assets readable and deletable while rejecting uploads.

@@ -1,6 +1,5 @@
-import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { pipeline } from 'node:stream/promises';
+import { deletePrivateFile, getPrivateFile, putPrivateFile } from '../assets/private-storage.js';
 import { mongo } from 'mongoose';
 const { GridFSBucket, ObjectId } = mongo;
 import { getMongoDBConnection } from '../utils/databases/mongodb.database.js';
@@ -19,18 +18,58 @@ async function db() { return (await getMongoDBConnection('overlay-delivery')).co
 export async function deliveries() { return (await db()).collection<SavedDelivery>('overlay_deliveries'); }
 export async function leases() { return (await db()).collection<SavedPeer>('overlay_source_leases'); }
 async function bucket() { return new GridFSBucket(await db(), { bucketName: 'overlay_media' }); }
+// A durable cleanup record precedes each PUT, including uploads interrupted before delivery.
+async function playback() { return (await db()).collection<{ _id: string; expiresAt: Date }>('overlay_playback'); }
+const playbackKey = (id: string) => `overlay-playback/${id.slice(3)}`;
+
 export async function retainFile(file: string): Promise<{ mediaId: string; bytes: number }> {
   const { size: bytes } = await stat(file);
   if (bytes <= 0 || bytes > MAX_MEDIA_BYTES) throw new Error('Overlay media exceeds the 100 MB playback limit');
-  const target = (await bucket()).openUploadStream('overlay-playback', { metadata: { expiresAt: new Date(Date.now() + DELIVERY_TTL_MS) } });
-  try { await pipeline(createReadStream(file), target); }
-  catch (error) { await target.abort().catch(() => {}); throw error; }
-  return { mediaId: target.id.toHexString(), bytes };
+  const mediaId = 's3:' + new ObjectId().toHexString();
+  const records = await playback();
+  await records.insertOne({ _id: mediaId, expiresAt: new Date(Date.now() + DELIVERY_TTL_MS) });
+  await putPrivateFile(playbackKey(mediaId), file, bytes, 'application/octet-stream');
+  // Give the delivery its full lifetime even for a slow upload.
+  await records.updateOne({ _id: mediaId }, { $set: { expiresAt: new Date(Date.now() + DELIVERY_TTL_MS) } });
+  return { mediaId, bytes };
 }
-export async function readFileStream(id: string, start = 0, end?: number) { return (await bucket()).openDownloadStream(new ObjectId(id), { start, ...(end === undefined ? {} : { end }) }); }
-export async function releaseFile(id: string) { await (await bucket()).delete(new ObjectId(id)).catch(error => { if (!String(error).includes('File not found')) throw error; }); }
-/** Expired uploads are also swept when a process stopped between upload and delivery insertion. */
+
+export async function readFileStream(id: string, bytes: number, start: number, end: number) {
+  if (id.startsWith('s3:')) return getPrivateFile(playbackKey(id), bytes, start, end);
+  return (await bucket()).openDownloadStream(new ObjectId(id), { start, end });
+}
+
+export async function releaseFile(id: string) {
+  if (!id.startsWith('s3:')) {
+    await (await bucket()).delete(new ObjectId(id)).catch(error => { if (!String(error).includes('File not found')) throw error; });
+    return;
+  }
+  // Keep S3 latency and outages out of the serialized delivery queue. The sweeper retries failures.
+  await (await playback()).updateOne({ _id: id }, { $set: { expiresAt: new Date() } });
+}
+
+let sweeping = false;
+async function sweepPlayback() {
+  if (sweeping) return;
+  sweeping = true;
+  try {
+    const records = await playback();
+    for await (const { _id } of records.find({ expiresAt: { $lte: new Date() } }).limit(200)) {
+      try {
+        await deletePrivateFile(playbackKey(_id));
+        await records.deleteOne({ _id });
+      } catch {
+        console.warn('Overlay playback cleanup failed, retrying on next sweep');
+        break;
+      }
+    }
+  } finally { sweeping = false; }
+}
+
 export async function sweepFiles() {
+  // The live socket loop must keep ticking during remote cleanup.
+  void sweepPlayback().catch(() => console.warn('Overlay playback sweep unavailable'));
+  // Drain files retained by the previous API across a rolling release.
   const database = await db();
   const files = database.collection('overlay_media.files');
   const chunks = database.collection('overlay_media.chunks');

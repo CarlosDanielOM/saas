@@ -55,10 +55,11 @@ overlayStudioRoute.get('/public/:publicId/media/:eventId', wrap(async (req, res)
     start = match[1] ? Number(match[1]) : Math.max(0, file.bytes - Number(match[2]));
     end = match[1] && match[2] ? Math.min(end, Number(match[2])) : end;
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start > end || start >= file.bytes) { res.setHeader('Content-Range', `bytes */${file.bytes}`); return res.sendStatus(416); }
-    res.status(206).setHeader('Content-Range', `bytes ${start}-${end}/${file.bytes}`);
   }
+  const stream = req.method === 'HEAD' ? undefined : await readFileStream(file.mediaId, file.bytes, start, end + 1);
+  if (req.headers.range) res.status(206).setHeader('Content-Range', `bytes ${start}-${end}/${file.bytes}`);
   res.setHeader('Content-Length', end - start + 1);
-  return pipeline(await readFileStream(file.mediaId, start, end + 1), res); }));
+  return stream ? pipeline(stream, res) : res.end(); }));
 overlayStudioRoute.get('/test-media/:ticket', wrap(async (req, res) => {
   const file = testFile(param(req, 'ticket')); if (!file) throw new OverlayError('Test expired. Run the preview again.', 404);
   res.type(file.mime); return res.sendFile(file.path);

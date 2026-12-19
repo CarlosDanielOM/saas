@@ -1,3 +1,4 @@
+import '/tmp/saas-fixtures/private-s3.mjs';
 // Run only with saas-ops disposable databases and mocked providers.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

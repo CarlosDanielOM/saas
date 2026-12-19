@@ -1,3 +1,4 @@
+import '/tmp/saas-fixtures/private-s3.mjs';
 // Requires saas-ops disposable Mongo/Redis and overlay-fixtures provider mocks.
 import assert from 'node:assert/strict';
 import http from 'node:http';

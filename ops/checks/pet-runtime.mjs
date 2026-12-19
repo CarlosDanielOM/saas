@@ -1,3 +1,5 @@
+// Stage overlay-fixtures/private-s3.mjs alongside pet-runtime-fixtures and oauth-providers.mjs.
+import '/tmp/saas-fixtures/private-s3.mjs';
 /** Exact-candidate API check. Only disposable Mongo/Redis plus staged pet-runtime-fixtures. */
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';

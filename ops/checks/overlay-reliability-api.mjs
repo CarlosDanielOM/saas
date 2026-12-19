@@ -1,3 +1,4 @@
+import { objects, faults } from '/tmp/saas-fixtures/private-s3.mjs';
 // Runs only in the saas-ops disposable API with disposable Mongo/Redis.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -68,6 +69,12 @@ await writeFile(audio,'durable-audio');await live.publishStudioMedia(channel,'tt
 await live.publishStudioTrigger(channel,{url:'https://fixture.invalid/image.gif',mediaType:'image/gif',name:'during disconnect'});
 assert.equal(await live.publishStudioAlert(channel,'follow',{user_name:'Retained'},'reliability-journal',Date.now(),'twitch',true),2);
 const saved=await(await durable.deliveries()).find({channel,recipients:{$ne:[]}}).toArray();assert(saved.some(d=>d.mediaId));
+const retainedId = saved.find(d => d.mediaId && d.event.text === 'durable').mediaId;
+assert.match(retainedId, /^s3:/);
+const durableKey = 'overlay-playback/' + retainedId.slice(3);
+assert.equal(objects.get(durableKey).toString(), 'durable-audio');
+const playbackDb = (await import('/app/dist/utils/databases/mongodb.database.js').then(m => m.getMongoDBConnection())).connection.db;
+assert.equal(await playbackDb.collection('overlay_media.chunks').countDocuments(), 0);
 const clientId=a.clientId; b.ws.close();await new Promise(r=>setTimeout(r,100));
 await new Promise(r=>io.close(r));io.emit('close');await start();a=await connect(first.publicId,clientId);
 await a.wait(e=>e[0]==='overlay-event'&&e[1].kind==='tts');await a.wait(e=>e[0]==='overlay-event'&&e[1].kind==='trigger');await a.wait(e=>e[0]==='overlay-event'&&e[1].id==='alert-reliability-journal');
@@ -78,6 +85,17 @@ for(const e of a.events.filter(e=>e[0]==='overlay-event'))a.ack(e[1].id);
 await until(async()=>!(await live.eventFor(first.publicId,resumed.id)),'durable ack');
 a.ws.close();await new Promise(r=>setTimeout(r,100));a=await connect(first.publicId,clientId);assert(!a.events.some(e=>e[0]==='overlay-event'),'completed items do not replay');
 assert.equal(await live.publishStudioAlert(channel,'follow',{},'reliability-journal',Date.now(),'twitch',true),0,'journal dedupe survives acknowledgments and restart');
+// Simulate an interrupted delivery and an S3 deletion failure, then retry.
+const orphan = await durable.retainFile(audio);
+const orphanKey = 'overlay-playback/' + orphan.mediaId.slice(3);
+await playbackDb.collection('overlay_playback').updateOne({ _id: orphan.mediaId }, { $set: { expiresAt: new Date(0) } });
+faults.add('DELETE');
+await durable.sweepFiles();
+await new Promise(r=>setTimeout(r,100));
+assert(objects.has(orphanKey));
+faults.clear();
+await durable.sweepFiles();
+await until(() => !objects.has(orphanKey), 'orphan cleanup retry');
 console.log('PASS restart recovery, new media/trigger retention during disconnect, durable audio and completed-event deduplication');
 // Bounded backlog and expiration notices.
 for(let i=0;i<205;i++)await live.publishStudioTrigger(channel,{url:'https://fixture.invalid/image.png',mediaType:'image/png',name:'burst-'+i});

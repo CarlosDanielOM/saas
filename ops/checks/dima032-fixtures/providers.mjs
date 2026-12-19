@@ -8,6 +8,7 @@ const { createClient } = createRequire('/app/package.json')('redis');
 if (!/^mongodb:\/\/mongo:27017\/saas_ops_[a-z_]+_test$/.test(process.env.MONGO_URI || '') || process.env.KOKORO_TTS_URL !== 'http://pet-kokoro.test') throw new Error('DIMA032 fixtures require disposable Mongo/Redis and mock providers');
 // Fixture-only command mailbox invokes the actual API singleton; no application test endpoint.
 if ((process.argv[1] || '').endsWith('/dist/server/index.js')) {
+    await import("./private-s3.mjs");
     const cache = createClient({ url: 'redis://redis:6379' }); await cache.connect();
     // Delay responses of real disposable Mongo operations, never replace results.
     // These barriers exercise cancellation across CAS, retained upload and delivery persistence.
@@ -114,7 +115,7 @@ if ((process.argv[1] || '').endsWith('/dist/server/index.js')) {
         const original = mongoose.mongo.Collection.prototype[method];
         mongoose.mongo.Collection.prototype[method] = async function (...args) {
             const result = await original.apply(this, args);
-            if (method === 'insertOne' && this.collectionName === 'overlay_media.files' && args[0]?.filename === 'overlay-playback') await barrier('retain');
+            if (method === 'insertOne' && this.collectionName === 'overlay_playback') await barrier('retain');
             if (method === 'replaceOne' && this.collectionName === 'overlay_deliveries' && args[1]?.event?.tts) await barrier('persist');
             return result;
         };

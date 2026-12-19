@@ -15,5 +15,12 @@
   "AI_USAGE_RECEIPTS_ENABLED": "false",
   "DOMAIN_EVENTS_WAKEUPS_ENABLED": "false",
   "EVENTSUB_RECONCILIATION_ENABLED": "false",
-  "AI_USAGE_BACKFILL_ENABLED": "false"
+  "AI_USAGE_BACKFILL_ENABLED": "false",
+  "S3_REGION": "fixture",
+  "S3_ENDPOINT": "storage.invalid",
+  "S3_ENDPOINT_URL": "http://127.0.0.1:9311",
+  "S3_ACCESS_KEY": "fixture",
+  "S3_SECRET_KEY": "fixture",
+  "S3_BUCKET": "fixture-bucket",
+  "S3_PUBLIC_URL": "https://storage.invalid/fixture-bucket"
 }

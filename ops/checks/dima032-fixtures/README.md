@@ -8,6 +8,7 @@ Materialize a private fixture directory. No symlinks; do not pass this repositor
 
 ```bash
 DIMA032_FIXTURES=$(mktemp -d /tmp/dima032-fixtures.XXXXXX)
+cp ops/checks/overlay-fixtures/private-s3.mjs "$DIMA032_FIXTURES/"
 cp ops/checks/dima032-fixtures/providers.mjs "$DIMA032_FIXTURES/"
 cp ops/checks/dima032-fixtures/producer.mjs "$DIMA032_FIXTURES/"
 cp ops/checks/dima032-fixtures/startup.mjs "$DIMA032_FIXTURES/"
