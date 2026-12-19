@@ -13,13 +13,19 @@ import {
   type ExpressiveTtsTag,
   type FishVoice,
   type FishVoiceFavorite,
+  type QualityVoiceDefinition,
   type StandardGender,
   type TtsProvider,
   type TtsRole,
   type TtsSettings,
   type TtsStatus,
+  DEFAULT_QUALITY_BRAND,
+  DEFAULT_QUALITY_GENDER,
   DEFAULT_STANDARD_GENDER,
+  FEATURED_QUALITY_VOICES,
   FEATURED_STANDARD_VOICES,
+  qualityVoiceFor,
+  qualityVoiceName,
   standardVoiceFor,
   standardVoiceName
 } from '../../models/tts-settings.model';
@@ -276,6 +282,10 @@ export class TtsPageComponent {
   /** Every Standard voice id (from the API) and the Female / Male pick per language. */
   readonly kokoroVoiceOptions = signal<string[]>([]);
   readonly featuredVoices = signal(FEATURED_STANDARD_VOICES);
+  /** Quality voice catalog, featured picks, and current brand (from the API). */
+  readonly qualityBrand = signal<string>(DEFAULT_QUALITY_BRAND);
+  readonly qualityVoiceOptions = signal<QualityVoiceDefinition[]>([]);
+  readonly featuredQualityVoices = signal(FEATURED_QUALITY_VOICES);
   /** The Standard voice each language speaks with right now (also before saving). */
   readonly standardVoices = computed(() => {
     const settings = this.ttsSettings();
@@ -287,11 +297,30 @@ export class TtsPageComponent {
       es: standardVoiceFor('es', gender, override, language, this.featuredVoices())
     };
   });
+  /** The Quality voice each language speaks with right now (also before saving). */
+  readonly qualityVoices = computed(() => {
+    const settings = this.ttsSettings();
+    const gender = settings?.voices.qualityGender ?? DEFAULT_QUALITY_GENDER;
+    const override = settings?.voices.qualityOverride ?? null;
+    const language = settings?.defaultLanguage ?? 'es';
+    return {
+      en: qualityVoiceFor('en', gender, override, language, this.featuredQualityVoices(), this.qualityVoiceOptions()),
+      es: qualityVoiceFor('es', gender, override, language, this.featuredQualityVoices(), this.qualityVoiceOptions())
+    };
+  });
   /** Female / Male choices with the voice each one is in the channel's default language. */
   readonly genderOptions = computed(() => {
     const language = this.ttsSettings()?.defaultLanguage ?? 'es';
     return (['female', 'male'] as const).map(gender => ({
       gender, label: this.t(`modules.tts.standard.${gender}`), voice: standardVoiceName(this.featuredVoices()[language][gender])
+    }));
+  });
+  /** Female / Male choices for Quality voices in the channel's default language. */
+  readonly qualityGenderOptions = computed(() => {
+    const language = this.ttsSettings()?.defaultLanguage ?? 'es';
+    const catalog = this.qualityVoiceOptions();
+    return (['female', 'male'] as const).map(gender => ({
+      gender, label: this.t(`modules.tts.standard.${gender}`), voice: qualityVoiceName(this.featuredQualityVoices()[language][gender], catalog)
     }));
   });
   readonly showCloneSettings = computed(() => this.ttsSettings()?.provider === 'fish');
@@ -325,11 +354,33 @@ export class TtsPageComponent {
       .sort(([a], [b]) => (order.indexOf(a) + 100) % 100 - (order.indexOf(b) + 100) % 100)
       .map(([code, voices]) => ({ code, label: this.t(`modules.tts.kokoro.languages.${code}`), voices }));
   });
+  readonly qualityVoiceGroups = computed(() => {
+    const catalog = this.qualityVoiceOptions();
+    const current = this.ttsSettings()?.voices.qualityOverride;
+    const items = current && !catalog.some(v => v.id === current)
+      ? [{ id: current, name: qualityVoiceName(current), language: '?', gender: 'male' as const }, ...catalog]
+      : catalog;
+    const preferred = this.ttsSettings()?.defaultLanguage === 'en' ? ['en', 'es'] : ['es', 'en'];
+    const order = [...preferred, 'pt', 'fr', 'it', 'de', 'ja', 'ko'];
+    const groups = new Map<string, { id: string; label: string }[]>();
+    for (const voice of items) {
+      const code = order.includes(voice.language) ? voice.language : '?';
+      groups.set(code, [...(groups.get(code) ?? []), { id: voice.id, label: this.qualityVoiceLabel(voice.id) }]);
+    }
+    return [...groups.entries()]
+      .sort(([a], [b]) => (order.indexOf(a) + 100) % 100 - (order.indexOf(b) + 100) % 100)
+      .map(([code, voices]) => ({ code, label: this.t(`modules.tts.quality.languages.${code}`), voices }));
+  });
   readonly voiceSummary = computed(() => {
     const settings = this.ttsSettings();
-    return settings?.provider === 'fish'
-      ? `${this.currentCloneDefaultVoiceLabel()} · ${this.t('modules.tts.tiers.ai')}`
-      : `${this.kokoroVoiceName(this.standardVoices()[settings?.defaultLanguage ?? 'es'])} · ${this.t('modules.tts.tiers.standard')}`;
+    const language = settings?.defaultLanguage ?? 'es';
+    if (settings?.provider === 'fish') {
+      return `${this.currentCloneDefaultVoiceLabel()} · ${this.t('modules.tts.tiers.ai')}`;
+    }
+    if (settings?.provider === 'minimax') {
+      return `${this.qualityVoiceNameFor(this.qualityVoices()[language])} · ${this.t('modules.tts.tiers.quality')}`;
+    }
+    return `${this.kokoroVoiceName(this.standardVoices()[language])} · ${this.t('modules.tts.tiers.standard')}`;
   });
   readonly tagGroupStats = computed(() => {
     const enabled = this.ttsSettings()?.filters.expressiveTags;
@@ -427,7 +478,7 @@ export class TtsPageComponent {
   }
 
   updateTtsDefaultLanguage(language: TtsLanguage): void {
-    this.patchTtsSettings((settings) => this.withStandardVoices({ ...settings, defaultLanguage: language }));
+    this.patchTtsSettings((settings) => this.withDerivedVoices({ ...settings, defaultLanguage: language }));
   }
 
   updateTtsProvider(provider: TtsProvider): void {
@@ -444,21 +495,51 @@ export class TtsPageComponent {
     return `${this.kokoroVoiceName(id)}${gender}`;
   }
 
+  qualityVoiceNameFor(id: string): string {
+    return qualityVoiceName(id, this.qualityVoiceOptions());
+  }
+
+  qualityVoiceLabel(id: string): string {
+    const found = this.qualityVoiceOptions().find(v => v.id === id);
+    const genderKey = found?.gender === 'female' ? 'f' : found?.gender === 'male' ? 'm' : '';
+    const gender = genderKey ? ` (${this.t(`modules.tts.kokoro.genders.${genderKey}`)})` : '';
+    return `${this.qualityVoiceNameFor(id)}${gender}`;
+  }
+
   /** Female / Male covers both languages; the stored English and Spanish voices follow it. */
   updateTtsGender(gender: StandardGender): void {
-    this.patchTtsSettings(settings => this.withStandardVoices({ ...settings, voices: { ...settings.voices, gender } }));
+    this.patchTtsSettings(settings => this.withDerivedVoices({ ...settings, voices: { ...settings.voices, gender } }));
   }
 
   /** '' = no other voice (back to Female / Male). */
   updateTtsOverride(voice: string): void {
-    this.patchTtsSettings(settings => this.withStandardVoices({ ...settings, voices: { ...settings.voices, override: voice || null } }));
+    this.patchTtsSettings(settings => this.withDerivedVoices({ ...settings, voices: { ...settings.voices, override: voice || null } }));
   }
 
-  private withStandardVoices(settings: TtsSettings): TtsSettings {
+  updateTtsQualityGender(qualityGender: StandardGender): void {
+    this.patchTtsSettings(settings => this.withDerivedVoices({ ...settings, voices: { ...settings.voices, qualityGender } }));
+  }
+
+  updateTtsQualityOverride(voice: string): void {
+    this.patchTtsSettings(settings => this.withDerivedVoices({ ...settings, voices: { ...settings.voices, qualityOverride: voice || null } }));
+  }
+
+  private withDerivedVoices(settings: TtsSettings): TtsSettings {
     const { gender, override } = settings.voices;
-    return { ...settings, voices: { ...settings.voices,
-      en: standardVoiceFor('en', gender, override, settings.defaultLanguage, this.featuredVoices()),
-      es: standardVoiceFor('es', gender, override, settings.defaultLanguage, this.featuredVoices()) } };
+    const qualityGender = settings.voices.qualityGender ?? DEFAULT_QUALITY_GENDER;
+    const qualityOverride = settings.voices.qualityOverride ?? null;
+    return {
+      ...settings,
+      voices: {
+        ...settings.voices,
+        en: standardVoiceFor('en', gender, override, settings.defaultLanguage, this.featuredVoices()),
+        es: standardVoiceFor('es', gender, override, settings.defaultLanguage, this.featuredVoices()),
+        qualityGender,
+        qualityOverride,
+        qualityEn: qualityVoiceFor('en', qualityGender, qualityOverride, settings.defaultLanguage, this.featuredQualityVoices(), this.qualityVoiceOptions()),
+        qualityEs: qualityVoiceFor('es', qualityGender, qualityOverride, settings.defaultLanguage, this.featuredQualityVoices(), this.qualityVoiceOptions())
+      }
+    };
   }
 
   chooseFishVoice(voice: FishVoice): void {
@@ -656,10 +737,13 @@ export class TtsPageComponent {
 
     try {
       const response = await firstValueFrom(this.ttsSettingsApi.updateSettings(channelID, settings));
-      const normalized = this.normalizeTtsSettings(response.settings);
       this.ttsRole.set(response.role);
       this.kokoroVoiceOptions.set(response.kokoroVoices ?? this.kokoroVoiceOptions());
       if (response.featuredVoices) this.featuredVoices.set(response.featuredVoices);
+      if (response.qualityBrand) this.qualityBrand.set(response.qualityBrand);
+      if (response.qualityVoices) this.qualityVoiceOptions.set(response.qualityVoices);
+      if (response.featuredQualityVoices) this.featuredQualityVoices.set(response.featuredQualityVoices);
+      const normalized = this.normalizeTtsSettings(response.settings);
       this.ttsSettings.set(normalized);
       this.initialTtsSettings.set(this.cloneTtsSettings(normalized));
 
@@ -689,6 +773,9 @@ export class TtsPageComponent {
       this.ttsRole.set(response.role);
       this.kokoroVoiceOptions.set(response.kokoroVoices ?? this.kokoroVoiceOptions());
       if (response.featuredVoices) this.featuredVoices.set(response.featuredVoices);
+      if (response.qualityBrand) this.qualityBrand.set(response.qualityBrand);
+      if (response.qualityVoices) this.qualityVoiceOptions.set(response.qualityVoices);
+      if (response.featuredQualityVoices) this.featuredQualityVoices.set(response.featuredQualityVoices);
       const settings = this.normalizeTtsSettings(response.settings);
       this.ttsSettings.set(settings);
       this.initialTtsSettings.set(this.deepCloneSettings(settings));
@@ -735,10 +822,15 @@ export class TtsPageComponent {
 
   private normalizeTtsSettings(settings: TtsSettings): TtsSettings {
     const defaults = this.createDefaultTtsSettings(settings.channelID, settings.channel);
-    const provider: TtsProvider = settings.provider === 'fish' ? 'fish' : 'kokoro';
+    const provider: TtsProvider = settings.provider === 'fish'
+      ? 'fish'
+      : settings.provider === 'minimax'
+        ? 'minimax'
+        : 'kokoro';
     const gender: StandardGender = settings.voices.gender === 'female' || settings.voices.gender === 'male' ? settings.voices.gender : DEFAULT_STANDARD_GENDER;
+    const qualityGender: StandardGender = settings.voices.qualityGender === 'female' || settings.voices.qualityGender === 'male' ? settings.voices.qualityGender : DEFAULT_QUALITY_GENDER;
 
-    return this.withStandardVoices({
+    return this.withDerivedVoices({
       ...defaults,
       ...settings,
       provider,
@@ -748,6 +840,10 @@ export class TtsPageComponent {
         es: settings.voices.es,
         gender,
         override: settings.voices.override || null,
+        qualityEn: settings.voices.qualityEn,
+        qualityEs: settings.voices.qualityEs,
+        qualityGender,
+        qualityOverride: settings.voices.qualityOverride || null,
         cloneDefault: settings.voices.cloneDefault ?? defaults.voices.cloneDefault ?? 'gojo'
       },
       filters: {
@@ -779,6 +875,10 @@ export class TtsPageComponent {
         es: FEATURED_STANDARD_VOICES.es[DEFAULT_STANDARD_GENDER],
         gender: DEFAULT_STANDARD_GENDER,
         override: null,
+        qualityEn: FEATURED_QUALITY_VOICES.en[DEFAULT_QUALITY_GENDER],
+        qualityEs: FEATURED_QUALITY_VOICES.es[DEFAULT_QUALITY_GENDER],
+        qualityGender: DEFAULT_QUALITY_GENDER,
+        qualityOverride: null,
         cloneDefault: 'gojo'
       },
       filters: {

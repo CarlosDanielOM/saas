@@ -79,7 +79,8 @@ export class PetPageComponent {
   readonly vtsSessionMissing = computed(() => !!this.draft().playback.vtsSessionId && !this.desktopSessions().some(s => s.sessionId === this.draft().playback.vtsSessionId));
   readonly appearanceStates = ['idle', 'talking'] as const;
   private readonly initialDraft = signal('');
-  readonly providers: PetProvider[] = ['kokoro', 'fish'];
+  readonly providers: PetProvider[] = ['kokoro', 'minimax', 'fish'];
+  readonly qualityBrand = computed(() => this.config()?.qualityBrand || 'MiniMax');
   readonly petGenders = ['female', 'male'] as const;
   readonly form = this.fb.group({
     enabled: false,
@@ -143,13 +144,14 @@ export class PetPageComponent {
   readonly dirty = computed(() => !!this.config() && JSON.stringify(this.draft()) !== this.initialDraft());
   readonly voices = computed<PetConfiguration['voices']>(() => (this.config()?.voices ?? []).filter(voice => voice.provider === this.draft().tts.provider &&
     (voice.language === this.draft().tts.language || voice.language === 'any')));
-  /** The Female / Male Standard voice of the reply language. */
+  /** The Female / Male Standard or Quality voice of the reply language. */
   readonly featuredPetVoices = computed(() => {
+    const provider = this.draft().tts.provider;
     const language = this.draft().tts.language;
-    const featured = (this.config()?.voices ?? []).filter(voice => voice.provider === 'kokoro' && voice.featured && voice.language === language);
+    const featured = (this.config()?.voices ?? []).filter(voice => voice.provider === provider && voice.featured && voice.language === language);
     return { female: featured.find(voice => voice.gender === 'female'), male: featured.find(voice => voice.gender === 'male') };
   });
-  /** Female / Male when the pet uses a featured voice, null for another Standard voice. */
+  /** Female / Male when the pet uses a featured Standard or Quality voice, null for another preset voice. */
   readonly petGender = computed<'female' | 'male' | null>(() => {
     const voice = this.draft().tts.voice, featured = this.featuredPetVoices();
     return voice === featured.female?.id ? 'female' : voice === featured.male?.id ? 'male' : null;
@@ -492,13 +494,15 @@ export class PetPageComponent {
 
   ensureVoice(): void {
     // Fish references work in either reply language, even when not in the favorites list.
-    if (this.form.controls.provider.value === 'fish' && /^[a-f0-9]{32}$/i.test(this.form.controls.voice.value.trim())) return;
+    const provider = this.form.controls.provider.value;
+    if (provider === 'fish' && /^[a-f0-9]{32}$/i.test(this.form.controls.voice.value.trim())) return;
     if (!this.voices().some(voice => voice.id === this.form.controls.voice.value)) {
-      // A Standard voice keeps its gender in the other language (Alex → Michael); otherwise the male voice.
+      // Standard and Quality keep the current voice's gender in the other language; otherwise default to male.
       const current = this.form.controls.voice.value;
-      // Only a Standard voice id says its gender (af_…, em_…); an AI voice id never picks Female by accident.
-      const featured = this.featuredPetVoices()[/^[a-z]f_/.test(current) ? 'female' : 'male'];
-      this.form.controls.voice.setValue(this.form.controls.provider.value === 'kokoro' && featured ? featured.id : this.voices()[0]?.id ?? '');
+      const previousGender = (this.config()?.voices ?? []).find(v => v.id === current)?.gender;
+      const gender = previousGender === 'female' ? 'female' : 'male';
+      const featured = this.featuredPetVoices()[gender];
+      this.form.controls.voice.setValue((provider === 'kokoro' || provider === 'minimax') && featured ? featured.id : this.voices()[0]?.id ?? '');
     }
   }
 

@@ -74,14 +74,13 @@
                   <span class="lf-engine__copy">{{ t('modules.tts.voice.standardCopy') }}</span>
                 </span>
               </label>
-              <!-- Not available yet: no input so it can't be chosen or saved. -->
-              <div class="lf-engine lf-engine--soon" aria-disabled="true">
-                <span class="lf-engine__radio" aria-hidden="true"></span>
+              <label class="lf-engine" [class.lf-engine--on]="tts.provider === 'minimax'">
+                <input type="radio" name="tts-provider" value="minimax" [checked]="tts.provider === 'minimax'" (change)="updateTtsProvider('minimax')" />
                 <span class="lf-engine__body">
-                  <span class="lf-engine__name">{{ t('modules.tts.tiers.quality') }} <span class="lf-chip lf-chip--xs">{{ t('modules.tts.voice.comingSoon') }}</span></span>
-                  <span class="lf-engine__copy">{{ t('modules.tts.voice.qualityCopy') }}</span>
+                  <span class="lf-engine__name">{{ t('modules.tts.tiers.quality') }} <span class="lf-chip lf-chip--xs lf-chip--accent">{{ t('modules.tts.voice.qualityTag') }}</span></span>
+                  <span class="lf-engine__copy">{{ t('modules.tts.voice.qualityCopy', { company: qualityBrand() }) }}</span>
                 </span>
-              </div>
+              </label>
               <label class="lf-engine" [class.lf-engine--on]="tts.provider === 'fish'">
                 <input type="radio" name="tts-provider" value="fish" [checked]="tts.provider === 'fish'" (change)="updateTtsProvider('fish')" />
                 <span class="lf-engine__body">
@@ -105,20 +104,81 @@
               </div>
             }
 
-            <!-- The Standard voice: Language + Female / Male (also the AI Voices backup). -->
+            @if (tts.provider === 'minimax') {
+              <div class="lf-std" data-assistant-anchor="tts.quality-voice" data-testid="tts-quality-voice">
+                <div class="lf-std__head">
+                  <div class="lf-std__title-row">
+                    <h3 class="lf-h3">{{ t('modules.tts.quality.title') }}</h3>
+                    <span class="lf-chip lf-chip--xs lf-chip--accent">{{ t('modules.tts.quality.poweredBy', { company: qualityBrand() }) }}</span>
+                  </div>
+                  <p class="lf-note lf-note--tight">{{ t('modules.tts.quality.modelsNote', { company: qualityBrand() }) }}</p>
+                </div>
+                <div class="lf-form-grid lf-form-grid--2">
+                  <label class="lf-field">
+                    <span class="lf-label">{{ t('modules.tts.fields.defaultLanguageLabel') }}</span>
+                    <select class="lf-select" [disabled]="ttsReadOnly() || ttsSaving()" (change)="updateTtsDefaultLanguage($any($event.target).value)">
+                      <option value="es" [selected]="tts.defaultLanguage === 'es'">{{ t('modules.tts.fields.languageSpanish') }}</option>
+                      <option value="en" [selected]="tts.defaultLanguage === 'en'">{{ t('modules.tts.fields.languageEnglish') }}</option>
+                    </select>
+                  </label>
+                  <fieldset class="lf-field lf-std__gender" [disabled]="ttsReadOnly() || ttsSaving()">
+                    <legend class="lf-label">{{ t('modules.tts.standard.voiceLabel') }}</legend>
+                    <div class="lf-seg">
+                      @for (option of qualityGenderOptions(); track option.gender) {
+                        <label class="lf-seg__opt">
+                          <input type="radio" name="tts-quality-gender" [value]="option.gender" [checked]="(tts.voices.qualityGender ?? 'male') === option.gender"
+                            (change)="updateTtsQualityGender(option.gender)" />
+                          <span>{{ option.label }} <small>{{ option.voice }}</small></span>
+                        </label>
+                      }
+                    </div>
+                  </fieldset>
+                </div>
+                <p class="lf-std__effective" aria-live="polite">
+                  <span>{{ t('modules.tts.standard.englishMessages') }} <b>{{ qualityVoiceNameFor(qualityVoices().en) }}</b></span>
+                  <span>{{ t('modules.tts.standard.spanishMessages') }} <b>{{ qualityVoiceNameFor(qualityVoices().es) }}</b></span>
+                </p>
+                <app-tts-voice-preview [channelID]="channelID()!" provider="minimax"
+                  [voice]="qualityVoices()[tts.defaultLanguage]" [voiceName]="qualityVoiceNameFor(qualityVoices()[tts.defaultLanguage])"
+                  [language]="tts.defaultLanguage" [readOnly]="ttsReadOnly() || ttsSaving()" />
+                <details class="lf-std__other" [open]="!!tts.voices.qualityOverride">
+                  <summary>
+                    {{ t('modules.tts.standard.otherTitle') }}
+                    @if (tts.voices.qualityOverride) { <span class="lf-chip lf-chip--xs lf-chip--accent">{{ qualityVoiceLabel(tts.voices.qualityOverride) }}</span> }
+                  </summary>
+                  <label class="lf-label" for="tts-other-quality-voice">{{ t('modules.tts.quality.otherLabel') }}</label>
+                  <select id="tts-other-quality-voice" class="lf-select" [disabled]="ttsReadOnly() || ttsSaving()"
+                    (change)="updateTtsQualityOverride($any($event.target).value)">
+                    <option value="" [selected]="!tts.voices.qualityOverride">{{ t('modules.tts.standard.otherNone') }}</option>
+                    @for (group of qualityVoiceGroups(); track group.code) {
+                      <optgroup [label]="group.label">
+                        @for (voice of group.voices; track voice.id) {
+                          <option [value]="voice.id" [selected]="voice.id === tts.voices.qualityOverride">{{ voice.label }}</option>
+                        }
+                      </optgroup>
+                    }
+                  </select>
+                  <p class="lf-note lf-note--tight">{{ t('modules.tts.standard.otherHint') }}</p>
+                </details>
+              </div>
+            }
+
+            <!-- The Standard voice: Language + Female / Male (also the Quality and AI Voices backup). -->
             <div class="lf-std" data-assistant-anchor="tts.standard-voice" data-testid="tts-standard-voice">
               <div class="lf-std__head">
-                <h3 class="lf-h3">{{ tts.provider === 'fish' ? t('modules.tts.standard.backupTitle') : t('modules.tts.standard.title') }}</h3>
-                @if (tts.provider === 'fish') { <p class="lf-note lf-note--tight">{{ t('modules.tts.standard.backupHint') }}</p> }
+                <h3 class="lf-h3">{{ tts.provider !== 'kokoro' ? t('modules.tts.standard.backupTitle') : t('modules.tts.standard.title') }}</h3>
+                @if (tts.provider !== 'kokoro') { <p class="lf-note lf-note--tight">{{ t('modules.tts.standard.backupHint') }}</p> }
               </div>
-              <div class="lf-form-grid lf-form-grid--2">
-                <label class="lf-field">
-                  <span class="lf-label">{{ t('modules.tts.fields.defaultLanguageLabel') }}</span>
-                  <select class="lf-select" [disabled]="ttsReadOnly() || ttsSaving()" (change)="updateTtsDefaultLanguage($any($event.target).value)">
-                    <option value="es" [selected]="tts.defaultLanguage === 'es'">{{ t('modules.tts.fields.languageSpanish') }}</option>
-                    <option value="en" [selected]="tts.defaultLanguage === 'en'">{{ t('modules.tts.fields.languageEnglish') }}</option>
-                  </select>
-                </label>
+              <div class="lf-form-grid" [class.lf-form-grid--2]="tts.provider !== 'minimax'">
+                @if (tts.provider !== 'minimax') {
+                  <label class="lf-field">
+                    <span class="lf-label">{{ t('modules.tts.fields.defaultLanguageLabel') }}</span>
+                    <select class="lf-select" [disabled]="ttsReadOnly() || ttsSaving()" (change)="updateTtsDefaultLanguage($any($event.target).value)">
+                      <option value="es" [selected]="tts.defaultLanguage === 'es'">{{ t('modules.tts.fields.languageSpanish') }}</option>
+                      <option value="en" [selected]="tts.defaultLanguage === 'en'">{{ t('modules.tts.fields.languageEnglish') }}</option>
+                    </select>
+                  </label>
+                }
                 <fieldset class="lf-field lf-std__gender" [disabled]="ttsReadOnly() || ttsSaving()">
                   <legend class="lf-label">{{ t('modules.tts.standard.voiceLabel') }}</legend>
                   <div class="lf-seg">
@@ -451,6 +511,7 @@
             <h2 class="lf-h3" id="tts-credits-title"><app-lf-icon name="zap" [size]="15"></app-lf-icon> {{ t('modules.tts.credits.title') }}</h2>
             <ul class="lf-credits__list">
               <li><strong>{{ t('modules.tts.tiers.standard') }}</strong> {{ t('modules.tts.credits.standard') }}</li>
+              <li><strong>{{ t('modules.tts.tiers.quality') }}</strong> {{ t('modules.tts.credits.quality', { company: qualityBrand() }) }}</li>
               <li><strong>{{ t('modules.tts.tiers.ai') }}</strong> {{ t('modules.tts.credits.fish') }}</li>
             </ul>
             <p class="lf-note lf-note--tight">{{ t('modules.tts.credits.fallback') }}</p>

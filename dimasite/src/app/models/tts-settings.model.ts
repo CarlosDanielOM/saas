@@ -1,9 +1,16 @@
 import { ApiEnvelope } from './admin.model';
 
 export type TtsRole = 'owner' | 'manager' | 'admin' | 'none';
-/** Internal ids of the voice tiers: `kokoro` = Standard, `fish` = AI Voices (never shown to streamers). */
-export type TtsProvider = 'fish' | 'kokoro';
+/** Internal ids of the voice tiers: `kokoro` = Standard, `minimax` = Quality, `fish` = AI Voices (never shown to streamers). */
+export type TtsProvider = 'fish' | 'kokoro' | 'minimax';
 export type StandardGender = 'female' | 'male';
+
+export interface QualityVoiceDefinition {
+  id: string;
+  name: string;
+  language: string;
+  gender: StandardGender;
+}
 
 export const EXPRESSIVE_TTS_TAG_GROUPS = {
   emotions: [
@@ -48,6 +55,13 @@ export interface TtsSettings {
     gender: StandardGender;
     /** "Other voice": a Standard voice id that replaces the Female / Male voice, or null. */
     override: string | null;
+    /** Quality voice for English / Spanish messages: derived from `qualityGender` and `qualityOverride`. */
+    qualityEn?: string;
+    qualityEs?: string;
+    /** The streamer's Female / Male choice for the Quality voice. */
+    qualityGender?: StandardGender;
+    /** "Other voice": a Quality voice id that replaces the Female / Male Quality voice, or null. */
+    qualityOverride?: string | null;
     cloneDefault?: string;
   };
   filters: {
@@ -94,6 +108,11 @@ export interface TtsSettingsResponseData {
   /** Every Standard voice id. */
   kokoroVoices?: string[];
   featuredVoices?: Record<'en' | 'es', Record<StandardGender, string>>;
+  /** Company currently powering the Quality tier (e.g. "MiniMax"). */
+  qualityBrand?: string;
+  /** Curated Quality voices. */
+  qualityVoices?: QualityVoiceDefinition[];
+  featuredQualityVoices?: Record<'en' | 'es', Record<StandardGender, string>>;
 }
 
 export type TtsSettingsResponse = ApiEnvelope<TtsSettingsResponseData>;
@@ -161,4 +180,41 @@ export function standardVoiceFor(language: 'en' | 'es', gender: StandardGender, 
 export function standardVoiceName(id: string): string {
   const name = id.includes('_') ? id.slice(id.indexOf('_') + 1) : id;
   return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+export const DEFAULT_QUALITY_BRAND = 'MiniMax';
+export const DEFAULT_QUALITY_GENDER: StandardGender = 'male';
+export const FEATURED_QUALITY_VOICES: Record<'en' | 'es', Record<StandardGender, string>> = {
+  en: { female: 'English_SereneWoman', male: 'English_Trustworth_Man' },
+  es: { female: 'Spanish_SereneWoman', male: 'Spanish_ThoughtfulMan' }
+};
+
+export function qualityVoiceLanguage(id: string, catalog: readonly QualityVoiceDefinition[] = []): 'en' | 'es' | null {
+  const found = catalog.find(v => v.id === id);
+  if (found) return found.language === 'en' || found.language === 'es' ? found.language : null;
+  if (id.startsWith('English_')) return 'en';
+  if (id.startsWith('Spanish_')) return 'es';
+  return null;
+}
+
+export function qualityVoiceFor(
+  language: 'en' | 'es',
+  gender: StandardGender,
+  override: string | null | undefined,
+  defaultLanguage: 'en' | 'es',
+  featured = FEATURED_QUALITY_VOICES,
+  catalog: readonly QualityVoiceDefinition[] = []
+): string {
+  if (override) {
+    const own = qualityVoiceLanguage(override, catalog);
+    if (own === language || (own === null && language === defaultLanguage)) return override;
+  }
+  return featured[language][gender];
+}
+
+export function qualityVoiceName(id: string, catalog: readonly QualityVoiceDefinition[] = []): string {
+  const found = catalog.find(v => v.id === id);
+  if (found) return found.name;
+  const part = id.includes('_') ? id.slice(id.indexOf('_') + 1) : id;
+  return part.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim() || id;
 }

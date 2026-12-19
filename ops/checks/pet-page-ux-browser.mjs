@@ -18,7 +18,9 @@ const seed = () => ({ schemaVersion: 3, revision: 0, updatedAt: null,
     behavior: { respondToChat: true, respondToEvents: true, cooldownSeconds: 15, maxReplyLength: 280, queueSize: 5, askLane: 'independent' } },
   profiles: [{ id: 'p1', name: 'Co-host' }],
   voices: [{ provider: 'kokoro', id: 'em_alex', name: 'Alex', language: 'es', gender: 'male', featured: true }, { provider: 'kokoro', id: 'ef_dora', name: 'Dora', language: 'es', gender: 'female', featured: true }, { provider: 'kokoro', id: 'em_santa', name: 'Santa', language: 'es', gender: 'male', featured: false },
+    { provider: 'minimax', id: 'Spanish_ThoughtfulMan', name: 'Thoughtful Man', language: 'es', gender: 'male', featured: true }, { provider: 'minimax', id: 'Spanish_SereneWoman', name: 'Serene Woman', language: 'es', gender: 'female', featured: true }, { provider: 'minimax', id: 'Spanish_MaturePartner', name: 'Mature Partner', language: 'es', gender: 'male', featured: false },
     { provider: 'fish', id: '7b5626abdaa044babfc3829ec15acf31', name: 'Gojo', language: 'any' }],
+  qualityBrand: 'MiniMax',
   runtime: { enabled: false, issues: [], playbackAvailable: false } });
 const errors = [];
 const browser = await chromium.launch({ args: ['--no-sandbox'] });
@@ -116,13 +118,15 @@ try {
     await page.locator('.pet-off').getByRole('button', { name: 'Turn on' }).click();
     await page.locator('#pet-voice').waitFor();
     await page.locator('input[name="pet-gender"]').first().waitFor();
-    // Tier cards show honest cost tags; AI Voices add the credits note.
-    assert.match(await page.locator('.pet-providers').innerText(), /Standard[\s\S]*1 credit \/ 15 characters[\s\S]*Quality[\s\S]*Coming soon[\s\S]*AI Voices[\s\S]*Uses credits/);
+    // Tier cards show honest cost tags; Quality and AI Voices add their credits notes.
+    assert.match(await page.locator('.pet-providers').innerText(), /Standard[\s\S]*1 credit \/ 15 characters[\s\S]*Quality[\s\S]*1 credit \/ 5 characters[\s\S]*Powered by MiniMax[\s\S]*Models may change[\s\S]*AI Voices[\s\S]*Uses credits/i);
     assert.doesNotMatch(await page.locator('app-pet-page').innerText(), /Piper|Kokoro|Fish Audio/);
     // Female / Male for the reply language; another Standard voice in the tucked-away list; a language switch keeps the gender.
     assert.equal(await page.locator('input[name="pet-gender"][value="male"]').isChecked(), true);
     await page.locator('fieldset:has(input[name="pet-gender"]) .lf-seg__opt', { hasText: 'Female' }).click();
     await page.waitForFunction(() => document.querySelector('input[name="pet-gender"][value="female"]')?.checked);
+    await page.getByRole('radio', { name: /Quality/ }).check();
+    await page.locator('.lf-note--accent').getByText(/Quality voices \(powered by MiniMax\)/).waitFor();
     await page.getByRole('radio', { name: /AI Voices/ }).check();
     await page.locator('.lf-note--gold').getByText(/AI Voices use your credits each time/).waitFor();
     await page.getByRole('radio', { name: /Standard/ }).check(); // back to the Standard voice for the rest

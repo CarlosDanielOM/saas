@@ -263,6 +263,7 @@
 }
 
 .lf-note--warn,
+.lf-note--accent,
 .lf-note--gold,
 .lf-note--error {
   display: flex;
@@ -274,6 +275,7 @@
 }
 
 .lf-note--warn { color: var(--warn); background: var(--warn-soft); }
+.lf-note--accent { color: var(--fg); background: var(--accent-soft); }
 .lf-note--gold { color: var(--gold); background: var(--gold-soft); }
 .lf-note--error { color: var(--danger); background: var(--danger-soft); }
 .lf-note app-lf-icon { flex-shrink: 0; margin-top: 0.15rem; }

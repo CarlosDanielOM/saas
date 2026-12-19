@@ -4,11 +4,11 @@
     {{ t('browser.test') }}
   </button>
   @if (hint()) {
-    <span>{{ t('preview.standardCost') }}</span>
+    <span>{{ t(provider() === 'minimax' ? 'preview.qualityCost' : 'preview.standardCost') }}</span>
   }
 </div>
 @if (hint()) {
-  <p class="preview-hint">{{ t('preview.standardHint') }}</p>
+  <p class="preview-hint">{{ t(provider() === 'minimax' ? 'preview.qualityHint' : 'preview.standardHint') }}</p>
 }
 <div role="status" aria-live="polite">
   @if (preparing()) { <p>{{ t('browser.preparing', { name: label() }) }}</p> }

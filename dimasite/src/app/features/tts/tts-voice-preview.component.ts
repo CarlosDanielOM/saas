@@ -14,8 +14,8 @@ import { LinksService } from '../../services/links.service';
 })
 export class TtsVoicePreviewComponent {
   readonly channelID = input.required<string>();
-  /** Only the Standard voice is previewed here (AI Voices have their own browser). */
-  readonly provider = input.required<'kokoro'>();
+  /** Standard and Quality voices are previewed here (AI Voices have their own browser). */
+  readonly provider = input.required<'kokoro' | 'minimax'>();
   readonly voice = input.required<string>();
   /** What the streamer sees for the voice ("Michael"); the id stays internal. */
   readonly voiceName = input<string>('');

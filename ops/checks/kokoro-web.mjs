@@ -19,10 +19,19 @@ await context.addInitScript(({user,app})=>localStorage.setItem('dimasite.session
 // A channel stored before the release: provider piper, Piper voices, no gender. The API normalizes on read;
 // this mock returns what the API returns (Standard, male, derived voices).
 let settings={channelID:'999991',channel:'test',enabled:true,provider:'kokoro',defaultLanguage:'es',
- voices:{en:'am_michael',es:'em_alex',gender:'male',override:null,cloneDefault:'gojo'},
+ voices:{en:'am_michael',es:'em_alex',gender:'male',override:null,qualityEn:'English_Trustworth_Man',qualityEs:'Spanish_ThoughtfulMan',qualityGender:'male',qualityOverride:null,cloneDefault:'gojo'},
  filters:{skipEmotes:true,stripLinks:true,normalizeWhitespace:true,maxLength:280,expressiveTags:{},freeformTags:false},queue:{maxItems:5},playback:{allOutputs:false}};
 const voices=['af_bella','af_heart','am_michael','bf_emma','ef_dora','em_alex','em_santa','ff_siwis','jf_alpha'];
 const featuredVoices={en:{female:'af_heart',male:'am_michael'},es:{female:'ef_dora',male:'em_alex'}};
+const qualityVoices=[
+ {id:'English_SereneWoman',name:'Serene Woman',language:'en',gender:'female'},
+ {id:'English_Trustworth_Man',name:'Trustworthy Man',language:'en',gender:'male'},
+ {id:'English_Aussie_Bloke',name:'Aussie Bloke',language:'en',gender:'male'},
+ {id:'Spanish_SereneWoman',name:'Serene Woman',language:'es',gender:'female'},
+ {id:'Spanish_ThoughtfulMan',name:'Thoughtful Man',language:'es',gender:'male'},
+ {id:'Spanish_MaturePartner',name:'Mature Partner',language:'es',gender:'male'},
+];
+const featuredQualityVoices={en:{female:'English_SereneWoman',male:'English_Trustworth_Man'},es:{female:'Spanish_SereneWoman',male:'Spanish_ThoughtfulMan'}};
 let saves=0;const saved=[];
 let role='owner'; let previewError=''; const previewRequests=[];
 // A short WAV body is enough for the player; the page only needs a playable blob.
@@ -57,14 +66,14 @@ await context.route('**/*',async route=>{
  else if(url.pathname.endsWith('/access')||url.pathname.startsWith('/auth/access/'))data={allowed:true,role:'owner'};
  else if(url.pathname==='/speech/settings/999991'){
   if(route.request().method()==='PUT'){const body=route.request().postDataJSON();saved.push(body);settings=body;saves++;}
-  data={role,settings,...(route.request().method()==='GET'?{kokoroVoices:voices,featuredVoices}:{})};
+  data={role,settings,...(route.request().method()==='GET'?{kokoroVoices:voices,featuredVoices,qualityBrand:'MiniMax',qualityVoices,featuredQualityVoices}:{qualityBrand:'MiniMax',qualityVoices,featuredQualityVoices})};
  }else if(url.pathname==='/speech/preview-session/999991')data={ticket:'f'.repeat(64)};
  else if(url.pathname==='/speech/favorites/999991')data=[];
  else if(url.pathname.includes('/live-status'))data={isLive:false,currentViewers:0};
  return route.fulfill({json:{error:false,status:200,data}});
 });
 const tts=page.locator('app-tts-page');
-const effective=()=>page.locator('.lf-std__effective').innerText();
+const effective=()=>page.locator('[data-testid="tts-standard-voice"] .lf-std__effective').innerText();
 // Zoneless rendering: poll after every interaction instead of reading right away.
 const expectEffective=async(pattern,label)=>{
  const deadline=Date.now()+5000;let text='';
@@ -73,7 +82,7 @@ const expectEffective=async(pattern,label)=>{
 };
 const noEngineNames=async label=>{
  const text=await tts.innerText();
- assert.doesNotMatch(text,/Piper|Kokoro|Fish Audio|Dima Voice|DeepInfra|OpenRouter/,`${label}: no engine names on the page`);
+ assert.doesNotMatch(text,/Piper|Kokoro|Fish Audio|Dima Voice|DeepInfra|OpenRouter|hosted by DomDimaBot|alojadas por DomDimaBot|\{\{/i,`${label}: no engine names, self-hosted quality claim, or uninterpolated placeholders on the page`);
 };
 const layout=async label=>{
  for(const colorScheme of ['dark','light']){
@@ -85,7 +94,7 @@ const layout=async label=>{
   for(const width of [320,390,1280]){
    await page.setViewportSize({width,height:900});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`${label} ${width} ${colorScheme}: no horizontal overflow`);
-   const results=await new AxeBuilder({page}).include('app-tts-page').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
+   const results=await new AxeBuilder({page}).include('app-tts-page').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']).analyze();
    assert.deepEqual(results.violations.map(v=>({id:v.id,nodes:v.nodes.length})),[],`${label} ${width} ${colorScheme}: WCAG AA ${JSON.stringify(results.violations.flatMap(v=>v.nodes.map(n=>[n.target.join(' '),n.any?.[0]?.message])))}`);
    const box=await page.locator('.lf-std__gender .lf-seg__opt').first().boundingBox();
    assert.ok(box.height>=44,'Female / Male are full-size touch targets');
@@ -97,11 +106,11 @@ const layout=async label=>{
 try{
  await page.goto(base+'/test/modules/tts');
  await page.locator('input[name="tts-gender"]').first().waitFor();
- // Three tiers, by name: Standard (chosen), Quality (coming soon, cannot be picked), AI Voices.
- assert.deepEqual(await page.locator('.lf-engines input').evaluateAll(inputs=>inputs.map(input=>input.value)),['kokoro','fish']);
+ // Three tiers, by name: Standard (chosen), Quality (MiniMax, 1 credit / 5 chars), AI Voices.
+ assert.deepEqual(await page.locator('.lf-engines input').evaluateAll(inputs=>inputs.map(input=>input.value)),['kokoro','minimax','fish']);
  assert.equal(await page.locator('input[value="kokoro"]').isChecked(),true);
- assert.match(await page.locator('.lf-engines').innerText(),/Standard[\s\S]*1 credit \/ 15 characters[\s\S]*Quality[\s\S]*Coming soon[\s\S]*AI Voices/);
- assert.equal(await page.locator('.lf-engine--soon input').count(),0,'Quality cannot be selected or saved');
+ assert.match(await page.locator('.lf-engines').innerText(),/Standard[\s\S]*1 credit \/ 15 characters[\s\S]*Quality[\s\S]*1 credit \/ 5 characters[\s\S]*powered by MiniMax[\s\S]*Models may change[\s\S]*AI Voices/i);
+ assert.equal(await page.locator('.lf-engine--soon input').count(),0);
  await noEngineNames('english');
  assert.equal(saves,0,'loading never saves');
  // Female / Male is the main control: Male (new-channel default) shows Alex for Spanish, the default language.
@@ -160,11 +169,26 @@ try{
  await expectEffective(/English messages:\s*Heart[\s\S]*Spanish messages:\s*Dora/);
  await preview.getByRole('button').click();await preview.locator('audio').waitFor();
  assert.deepEqual(previewRequests.at(-1),{provider:'kokoro',voiceId:'af_heart',language:'en'});
+ // Quality (MiniMax): selectable, shows Powered by MiniMax + models-may-change note, Female/Male, Other voice, preview, and Standard becomes Backup.
+ await page.locator('input[value="minimax"]').check();
+ const qualityPanel=page.locator('[data-testid="tts-quality-voice"]');
+ await qualityPanel.waitFor();
+ assert.match(await qualityPanel.innerText(),/Quality voice[\s\S]*Powered by MiniMax[\s\S]*Models may change/i);
+ assert.match(await page.locator('[data-testid="tts-standard-voice"] .lf-std__head').innerText(),/Backup voice/);
+ await qualityPanel.locator('.lf-seg__opt', { hasText: 'Female' }).click();
+ await page.waitForFunction(()=>/English messages:\s*Serene Woman[\s\S]*Spanish messages:\s*Serene Woman/.test(document.querySelector('[data-testid="tts-quality-voice"] .lf-std__effective')?.textContent||''));
+ const qualityPreview=qualityPanel.locator('app-tts-voice-preview');
+ await qualityPreview.getByRole('button').click();
+ await qualityPreview.locator('audio').waitFor();
+ assert.deepEqual(previewRequests.at(-1),{provider:'minimax',voiceId:'English_SereneWoman',language:'en'});
+ await layout('quality');
+ await page.getByRole('button',{name:/save tts settings/i}).click();await page.waitForTimeout(400);
+ assert.deepEqual([saved.at(-1).provider,saved.at(-1).voices.qualityGender,saved.at(-1).voices.qualityEn,saved.at(-1).voices.qualityEs],['minimax','female','English_SereneWoman','Spanish_SereneWoman']);
  // AI Voices: its own voice picker, and the Standard voice becomes the backup.
  await page.locator('input[value="fish"]').check();
  await page.locator('#fish-default-voice').waitFor();
- assert.match(await page.locator('.lf-std__head').innerText(),/Backup voice/);
- assert.match(await page.locator('.lf-std__head').innerText(),/credits run out/);
+ assert.match(await page.locator('[data-testid="tts-standard-voice"] .lf-std__head').innerText(),/Backup voice/);
+ assert.match(await page.locator('[data-testid="tts-standard-voice"] .lf-std__head').innerText(),/credits run out/);
  await noEngineNames('ai voices');
  await page.getByRole('button',{name:/save tts settings/i}).click();await page.waitForTimeout(400);
  assert.deepEqual([saved.at(-1).provider,saved.at(-1).voices.gender,saved.at(-1).voices.override,saved.at(-1).defaultLanguage],['fish','female',null,'en']);
@@ -172,10 +196,13 @@ try{
  app.language='es';
  await page.evaluate(()=>localStorage.setItem('userLanguage','es'));
  await page.reload();await page.locator('input[name="tts-gender"]').first().waitFor();
- assert.match(await page.locator('.lf-engines').innerText(),/Estándar[\s\S]*1 crédito \/ 15 caracteres[\s\S]*Calidad[\s\S]*Próximamente[\s\S]*Voces IA/);
+ assert.match(await page.locator('.lf-engines').innerText(),/Estándar[\s\S]*1 crédito \/ 15 caracteres[\s\S]*Calidad[\s\S]*1 crédito \/ 5 caracteres[\s\S]*MiniMax[\s\S]*Voces IA/i);
  assert.match(await page.locator('.lf-std__gender').innerText(),/Femenina[\s\S]*Masculina/);
- assert.match(await page.locator('.lf-std__head').innerText(),/Voz de respaldo/);
+ assert.match(await page.locator('[data-testid="tts-standard-voice"] .lf-std__head').innerText(),/Voz de respaldo/);
  await noEngineNames('spanish');
+ await page.locator('input[value="minimax"]').check();
+ await page.locator('[data-testid="tts-quality-voice"]').waitFor();
+ await layout('quality-es');
  await page.locator('input[value="kokoro"]').check();
  await layout('standard-es');
  // Read-only users can't change the voice or request previews.
@@ -183,5 +210,5 @@ try{
  assert.equal(await page.locator('app-tts-voice-preview button').isDisabled(),true,'read-only users cannot request previews');
  assert.equal(await page.locator('input[name="tts-gender"]').first().isDisabled(),true);
  assert.deepEqual(errors,[]);
- console.log('PASS TTS page: Standard / Quality (coming soon) / AI Voices tiers without engine names (EN/ES), Female/Male covering both languages, other voice per language, previews by voice name, save body (gender + override, no kokoroDefault), reload, backup-voice wording, read-only, 320/390/1280 dark+light WCAG AA');
+ console.log('PASS TTS page: Standard / Quality (MiniMax) / AI Voices tiers (EN/ES), Powered by MiniMax & models-may-change copy, no self-hosted claim, Female/Male, other voice, previews, save, reload, backup-voice wording, read-only, 320/390/1280 dark+light WCAG 2.2 AA');
 }finally{await browser.close();}

@@ -160,7 +160,7 @@
     "male": "Male",
     "female": "Female",
     "comingSoon": "Coming soon",
-    "qualityHint": "Even more natural voices.",
+    "qualityHint": "Powered by {{company}}. Models may change to offer the best quality at these prices.",
     "quality": "Quality",
     "standardTag": "1 credit / 15 characters",
     "limitsTitle": "Queue and limits",
@@ -420,7 +420,12 @@
     "overlayRecover": "Recover existing URL",
     "overlayRecoverInvalid": "Paste your current pet browser-source URL.",
     "overlayRecoverError": "This URL could not be recovered. Check that it is still the active pet URL.",
-    "reloadUrl": "Reload source URL"
+    "reloadUrl": "Reload source URL",
+    "minimax": "Quality",
+    "qualityTag": "1 credit / 5 characters",
+    "minimaxHint": "Powered by {{company}}. Models may change to offer the best quality at these prices.",
+    "qualityCredits": "Quality voices (powered by {{company}}) use 1 credit per 5 characters each time your pet speaks, and fall back to Standard if credits run out. Models may change to offer the best quality at these prices.",
+    "otherQualityHint": "Another Quality voice in the reply language replaces the female or male voice."
   },
   "chatSound": {
     "title": "Chat sound",
@@ -1306,7 +1311,7 @@
         "male": "Male",
         "female": "Female",
         "voiceLabel": "Voice",
-        "backupHint": "AI Voices use this Standard voice when credits run out or an AI voice can't speak.",
+        "backupHint": "Quality and AI Voices use this Standard voice when credits run out or a voice can't speak.",
         "backupTitle": "Backup voice",
         "title": "Standard voice"
       },
@@ -1370,7 +1375,7 @@
         "savedValueOption": "Saved on server · {{value}}"
       },
       "expressive": {
-        "standardNote": "Tags only work with AI Voices. The Standard voice removes them and reads the rest.",
+        "standardNote": "Tags only work with AI Voices. Standard and Quality voices remove them and read the rest.",
         "title": "Voice tags",
         "subtitle": "Tags like [happy] or [whisper] change how AI voices sound. Turned-off tags are removed before reading.",
         "toggleHint": "Tap a tag to turn it on or off, then save. [anger] follows the [angry] setting.",
@@ -1419,7 +1424,9 @@
       },
       "preview": {
         "standardHint": "Each test uses your channel's credits, rounded up, and still works at zero credits. The short phrase uses your default language. Replaying the audio is free.",
-        "standardCost": "1 credit / 15 characters"
+        "standardCost": "1 credit / 15 characters",
+        "qualityCost": "1 credit / 5 characters",
+        "qualityHint": "Each test uses your channel's credits, rounded up, and needs an available credit balance. The short phrase uses your default language. Replaying the audio is free."
       },
       "browser": {
         "phrase": "Phrase read",
@@ -1522,7 +1529,7 @@
         "off": "TTS off"
       },
       "voice": {
-        "qualityCopy": "Even more natural voices, hosted by DomDimaBot.",
+        "qualityCopy": "More natural voices, powered by {{company}}. Models may change to offer the best quality at these prices.",
         "standardCopy": "Female or male voice in English or Spanish. Keeps speaking when credits run out.",
         "standardTag": "1 credit / 15 characters",
         "title": "Voice",
@@ -1531,7 +1538,8 @@
         "engineLabel": "Voice tier",
         "fishTag": "Uses credits",
         "fishCopy": "Character voices like Gojo, plus thousands you can search.",
-        "comingSoon": "Coming soon"
+        "comingSoon": "Coming soon",
+        "qualityTag": "1 credit / 5 characters"
       },
       "rules": {
         "title": "Message limits",
@@ -1547,7 +1555,7 @@
         "allSaved": "All changes saved"
       },
       "cheats": {
-        "quality": "Quality voices: coming soon. Nothing is read or charged yet.",
+        "quality": "Quality voice (female or male). Put a Quality voice id first, like English_Trustworth_Man, to pick one.",
         "aiVoice": "A specific AI voice or a favorite nickname.",
         "ai": "Always AI Voices, with your default AI voice.",
         "standard": "The Standard voice (female or male). Put a voice id first, like ef_dora, to pick one.",
@@ -1559,8 +1567,9 @@
         "standard": "uses 1 credit per 15 characters, rounded up (16–30 = 2 credits). It keeps speaking when credits run out and can make your balance negative.",
         "title": "Credits",
         "fish": "uses 1.5 credits per character, rounded up.",
-        "fallback": "Out of credits, or an AI voice can't speak? The Standard voice reads the message instead. Your selected voice stays saved.",
-        "usageLink": "See credit usage"
+        "fallback": "Out of credits, or a Quality or AI voice can't speak? The Standard voice reads the message instead. Your selected voice stays saved.",
+        "usageLink": "See credit usage",
+        "quality": "uses 1 credit per 5 characters, rounded up (6–10 = 2 credits). Powered by {{company}}; models may change to offer the best quality at these prices."
       },
       "kokoro": {
         "languages": {
@@ -1578,6 +1587,23 @@
         "genders": {
           "f": "female",
           "m": "male"
+        }
+      },
+      "quality": {
+        "title": "Quality voice",
+        "poweredBy": "Powered by {{company}}",
+        "modelsNote": "Powered by {{company}}. Models may change to offer the best quality at these prices.",
+        "otherLabel": "Use another Quality voice",
+        "languages": {
+          "en": "English",
+          "es": "Spanish",
+          "pt": "Portuguese",
+          "fr": "French",
+          "it": "Italian",
+          "de": "German",
+          "ja": "Japanese",
+          "ko": "Korean",
+          "?": "Other"
         }
       }
     },
@@ -3265,7 +3291,7 @@
         "goneTitle": "What happens",
         "goneBot": "The bot loses access to your channel and stops listening to Twitch events",
         "goneData": "Commands, timers, triggers, redemptions, uploaded media, AI personality and memories, clip designs and stream summaries are deleted",
-      "goneDimafx": "Your DimaFX shop is deleted: items, viewers' saved items and credits, purchase history and play records",
+        "goneDimafx": "Your DimaFX shop is deleted: items, viewers' saved items and credits, purchase history and play records",
         "goneTeam": "Your team loses access, and you're removed from teams you help on",
         "goneCredits": "Your remaining AI credits are lost",
         "planTitle": "Your {{tier}} plan ends with your account.",

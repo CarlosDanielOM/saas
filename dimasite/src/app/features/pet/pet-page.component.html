@@ -291,26 +291,17 @@
                     <label class="lf-engine" [class.lf-engine--on]="draft().tts.provider === provider">
                       <input type="radio" name="pet-provider" [value]="provider" [checked]="draft().tts.provider === provider" (change)="chooseProvider(provider)">
                       <span class="lf-engine__body">
-                        <span class="lf-engine__name">{{ t(provider) }} <span class="lf-chip lf-chip--xs" [class.lf-chip--ok]="provider === 'kokoro'" [class.lf-chip--gold]="provider !== 'kokoro'">{{ t(provider === 'kokoro' ? 'standardTag' : 'creditsTag') }}</span></span>
-                        <span class="lf-engine__copy pet-provider__copy">{{ t(provider + 'Hint') }}</span>
+                        <span class="lf-engine__name">{{ t(provider) }} <span class="lf-chip lf-chip--xs" [class.lf-chip--ok]="provider === 'kokoro'" [class.lf-chip--accent]="provider === 'minimax'" [class.lf-chip--gold]="provider === 'fish'">{{ t(provider === 'kokoro' ? 'standardTag' : provider === 'minimax' ? 'qualityTag' : 'creditsTag') }}</span></span>
+                        <span class="lf-engine__copy pet-provider__copy">{{ provider === 'minimax' ? tp('minimaxHint', { company: qualityBrand() }) : t(provider + 'Hint') }}</span>
                       </span>
                     </label>
-                    @if (provider === 'kokoro') {
-                      <!-- Not available yet: no input, so it can't be chosen or saved. -->
-                      <div class="lf-engine lf-engine--soon" aria-disabled="true">
-                        <span class="lf-engine__radio" aria-hidden="true"></span>
-                        <span class="lf-engine__body">
-                          <span class="lf-engine__name">{{ t('quality') }} <span class="lf-chip lf-chip--xs">{{ t('comingSoon') }}</span></span>
-                          <span class="lf-engine__copy pet-provider__copy">{{ t('qualityHint') }}</span>
-                        </span>
-                      </div>
-                    }
                   }
                 </fieldset>
+                @if (draft().tts.provider === 'minimax') { <p class="lf-note lf-note--accent"><app-lf-icon name="zap" [size]="14" />{{ tp('qualityCredits', { company: qualityBrand() }) }}</p> }
                 @if (draft().tts.provider === 'fish') { <p class="lf-note lf-note--gold"><app-lf-icon name="zap" [size]="14" />{{ t('credits') }}</p> }
                 <div class="lf-form-grid lf-form-grid--2">
                   <label class="lf-field">{{ t('language') }}<select class="lf-input" formControlName="language" (change)="ensureVoice()"><option value="en">English</option><option value="es">Español</option></select></label>
-                  @if (draft().tts.provider === 'kokoro') {
+                  @if (draft().tts.provider === 'kokoro' || draft().tts.provider === 'minimax') {
                     <fieldset class="pet-seg-field" [disabled]="saving()">
                       <legend class="lf-label">{{ t('voice') }}</legend>
                       <div class="lf-seg">
@@ -338,7 +329,7 @@
                   </select></label>
                   }
                 </div>
-                @if (draft().tts.provider === 'kokoro' && otherPetVoices().length) {
+                @if ((draft().tts.provider === 'kokoro' || draft().tts.provider === 'minimax') && otherPetVoices().length) {
                   <details class="lf-more" [open]="petGender() === null">
                     <summary>{{ t('otherVoice') }}</summary>
                     <div class="lf-more__body">
@@ -346,7 +337,7 @@
                         <option value="" [selected]="petGender() !== null">{{ t('otherNone') }}</option>
                         @for (voice of otherPetVoices(); track voice.id) { <option [value]="voice.id" [selected]="voice.id === draft().tts.voice">{{ voice.name }} ({{ t(voice.gender === 'female' ? 'female' : 'male') }})</option> }
                       </select></label>
-                      <p class="lf-note">{{ t('otherHint') }}</p>
+                      <p class="lf-note">{{ t(draft().tts.provider === 'minimax' ? 'otherQualityHint' : 'otherHint') }}</p>
                     </div>
                   </details>
                 }

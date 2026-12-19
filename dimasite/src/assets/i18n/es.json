@@ -160,7 +160,7 @@
     "male": "Masculina",
     "female": "Femenina",
     "comingSoon": "Próximamente",
-    "qualityHint": "Voces aún más naturales.",
+    "qualityHint": "Con tecnología de {{company}}. Los modelos pueden cambiar para ofrecer la mejor calidad a estos precios.",
     "quality": "Calidad",
     "standardTag": "1 crédito / 15 caracteres",
     "limitsTitle": "Cola y límites",
@@ -420,7 +420,12 @@
     "overlayRecover": "Recuperar URL existente",
     "overlayRecoverInvalid": "Pega la URL actual de la fuente de mascota.",
     "overlayRecoverError": "No se pudo recuperar esta URL. Comprueba que sigue siendo la URL activa de la mascota.",
-    "reloadUrl": "Recargar URL de la fuente"
+    "reloadUrl": "Recargar URL de la fuente",
+    "minimax": "Calidad",
+    "qualityTag": "1 crédito / 5 caracteres",
+    "minimaxHint": "Con tecnología de {{company}}. Los modelos pueden cambiar para ofrecer la mejor calidad a estos precios.",
+    "qualityCredits": "Las voces de Calidad (con tecnología de {{company}}) usan 1 crédito por cada 5 caracteres cada vez que tu mascota habla, y usan Estándar si se acaban los créditos. Los modelos pueden cambiar para ofrecer la mejor calidad a estos precios.",
+    "otherQualityHint": "Otra voz de Calidad en el idioma de respuesta reemplaza la voz femenina o masculina."
   },
   "chatSound": {
     "title": "Sonido del chat",
@@ -1306,7 +1311,7 @@
         "male": "Masculina",
         "female": "Femenina",
         "voiceLabel": "Voz",
-        "backupHint": "Las Voces IA usan esta voz estándar cuando se acaban los créditos o una voz IA no puede hablar.",
+        "backupHint": "Calidad y Voces IA usan esta voz estándar cuando se acaban los créditos o una voz no puede hablar.",
         "backupTitle": "Voz de respaldo",
         "title": "Voz estándar"
       },
@@ -1370,7 +1375,7 @@
         "savedValueOption": "Guardado en servidor · {{value}}"
       },
       "expressive": {
-        "standardNote": "Las etiquetas solo funcionan con las Voces IA. La voz estándar las quita y lee el resto.",
+        "standardNote": "Las etiquetas solo funcionan con las Voces IA. Las voces Estándar y de Calidad las quitan y leen el resto.",
         "title": "Etiquetas de voz",
         "subtitle": "Etiquetas como [happy] o [whisper] cambian cómo suenan las Voces IA. Las desactivadas se quitan antes de leer.",
         "toggleHint": "Toca una etiqueta para activarla o desactivarla y guarda. [anger] usa la configuración de [angry].",
@@ -1419,7 +1424,9 @@
       },
       "preview": {
         "standardHint": "Cada prueba usa los créditos de tu canal, redondeados hacia arriba, y funciona aunque tengas cero créditos. La frase corta usa tu idioma predeterminado. Repetir el audio es gratis.",
-        "standardCost": "1 crédito / 15 caracteres"
+        "standardCost": "1 crédito / 15 caracteres",
+        "qualityCost": "1 crédito / 5 caracteres",
+        "qualityHint": "Cada prueba usa los créditos de tu canal, redondeados hacia arriba, y necesita saldo disponible. La frase corta usa tu idioma predeterminado. Repetir el audio es gratis."
       },
       "browser": {
         "phrase": "Frase leída",
@@ -1522,7 +1529,7 @@
         "off": "TTS apagado"
       },
       "voice": {
-        "qualityCopy": "Voces aún más naturales, alojadas por DomDimaBot.",
+        "qualityCopy": "Voces más naturales, con tecnología de {{company}}. Los modelos pueden cambiar para ofrecer la mejor calidad a estos precios.",
         "standardCopy": "Voz femenina o masculina en inglés o español. Sigue hablando aunque se acaben los créditos.",
         "standardTag": "1 crédito / 15 caracteres",
         "title": "Voz",
@@ -1531,7 +1538,8 @@
         "engineLabel": "Nivel de voz",
         "fishTag": "Usa créditos",
         "fishCopy": "Voces de personajes como Gojo, y miles más que puedes buscar.",
-        "comingSoon": "Próximamente"
+        "comingSoon": "Próximamente",
+        "qualityTag": "1 crédito / 5 caracteres"
       },
       "rules": {
         "title": "Límites de mensajes",
@@ -1547,7 +1555,7 @@
         "allSaved": "Todo guardado"
       },
       "cheats": {
-        "quality": "Voces de Calidad: próximamente. Todavía no se lee ni se cobra nada.",
+        "quality": "La voz de Calidad (femenina o masculina). Pon primero un id de voz de Calidad, como Spanish_SereneWoman, para elegir una.",
         "aiVoice": "Una voz IA específica o el apodo de una favorita.",
         "ai": "Siempre Voces IA, con tu voz IA predeterminada.",
         "standard": "La voz estándar (femenina o masculina). Pon primero un id de voz, como ef_dora, para elegir una.",
@@ -1559,8 +1567,9 @@
         "standard": "usa 1 crédito por cada 15 caracteres, redondeando hacia arriba (16–30 = 2 créditos). Sigue hablando al agotar los créditos y puede dejar tu saldo en negativo.",
         "title": "Créditos",
         "fish": "usa 1,5 créditos por carácter, redondeando hacia arriba.",
-        "fallback": "¿Sin créditos o una voz IA no puede hablar? La voz estándar lee el mensaje. Tu voz seleccionada sigue guardada.",
-        "usageLink": "Ver uso de créditos"
+        "fallback": "¿Sin créditos o una voz de Calidad o IA no puede hablar? La voz estándar lee el mensaje. Tu voz seleccionada sigue guardada.",
+        "usageLink": "Ver uso de créditos",
+        "quality": "usa 1 crédito por cada 5 caracteres, redondeando hacia arriba (6–10 = 2 créditos). Con tecnología de {{company}}; los modelos pueden cambiar para ofrecer la mejor calidad a estos precios."
       },
       "kokoro": {
         "languages": {
@@ -1578,6 +1587,23 @@
         "genders": {
           "f": "femenina",
           "m": "masculina"
+        }
+      },
+      "quality": {
+        "title": "Voz de calidad",
+        "poweredBy": "Con tecnología de {{company}}",
+        "modelsNote": "Con tecnología de {{company}}. Los modelos pueden cambiar para ofrecer la mejor calidad a estos precios.",
+        "otherLabel": "Usar otra voz de calidad",
+        "languages": {
+          "en": "Inglés",
+          "es": "Español",
+          "pt": "Portugués",
+          "fr": "Francés",
+          "it": "Italiano",
+          "de": "Alemán",
+          "ja": "Japonés",
+          "ko": "Coreano",
+          "?": "Otro"
         }
       }
     },
@@ -3265,7 +3291,7 @@
         "goneTitle": "Qué pasa",
         "goneBot": "El bot pierde el acceso a tu canal y deja de escuchar los eventos de Twitch",
         "goneData": "Se borran comandos, temporizadores, triggers, canjes, archivos subidos, personalidad y memorias de IA, diseños de clips y resúmenes de streams",
-      "goneDimafx": "Se borra tu tienda DimaFX: artículos, artículos guardados y créditos de tus espectadores, historial de compras y registros de reproducción",
+        "goneDimafx": "Se borra tu tienda DimaFX: artículos, artículos guardados y créditos de tus espectadores, historial de compras y registros de reproducción",
         "goneTeam": "Tu equipo pierde el acceso y sales de los equipos en los que ayudas",
         "goneCredits": "Pierdes los créditos de IA que te queden",
         "planTitle": "Tu plan {{tier}} termina con tu cuenta.",
