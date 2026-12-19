@@ -280,9 +280,9 @@ Para que suene el audio, **TTS** debe estar encendido en tu canal; si está apag
 
 | Función | Qué hace |
 |---|---|
-| `$(tts mensaje)` | Usa el nivel predeterminado del canal. |
+| `$(tts mensaje)` | Usa el nivel predeterminado del canal: Estándar, Calidad o Voces IA. |
 | `$(tts.standard mensaje)` | Usa Estándar con la voz Estándar del canal (Femenina/Masculina u **Otra voz**) en el idioma por defecto del canal. Pon primero un ID de voz Estándar para elegir una voz: `$(tts.standard ef_dora mensaje)`. |
-| `$(tts.quality mensaje)` | Calidad llegará pronto. No agrega nada a la cola ni gasta créditos y responde "Las voces de Calidad llegarán pronto." (o su equivalente en inglés según el idioma del canal); nunca usa Estándar como respaldo. |
+| `$(tts.quality mensaje)` | Usa la voz de Calidad del canal en el idioma por defecto. Para elegir una voz, pon primero su ID: `$(tts.quality Spanish_SereneWoman mensaje)`. Cuesta 1 crédito por cada 5 caracteres, redondeado hacia arriba; si se agotan los créditos o falla la voz, usa Estándar como respaldo. |
 | `$(tts.ai mensaje)` | Usa la voz IA predeterminada. Para elegir voz, agrega `voice:` y un nombre integrado, apodo de favorita o ID de voz hexadecimal de 32 caracteres: `$(tts.ai voice:gojo mensaje)`. Un nombre o ID desconocido se rechaza y no se reproduce nada. Una primera palabra sin `voice:` siempre forma parte del mensaje. |
 | `$(set.voice nombre)` | Cambia la voz IA predeterminada y selecciona Voces IA. Acepta un nombre integrado, apodo o nombre visible de una favorita. En el chat de IA requiere moderador; cuida los permisos de comandos personalizados porque cambia el ajuste de todo el canal. |
 
