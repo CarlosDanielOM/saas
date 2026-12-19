@@ -195,6 +195,8 @@ export interface WorkerTelemetryView {
   deadAdded: number | null;
   /** Fresh gauge subset of `dead` for older (>24h) channel editor authorization failures (`domain-events.dead_auth`). */
   deadAuth: GaugeReading | null;
+  /** True when `dead_auth` exceeds `dead`, indicating probes straddled a purge or are mismatched. */
+  deadAuthMismatched: boolean;
   hasNewDead: boolean;
   hasRetainedDead: boolean;
   hasFreshDeadAuth: boolean;
@@ -208,9 +210,10 @@ export interface WorkerTelemetryView {
   /** Primary processing timing shown in Speed column (never uses idle_ms and never mixes Go/TS). */
   primaryTiming: TimingStats | null;
 
-  // Reported work units (Go `items` sum, or TS `<batchMetric>` sum)
+  // Reported work units (Go `items` sum, `item_ms` handled count for ai-usage-backfill, or TS `<batchMetric>` sum)
   reportedUnits: number | null;
   reportedUnitPasses: number;
+  reportedUnitsSource: 'items' | 'item_ms' | 'batch' | null;
 
   // Separate error counts (never summed across items, passes, restarts, or process errors)
   itemErrors: number;
@@ -249,13 +252,13 @@ export interface GoFleetTotals {
   processErrors: number;
   deadWorkers: number;
   deadTotal: number;
+  deadProbedFreshWorkers: number;
   deadAuthWorkers: number;
   deadAuthTotal: number;
   deadAddedReportedWorkers: number;
   deadAddedWorkers: number;
   deadAddedTotal: number;
-  deadAddedMissingWithRetained: number;
-  retainedOnlyDeadWorkers: number;
+  deadAddedUnavailableWorkers: number;
   staleDeadWorkers: number;
   itemErrors: number;
   passErrors: number;
@@ -291,6 +294,7 @@ export interface TsFleetTotals {
   processErrors: number;
   deadWorkers: number;
   deadTotal: number;
+  deadProbedFreshWorkers: number;
   staleDeadWorkers: number;
   healthFailedWorkers: number;
   probeErrors: number;
@@ -686,7 +690,8 @@ function buildGoWorker(
   const dead = gauge('dead');
   // Two independent probes may straddle a purge or an optional query timeout.
   const authSample = gauge('dead_auth');
-  const deadAuth = authSample && (!dead || dead.stale || authSample.value > dead.value ||
+  const deadAuthMismatched = !!authSample && !!dead && authSample.value > dead.value;
+  const deadAuth = authSample && (!dead || dead.stale || deadAuthMismatched ||
       parseAt(authSample.lastAt) < parseAt(dead.lastAt)) ? { ...authSample, stale: true } : authSample;
   const deadAddedRow = get('dead_added');
   const deadAddedRaw = deadAddedRow && deadAddedRow.count > 0 ? metricSum(deadAddedRow) : NaN;
@@ -706,8 +711,26 @@ function buildGoWorker(
 
   // Never treat idle poll duration as processing speed.
   const primaryTiming = itemMs ?? passMs;
-  const reportedUnits = itemsRow ? Math.round(metricSum(itemsRow)) : null;
-  const reportedUnitPasses = itemsRow?.count ?? 0;
+  // For ai-usage-backfill, older windows include sweep scheduling in `items`, double-counting
+  // jobs or showing scheduled jobs as completed. Derive successful handled jobs from `item_ms`.
+  let reportedUnits: number | null;
+  let reportedUnitPasses: number;
+  let reportedUnitsSource: WorkerTelemetryView['reportedUnitsSource'];
+  if (entry.name === 'ai-usage-backfill') {
+    if (itemMs) {
+      reportedUnits = Math.max(0, itemMs.count - itemMs.errors);
+      reportedUnitPasses = itemMs.count;
+      reportedUnitsSource = 'item_ms';
+    } else {
+      reportedUnits = null;
+      reportedUnitPasses = 0;
+      reportedUnitsSource = null;
+    }
+  } else {
+    reportedUnits = itemsRow ? Math.round(metricSum(itemsRow)) : null;
+    reportedUnitPasses = itemsRow?.count ?? 0;
+    reportedUnitsSource = itemsRow ? 'items' : null;
+  }
 
   const itemErrors = itemMs?.errors ?? 0;
   const passErrors = passMs?.errors ?? 0;
@@ -716,9 +739,11 @@ function buildGoWorker(
   const hasFreshDeadAuth = !!deadAuth && !deadAuth.stale && deadAuth.value > 0;
   const heartbeatStale = heartbeat ? heartbeat.stale : [...metrics.values()].every((row) => Math.max(0, refNow - parseAt(row.lastAt)) > WORKER_STALE_MS);
   const hasMissingCoreGauges = !heartbeat || !active || !stalled;
+  // Exclude optional post-restart `last_success_age_ms` and Maintenance-only retained `dead` gauges
+  // so healthy workers with fresh core & queue probes are not flagged as stale.
   const hasStaleGauge = [
-    heartbeat, active, activeMs, stalled, lastSuccessAgeMs,
-    pending?.reading ?? null, estimatedBacklog, processing, oldest.reading, dead,
+    heartbeat, active, activeMs, stalled,
+    pending?.reading ?? null, estimatedBacklog, processing, oldest.reading,
   ].some((g) => !!g?.stale);
 
   const isActiveRecent = !!active && !active.stale && active.value > 0;
@@ -799,10 +824,6 @@ function buildGoWorker(
     severity = 'warn';
     statusLabel = 'Stale gauges';
     attentionRank = 400;
-  } else if (hasRetainedDead || hasFreshDeadAuth) {
-    severity = 'warn';
-    statusLabel = 'Retained dead';
-    attentionRank = 250;
   }
 
   const staleBadgeLabel =
@@ -867,6 +888,7 @@ function buildGoWorker(
     dead,
     deadAdded,
     deadAuth,
+    deadAuthMismatched,
     hasNewDead,
     hasRetainedDead,
     hasFreshDeadAuth,
@@ -878,6 +900,7 @@ function buildGoWorker(
     primaryTiming,
     reportedUnits,
     reportedUnitPasses,
+    reportedUnitsSource,
     itemErrors,
     passErrors,
     tsBatchErrors: 0,
@@ -958,7 +981,7 @@ function buildTsWorker(
     ? Math.max(0, refNow - parseAt(latestAny.lastAt)) > WORKER_STALE_MS
     : runtime ? runtime.stale : true;
   const hasStaleGauge = [
-    healthGauge, pending?.reading ?? null, estimatedBacklog, processing, oldest.reading, dead, lastSuccessAgeMs,
+    healthGauge, pending?.reading ?? null, estimatedBacklog, processing, oldest.reading,
   ].some((g) => !!g?.stale);
 
   const hasBacklog =
@@ -1008,10 +1031,6 @@ function buildTsWorker(
     severity = 'warn';
     statusLabel = 'TS · stale gauges';
     attentionRank = 400;
-  } else if (freshDead) {
-    severity = 'warn';
-    statusLabel = 'TS · retained dead';
-    attentionRank = 250;
   }
 
   const staleBadgeLabel =
@@ -1062,6 +1081,7 @@ function buildTsWorker(
     dead,
     deadAdded: null,
     deadAuth: null,
+    deadAuthMismatched: false,
     hasNewDead: false,
     hasRetainedDead: freshDead,
     hasFreshDeadAuth: false,
@@ -1073,6 +1093,7 @@ function buildTsWorker(
     primaryTiming: tsBatchMs,
     reportedUnits,
     reportedUnitPasses,
+    reportedUnitsSource: batchRow ? 'batch' : null,
     itemErrors: 0,
     passErrors: 0,
     tsBatchErrors,
@@ -1126,6 +1147,7 @@ function buildEmptyWorker(entry: WorkerRegistryEntry, index: number): WorkerTele
     dead: null,
     deadAdded: null,
     deadAuth: null,
+    deadAuthMismatched: false,
     hasNewDead: false,
     hasRetainedDead: false,
     hasFreshDeadAuth: false,
@@ -1137,6 +1159,7 @@ function buildEmptyWorker(entry: WorkerRegistryEntry, index: number): WorkerTele
     primaryTiming: null,
     reportedUnits: null,
     reportedUnitPasses: 0,
+    reportedUnitsSource: null,
     itemErrors: 0,
     passErrors: 0,
     tsBatchErrors: 0,
@@ -1155,9 +1178,10 @@ function summarizeGoFleet(activeWorkers: readonly WorkerTelemetryView[]): GoFlee
   const totals: GoFleetTotals = {
     reporting: 0, activeRecent: 0, stale: 0, staleGaugeWorkers: 0, missingGaugeWorkers: 0,
     missing: 0, issueWorkers: 0, stalledNow: 0, stalledEarlierWorkers: 0, watchdogs: 0,
-    restarts: 0, processErrors: 0, deadWorkers: 0, deadTotal: 0, deadAuthWorkers: 0, deadAuthTotal: 0,
-    deadAddedReportedWorkers: 0, deadAddedWorkers: 0, deadAddedTotal: 0, deadAddedMissingWithRetained: 0,
-    retainedOnlyDeadWorkers: 0, staleDeadWorkers: 0, itemErrors: 0, passErrors: 0,
+    restarts: 0, processErrors: 0, deadWorkers: 0, deadTotal: 0, deadProbedFreshWorkers: 0,
+    deadAuthWorkers: 0, deadAuthTotal: 0,
+    deadAddedReportedWorkers: 0, deadAddedWorkers: 0, deadAddedTotal: 0, deadAddedUnavailableWorkers: 0,
+    staleDeadWorkers: 0, itemErrors: 0, passErrors: 0,
     retries: 0, probeErrors: 0, busyPasses: 0, idlePasses: 0,
     pendingExactProbed: 0, pendingExact: 0, pendingCappedCount: 0, pendingCappedSum: 0,
     pendingBooleanProbed: 0, pendingBooleanWaiting: 0, estimatedBacklogProbed: 0, estimatedBacklog: 0,
@@ -1187,19 +1211,23 @@ function summarizeGoFleet(activeWorkers: readonly WorkerTelemetryView[]): GoFlee
         totals.deadAddedTotal += w.deadAdded;
       }
     }
+    if (w.dead) {
+      if (!w.dead.stale) {
+        totals.deadProbedFreshWorkers++;
+      } else {
+        totals.staleDeadWorkers++;
+      }
+    }
     if (w.hasRetainedDead) {
       totals.deadWorkers++;
       totals.deadTotal += w.dead!.value;
-      if (!w.hasNewDead) totals.retainedOnlyDeadWorkers++;
-    } else if (w.dead && w.dead.stale && w.dead.value > 0) {
-      totals.staleDeadWorkers++;
     }
-    if (w.hasFreshDeadAuth) {
+    if (w.deadAuth && !w.deadAuth.stale) {
       totals.deadAuthWorkers++;
-      totals.deadAuthTotal += w.deadAuth!.value;
+      totals.deadAuthTotal += w.deadAuth.value;
     }
-    if ((w.hasRetainedDead || w.hasFreshDeadAuth) && w.deadAdded === null) {
-      totals.deadAddedMissingWithRetained++;
+    if ((w.dead || w.deadAuth) && w.deadAdded === null) {
+      totals.deadAddedUnavailableWorkers++;
     }
     totals.itemErrors += w.itemErrors;
     totals.passErrors += w.passErrors;
@@ -1248,7 +1276,8 @@ function summarizeTsFleet(activeWorkers: readonly WorkerTelemetryView[]): TsFlee
   const totals: TsFleetTotals = {
     reporting: 0, batchCovered: 0, runtimeOnly: 0, stale: 0, missing: 0, issueWorkers: 0,
     rolledBackWorkers: 0, batchPasses: 0, batchErrors: 0, restarts: 0, processErrors: 0,
-    deadWorkers: 0, deadTotal: 0, staleDeadWorkers: 0, healthFailedWorkers: 0, probeErrors: 0,
+    deadWorkers: 0, deadTotal: 0, deadProbedFreshWorkers: 0, staleDeadWorkers: 0,
+    healthFailedWorkers: 0, probeErrors: 0,
     pendingExactProbed: 0, pendingExact: 0, estimatedBacklogProbed: 0, estimatedBacklog: 0,
     stalePendingWorkers: 0, oldestMaxMs: null, overflowWorkers: 0,
   };
@@ -1268,11 +1297,16 @@ function summarizeTsFleet(activeWorkers: readonly WorkerTelemetryView[]): TsFlee
     totals.batchErrors += w.tsBatchErrors;
     totals.restarts += w.tsRestarts;
     totals.processErrors += w.tsProcessErrors;
+    if (w.dead) {
+      if (!w.dead.stale) {
+        totals.deadProbedFreshWorkers++;
+      } else {
+        totals.staleDeadWorkers++;
+      }
+    }
     if (w.hasRetainedDead) {
       totals.deadWorkers++;
       totals.deadTotal += w.dead!.value;
-    } else if (w.dead && w.dead.stale && w.dead.value > 0) {
-      totals.staleDeadWorkers++;
     }
     if (w.tsHealthFailed) totals.healthFailedWorkers++;
     totals.probeErrors += w.probeErrors;
@@ -1354,41 +1388,6 @@ export function goWorkerAttention(summary: WorkersOverviewSummary): WorkerAttent
       title: `${formatCount(total)} new dead-letter ${total === 1 ? 'event' : 'events'} in workers`,
       text: `Persisted in selected range in ${newDeadWorkers.slice(0, 3).map((w) => w.entry.label).join(', ')}.`,
     });
-  }
-
-  const retainedDeadWorkers = goWorkers.filter((w) => w.hasRetainedDead);
-  const freshAuthOnlyWorkers = goWorkers.filter((w) => !w.hasRetainedDead && w.hasFreshDeadAuth);
-  if (retainedDeadWorkers.length || freshAuthOnlyWorkers.length) {
-    const workersList = retainedDeadWorkers.length ? retainedDeadWorkers : freshAuthOnlyWorkers;
-    const names = workersList.slice(0, 3).map((w) => w.entry.label).join(', ');
-    const details: string[] = [];
-    if (go.deadAddedTotal > 0) {
-      details.push(`${formatCount(go.deadAddedTotal)} new in selected range (listed separately)`);
-    } else if (go.deadAddedMissingWithRetained === 0) {
-      details.push('0 new in selected range');
-    }
-    if (go.deadAddedMissingWithRetained > 0) {
-      details.push(`new-in-range counter unavailable for ${go.deadAddedMissingWithRetained} ${go.deadAddedMissingWithRetained === 1 ? 'worker' : 'workers'}`);
-    }
-    if (retainedDeadWorkers.length && go.deadAuthTotal > 0) {
-      details.push(`incl. ${formatGaugeNumber(go.deadAuthTotal)} older (>24h) channel editor auth failures`);
-    }
-    const closing = go.deadAddedMissingWithRetained === 0 && go.deadAddedTotal === 0
-      ? 'Stored backlog for review, not new failures.'
-      : 'Retained storage gauge for review, separate from selected-range additions.';
-    if (retainedDeadWorkers.length) {
-      items.push({
-        tone: 'warn',
-        title: `${formatGaugeNumber(go.deadTotal)} retained dead ${go.deadTotal === 1 ? 'letter' : 'letters'} in worker storage`,
-        text: `In ${names} (recent bucket sample · ${details.join(' · ')}). ${closing}`,
-      });
-    } else {
-      items.push({
-        tone: 'warn',
-        title: `${formatGaugeNumber(go.deadAuthTotal)} older (>24h) editor auth dead ${go.deadAuthTotal === 1 ? 'letter' : 'letters'} in worker storage`,
-        text: `In ${names} (recent bucket sample · total retained gauge unavailable · ${details.join(' · ')}). ${closing}`,
-      });
-    }
   }
 
   const errorWorkers = goWorkers.filter((w) => w.itemErrors > 0 || w.passErrors > 0);

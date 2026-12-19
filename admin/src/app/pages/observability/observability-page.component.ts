@@ -24,6 +24,7 @@ import { SkeletonComponent } from '../../shared/skeleton/skeleton.component';
 import { ObservabilityServersComponent } from './observability-servers.component';
 import { ObservabilityVersionsComponent } from './observability-versions.component';
 import { ObservabilityWorkersComponent } from './observability-workers.component';
+import { ObservabilityMaintenanceComponent } from './observability-maintenance.component';
 import { WORKER_BATCH_METRICS, buildWorkersView, goWorkerAttention } from './observability-workers.model';
 import { formatBytes, infraIssues, type InfraBlock } from './observability-infra';
 
@@ -138,11 +139,11 @@ interface ProcessView {
   };
 }
 
-export type Tab = 'overview' | 'endpoints' | 'chat' | 'queues' | 'workers' | 'resources' | 'traces' | 'logs' | 'versions' | 'access';
+export type Tab = 'overview' | 'endpoints' | 'chat' | 'queues' | 'workers' | 'maintenance' | 'resources' | 'traces' | 'logs' | 'versions' | 'access';
 type CallKind = 'all' | 'http' | 'http_client' | 'database' | 'cache';
 type CallSort = 'busiest' | 'slowest' | 'failing';
 
-const TABS: Tab[] = ['overview', 'endpoints', 'chat', 'queues', 'workers', 'resources', 'traces', 'logs', 'versions', 'access'];
+const TABS: Tab[] = ['overview', 'endpoints', 'chat', 'queues', 'workers', 'maintenance', 'resources', 'traces', 'logs', 'versions', 'access'];
 const RANGES = [
   { minutes: 15, label: '15m', long: '15 minutes' },
   { minutes: 60, label: '1h', long: 'hour' },
@@ -157,6 +158,7 @@ const TAB_LABEL: Record<Tab, string> = {
   chat: 'Chat & events',
   queues: 'Queues',
   workers: 'Workers',
+  maintenance: 'Maintenance',
   resources: 'Servers',
   traces: 'Traces',
   logs: 'Logs',
@@ -219,7 +221,7 @@ const CHART_TOP = 12;
 
 @Component({
   selector: 'app-observability-page',
-  imports: [DatePipe, IconComponent, AvatarComponent, SkeletonComponent, ObservabilityAccessComponent, ObservabilityTraceComponent, ObservabilityServersComponent, ObservabilityVersionsComponent, ObservabilityWorkersComponent],
+  imports: [DatePipe, IconComponent, AvatarComponent, SkeletonComponent, ObservabilityAccessComponent, ObservabilityTraceComponent, ObservabilityServersComponent, ObservabilityVersionsComponent, ObservabilityWorkersComponent, ObservabilityMaintenanceComponent],
   templateUrl: './observability-page.component.html',
   styleUrl: './observability-page.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -290,7 +292,7 @@ export class ObservabilityPageComponent implements OnInit {
   readonly tabs = computed(() => {
     const grant = this.grant();
     const result: Tab[] = ['overview', 'endpoints', 'chat', 'queues'];
-    if (this.canViewWorkers()) result.push('workers');
+    if (this.canViewWorkers()) result.push('workers', 'maintenance');
     if (!grant?.channels.length) result.push('resources');
     if (grant?.role !== 'viewer') result.push('traces', 'logs');
     // Versions reads the owner-only admin API (not analytics), so only the owner gets it.
@@ -861,6 +863,13 @@ export class ObservabilityPageComponent implements OnInit {
   openWorker(name: string | null): void {
     this.selectedWorker.set(name);
     this.updateUrl();
+  }
+  jumpToWorkerTab(tab: 'workers' | 'maintenance', name?: string): void {
+    if (name) this.selectedWorker.set(name);
+    this.selectTab(tab);
+    // The initiating button disappears on navigation. The tab strip persists.
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    document.getElementById('obs-tab-' + tab)?.focus();
   }
   setCallKind(kind: CallKind): void {
     this.callKind.set(kind);

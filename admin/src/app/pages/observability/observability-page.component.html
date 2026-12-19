@@ -59,7 +59,7 @@
       @if (grant() && !denied()) {
         <nav class="obs-tabs" aria-label="Analytics views">
           @for (item of tabs(); track item) {
-            <button type="button" class="obs-tab" [class.is-active]="tab() === item" [attr.aria-pressed]="tab() === item" (click)="selectTab(item)">
+            <button type="button" class="obs-tab" [attr.id]="'obs-tab-' + item" [class.is-active]="tab() === item" [attr.aria-pressed]="tab() === item" (click)="selectTab(item)">
               {{ tabLabel(item) }}
             </button>
           }
@@ -598,9 +598,31 @@
                 (selectWorker)="openWorker($event)"
                 (clearChannel)="setChannel('')"
                 (selectCronService)="setService('cron')"
+                (openMaintenance)="jumpToWorkerTab('maintenance')"
               />
             } @else if (loading()) {
               <div class="lf-status" role="status" aria-label="Loading worker telemetry">
+                <app-skeleton variant="circle" width="1.35rem" height="1.35rem" />
+                <div class="lf-status__body"><app-skeleton width="45%" height="1.1rem" /><app-skeleton width="70%" height="0.9rem" /></div>
+              </div>
+            }
+          }
+
+          <!-- ================= Maintenance ================= -->
+          @if (tab() === 'maintenance' && canViewWorkers()) {
+            @if (data(); as overview) {
+              <app-obs-maintenance
+                [groups]="overview.groups"
+                [generatedAt]="overview.generatedAt"
+                [rangeLong]="rangeLong()"
+                [service]="service()"
+                [channel]="channel()"
+                (clearChannel)="setChannel('')"
+                (selectCronService)="setService('cron')"
+                (openWorker)="jumpToWorkerTab('workers', $event)"
+              />
+            } @else if (loading()) {
+              <div class="lf-status" role="status" aria-label="Loading maintenance telemetry">
                 <app-skeleton variant="circle" width="1.35rem" height="1.35rem" />
                 <div class="lf-status__body"><app-skeleton width="45%" height="1.1rem" /><app-skeleton width="70%" height="0.9rem" /></div>
               </div>

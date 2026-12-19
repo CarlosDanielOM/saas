@@ -1,0 +1,329 @@
+@if (scopeBlocked(); as blocked) {
+  <div class="lf-status lf-status--muted mn-scope" role="status">
+    <app-icon name="info" />
+    <div class="lf-status__body">
+      @if (blocked === 'channel') {
+        <p class="lf-status__title">Maintenance telemetry runs system-wide, not per streamer</p>
+        <p class="lf-status__text">Retained dead-letter storage gauges have no channel scope. Clear the streamer filter to inspect retained dead letters across workers.</p>
+        <div class="lf-status__actions">
+          <button type="button" class="lf-btn lf-btn--sm lf-btn--primary mn-action-btn" (click)="clearChannel.emit()">Show all channels</button>
+        </div>
+      } @else {
+        <p class="lf-status__title">Service filter hides cron worker maintenance</p>
+        <p class="lf-status__text">Retained dead-letter storage gauges are reported under the Workers (cron) service.</p>
+        <div class="lf-status__actions">
+          <button type="button" class="lf-btn lf-btn--sm lf-btn--primary mn-action-btn" (click)="selectCronService.emit()">Show Workers service</button>
+        </div>
+      }
+    </div>
+  </div>
+} @else {
+  @if (answer(); as status) {
+    <div class="lf-status mn-status" [class]="'lf-status--' + status.tone" role="status">
+      <app-icon [name]="status.icon" />
+      <div class="lf-status__body">
+        <p class="lf-status__title">{{ status.title }}</p>
+        <p class="lf-status__text">{{ status.text }}</p>
+      </div>
+    </div>
+  }
+
+  @if (view().fleetMode === 'mixed') {
+    <p class="lf-notice mn-mixed-note" role="status">
+      Mixed runtime window: Trio Go and TypeScript fallback retained dead-letter gauges are kept separate and never combined in totals.
+    </p>
+  }
+
+  @if (view().fleetMode === 'go' || view().fleetMode === 'mixed') {
+    @let go = view().goTotals;
+    <section class="lf-metrics" aria-label="Trio Go retained dead-letter summary">
+      <article class="lf-metric">
+        <span class="lf-metric__label">Retained in storage (Go)</span>
+        <strong class="lf-metric__value mn-figure">{{ goRetainedHeadline() }}</strong>
+        <span class="lf-metric__note">{{ goRetainedNote() }}</span>
+      </article>
+      <article class="lf-metric">
+        <span class="lf-metric__label">Older (&gt;24h) editor auth</span>
+        <strong class="lf-metric__value mn-figure">{{ goAuthHeadline() }}</strong>
+        <span class="lf-metric__note">{{ goAuthNote() }}</span>
+      </article>
+      <article class="lf-metric">
+        <span class="lf-metric__label">Probe freshness</span>
+        <strong class="lf-metric__value mn-figure">{{ go.deadProbedFreshWorkers }} fresh</strong>
+        <span class="lf-metric__note">
+          @if (go.staleDeadWorkers > 0) {
+            {{ go.staleDeadWorkers }} stale (excluded from totals)
+          } @else if (go.deadProbedFreshWorkers > 0) {
+            All dead-letter gauges within 90 s
+          } @else {
+            No retained totals reported
+          }
+        </span>
+      </article>
+      <article class="lf-metric">
+        <span class="lf-metric__label">Workers with records</span>
+        <strong class="lf-metric__value mn-figure">{{ go.deadProbedFreshWorkers ? go.deadWorkers : '—' }}</strong>
+        <span class="lf-metric__note">Based on current readings</span>
+      </article>
+    </section>
+
+    <section class="lf-tile lf-tile--flush" aria-labelledby="mn-go-title">
+      <div class="lf-tile__head mn-head">
+        <div>
+          <h2 class="lf-h2" id="mn-go-title"><app-icon name="history" />Retained dead letters by worker</h2>
+          <p class="lf-note">
+            Totals exclude readings older than 90 seconds. New failures cover the last {{ rangeLong() }}.
+          </p>
+        </div>
+        <span class="lf-chip lf-chip--muted">Read-only</span>
+      </div>
+
+      @if (goRows().length) {
+        <div class="mn-colhead" aria-hidden="true">
+          <span>Worker</span>
+          <span>Retained (storage)</span>
+          <span>Older (&gt;24h) auth subset</span>
+          <span>Freshness</span>
+          <span>New in range</span>
+        </div>
+        <ul class="lf-rows mn-list">
+          @for (w of goRows(); track w.entry.name) {
+            <li class="mn-row" [class.mn-row--stale]="!w.dead || w.dead.stale">
+              <div class="mn-row__id">
+                <div class="mn-row__title">
+                  <strong>{{ w.entry.label }}</strong>
+                  @if (w.dead; as d) {
+                    <span class="lf-chip mn-tiny" [class.lf-chip--warn]="d.stale" [class.lf-chip--ok]="!d.stale">
+                      {{ d.stale ? 'Stale sample' : 'Fresh' }}
+                    </span>
+                  } @else {
+                    <span class="lf-chip lf-chip--warn mn-tiny">Total unavailable</span>
+                  }
+                </div>
+                <div class="mn-row__meta">
+                  <code class="mn-mono">{{ w.entry.name }}</code>
+                  <button
+                    type="button"
+                    class="lf-btn lf-btn--sm lf-btn--ghost mn-jump-btn"
+                    [attr.aria-label]="'Open ' + w.entry.label + ' in Workers'"
+                    (click)="openWorker.emit(w.entry.name)"
+                  >
+                    Workers<app-icon name="chevron" />
+                  </button>
+                </div>
+              </div>
+
+              <div class="mn-cell">
+                <span class="mn-cell__label">Retained (storage)</span>
+                @if (w.dead; as d) {
+                  <span class="mn-cell__val" [class.mn-warn]="d.stale">{{ gauge(d.value) }}</span>
+                  <span class="mn-cell__sub">
+                    @if (d.stale) {
+                      stale · excluded from fresh total
+                    } @else {
+                      max {{ gauge(d.max) }} in range
+                    }
+                  </span>
+                } @else {
+                  <span class="mn-cell__val mn-warn">Unavailable</span>
+                  <span class="mn-cell__sub">total gauge missing</span>
+                }
+              </div>
+
+              <div class="mn-cell">
+                <span class="mn-cell__label">Older (&gt;24h) auth subset</span>
+                @if (!w.dead) {
+                  <span class="mn-cell__val mn-warn">Unavailable</span>
+                  <span class="mn-cell__sub">Cannot verify without a total</span>
+                } @else if (w.deadAuthMismatched) {
+                  <span class="mn-cell__val mn-warn">Unavailable</span>
+                  <span class="mn-cell__sub">stale/mismatched probe (omitted)</span>
+                } @else if (w.hasFreshDeadAuth) {
+                  <span class="mn-cell__val">{{ gauge(w.deadAuth!.value) }}</span>
+                  <span class="mn-cell__sub">subset of retained · not added</span>
+                } @else if (w.deadAuth && w.deadAuth.stale) {
+                  <span class="mn-cell__val mn-warn">{{ gauge(w.deadAuth.value) }} (stale)</span>
+                  <span class="mn-cell__sub">excluded from fresh total</span>
+                } @else if (w.deadAuth) {
+                  <span class="mn-cell__val">0</span>
+                  <span class="mn-cell__sub">subset of retained</span>
+                } @else {
+                  <span class="mn-cell__val mn-val--muted">—</span>
+                  <span class="mn-cell__sub">not reported</span>
+                }
+              </div>
+
+              <div class="mn-cell">
+                <span class="mn-cell__label">Freshness</span>
+                @if (primaryGauge(w); as g) {
+                  <span class="mn-cell__val" [class.mn-warn]="g.stale">{{ g.stale ? 'Stale' : 'Fresh' }} ({{ sampleAge(g.ageMs) }})</span>
+                  <span class="mn-cell__sub">{{ g.lastAt | date: 'HH:mm:ss' }}</span>
+                } @else {
+                  <span class="mn-cell__val mn-val--muted">—</span>
+                  <span class="mn-cell__sub">Total missing</span>
+                }
+              </div>
+
+              <div class="mn-cell">
+                <span class="mn-cell__label">New in range</span>
+                @if (w.deadAdded !== null) {
+                  <span class="mn-cell__val" [class.mn-bad]="w.deadAdded > 0">{{ num(w.deadAdded) }} new</span>
+                  <span class="mn-cell__sub">
+                    @if (w.deadAdded > 0) {
+                      live failures in last {{ rangeLong() }}
+                    } @else {
+                      0 added in last {{ rangeLong() }}
+                    }
+                  </span>
+                } @else {
+                  <span class="mn-cell__val mn-warn">Unavailable</span>
+                  <span class="mn-cell__sub">no fresh dead_added counter</span>
+                }
+              </div>
+            </li>
+          }
+        </ul>
+      } @else {
+        <div class="lf-empty">
+          <app-icon name="history" />
+          <strong>No retained dead-letter gauges reported</strong>
+          <span>None of the reporting Trio Go workers emitted <code class="mn-mono">dead</code> or <code class="mn-mono">dead_auth</code> gauges in the last {{ rangeLong() }}. Zero retained stock cannot be confirmed until probes report.</span>
+        </div>
+      }
+    </section>
+  }
+
+  @if (view().fleetMode === 'ts') {
+    @let ts = view().tsTotals;
+    <section class="lf-metrics" aria-label="TypeScript fallback retained dead-letter summary">
+      <article class="lf-metric">
+        <span class="lf-metric__label">Retained in storage (TS)</span>
+        <strong class="lf-metric__value mn-figure">{{ tsRetainedHeadline() }}</strong>
+        <span class="lf-metric__note">{{ tsRetainedNote() }}</span>
+      </article>
+      <article class="lf-metric">
+        <span class="lf-metric__label">Probe freshness (TS)</span>
+        <strong class="lf-metric__value mn-figure">{{ ts.deadProbedFreshWorkers }} fresh</strong>
+        <span class="lf-metric__note">
+          @if (ts.staleDeadWorkers > 0) {
+            {{ ts.staleDeadWorkers }} stale (excluded from totals)
+          } @else if (ts.deadProbedFreshWorkers > 0) {
+            All legacy probes within 90 s
+          } @else {
+            No legacy dead-letter probes
+          }
+        </span>
+      </article>
+      <article class="lf-metric">
+        <span class="lf-metric__label">Not measured in TS</span>
+        <strong class="lf-metric__value mn-figure">Subset &amp; new</strong>
+        <span class="lf-metric__note">New-in-range &amp; &gt;24h auth require Go</span>
+      </article>
+      <article class="lf-metric">
+        <span class="lf-metric__label">Workers with records</span>
+        <strong class="lf-metric__value mn-figure">{{ ts.deadProbedFreshWorkers ? ts.deadWorkers : '—' }}</strong>
+        <span class="lf-metric__note">Based on current readings</span>
+      </article>
+    </section>
+  }
+
+  @if (view().fleetMode === 'ts' || view().fleetMode === 'mixed') {
+    @let ts = view().tsTotals;
+    <section class="lf-tile lf-tile--flush" aria-labelledby="mn-ts-title">
+      <div class="lf-tile__head mn-head">
+        <div>
+          <h2 class="lf-h2" id="mn-ts-title"><app-icon name="history" />TypeScript fallback retained dead letters (separate)</h2>
+          <p class="lf-note">
+            TypeScript reports retained counts separately. It does not measure new failures or older editor authorization failures.
+          </p>
+        </div>
+        <span class="lf-chip lf-chip--accent">TS fallback · {{ tsRetainedHeadline() }}</span>
+      </div>
+
+      @if (tsRows().length) {
+        <div class="mn-colhead mn-colhead--ts" aria-hidden="true">
+          <span>Worker</span>
+          <span>Retained (legacy probe)</span>
+          <span>Freshness</span>
+          <span>New in range</span>
+        </div>
+        <ul class="lf-rows mn-list">
+          @for (w of tsRows(); track w.entry.name) {
+            <li class="mn-row mn-row--ts" [class.mn-row--stale]="!w.dead || w.dead.stale">
+              <div class="mn-row__id">
+                <div class="mn-row__title">
+                  <strong>{{ w.entry.label }}</strong>
+                  <span class="lf-chip lf-chip--accent mn-tiny">TS fallback</span>
+                  @if (w.dead; as d) {
+                    <span class="lf-chip mn-tiny" [class.lf-chip--warn]="d.stale" [class.lf-chip--ok]="!d.stale">
+                      {{ d.stale ? 'Stale sample' : 'Fresh' }}
+                    </span>
+                  }
+                </div>
+                <div class="mn-row__meta">
+                  <code class="mn-mono">{{ w.entry.name }}</code>
+                  <button
+                    type="button"
+                    class="lf-btn lf-btn--sm lf-btn--ghost mn-jump-btn"
+                    [attr.aria-label]="'Open ' + w.entry.label + ' in Workers'"
+                    (click)="openWorker.emit(w.entry.name)"
+                  >
+                    Workers<app-icon name="chevron" />
+                  </button>
+                </div>
+              </div>
+
+              <div class="mn-cell">
+                <span class="mn-cell__label">Retained (legacy probe)</span>
+                @if (w.dead; as d) {
+                  <span class="mn-cell__val" [class.mn-warn]="d.stale">{{ gauge(d.value) }}</span>
+                  <span class="mn-cell__sub">
+                    @if (d.stale) {
+                      stale · excluded from fresh total
+                    } @else {
+                      max {{ gauge(d.max) }} in range
+                    }
+                  </span>
+                }
+              </div>
+
+              <div class="mn-cell">
+                <span class="mn-cell__label">Freshness</span>
+                @if (w.dead; as d) {
+                  <span class="mn-cell__val" [class.mn-warn]="d.stale">{{ d.stale ? 'Stale' : 'Fresh' }} ({{ sampleAge(d.ageMs) }})</span>
+                  <span class="mn-cell__sub">{{ d.lastAt | date: 'HH:mm:ss' }}</span>
+                }
+              </div>
+
+              <div class="mn-cell">
+                <span class="mn-cell__label">New in range</span>
+                <span class="mn-cell__val mn-val--muted">Not measured</span>
+                <span class="mn-cell__sub">not split in TS fallback</span>
+              </div>
+            </li>
+          }
+        </ul>
+      } @else {
+        <div class="lf-empty">
+          <app-icon name="history" />
+          <strong>No TypeScript fallback dead-letter gauges reported</strong>
+          <span>None of the {{ ts.reporting }} reporting TypeScript fallback {{ plural(ts.reporting, 'worker', 'workers') }} emitted a legacy <code class="mn-mono">dead</code> probe in the last {{ rangeLong() }}.</span>
+        </div>
+      }
+    </section>
+  }
+
+  <section class="lf-tile lf-tile--flush">
+    <details class="lf-more">
+      <summary>How to read maintenance dead-letter telemetry<app-icon name="down" /></summary>
+      <div class="lf-more__body">
+        <p class="mn-fine">
+          This view is strictly read-only: replay and deletion are not available here. Retained counts come from existing latest-bucket gauges (<code class="mn-mono">cron_worker.&lt;worker&gt;.dead</code> for Trio Go and <code class="mn-mono">worker.&lt;prefix&gt;.dead</code> for TypeScript fallback) and are never combined across runtimes.
+        </p>
+        <p class="mn-fine">
+          <code class="mn-mono">domain-events.dead_auth</code> measures older (&gt;24h) channel editor authorization failures as a subset of retained <code class="mn-mono">dead</code> stock — it is never added to or subtracted from the retained total. Readings older than 90 seconds are marked stale and excluded from fresh totals. Live newly persisted dead letters (<code class="mn-mono">dead_added</code>) remain actionable on the Workers and Overview tabs.
+        </p>
+      </div>
+    </details>
+  </section>
+}

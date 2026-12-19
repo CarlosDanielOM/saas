@@ -49,6 +49,7 @@ export class ObservabilityWorkersComponent {
   readonly selectWorker = output<string | null>();
   readonly clearChannel = output<void>();
   readonly selectCronService = output<void>();
+  readonly openMaintenance = output<void>();
 
   readonly view = computed(() => buildWorkersView(this.groups(), this.generatedAt()));
 
@@ -124,9 +125,6 @@ export class ObservabilityWorkersComponent {
       const rollbackNote = ts.rolledBackWorkers > 0
         ? ` Fresh TS preferred over stale historical Go for ${ts.rolledBackWorkers} ${ts.rolledBackWorkers === 1 ? 'worker' : 'workers'}.`
         : '';
-      const tsRetainedNote = ts.deadWorkers > 0
-        ? ` Retained in storage: ${formatGaugeNumber(ts.deadTotal)} dead ${ts.deadTotal === 1 ? 'letter' : 'letters'} across ${ts.deadWorkers} ${ts.deadWorkers === 1 ? 'worker' : 'workers'} (new-in-range not measured in TS).`
-        : '';
 
       if (critical.length || warnings.length) {
         const affected = this.counts().attention;
@@ -134,16 +132,7 @@ export class ObservabilityWorkersComponent {
           tone: critical.length ? 'live' : 'warn',
           icon: 'alert',
           title: `TypeScript fallback: ${affected} ${affected === 1 ? 'worker needs' : 'workers need'} attention`,
-          text: `${[...critical, ...warnings].join(' · ')} in the last ${range}.${tsRetainedNote}${rollbackNote} Batch-only coverage; per-item timings, idle splits, and stall checks require Trio Go.`,
-        };
-      }
-
-      if (ts.deadWorkers > 0) {
-        return {
-          tone: 'warn',
-          icon: 'info',
-          title: `TypeScript fallback: no batch failures in the last ${range} · ${formatGaugeNumber(ts.deadTotal)} retained dead in storage`,
-          text: `${formatGaugeNumber(ts.deadTotal)} retained dead ${ts.deadTotal === 1 ? 'letter remains' : 'letters remain'} across ${ts.deadWorkers} ${ts.deadWorkers === 1 ? 'worker' : 'workers'} for review (new-in-range dead letters are not measured in TypeScript).${rollbackNote} Batch-only coverage; per-item timings, idle splits, and stall checks require Trio Go.`,
+          text: `${[...critical, ...warnings].join(' · ')} in the last ${range}.${rollbackNote} Batch-only coverage; per-item timings, idle splits, and stall checks require Trio Go.`,
         };
       }
 
@@ -158,23 +147,6 @@ export class ObservabilityWorkersComponent {
     const go = v.goTotals;
     const ts = v.tsTotals;
     const isMixed = v.fleetMode === 'mixed';
-    const retainedParts: string[] = [];
-    if (go.deadWorkers > 0) {
-      const authNote = go.deadAuthTotal > 0 ? ` (incl. ${formatGaugeNumber(go.deadAuthTotal)} editor authorization failures older than 24h)` : '';
-      const missingNote = go.deadAddedMissingWithRetained > 0
-        ? ` · new-in-range counter unavailable for ${go.deadAddedMissingWithRetained} ${go.deadAddedMissingWithRetained === 1 ? 'worker' : 'workers'}`
-        : '';
-      retainedParts.push(`${formatGaugeNumber(go.deadTotal)} dead ${go.deadTotal === 1 ? 'letter' : 'letters'} across ${go.deadWorkers} ${go.deadWorkers === 1 ? 'worker' : 'workers'}${authNote}${missingNote}`);
-    } else if (go.deadAuthWorkers > 0) {
-      const missingNote = go.deadAddedMissingWithRetained > 0
-        ? ` · new-in-range counter unavailable for ${go.deadAddedMissingWithRetained} ${go.deadAddedMissingWithRetained === 1 ? 'worker' : 'workers'}`
-        : '';
-      retainedParts.push(`${formatGaugeNumber(go.deadAuthTotal)} older (>24h) editor auth dead ${go.deadAuthTotal === 1 ? 'letter' : 'letters'} (total retained gauge unavailable${missingNote})`);
-    }
-    if (isMixed && ts.deadWorkers > 0) {
-      retainedParts.push(`TS ${formatGaugeNumber(ts.deadTotal)} retained dead across ${ts.deadWorkers} ${ts.deadWorkers === 1 ? 'worker' : 'workers'} (new-in-range not measured in TS)`);
-    }
-    const retainedText = retainedParts.join(' · ');
 
     const critical: string[] = [];
     if (go.stalledNow > 0) critical.push(`${go.stalledNow} stalled (5 min+ without progress)`);
@@ -193,7 +165,7 @@ export class ObservabilityWorkersComponent {
         tone: 'live',
         icon: 'alert',
         title: `${affected} ${affected === 1 ? 'worker needs' : 'workers need'} immediate attention`,
-        text: `${critical.join(' · ')} in the last ${range}.${retainedText ? ` Retained in storage: ${retainedText}.` : ''}${isMixed ? ` Mixed coverage: ${go.reporting} Go · ${ts.reporting} TS fallback.` : ''}`,
+        text: `${critical.join(' · ')} in the last ${range}.${isMixed ? ` Mixed coverage: ${go.reporting} Go · ${ts.reporting} TS fallback.` : ''}`,
       };
     }
 
@@ -222,34 +194,14 @@ export class ObservabilityWorkersComponent {
           tone: 'warn',
           icon: 'alert',
           title: `Mixed runtime coverage (${go.reporting} Go · ${ts.reporting} TS fallback)${attentionCount > 0 ? ` · ${attentionCount} need a look` : ''}`,
-          text: `${warnings.length ? `${warnings.join(' · ')} in the last ${range}. ` : ''}${retainedText ? `Retained in storage: ${retainedText}. ` : ''}Trio Go and TypeScript fallback metrics are kept separate.`,
+          text: `${warnings.length ? `${warnings.join(' · ')} in the last ${range}. ` : ''}Trio Go and TypeScript fallback metrics are kept separate.`,
         };
       }
       return {
         tone: 'warn',
         icon: 'alert',
         title: `${attentionCount} ${attentionCount === 1 ? 'worker has' : 'workers have'} warnings or gaps`,
-        text: `${warnings.join(' · ')} in the last ${range}.${retainedText ? ` Retained in storage: ${retainedText}.` : ''}`,
-      };
-    }
-
-    if (go.deadWorkers > 0 || go.deadAuthWorkers > 0) {
-      const headlineCount = go.deadWorkers > 0
-        ? `${formatGaugeNumber(go.deadTotal)} retained dead ${go.deadTotal === 1 ? 'letter' : 'letters'}`
-        : `${formatGaugeNumber(go.deadAuthTotal)} >24h editor auth dead ${go.deadAuthTotal === 1 ? 'letter' : 'letters'}`;
-      if (go.deadAddedMissingWithRetained === 0) {
-        return {
-          tone: 'warn',
-          icon: 'info',
-          title: `No worker failures in the last ${range} · ${headlineCount} in storage`,
-          text: `All ${go.reporting} active Trio Go workers are reporting with 0 new dead letters in the last ${range}. Retained in storage: ${retainedText} — stored backlog for review, not new failures. ${disabledNote}`,
-        };
-      }
-      return {
-        tone: 'warn',
-        icon: 'info',
-        title: `No confirmed failures in the last ${range} · ${headlineCount} in storage`,
-        text: `All ${go.reporting} active Trio Go workers are reporting. Retained in storage: ${retainedText} — visible for review, not confirmed as new failures. ${disabledNote}`,
+        text: `${warnings.join(' · ')} in the last ${range}.`,
       };
     }
 
@@ -306,7 +258,7 @@ export class ObservabilityWorkersComponent {
     const go = this.view().goTotals;
     const newDeadPart =
       go.deadAddedReportedWorkers > 0
-        ? `${formatCount(go.deadAddedTotal)} new dead${go.deadAddedMissingWithRetained > 0 ? ` (${go.deadAddedMissingWithRetained} unavailable)` : ''}`
+        ? `${formatCount(go.deadAddedTotal)} new dead${go.deadAddedUnavailableWorkers ? ` (${go.deadAddedUnavailableWorkers} unavailable)` : ''}`
         : 'new dead unavailable';
     const parts = [
       `${go.stalledNow} stalled`,
@@ -321,21 +273,6 @@ export class ObservabilityWorkersComponent {
     return parts.join(' · ');
   });
 
-  readonly goRetainedDeadNote = computed(() => {
-    const go = this.view().goTotals;
-    if (go.deadWorkers > 0) {
-      const auth = go.deadAuthTotal > 0 ? ` (incl. ${formatGaugeNumber(go.deadAuthTotal)} >24h editor auth)` : '';
-      return `Retained in storage: ${formatGaugeNumber(go.deadTotal)} dead across ${go.deadWorkers} ${go.deadWorkers === 1 ? 'worker' : 'workers'}${auth}`;
-    }
-    if (go.deadAuthWorkers > 0) {
-      return `Retained in storage: ${formatGaugeNumber(go.deadAuthTotal)} >24h editor auth dead (total retained gauge unavailable)`;
-    }
-    if (go.staleDeadWorkers > 0) {
-      return `Retained dead gauge stale on ${go.staleDeadWorkers} ${go.staleDeadWorkers === 1 ? 'worker' : 'workers'}`;
-    }
-    return '';
-  });
-
   readonly tsIssuesNote = computed(() => {
     const ts = this.view().tsTotals;
     const parts = [
@@ -345,17 +282,6 @@ export class ObservabilityWorkersComponent {
     ];
     if (ts.healthFailedWorkers > 0) parts.push(`${ts.healthFailedWorkers} health failed`);
     return parts.join(' · ');
-  });
-
-  readonly tsRetainedDeadNote = computed(() => {
-    const ts = this.view().tsTotals;
-    if (ts.deadWorkers > 0) {
-      return `Retained in storage: ${formatGaugeNumber(ts.deadTotal)} dead across ${ts.deadWorkers} ${ts.deadWorkers === 1 ? 'worker' : 'workers'} (new in range not measured in TS)`;
-    }
-    if (ts.staleDeadWorkers > 0) {
-      return `Retained dead gauge stale on ${ts.staleDeadWorkers} ${ts.staleDeadWorkers === 1 ? 'worker' : 'workers'}`;
-    }
-    return '';
   });
 
   readonly goPendingHeadline = computed(() => {
@@ -494,30 +420,6 @@ export class ObservabilityWorkersComponent {
       if ((w.tsBatchMs || w.tsRestarts > 0) && w.tsProcessErrors > 0) parts.push(`${formatCount(w.tsProcessErrors)} proc err`);
     }
     return parts.join(' · ');
-  }
-
-  rowRetainedDeadSub(w: WorkerTelemetryView): string {
-    if (w.source === 'go') {
-      const newNote = !w.hasNewDead
-        ? (w.deadAdded === 0 ? ' · 0 new' : ' · new unavailable')
-        : '';
-      if (w.hasRetainedDead) {
-        const auth = w.hasFreshDeadAuth ? ` (${formatGaugeNumber(w.deadAuth!.value)} >24h auth)` : '';
-        return `${formatGaugeNumber(w.dead!.value)} retained dead${auth}${newNote}`;
-      }
-      if (w.hasFreshDeadAuth) {
-        return `${formatGaugeNumber(w.deadAuth!.value)} >24h auth dead${newNote}`;
-      }
-      if (w.dead && w.dead.stale && w.dead.value > 0) {
-        return `${formatGaugeNumber(w.dead.value)} retained dead (stale)${newNote}`;
-      }
-      return '';
-    }
-    if (w.source === 'ts') {
-      if (w.hasRetainedDead) return `${formatGaugeNumber(w.dead!.value)} retained dead · new unavailable in TS`;
-      if (w.dead && w.dead.stale && w.dead.value > 0) return `${formatGaugeNumber(w.dead.value)} retained dead (stale)`;
-    }
-    return '';
   }
 
   unitsSummary(w: WorkerTelemetryView): string {

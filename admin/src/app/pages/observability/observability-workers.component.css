@@ -39,6 +39,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); 
 .wk-ts-strip__text { color: var(--muted); font-size: 0.84rem; min-width: 0; }
 .wk-head { align-items: flex-start; }
 .wk-head .lf-note { margin-top: 0.2rem; }
+.wk-maint-btn { min-height: 2.75rem; }
 
 /* ---------- Toolbar ---------- */
 .wk-toolbar { display: grid; gap: 0.6rem; padding: 0 1rem 0.85rem; }

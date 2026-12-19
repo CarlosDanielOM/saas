@@ -636,8 +636,8 @@ await context.route("**/*", async (route) => {
 });
 await context.addInitScript(
   ({ snapshot, TOKEN }) => {
-    // The fake session unlocks only the local UI; every remote request is intercepted.
-    localStorage.setItem(
+    // Reloading the login page after sign-out must not restore the fixture session.
+    if (location.pathname !== "/login") localStorage.setItem(
       "dima-admin.session.v1",
       JSON.stringify({
         version: 2,
@@ -1243,6 +1243,7 @@ try {
   await setMode("light");
   await page.reload();
   await page.getByRole("heading", { name: "Welcome back." }).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("dima-admin.session.v1")), null);
   await axe("login light 1280");
   await screenshot("login-light-1280");
   await page.setViewportSize({ width: 320, height: 700 });
