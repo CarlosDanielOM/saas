@@ -123,6 +123,11 @@ func billingBackfill(ctx context.Context, s *lab.Suite) error {
 	if err := b.inject(now, false); err != nil {
 		return fmt.Errorf("fresh sweep: %w", err)
 	}
+	// Repeat with the actual worker. The fresh ledger requires no provider
+	// request. Scheduling and handling this job are two passes but one item.
+	if err := backfillMetrics(ctx, s); err != nil {
+		return err
+	}
 	if err := b.value(generation, "1"); err != nil {
 		return err
 	}
@@ -155,4 +160,49 @@ func billingBackfill(ctx context.Context, s *lab.Suite) error {
 		b.count(states, bson.M{"coverageStart": start, "backfilledAt": later, "reportVersion": 3}, 1),
 		b.count("ai_usage_dailies", bson.M{"channelID": "701", "date": at.Format(time.DateOnly), "spentCredits": 140, "grantedCredits": 40000, "netConsumedCredits": -39860, "transactionCount": 100, "categories.tts.credits": 99}, 1),
 		b.value(generation, "2"), b.absent(q, processing, dedupe, consumer, sweep, billingReceiptQ, "twitch:701:ai:credits"), b.list(dead, "{bad", raw))
+}
+
+func backfillMetrics(ctx context.Context, s *lab.Suite) error {
+	const inbox = "observability:v1:inbox"
+	if err := s.Redis.Del(ctx, inbox).Err(); err != nil {
+		return err
+	}
+	if err := s.Once(ctx); err != nil {
+		return err
+	}
+	batches, err := s.Redis.LRange(ctx, inbox, 0, 99).Result()
+	if err != nil {
+		return err
+	}
+	var passes, handled int
+	var jobs float64
+	for _, raw := range batches {
+		var batch struct {
+			Metrics []struct {
+				Kind, Name, Outcome string
+				Count               int
+				Sum                 float64
+			}
+		}
+		if err := json.Unmarshal([]byte(raw), &batch); err != nil {
+			return err
+		}
+		for _, row := range batch.Metrics {
+			if row.Kind != "cron_worker" || row.Outcome != "ok" {
+				continue
+			}
+			switch row.Name {
+			case "ai-usage-backfill.pass_ms":
+				passes += row.Count
+			case "ai-usage-backfill.item_ms":
+				handled += row.Count
+			case "ai-usage-backfill.items":
+				jobs += row.Sum
+			}
+		}
+	}
+	if passes != 2 || handled != 1 || jobs != 1 {
+		return fmt.Errorf("backfill telemetry: %d busy passes, %d handled, %g jobs; want 2, 1, 1", passes, handled, jobs)
+	}
+	return nil
 }

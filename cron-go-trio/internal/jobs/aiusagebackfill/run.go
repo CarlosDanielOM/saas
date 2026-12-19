@@ -290,7 +290,12 @@ func (c *consumer) sweep(ctx context.Context, reason string) (int, error) {
 		endPass(0, err)
 		return 0, err
 	}
-	endPass(enqueued, nil)
+	// A sweep is busy when it schedules work. Only processOne completes jobs.
+	if enqueued > 0 {
+		endPass(-1, nil)
+	} else {
+		endPass(0, nil)
+	}
 	return enqueued, nil
 }
 

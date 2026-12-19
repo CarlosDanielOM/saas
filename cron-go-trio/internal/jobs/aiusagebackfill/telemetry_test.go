@@ -13,6 +13,29 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+func TestSweepCountsOnlyHandledJobs(t *testing.T) {
+	h := newHarness(core.MapVars{"DRAGONFLY_HOST": "offline"}).withOwner()
+	env, sink := attachTelemetry(t, h)
+	if n, err := h.c.sweep(t.Context(), usage.ReasonStartupSweep); err != nil || n != 1 {
+		t.Fatalf("startup sweep = %d, %v", n, err)
+	}
+	if n, err := h.c.sweep(t.Context(), usage.ReasonDailySweep); err != nil || n != 0 {
+		t.Fatalf("deduplicated sweep = %d, %v", n, err)
+	}
+	if processed, err := h.c.processOne(t.Context(), t.Context()); err != nil || !processed {
+		t.Fatalf("processOne = %v, %v", processed, err)
+	}
+	if err := env.DrainTelemetry(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for metric, want := range map[string]int64{"pass_ms": 2, "idle_ms": 1, "item_ms": 1, "items": 1} {
+		row, ok := sink.Find("ai-usage-backfill."+metric, "ok")
+		if !ok || int64(row.Count) != want || (metric == "items" && row.Sum != 1) {
+			t.Errorf("%s = %+v, want %d", metric, row, want)
+		}
+	}
+}
+
 func TestBackfillTelemetryEmptyPollSuccessAndRetry(t *testing.T) {
 	h := newHarness(core.MapVars{
 		"DRAGONFLY_HOST":                     "offline",
