@@ -208,3 +208,29 @@ func BenchmarkWorkerItem(b *testing.B) {
 		b.Fatal("series grew with item count")
 	}
 }
+
+func TestDeadLettersAreAdditiveEvenWhenDepthIsUnchanged(t *testing.T) {
+	e, m, c := workerFixture()
+	stats(e).queue.Dead = "test"
+	stats(e).sample(c.Now())
+	if n, sum := series(m, "dead_added", "ok"); n != 1 || sum != 0 {
+		t.Fatal(n, sum)
+	}
+	WorkerDeadAdded(e, 0)
+	WorkerDeadAdded(e, -1)
+	WorkerDeadAdded(e, 2)
+	WorkerDeadAdded(e, 1)
+	workerHealth(e, Health{"dead": int64(682), "dead_auth": int64(677)}, true)
+	if n, sum := series(m, "dead_added", "ok"); n != 3 || sum != 3 {
+		t.Fatal(n, sum)
+	}
+	if n, sum := series(m, "dead_auth", "ok"); n != 1 || sum != 677 {
+		t.Fatal(n, sum)
+	}
+	consumer, metrics, clock := workerFixture("--consumer=stream-operations-v1")
+	WorkerDeadAdded(consumer, 1)
+	stats(consumer).sample(clock.Now())
+	if n, sum := series(metrics, "dead_added", "ok"); n != 1 || sum != 1 {
+		t.Fatal(n, sum)
+	}
+}

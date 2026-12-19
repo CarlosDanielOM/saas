@@ -163,6 +163,7 @@ func receiptMetrics(ctx context.Context, s *lab.Suite) error {
 		return err
 	}
 	counts := map[string]int{}
+	var deadAdded float64
 	for _, raw := range batches {
 		var batch struct {
 			Service string
@@ -187,8 +188,14 @@ func receiptMetrics(ctx context.Context, s *lab.Suite) error {
 			if name == "wait_ms" && (row.Sum < 3000*float64(row.Count) || row.Sum > 60000*float64(row.Count)) {
 				return errors.New("receipt wait must use enqueue time")
 			}
+			if name == "dead_added" && row.Outcome == "ok" {
+				deadAdded += row.Sum
+			}
 			counts[name+"."+row.Outcome] += row.Count
 		}
+	}
+	if deadAdded != 1 {
+		return fmt.Errorf("expected exactly one malformed receipt moved to dead letters, got %g", deadAdded)
 	}
 	for metric, want := range map[string]int{"item_ms.ok": 1, "item_ms.error": 2, "pass_ms.error": 1, "wait_ms.ok": 2, "retries.ok": 1, "items.ok": 0} {
 		if counts[metric] != want {

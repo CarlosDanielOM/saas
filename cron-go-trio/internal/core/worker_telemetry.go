@@ -118,6 +118,14 @@ func WorkerWait(e *Env, at, due time.Time) {
 	}
 }
 
+// WorkerDeadAdded counts confirmed transitions, independent of the retained
+// queue depth. Domain consumers contribute events but never sample gauges.
+func WorkerDeadAdded(e *Env, count int64) {
+	if s := stats(e); s != nil && count > 0 {
+		s.record("dead_added", float64(count), nil)
+	}
+}
+
 func WorkerRetry(e *Env) {
 	if s := stats(e); s != nil {
 		s.record("retries", 1, nil)
@@ -151,6 +159,11 @@ func (s *workerStats) sample(now time.Time) {
 	progress, success, n, known := s.progress, s.success, len(s.items), s.hasItems
 	s.mu.Unlock()
 	s.record("heartbeat", 1, nil)
+	// Send zero on quiet intervals so Admin can distinguish coverage from
+	// an older binary which only reports retained depth.
+	if s.queue.Dead != "" || s.prefix == "domain-events." || s.prefix == "growth-delivery." {
+		s.record("dead_added", 0, nil)
+	}
 	var active, age, stalled float64
 	if !oldest.IsZero() {
 		active = 1
@@ -194,7 +207,7 @@ func workerHealth(e *Env, h Health, ok bool) {
 			name = "backlog"
 		case "oldest_due_age_ms", "oldest_pending_age_ms", "oldest_due_ms", "oldest_age_ms":
 			name = "oldest_ms"
-		case "dead", "processing", "pending_work", "pending_min":
+		case "dead", "dead_auth", "processing", "pending_work", "pending_min":
 			name = k
 		default:
 			continue

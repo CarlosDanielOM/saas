@@ -58,7 +58,18 @@ func documentQueues(name string) func(time.Time) []core.QueueCount {
 			return []core.QueueCount{count("moderation_decisions", "pending", f, "state", "deadline", "createdAt"), count("moderation_variation_jobs", "pending", f, "state", "createdAt")}
 		case "domain-events":
 			const coll = "domain_event_deliveries"
-			return []core.QueueCount{count(coll, "pending", bson.M{"status": bson.M{"$in": bson.A{"pending", "retry"}}}, "status"), count(coll, "processing", bson.M{"status": "processing"}, "status"), count(coll, "dead", bson.M{"status": "dead"}, "status")}
+			return []core.QueueCount{
+				count(coll, "pending", bson.M{"status": bson.M{"$in": bson.A{"pending", "retry"}}}, "status"),
+				count(coll, "processing", bson.M{"status": "processing"}, "status"),
+				count(coll, "dead", bson.M{"status": "dead"}, "status"),
+				// Separate retained editor authorization failures from the last
+				// 24 hours of incidents. Never change delivery state or replay.
+				count(coll, "dead_auth", bson.M{
+					"consumer": "stream-operations-v1", "status": "dead", "lastErrorCode": "handler_failed",
+					"deadLetteredAt":      bson.M{"$lt": now.Add(-24 * time.Hour)},
+					"lastDeadLetterError": bson.Regex{Pattern: `^Reconciling channel editors failed: (?:Invalid OAuth token|\[⚠️\] Streamer does not have valid permissions to access this feature[^;\r\n]*|Twitch editor lookup failed \(40[13]\): authorization required|Unable to refresh Twitch streamer token)(?:\r?\n|$)`},
+				}, "consumer", "status", "updatedAt", "_id"),
+			}
 		case "follow-defense-actions":
 			return []core.QueueCount{count("follow_defense_actions", "pending", bson.M{"status": "pending", "expiresAt": bson.M{"$gt": now}}, "status", "expiresAt")}
 		case "media-optimize":

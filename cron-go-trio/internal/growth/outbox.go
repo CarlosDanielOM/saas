@@ -87,7 +87,7 @@ func due(at time.Time) M { return M{"next_at": M{"$lte": at}, "expires_at": M{"$
 
 type queueStore interface {
 	claim(context.Context, string, time.Time) ([]row, error)
-	settle(context.Context, string, []string, M) error
+	settle(context.Context, string, []string, M) (int64, error)
 }
 type mongoQueue struct{ q *mongo.Collection }
 
@@ -119,14 +119,20 @@ func (m mongoQueue) claim(ctx context.Context, token string, now time.Time) ([]r
 	return docs, err
 }
 
-func (m mongoQueue) settle(ctx context.Context, token string, ids []string, update M) error {
+func (m mongoQueue) settle(ctx context.Context, token string, ids []string, update M) (int64, error) {
 	filter := M{"_id": M{"$in": ids}, "lease": token}
 	if update == nil {
-		_, err := m.q.DeleteMany(ctx, filter)
-		return err
+		res, err := m.q.DeleteMany(ctx, filter)
+		if err != nil || res == nil {
+			return 0, err
+		}
+		return res.DeletedCount, nil
 	}
-	_, err := m.q.UpdateMany(ctx, filter, update)
-	return err
+	res, err := m.q.UpdateMany(ctx, filter, update)
+	if err != nil || res == nil {
+		return 0, err
+	}
+	return res.ModifiedCount, nil
 }
 
 func (m mongoQueue) health(ctx context.Context, at time.Time) (core.Health, error) {

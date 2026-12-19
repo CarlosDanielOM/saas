@@ -54,7 +54,9 @@ type fixture struct {
 	p, row, user, summary, inserted bson.M
 	wrote                           int
 	saved                           int
-	insertErr                       error
+	manyCalls, qdrantCalls          int
+	insertErr, sessionErr           error
+	onSession                       func(bson.M)
 	point                           *qdrant.Point
 	upserts, deletes                int
 	charges                         []billing.Usage
@@ -67,6 +69,12 @@ func (f *fixture) one(_ context.Context, name string, filter bson.M, _ bson.D) (
 	case personalities:
 		return f.p, nil
 	case sessions:
+		if f.onSession != nil {
+			f.onSession(filter)
+		}
+		if f.sessionErr != nil {
+			return nil, f.sessionErr
+		}
 		return f.row, nil
 	case memories:
 		return f.inserted, nil
@@ -77,6 +85,7 @@ func (f *fixture) one(_ context.Context, name string, filter bson.M, _ bson.D) (
 }
 
 func (f *fixture) many(context.Context, string, bson.M, bson.D, int) ([]bson.M, error) {
+	f.manyCalls++
 	return nil, nil
 }
 
@@ -103,12 +112,16 @@ func (f *fixture) write(_ context.Context, q, m bson.M) error {
 	return nil
 }
 
-func (f *fixture) Count(context.Context, string, qdrant.CountRequest) (int64, error) { return 0, nil }
+func (f *fixture) Count(context.Context, string, qdrant.CountRequest) (int64, error) {
+	f.qdrantCalls++
+	return 0, nil
+}
 func (f *fixture) Scroll(context.Context, string, qdrant.ScrollRequest) (qdrant.ScrollResult, error) {
 	panic("unexpected scroll")
 }
 
 func (f *fixture) Retrieve(context.Context, string, qdrant.RetrieveRequest) ([]qdrant.Point, error) {
+	f.qdrantCalls++
 	if f.point == nil {
 		return nil, nil
 	}
@@ -448,4 +461,128 @@ func TestProFallbackAndWeeklyBilling(t *testing.T) {
 	if err != nil || result.Failed || calls != 3 || len(f.messages) > 0 || len(f.charges) != 1 || f.charges[0].Reason != "weekly_summary" || doc.String(f.summary, "headline") != "Recap" {
 		t.Fatal(result, err, calls)
 	}
+}
+
+func TestScheduledMaintenanceSkipsConfirmedAbsentClosedSession(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, sessionID, streamID string
+	}{
+		{name: "weekly", source: Weekly},
+		{name: "monthly", source: Monthly},
+		{name: "weekly_whitespace_targets", source: Weekly, sessionID: "   ", streamID: "\t"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			httpCalls := 0
+			c, f, in := setup(roundTrip(func(*http.Request) (*http.Response, error) {
+				httpCalls++
+				t.Fatal("unexpected provider call")
+				return nil, nil
+			}))
+			f.row = nil
+			var seenFilter bson.M
+			f.onSession = func(filter bson.M) { seenFilter = filter }
+			in.Source = tc.source
+			in.Reason = map[string]string{Weekly: "weekly_scheduled", Monthly: "monthly_scheduled"}[tc.source]
+			in.SessionID = tc.sessionID
+			in.StreamID = tc.streamID
+			result, err := c.Run(t.Context(), in)
+			if err != nil || result.Failed || result.Uncertain || result.Status != "skipped" || result.Message != errNoSession.Error() {
+				t.Fatalf("got result=%+v err=%v", result, err)
+			}
+			if doc.String(seenFilter, "channelID") != in.ChannelID || doc.Map(seenFilter, "ended_at") == nil {
+				t.Fatalf("unexpected session filter: %v", seenFilter)
+			}
+			if httpCalls != 0 || f.saved != 0 || f.wrote != 0 || f.manyCalls != 0 || f.qdrantCalls != 0 || f.upserts != 0 || f.deletes != 0 || len(f.charges) != 0 || len(f.messages) != 0 {
+				t.Fatalf("unexpected side effects: http=%d saved=%d wrote=%d many=%d qdrant=%d charges=%d emails=%d",
+					httpCalls, f.saved, f.wrote, f.manyCalls, f.qdrantCalls, len(f.charges), len(f.messages))
+			}
+		})
+	}
+}
+
+func TestAbsentSessionPreservesErrorsExplicitTargetsManualAndInterruption(t *testing.T) {
+	noHTTP := roundTrip(func(*http.Request) (*http.Response, error) {
+		t.Fatal("unexpected provider call")
+		return nil, nil
+	})
+	for _, source := range []string{Weekly, Monthly} {
+		t.Run("lookup_error_"+source, func(t *testing.T) {
+			for _, dbErr := range []error{errors.New("mongo read timeout"), errors.New(errNoSession.Error())} {
+				c, f, in := setup(noHTTP)
+				f.row = nil
+				f.sessionErr = dbErr
+				in.Source = source
+				in.Reason = map[string]string{Weekly: "weekly_scheduled", Monthly: "monthly_scheduled"}[source]
+				result, err := c.Run(t.Context(), in)
+				if err != nil || !result.Failed || result.Uncertain || result.Status != "failed" || result.Message != "Failed to build stream summary context" || f.saved != 0 || len(f.charges) != 0 {
+					t.Fatalf("dbErr=%v result=%+v err=%v", dbErr, result, err)
+				}
+			}
+		})
+		t.Run("explicit_session_missing_"+source, func(t *testing.T) {
+			c, f, in := setup(noHTTP)
+			f.row = nil
+			in.Source = source
+			in.Reason = map[string]string{Weekly: "weekly_scheduled", Monthly: "monthly_scheduled"}[source]
+			in.SessionID = bson.NewObjectID().Hex()
+			result, err := c.Run(t.Context(), in)
+			if err != nil || !result.Failed || result.Uncertain || result.Status != "failed" || result.Message != errNoSession.Error() || f.saved != 0 || len(f.charges) != 0 {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+		})
+		t.Run("explicit_stream_missing_"+source, func(t *testing.T) {
+			c, f, in := setup(noHTTP)
+			f.row = nil
+			in.Source = source
+			in.Reason = map[string]string{Weekly: "weekly_scheduled", Monthly: "monthly_scheduled"}[source]
+			in.StreamID = "stream-404"
+			result, err := c.Run(t.Context(), in)
+			if err != nil || !result.Failed || result.Uncertain || result.Status != "failed" || result.Message != errNoSession.Error() || f.saved != 0 || len(f.charges) != 0 {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+		})
+		t.Run("non_nil_unclosed_row_"+source, func(t *testing.T) {
+			c, f, in := setup(noHTTP)
+			f.row = bson.M{"_id": bson.NewObjectID(), "started_at": c.env.Clock.Now(), "ended_at": nil}
+			in.Source = source
+			in.Reason = map[string]string{Weekly: "weekly_scheduled", Monthly: "monthly_scheduled"}[source]
+			result, err := c.Run(t.Context(), in)
+			if err != nil || !result.Failed || result.Uncertain || result.Status != "failed" || result.Message != errNoSession.Error() || f.saved != 0 || len(f.charges) != 0 {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+		})
+		t.Run("claim_lost_during_absent_lookup_"+source, func(t *testing.T) {
+			c, f, in := setup(noHTTP)
+			f.row = nil
+			f.onSession = func(bson.M) { f.valid = false }
+			in.Source = source
+			in.Reason = map[string]string{Weekly: "weekly_scheduled", Monthly: "monthly_scheduled"}[source]
+			_, err := c.Run(t.Context(), in)
+			if !errors.Is(err, errInactive) || f.saved != 0 || len(f.charges) != 0 {
+				t.Fatalf("expected errInactive, got %v", err)
+			}
+		})
+	}
+	t.Run("manual_absent_session_fails", func(t *testing.T) {
+		c, f, in := setup(noHTTP)
+		f.row = nil
+		in.Source, in.Reason = Weekly, "manual"
+		result, err := c.Run(t.Context(), in)
+		if err != nil || !result.Failed || result.Uncertain || result.Status != "failed" || result.Message != errNoSession.Error() || f.saved != 0 || len(f.charges) != 0 {
+			t.Fatalf("result=%+v err=%v", result, err)
+		}
+	})
+	t.Run("context_canceled_during_lookup", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		c, f, in := setup(noHTTP)
+		f.row = nil
+		f.sessionErr = context.Canceled
+		f.onSession = func(bson.M) { cancel() }
+		in.Source = Weekly
+		_, err := c.Run(ctx, in)
+		if !errors.Is(err, errInactive) {
+			t.Fatalf("expected errInactive, got %v", err)
+		}
+	})
 }

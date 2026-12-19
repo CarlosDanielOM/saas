@@ -214,3 +214,32 @@ func TestRewardRequiresStreamerAndExplicitConfirmation(t *testing.T) {
 		t.Fatal(tw.calls, tw.req)
 	}
 }
+
+func TestLegacyTriggerRequiresExactEventSubLookup(t *testing.T) {
+	s, store, _ := newFixture()
+	row := bson.M{"eventsubID": "es", "channelID": "7", "rewardID": "r", "type": "trigger", "isEnabled": true, "availability": bson.M{"token": "x"}}
+	legacy, err := s.prepareReward(t.Context(), row)
+	if err != nil || !legacy || row["createdFor"] != "twitch" || !reflect.DeepEqual(store.lookups, []bson.M{{
+		"id": "es", "type": "channel.channel_points_custom_reward_redemption.add", "channelID": "7", "condition.broadcaster_user_id": "7", "condition.reward_id": "r",
+	}}) {
+		t.Fatal(row, store.lookups, err)
+	}
+	for _, platform := range []any{nil, "", "other", "twitch"} {
+		row["createdFor"] = platform
+		if ok, err := s.prepareReward(t.Context(), row); ok || err != nil || row["createdFor"] != platform {
+			t.Fatal(row, err)
+		}
+	}
+	delete(row, "createdFor")
+	for _, key := range []string{"channelID", "eventsubID", "rewardID", "type", "availability", "isEnabled"} {
+		prev := row[key]
+		delete(row, key)
+		if ok, err := s.prepareReward(t.Context(), row); ok || !errors.Is(err, errUnsupportedReward) {
+			t.Fatal(key, err)
+		}
+		row[key] = prev
+	}
+	if len(store.lookups) != 1 {
+		t.Fatal(store.lookups)
+	}
+}

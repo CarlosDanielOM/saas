@@ -163,6 +163,34 @@ func (s *Availability) synchronize(ctx context.Context, a adapter, id any, chann
 	return s.synchronizeWith(ctx, a, id, channel, false)
 }
 
+// A missing platform alone is not proof of Twitch ownership. Legacy trigger
+// rows must still match the subscription, channel and reward at recovery time.
+func (s *Availability) prepareReward(ctx context.Context, row bson.M) (bool, error) {
+	if _, present := row["createdFor"]; present {
+		return false, nil // explicit platforms are handled by the normal publisher
+	}
+	sub, subOK := row["eventsubID"].(string)
+	channel, channelOK := row["channelID"].(string)
+	reward, rewardOK := row["rewardID"].(string)
+	_, enabledOK := row["isEnabled"].(bool)
+	if !subOK || !channelOK || !rewardOK || !enabledOK || sub == "" || channel == "" || reward == "" ||
+		row["type"] != "trigger" || doc.String(row, "availability.token") == "" {
+		return false, errUnsupportedReward
+	}
+	found, err := s.db.find(ctx, adapter{collection: "eventsubs"}, bson.M{
+		"id": sub, "type": "channel.channel_points_custom_reward_redemption.add",
+		"channelID": channel, "condition.broadcaster_user_id": channel, "condition.reward_id": reward,
+	}, 1, bson.M{"_id": 1})
+	if err != nil {
+		return false, err
+	}
+	if len(found) != 1 {
+		return false, errUnsupportedReward
+	}
+	row["createdFor"] = "twitch"
+	return true, nil
+}
+
 func (s *Availability) synchronizeWith(ctx context.Context, a adapter, id any, channel string, recordTelemetry bool) (err error) {
 	var endItem func(error)
 	defer func() {
@@ -223,7 +251,15 @@ func (s *Availability) synchronizeWith(ctx context.Context, a adapter, id any, c
 		if recordTelemetry && endItem == nil {
 			endItem = core.BeginWorkerItem(s.env, doc.Time(state, "nextAt"))
 		}
-		if failure := s.publish(ctx, a, row); failure != nil {
+		var legacy bool
+		var failure error
+		if a.kind == "redemption" {
+			legacy, failure = s.prepareReward(ctx, row)
+		}
+		if failure == nil {
+			failure = s.publish(ctx, a, row)
+		}
+		if failure != nil {
 			next := s.now().Add(30 * time.Second)
 			if !restore.IsZero() && restore.Before(next) {
 				next = restore
@@ -240,6 +276,19 @@ func (s *Availability) synchronizeWith(ctx context.Context, a adapter, id any, c
 		ack := bson.M{"$unset": bson.M{"availability": 1}}
 		if !restore.IsZero() {
 			ack = bson.M{"$set": bson.M{"availability.pending": false, "availability.nextAt": restore}}
+		}
+		if legacy {
+			// Repair only on confirmed publication, in the same fenced write as
+			// the acknowledgement. Never overwrite a concurrent platform edit.
+			guard["availabilityLease.token"] = owner
+			guard["createdFor"] = bson.M{"$exists": false}
+			for _, k := range []string{"eventsubID", "rewardID", "type", "isEnabled"} {
+				guard[k] = row[k]
+			}
+			if ack["$set"] == nil {
+				ack["$set"] = bson.M{}
+			}
+			ack["$set"].(bson.M)["createdFor"] = "twitch"
 		}
 		if _, err = s.db.update(ctx, a, guard, ack); err != nil {
 			return err

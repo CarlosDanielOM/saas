@@ -10,6 +10,7 @@ import (
 )
 
 type drain struct {
+	env                                                             *core.Env
 	store                                                           queueStore
 	now                                                             func() time.Time
 	stopping                                                        context.Context
@@ -149,32 +150,37 @@ func (d *drain) finish(ctx context.Context, token string, rows []row, v map[stri
 			d.retried++
 		}
 	}
-	settle := func(ids []string, u M) error {
+	settle := func(ids []string, u M) (int64, error) {
 		if len(ids) == 0 {
-			return nil
+			return 0, nil
 		}
 		return d.store.settle(ctx, token, ids, u)
 	}
-	if err := settle(ok, nil); err != nil {
+	if _, err := settle(ok, nil); err != nil {
 		return err
 	}
 	for _, dead := range []struct {
 		name string
 		ids  []string
 	}{{"rejected", rejected}, {"attempts", exhausted}} {
-		if err := settle(dead.ids, M{"$set": M{"lease": nil, "next_at": never, "dead": dead.name}}); err != nil {
+		n, err := settle(dead.ids, M{"$set": M{"lease": nil, "next_at": never, "dead": dead.name}})
+		if err != nil {
 			return err
+		}
+		if n > 0 {
+			core.WorkerDeadAdded(d.env, n)
 		}
 	}
 	for _, wait := range order {
-		if err := settle(waits[wait], M{"$set": M{"lease": nil, "next_at": at.Add(wait)}}); err != nil {
+		if _, err := settle(waits[wait], M{"$set": M{"lease": nil, "next_at": at.Add(wait)}}); err != nil {
 			return err
 		}
 	}
 	if d.halted {
 		at = at.Add(5 * time.Minute)
 	}
-	return settle(unsent, M{"$set": M{"lease": nil, "next_at": at}, "$inc": M{"attempts": -1}})
+	_, err := settle(unsent, M{"$set": M{"lease": nil, "next_at": at}, "$inc": M{"attempts": -1}})
+	return err
 }
 
 func Delivery(stopping context.Context, env *core.Env) (core.Runtime, error) {
@@ -203,7 +209,7 @@ func Delivery(stopping context.Context, env *core.Env) (core.Runtime, error) {
 			if !bearer.MatchString(token) {
 				return core.Outcome{}, errors.New("growth ingest key is invalid")
 			}
-			d := drain{store: q, now: env.Clock.Now, stopping: stopping, deliver: send, counts: &counts}
+			d := drain{env: env, store: q, now: env.Clock.Now, stopping: stopping, deliver: send, counts: &counts}
 			err := d.run(ctx)
 			if err == nil {
 				for range d.retried {

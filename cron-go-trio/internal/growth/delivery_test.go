@@ -115,16 +115,17 @@ func (q *fakeQueue) claim(_ context.Context, token string, _ time.Time) ([]row, 
 	return q.rows, nil
 }
 
-func (q *fakeQueue) settle(_ context.Context, token string, ids []string, update M) error {
+func (q *fakeQueue) settle(_ context.Context, token string, ids []string, update M) (int64, error) {
 	if q.fail {
-		return errors.New("db down")
+		return 0, errors.New("db down")
 	}
 	if token == q.lease {
 		for _, id := range ids {
 			q.writes[id] = update
 		}
+		return int64(len(ids)), nil
 	}
-	return nil
+	return 0, nil
 }
 
 func testDrain(q *fakeQueue, f sender) *drain {

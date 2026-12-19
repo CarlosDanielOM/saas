@@ -211,6 +211,7 @@ func (r *runner) handle(ctx context.Context, raw string) error {
 		if err := r.jobs.MirrorDeadLetter(ctx, queue.Serialize(job)); err != nil {
 			return err
 		}
+		core.WorkerDeadAdded(r.env, 1)
 		r.env.Log.Info("Moved unsupported cron job to dead-letter queue", core.Fields{"worker": worker})
 		return r.q.ClearDedupe(ctx, job.DedupeKey)
 	}

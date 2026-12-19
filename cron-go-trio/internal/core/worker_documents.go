@@ -50,6 +50,18 @@ func (s *workerStats) probeDocuments(now time.Time) {
 	values := Health{}
 	const limit = 10000
 	for _, q := range s.queue.Documents(now) {
+		// The optional last probe examines error text, so never fetch an
+		// unbounded set of documents or lose other readings if it times out.
+		if q.Metric == "dead_auth" {
+			total, known := values["dead"].(int64)
+			if !known || total > limit {
+				continue
+			}
+			if total == 0 {
+				values[q.Metric] = int64(0)
+				continue
+			}
+		}
 		opts := options.Count().SetHint(q.Hint)
 		// Pending scans can fetch rows. Only the single-field status index
 		// covers dead and processing counts, bounded by the same deadline.
@@ -59,6 +71,9 @@ func (s *workerStats) probeDocuments(now time.Time) {
 		n, err := db.Collection(q.Collection).CountDocuments(ctx, q.Filter, opts)
 		if err != nil {
 			s.record("probe_errors", 1, err)
+			if q.Metric == "dead_auth" {
+				continue
+			}
 			return
 		}
 		prev, _ := values[q.Metric].(int64)

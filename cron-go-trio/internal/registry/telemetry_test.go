@@ -47,7 +47,7 @@ func TestWorkerQueuePlans(t *testing.T) {
 		if q.Documents != nil {
 			documents++
 			probes := q.Documents(now)
-			if len(probes) == 0 || len(probes) > 3 {
+			if len(probes) == 0 || len(probes) > 3 && w.Name != "domain-events" || len(probes) > 4 {
 				t.Fatal(w.Name, "probe budget")
 			}
 			for _, probe := range probes {
@@ -57,7 +57,7 @@ func TestWorkerQueuePlans(t *testing.T) {
 				if w.Name == "media-optimize" && (len(probe.Hint) != 3 || probe.Hint[2].Key != "createdAt" || probe.Hint[2].Value != -1) {
 					t.Fatal("wrong media index", probe.Hint)
 				}
-				if probe.Metric != "pending" && probe.Metric != "dead" && probe.Metric != "processing" {
+				if probe.Metric != "pending" && probe.Metric != "dead" && probe.Metric != "processing" && probe.Metric != "dead_auth" {
 					t.Fatal(w.Name, "unrecognized gauge")
 				}
 			}

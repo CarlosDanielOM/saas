@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -19,11 +20,16 @@ type stream struct {
 	chatCount                                          int
 }
 
-var errNoSession = errors.New("No closed stream session found")
+var (
+	errNoSession           = errors.New("No closed stream session found")
+	errAbsentClosedSession = fmt.Errorf("%w", errNoSession)
+)
 
 func (c *Client) resolveSession(ctx context.Context, in Input) (bson.M, error) {
-	if in.SessionID != "" {
-		id, err := bson.ObjectIDFromHex(in.SessionID)
+	sessionID := doc.TrimSpace(in.SessionID)
+	streamID := doc.TrimSpace(in.StreamID)
+	if sessionID != "" {
+		id, err := bson.ObjectIDFromHex(sessionID)
 		if err != nil {
 			return nil, err
 		}
@@ -34,8 +40,8 @@ func (c *Client) resolveSession(ctx context.Context, in Input) (bson.M, error) {
 	}
 	filter := bson.M{"channelID": in.ChannelID, "ended_at": bson.M{"$ne": nil}}
 	order := bson.D{{Key: "ended_at", Value: -1}}
-	if in.StreamID != "" {
-		filter["stream_id"] = in.StreamID
+	if streamID != "" {
+		filter["stream_id"] = streamID
 		row, err := c.repo.one(ctx, sessions, filter, order)
 		if row != nil || err != nil {
 			return row, err
@@ -68,6 +74,9 @@ func (c *Client) build(ctx context.Context, in Input, s *stream) error {
 	row, err := c.resolveSession(ctx, in)
 	if err != nil {
 		return err
+	}
+	if row == nil {
+		return errAbsentClosedSession
 	}
 	started, ended := doc.Time(row, "started_at"), doc.Time(row, "ended_at")
 	if ended.IsZero() {

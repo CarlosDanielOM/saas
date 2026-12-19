@@ -145,6 +145,54 @@ func scheduledRewardRecovery(ctx context.Context, s *lab.Suite) error {
 			}
 		}
 	}
+	// Only the matching legacy trigger may publish. Missing or conflicting
+	// identities retain pending work without changing the saved platform.
+	for _, key := range []string{"matching", "foreign", "explicit"} {
+		row := bson.M{"channelID": scheduledChannel, "rewardID": key, "eventsubID": "sub-" + key,
+			"type": "trigger", "isEnabled": true, "availability": bson.M{"token": "pending-" + key, "nextAt": past, "pending": true}}
+		if key == "explicit" {
+			row["createdFor"] = "other"
+		}
+		if _, err := s.DB.Collection(collection).InsertOne(ctx, row); err != nil {
+			return err
+		}
+		owner := scheduledChannel
+		if key == "foreign" {
+			owner = "other"
+		}
+		_, err := s.DB.Collection("eventsubs").InsertOne(ctx, bson.M{"id": "sub-" + key, "channelID": scheduledChannel,
+			"type": "channel.channel_points_custom_reward_redemption.add", "condition": bson.M{"broadcaster_user_id": owner, "reward_id": key}})
+		if err != nil {
+			return err
+		}
+	}
+	for pass := range 2 {
+		err := scheduledPass(ctx, s, vars, 1, func(w http.ResponseWriter, r *http.Request) error {
+			if r.Method != "PATCH" || r.URL.Query().Get("id") != "matching" || r.URL.Query().Get("broadcaster_id") != scheduledChannel {
+				return fmt.Errorf("unverified legacy reward published")
+			}
+			fmt.Fprintf(w, `{"data":[{"is_enabled":%t}]}`, pass == 1)
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if pass == 0 {
+			matched, err := s.DB.Collection(collection).UpdateOne(ctx, bson.M{"rewardID": "matching", "createdFor": bson.M{"$exists": false}, "availability.pending": true}, bson.M{"$set": bson.M{"availability.nextAt": past}})
+			if err != nil || matched.MatchedCount != 1 {
+				return fmt.Errorf("legacy repair committed before Twitch confirmation")
+			}
+		}
+	}
+	for _, filter := range []bson.M{
+		{"rewardID": "matching", "createdFor": "twitch", "availability": bson.M{"$exists": false}},
+		{"rewardID": "foreign", "createdFor": bson.M{"$exists": false}, "availability.pending": true},
+		{"rewardID": "explicit", "createdFor": "other", "availability.pending": true},
+	} {
+		if err := scheduledCount(ctx, s, collection, filter, 1); err != nil {
+			return err
+		}
+	}
 	for _, name := range []string{"commands", collection} {
 		if err := scheduledIndex(ctx, s, name, "availability.nextAt", false, true); err != nil {
 			return err

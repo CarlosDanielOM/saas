@@ -284,8 +284,12 @@ func (w *worker) processNext(ctx context.Context, c *counts) (int, error) {
 	}()
 	if !valid {
 		c.invalid++
-		if _, err := usage.FailJob(ctx, w.cache, usage.ReceiptsQueue, raw, true, maxAttempts); err != nil {
+		decision, err := usage.FailJob(ctx, w.cache, usage.ReceiptsQueue, raw, true, maxAttempts)
+		if err != nil {
 			return 0, err
+		}
+		if decision == usage.FailDead {
+			core.WorkerDeadAdded(w.env, 1)
 		}
 		return receiptFailed, nil
 	}
@@ -295,8 +299,11 @@ func (w *worker) processNext(ctx context.Context, c *counts) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if decision == usage.FailRequeued {
+		switch decision {
+		case usage.FailRequeued:
 			core.WorkerRetry(w.env)
+		case usage.FailDead:
+			core.WorkerDeadAdded(w.env, 1)
 		}
 		w.env.Log.Error("Receipt persistence failed; requeued or retained in dead letters",
 			core.Fields{"worker": "ai_usage_receipts", "channelID": receipt.ChannelID, "error": cause.Error()})

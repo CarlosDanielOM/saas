@@ -44,7 +44,11 @@ func (s *Store) update(ctx context.Context, filter, set bson.M, refund bool) (bo
 		update["$inc"] = bson.M{"attempts": -1}
 	}
 	result, err := s.deliveries.UpdateOne(ctx, filter, update)
-	return err == nil && result.ModifiedCount > 0, err
+	ok := err == nil && result != nil && result.ModifiedCount > 0
+	if ok && str(set["status"]) == "dead" {
+		core.WorkerDeadAdded(s.env, 1)
+	}
+	return ok, err
 }
 
 func (s *Store) claim(ctx context.Context, d delivery, now time.Time) (delivery, error) {

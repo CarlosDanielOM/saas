@@ -23,7 +23,10 @@ func (w *worker) receive(ctx context.Context, raw string) (bool, error) {
 		if ok {
 			payload = queue.Serialize(job)
 		}
-		_, err := w.transport.DeadLetter(ctx, raw, payload)
+		moved, err := w.transport.DeadLetter(ctx, raw, payload)
+		if err == nil && moved {
+			core.WorkerDeadAdded(w.env, 1)
+		}
 		return false, err
 	}
 	result, err := w.q.Claim(ctx, job, queue.ClipQueueKey, w.lease.Owner)
@@ -105,6 +108,7 @@ func (w *worker) process(ctx context.Context, raw string, claim queue.Claim, j q
 			if err := queue.RequireClaim(w.q.Dead(receipt, claim, "Clip job failed or expired")); err != nil {
 				return err
 			}
+			core.WorkerDeadAdded(w.env, 1)
 			if err := w.transport.MirrorDeadLetter(receipt, queue.Serialize(j)); err != nil {
 				w.env.Log.Warn("Clip dead-letter mirror failed", nil)
 			}

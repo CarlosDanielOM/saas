@@ -332,3 +332,34 @@ func TestDeferredCanonicalJobPreservesAttempt(t *testing.T) {
 		t.Fatal(err, i)
 	}
 }
+
+func TestScheduledMaintenanceSkipCompletesWithoutRetryOrDeadLetter(t *testing.T) {
+	for _, tc := range []struct {
+		jobName, wantSource string
+	}{
+		{queue.StreamMemoryWeeklyJob, memory.Weekly},
+		{queue.StreamMemoryMonthlyJob, memory.Monthly},
+	} {
+		t.Run(tc.wantSource, func(t *testing.T) {
+			c, i, l, _ := harness()
+			reason := map[string]string{memory.Weekly: "weekly_scheduled", memory.Monthly: "monthly_scheduled"}[tc.wantSource]
+			job := queue.Job{ID: "maint-" + tc.wantSource, ChannelID: "17", Job: tc.jobName}.WithData("reason", reason)
+			i.job = job
+			l.processing = []string{queue.Serialize(job)}
+			var seen memory.Input
+			c.workflow = func(_ context.Context, in memory.Input) (memory.Result, error) {
+				seen = in
+				return memory.Result{Status: "skipped", Message: "No closed stream session found"}, nil
+			}
+			if err := c.pass(t.Context(), t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if seen.Source != tc.wantSource || seen.Reason != reason || seen.SessionID != "" || seen.StreamID != "" {
+				t.Fatalf("unexpected workflow input: %+v", seen)
+			}
+			if i.complete != 1 || i.retry != 0 || i.dead != 0 || i.uncertain != 0 || len(l.dead) != 0 || len(l.processing) != 0 {
+				t.Fatalf("unexpected transitions: intents=%+v dead=%d processing=%d", i, len(l.dead), len(l.processing))
+			}
+		})
+	}
+}

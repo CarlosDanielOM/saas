@@ -332,7 +332,10 @@ class SmokeLog:
 def worker_metrics(end):
     # The disposable lab has no analytics daemon. Consume its inbox ourselves
     # while the full supervisor is running, never printing worker payloads.
-    seen, depths = set(), set()
+    seen, depths, counters = set(), set(), set()
+    tracked = {"domain-events", "ai-usage-receipts", "ai-usage-backfill", "stream-memory",
+               "follow-ledger", "vod-clip-recommender", "growth-delivery"}
+    auth = False
     required = {"ai-usage-receipts", "ai-usage-backfill", "stream-memory",
                 "vod-clip-recommender", "follow-ledger", "follow-defense", "stream-activity",
                 "dashboard-activity", "domain-events", "credit-gifts", "duel", "widgets",
@@ -346,7 +349,7 @@ def worker_metrics(end):
             require(header.startswith(b"$"), "Invalid inbox reply")
             size = int(header[1:])
             if size == -1:
-                if seen == set(WORKERS) and required <= depths:
+                if seen == set(WORKERS) and required <= depths and tracked <= counters and auth:
                     print("Verified 31 worker heartbeats and Redis/Mongo queue probes")
                     return
                 time.sleep(0.1)
@@ -363,9 +366,13 @@ def worker_metrics(end):
                         and sum(row["histogram"]) == row["count"], "Invalid worker metric")
                 if field == "heartbeat" and row["sum"] == 1:
                     seen.add(worker)
+                if field == "dead_added" and row["sum"] == 0:
+                    counters.add(worker)
+                if worker == "domain-events" and field == "dead_auth" and row["sum"] == 0:
+                    auth = True
                 if field == "pending" and row["sum"] == 0:
                     depths.add(worker)
-    raise RuntimeError(f"Missing heartbeats {sorted(set(WORKERS)-seen)}, depths {sorted(required-depths)}")
+    raise RuntimeError(f"Missing heartbeats {sorted(set(WORKERS)-seen)}, depths {sorted(required-depths)}, counters {sorted(tracked-counters)}, auth probe {auth}")
 
 
 def smoke(end):

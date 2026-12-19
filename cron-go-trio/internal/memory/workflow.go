@@ -22,8 +22,8 @@ const (
 )
 
 type Input struct {
-	ChannelID, SessionID, StreamID, Source string
-	Active                                 func(context.Context) error
+	ChannelID, SessionID, StreamID, Source, Reason string
+	Active                                         func(context.Context) error
 }
 
 type Result struct {
@@ -72,6 +72,13 @@ func shouldRun(p bson.M, source string) bool {
 	}
 }
 
+func scheduledMaintenance(in Input) bool {
+	return ((in.Source == Weekly && in.Reason == "weekly_scheduled") ||
+		(in.Source == Monthly && in.Reason == "monthly_scheduled")) &&
+		doc.TrimSpace(in.SessionID) == "" &&
+		doc.TrimSpace(in.StreamID) == ""
+}
+
 // Run returns retryable results only before any provider or storage effect.
 // Callers must never retry an error, which may follow an accepted effect.
 func (c *Client) Run(ctx context.Context, in Input) (Result, error) {
@@ -95,6 +102,12 @@ func (c *Client) Run(ctx context.Context, in Input) (Result, error) {
 		s.tier, s.customerID = account.PlanTier, account.PolarCustomerID
 	}
 	if err := c.build(ctx, in, s); err != nil {
+		if checkErr := in.check(ctx); checkErr != nil {
+			return Result{}, checkErr
+		}
+		if errors.Is(err, errAbsentClosedSession) && scheduledMaintenance(in) {
+			return Result{Status: "skipped", Message: errNoSession.Error()}, nil
+		}
 		msg := "Failed to build stream summary context"
 		if errors.Is(err, errNoSession) {
 			msg = errNoSession.Error()

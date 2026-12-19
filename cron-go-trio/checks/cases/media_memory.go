@@ -146,5 +146,8 @@ func mediaMemory(ctx context.Context, s *lab.Suite) error {
 	if err := mediaCount(ctx, s, mediaIntents, bson.M{}, 2); err != nil {
 		return err
 	}
-	return mediaMemoryRecovery(ctx, s, untouched)
+	if err := mediaMemoryRecovery(ctx, s, untouched); err != nil {
+		return err
+	}
+	return mediaMemoryMaintenanceSkip(ctx, s)
 }

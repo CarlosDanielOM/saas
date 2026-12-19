@@ -78,3 +78,132 @@ func TestBackfillTelemetryEmptyPollSuccessAndRetry(t *testing.T) {
 		t.Fatalf("items = %+v %v", r, ok)
 	}
 }
+
+func assertDeadAdded(t *testing.T, sink *workertest.TelemetrySink, want int64) {
+	t.Helper()
+	r, ok := sink.Find("ai-usage-backfill.dead_added", "ok")
+	if want == 0 {
+		if ok {
+			t.Fatalf("dead_added = %+v, want none", r)
+		}
+		return
+	}
+	if !ok || r.Sum != float64(want) {
+		t.Fatalf("dead_added = %+v (ok=%v), want sum %d", r, ok, want)
+	}
+}
+
+func attachTelemetry(t *testing.T, h *harness) (*core.Env, *workertest.TelemetrySink) {
+	t.Helper()
+	sink := &workertest.TelemetrySink{}
+	env := core.NewEnv(nil)
+	env.Vars = h.c.env.Vars
+	env.Clock = h.clock
+	env.Log = h.log
+	env.Stdout = &bytes.Buffer{}
+	env.TelemetryPhase = 10 * time.Second
+	env.NewTelemetryClient = func(*redis.Options) core.TelemetryClient { return sink }
+	env.StartTelemetry()
+	env.BindWorker("ai-usage-backfill", core.WorkerQueue{})
+	t.Cleanup(func() { _ = env.DrainTelemetry(context.Background()) })
+	h.c.env = env
+	return env, sink
+}
+
+func TestBackfillTelemetryDeadAdded(t *testing.T) {
+	validJob := func(clockTime time.Time) string {
+		return usage.BackfillJob{
+			ID: "j1", ChannelID: "1", CustomerID: "cus_1", PlanTier: usage.TierPro,
+			CoverageStart: "2026-09-19T00:00:00.000Z", RequestedAt: usage.ISO(clockTime),
+			Reason: usage.ReasonStartupSweep, DedupeKey: dedupeKey,
+		}.JSON()
+	}
+
+	t.Run("invalid raw queue transfer counts once", func(t *testing.T) {
+		h := newHarness(core.MapVars{"DRAGONFLY_HOST": "offline"}).withOwner()
+		env, sink := attachTelemetry(t, h)
+		h.cache.Push(usage.BackfillQueueKey, "{bad")
+		processed, err := h.c.processOne(t.Context(), t.Context())
+		if err != nil || !processed {
+			t.Fatalf("invalid processOne = %v %v", processed, err)
+		}
+		_ = env.DrainTelemetry(context.Background())
+		assertDeadAdded(t, sink, 1)
+	})
+
+	t.Run("requeued retries do not count dead until exhausted", func(t *testing.T) {
+		h := newHarness(core.MapVars{"DRAGONFLY_HOST": "offline"}).withOwner()
+		env, sink := attachTelemetry(t, h)
+		h.fail = errors.New("polar 503")
+		h.cache.Push(usage.BackfillQueueKey, validJob(h.clock.Now()))
+		for i := range 2 {
+			if processed, err := h.c.processOne(t.Context(), t.Context()); err != nil || !processed {
+				t.Fatalf("attempt %d = %v %v", i+1, processed, err)
+			}
+		}
+		_ = env.DrainTelemetry(context.Background())
+		assertDeadAdded(t, sink, 0)
+	})
+
+	t.Run("exhausted retries count dead once", func(t *testing.T) {
+		h := newHarness(core.MapVars{"DRAGONFLY_HOST": "offline"}).withOwner()
+		env, sink := attachTelemetry(t, h)
+		h.fail = errors.New("polar 503")
+		h.cache.Push(usage.BackfillQueueKey, validJob(h.clock.Now()))
+		for i := range 3 {
+			if processed, err := h.c.processOne(t.Context(), t.Context()); err != nil || !processed {
+				t.Fatalf("attempt %d = %v %v", i+1, processed, err)
+			}
+		}
+		_ = env.DrainTelemetry(context.Background())
+		assertDeadAdded(t, sink, 1)
+	})
+
+	t.Run("failed redis dead-letter write does not count", func(t *testing.T) {
+		h := newHarness(core.MapVars{"DRAGONFLY_HOST": "offline", "AI_USAGE_BACKFILL_MAX_ATTEMPTS": "1"}).withOwner()
+		env, sink := attachTelemetry(t, h)
+		h.cache.Errors["fail"] = errors.New("valkey down")
+		h.cache.Push(usage.BackfillQueueKey, "{bad")
+		if _, err := h.c.processOne(t.Context(), t.Context()); err == nil {
+			t.Fatal("expected invalid fail error")
+		}
+		h.fail = errors.New("polar 503")
+		h.cache.Push(usage.BackfillQueueKey, validJob(h.clock.Now()))
+		if _, err := h.c.processOne(t.Context(), t.Context()); err == nil {
+			t.Fatal("expected exhausted fail error")
+		}
+		_ = env.DrainTelemetry(context.Background())
+		assertDeadAdded(t, sink, 0)
+	})
+
+	t.Run("not-claimed entry does not count", func(t *testing.T) {
+		h := newHarness(core.MapVars{"DRAGONFLY_HOST": "offline", "AI_USAGE_BACKFILL_MAX_ATTEMPTS": "1"}).withOwner()
+		env, sink := attachTelemetry(t, h)
+		h.c.sync = func(context.Context, usage.BackfillJob) (usage.BackfillResult, error) {
+			delete(h.cache.Lists, usage.BackfillProcessingKey)
+			return usage.BackfillResult{}, errors.New("polar 503")
+		}
+		h.cache.Push(usage.BackfillQueueKey, validJob(h.clock.Now()))
+		if processed, err := h.c.processOne(t.Context(), t.Context()); err != nil || !processed {
+			t.Fatalf("not-claimed processOne = %v %v", processed, err)
+		}
+		_ = env.DrainTelemetry(context.Background())
+		assertDeadAdded(t, sink, 0)
+	})
+
+	t.Run("confirmed dead write still counts if dedupe release fails", func(t *testing.T) {
+		h := newHarness(core.MapVars{"DRAGONFLY_HOST": "offline", "AI_USAGE_BACKFILL_MAX_ATTEMPTS": "1"}).withOwner()
+		env, sink := attachTelemetry(t, h)
+		h.fail = errors.New("polar 503")
+		h.cache.Errors["release"] = errors.New("release failed")
+		h.cache.Push(usage.BackfillQueueKey, validJob(h.clock.Now()))
+		if _, err := h.c.processOne(t.Context(), t.Context()); err == nil {
+			t.Fatal("expected release error")
+		}
+		if len(h.cache.List(usage.BackfillDeadKey)) != 1 {
+			t.Fatalf("dead = %v", h.cache.List(usage.BackfillDeadKey))
+		}
+		_ = env.DrainTelemetry(context.Background())
+		assertDeadAdded(t, sink, 1)
+	})
+}

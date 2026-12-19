@@ -133,8 +133,19 @@ func billingBackfill(ctx context.Context, s *lab.Suite) error {
 	}
 	later := now.Add(25 * time.Hour)
 	overlap := now.Add(-2 * billingDay)
+	// The initial response exceeds 100 pages. The discarded parent page
+	// must never leak a transaction into the ledger. Only the middle third
+	// of the actual 73-hour window contains the known entry.
+	third := later.Sub(overlap) / 3
+	left, right := overlap.Add(third), later.Add(-third)
+	partial := bson.M{"id": "discarded", "source": "user", "name": "ai_usage", "timestamp": at, "customer_id": billingCustomer,
+		"metadata": bson.M{"entry_id": "discarded", "schema_version": 1, "credits": 555, "category": "tts"}}
+	oversized := billingHistory(billingCustomer, "ai_usage", "1", overlap, later, bson.A{partial}, 101)
 	if err := b.inject(later, false,
-		billingHistory(billingCustomer, "ai_usage", "1", overlap, later, bson.A{chat}, 1),
+		oversized,
+		billingHistory(billingCustomer, "ai_usage", "1", right, later, bson.A{}, 1),
+		billingHistory(billingCustomer, "ai_usage", "1", left, right, bson.A{chat}, 1),
+		billingHistory(billingCustomer, "ai_usage", "1", overlap, left, bson.A{}, 1),
 		billingHistory(billingCustomer, "meter.credited", "1", overlap, later, bson.A{}, 1),
 		billingHistory(billingCustomer, "benefit.granted", "1", overlap, later, bson.A{}, 1),
 		billingHistory(billingCustomer, "benefit.cycled", "1", overlap, later, bson.A{}, 1)); err != nil {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"slices"
 	"strconv"
 	"time"
 
@@ -223,100 +222,6 @@ func (o *orderedEvents) values() []map[string]any {
 	return out
 }
 
-// History fetches and classifies Polar usage history.
-type History struct {
-	List    EventLister
-	Sources CreditSourceReadsFactory
-}
-
-// NewHistory reads Polar through the shared billing client.
-func NewHistory(env *core.Env) *History {
-	client := billing.New(env)
-	return &History{List: PolarEventLister(client), Sources: func(customerID string) CreditSourceReads { return NewPolarCreditSourceReads(client, customerID) }}
-}
-
-// FetchTransactions is fetchAiUsageTransactions: every ai_usage event in the
-// window and the AI meter credits (with their verified purpose), newest first.
-// Any provider failure fails the whole fetch, so the job retries.
-func (h *History) FetchTransactions(ctx context.Context, customerID string, window Window) ([]Transaction, error) {
-	transactions := map[string]Transaction{}
-	var sourceEvents orderedEvents
-	streams := []struct {
-		name, source string
-		normalize    func(map[string]any) (Transaction, bool)
-	}{
-		{"ai_usage", "user", NormalizeUsageEvent},
-		{"meter.credited", "system", NormalizeCreditEvent},
-		{"benefit.granted", "system", nil},
-		{"benefit.cycled", "system", nil},
-	}
-	start, end := doc.JSTime(window.Start), doc.JSTime(window.End)
-	for _, stream := range streams {
-		complete := false
-		for page := 1; page <= polarMaxPages; page++ {
-			request := EventsRequest{CustomerID: customerID, Name: stream.name, Source: stream.source, Start: start, End: end, Page: page, Limit: polarPageSize}
-			if stream.source == "system" {
-				request.Start = start.Add(-CreditSourceMatchMS * time.Millisecond)
-				request.End = end.Add(CreditSourceMatchMS * time.Millisecond)
-			}
-			result, err := h.List(ctx, request)
-			if err != nil {
-				return nil, err
-			}
-			for _, item := range result.Items {
-				if item == nil {
-					return nil, errTypeError
-				}
-				event, isObject := item.(map[string]any)
-				if !isObject {
-					continue
-				}
-				if id, ok := event["id"].(string); ok && stream.source == "system" {
-					sourceEvents.set(id, event)
-				}
-				if stream.normalize == nil {
-					continue
-				}
-				if t, ok := stream.normalize(event); ok {
-					at, _ := ParseDate(t.OccurredAt)
-					if !at.Before(start) && at.Before(end) {
-						transactions[t.ID] = t
-					}
-				}
-			}
-			another := result.HasNextPage || len(result.Items) == polarPageSize
-			if result.MaxPage != nil {
-				another = float64(page) < *result.MaxPage
-			}
-			if !another {
-				complete = true
-				break
-			}
-		}
-		if !complete {
-			return nil, ErrHistoryTooLarge
-		}
-	}
-	reads := h.Sources(customerID)
-	sources, err := ClassifyCreditSources(ctx, customerID, sourceEvents.values(), reads)
-	if err != nil {
-		return nil, err
-	}
-	for _, s := range sources {
-		if t, ok := transactions[creditSourceIDPrefix+s.EventID]; ok {
-			kind := s.Type
-			t.AdjustmentType = &kind
-			transactions[t.ID] = t
-		}
-	}
-	out := make([]Transaction, 0, len(transactions))
-	for _, t := range transactions {
-		out = append(out, t)
-	}
-	slices.SortStableFunc(out, TransactionOrder)
-	return out, nil
-}
-
 // polarError keeps provider bodies and URLs out of errors and logs.
 func polarError(ctx context.Context, operation string, err error) error {
 	var httpErr *billing.HTTPError
@@ -329,19 +234,39 @@ func polarError(ctx context.Context, operation string, err error) error {
 	return errors.New(operation + " failed")
 }
 
+var polarRateLimitBackoffs = []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second}
+
 // PolarEventLister lists events with GET /v1/events/.
 func PolarEventLister(client *billing.Client) EventLister {
+	return polarEventLister(client, nil)
+}
+
+func polarEventLister(client *billing.Client, clock core.Clock) EventLister {
 	return func(ctx context.Context, r EventsRequest) (EventsPage, error) {
 		query := "customer_id=" + formEncode(r.CustomerID) + "&name=" + formEncode(r.Name) + "&source=" + formEncode(r.Source) +
 			"&start_timestamp=" + formEncode(ISO(r.Start)) + "&end_timestamp=" + formEncode(ISO(r.End)) +
 			"&page=" + strconv.Itoa(r.Page) + "&limit=" + strconv.Itoa(r.Limit) + "&sorting=-timestamp"
-		pageCtx, cancel := context.WithTimeout(ctx, polarEventsTimeout)
-		defer cancel()
-		var body any
-		if err := client.Request(pageCtx, http.MethodGet, "/v1/events/?"+query, nil, &body); err != nil {
-			return EventsPage{}, polarError(pageCtx, "Polar event list", err)
+		path := "/v1/events/?" + query
+		for attempt := 0; ; attempt++ {
+			pageCtx, cancel := context.WithTimeout(ctx, polarEventsTimeout)
+			var body any
+			err := client.Request(pageCtx, http.MethodGet, path, nil, &body)
+			if err == nil {
+				cancel()
+				return decodeEventsPage(body), nil
+			}
+			var httpErr *billing.HTTPError
+			rateLimited := clock != nil && errors.As(err, &httpErr) && httpErr.Status == http.StatusTooManyRequests && attempt < len(polarRateLimitBackoffs)
+			if !rateLimited {
+				safeErr := polarError(pageCtx, "Polar event list", err)
+				cancel()
+				return EventsPage{}, safeErr
+			}
+			cancel()
+			if sleepErr := clock.Sleep(ctx, polarRateLimitBackoffs[attempt]); sleepErr != nil {
+				return EventsPage{}, polarError(ctx, "Polar event list", sleepErr)
+			}
 		}
-		return decodeEventsPage(body), nil
 	}
 }
 

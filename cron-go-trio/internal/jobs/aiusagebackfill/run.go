@@ -318,10 +318,14 @@ func (c *consumer) processOne(work, idle context.Context) (bool, error) {
 	job, valid := usage.ParseBackfillJob(raw)
 	if !valid {
 		endItem := core.BeginWorkerItem(c.env, time.Time{})
-		if _, err := usage.FailJob(work, c.cache, usage.BackfillsQueue, raw, true, c.cfg.maxAttempts); err != nil {
+		outcome, err := usage.FailJob(work, c.cache, usage.BackfillsQueue, raw, true, c.cfg.maxAttempts)
+		if err != nil {
 			endItem(err)
 			endPass(0, err)
 			return false, err
+		}
+		if outcome == usage.FailDead {
+			core.WorkerDeadAdded(c.env, 1)
 		}
 		endItem(errInvalidJob)
 		endPass(0, errInvalidJob)
@@ -349,6 +353,7 @@ func (c *consumer) processOne(work, idle context.Context) (bool, error) {
 			core.WorkerRetry(c.env)
 		}
 		if outcome == usage.FailDead {
+			core.WorkerDeadAdded(c.env, 1)
 			if _, err := usage.ReleaseLock(work, c.cache, job.DedupeKey, job.ID); err != nil {
 				endItem(err)
 				endPass(0, err)

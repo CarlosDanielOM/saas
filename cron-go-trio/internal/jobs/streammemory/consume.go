@@ -85,7 +85,11 @@ func (c *consumer) process(work context.Context, raw string, r queue.ClaimResult
 	}
 	if ch == "" {
 		return finish(func(ctx context.Context) error {
-			return queue.RequireClaim(c.intents.Dead(ctx, claim, "Missing channel ID"))
+			if err := queue.RequireClaim(c.intents.Dead(ctx, claim, "Missing channel ID")); err != nil {
+				return err
+			}
+			core.WorkerDeadAdded(c.env, 1)
+			return nil
 		})
 	}
 	now := c.env.Clock.Now()
@@ -135,7 +139,7 @@ func (c *consumer) process(work context.Context, raw string, r queue.ClaimResult
 		}
 		return queue.RequireClaim(channel.Extend(ctx))
 	}
-	in := memory.Input{ChannelID: ch, SessionID: doc.Trimmed(job.Data, "sessionID"), StreamID: doc.Trimmed(job.Data, "streamID"), Source: source(job.Job), Active: active}
+	in := memory.Input{ChannelID: ch, SessionID: doc.Trimmed(job.Data, "sessionID"), StreamID: doc.Trimmed(job.Data, "streamID"), Source: source(job.Job), Reason: doc.Trimmed(job.Data, "reason"), Active: active}
 	endItem := core.BeginWorkerItem(c.env, jobDue(job))
 	started := c.env.Clock.Now()
 	var result memory.Result
@@ -178,6 +182,7 @@ func (c *consumer) process(work context.Context, raw string, r queue.ClaimResult
 			if err := queue.RequireClaim(c.intents.Dead(ctx, claim, result.Message)); err != nil {
 				return err
 			}
+			core.WorkerDeadAdded(c.env, 1)
 			if err := c.transport.MirrorDeadLetter(ctx, queue.Serialize(job)); err != nil {
 				c.env.Log.Warn("Memory dead-letter mirror failed", nil)
 			}
@@ -242,7 +247,10 @@ func (c *consumer) pass(stop, work context.Context) error {
 		return err
 	}
 	if source(physical.Job) == "" {
-		_, err = c.transport.DeadLetter(work, raw, queue.Serialize(physical))
+		moved, err := c.transport.DeadLetter(work, raw, queue.Serialize(physical))
+		if err == nil && moved {
+			core.WorkerDeadAdded(c.env, 1)
+		}
 		return err
 	}
 	r, err := c.intents.Claim(work, physical, queue.StreamMemoryQueueKey, c.owner)

@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"time"
 
 	"dimacron/checks/lab"
+	"dimacron/internal/registry"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 func init() { lab.Register("domain-events", streamDomain) }
@@ -177,8 +180,41 @@ func streamDomain(ctx context.Context, s *lab.Suite) error {
 	if err := streamCount(ctx, checkpoints, checkpoint, 1, "late replay never moves checkpoint backwards"); err != nil {
 		return err
 	}
-	return streamCount(ctx, sessions, bson.M{
+	if err := streamCount(ctx, sessions, bson.M{
 		"_id": id, "bits": 20,
 		"applied_domain_event_keys": bson.M{"$size": 2, "$all": bson.A{late["eventKey"], missing["eventKey"]}},
-	}, 1, "metric exactly once across retries and replay")
+	}, 1, "metric exactly once across retries and replay"); err != nil {
+		return err
+	}
+	// Exercise the exact indexed Admin filter against real BSON. The same
+	// message on a fresh delivery, a different consumer or a compound failure
+	// must not be classified as historical editor authorization.
+	old := now.Add(-25 * time.Hour)
+	const prefix = "Reconciling channel editors failed: "
+	for i, reason := range []string{"Invalid OAuth token\nError: old trace", "[⚠️] Streamer does not have valid permissions to access this feature, please reauthorize", "Invalid OAuth token", "Invalid OAuth token", "Invalid OAuth token; timers: write failed", "Twitch editor lookup failed (500)"} {
+		doc := bson.M{"eventKey": fmt.Sprintf("auth-test-%d", i), "status": "dead", "consumer": "stream-operations-v1", "deadLetteredAt": old, "updatedAt": old, "lastErrorCode": "handler_failed", "lastDeadLetterError": prefix + reason}
+		if i == 2 {
+			doc["deadLetteredAt"] = now
+		}
+		if i == 3 {
+			doc["consumer"] = streamConsumer
+		}
+		if _, err := deliveries.InsertOne(ctx, doc); err != nil {
+			return err
+		}
+	}
+	for _, probe := range registry.QueueFor("domain-events").Documents(now) {
+		if probe.Metric != "dead_auth" {
+			continue
+		}
+		n, err := deliveries.CountDocuments(ctx, probe.Filter, options.Count().SetHint(probe.Hint))
+		if err != nil {
+			return err
+		}
+		if n != 2 {
+			return fmt.Errorf("historical editor auth count %d want 2", n)
+		}
+		return nil
+	}
+	return errors.New("missing historical auth probe")
 }

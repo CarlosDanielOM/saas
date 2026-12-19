@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -162,4 +163,123 @@ func TestDesiredCoverageStart(t *testing.T) {
 	if got := DesiredCoverageStart(TierPremium, syncNow); !got.Equal(time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("premium coverage = %v", got)
 	}
+}
+
+func TestSyncBackfillJobOversizedLegacyRecovery(t *testing.T) {
+	// Reproduces a customer last synced Oct 30 recovering on Dec 19 (>100 pages).
+	now := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
+	lastSync := time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC)
+	fetchStart := time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC) // 2-day overlap
+	coverageStart := time.Date(2026, 9, 20, 0, 0, 0, 0, time.UTC)
+
+	const totalUsage = 10_500 // 105 pages > 100
+	store := &polarEventStore{t: t, inclusiveEnd: true}
+	step := now.Sub(fetchStart) / time.Duration(totalUsage+1)
+	for i := 0; i < totalUsage; i++ {
+		at := fetchStart.Add(step * time.Duration(i+1)).Truncate(time.Millisecond)
+		id := fmt.Sprintf("rec-%05d", i)
+		store.add("ai_usage", at, map[string]any{
+			"id": id, "name": "ai_usage", "source": "user", "timestamp": ISO(at),
+			"metadata": map[string]any{"entry_id": id, "credits": 3.0, "schema_version": 1.0},
+		})
+	}
+	creditAt := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
+	store.add("meter.credited", creditAt, creditEvent("c-sub", ISO(creditAt), 200_000, false))
+	store.add("benefit.granted", creditAt.Add(2*time.Second), benefitEvent("b-sub", ISO(creditAt.Add(2*time.Second)), "g-sub"))
+
+	subGrant := grant("g-sub", nil, "s1", 200_000, false)
+	subGrant["customer_id"] = "c"
+	reads := &fakeReads{grants: map[string]any{"g-sub": subGrant}}
+	history := historyWith(store.list, reads)
+	cache := usagetest.NewCache()
+	ledger := &fakeLedger{state: &LedgerState{CoverageStart: coverageStart, BackfilledAt: lastSync, ReportVersion: ReportVersion}}
+	cfg := BackfillConfig{OverlapDays: 2, FreshnessMS: float64(dayMS)}
+
+	result, err := SyncBackfillJob(context.Background(), job(ReasonDailySweep, TierPro, ISO(coverageStart)), ledger, history, cache, cfg, now)
+	if err != nil {
+		t.Fatalf("oversized recovery failed: %v", err)
+	}
+	if result.Status != "synced" || result.TransactionCount != totalUsage+1 || result.FetchedFrom == nil || *result.FetchedFrom != ISO(fetchStart) {
+		t.Fatalf("result = %+v", result)
+	}
+	if len(ledger.writes) != 1 || len(ledger.writes[0].Transactions) != totalUsage+1 || cache.KV[GenerationKey("1")] != "1" {
+		t.Fatalf("writes = %d count = %d gen = %q", len(ledger.writes), len(ledger.writes[0].Transactions), cache.KV[GenerationKey("1")])
+	}
+	foundSub := false
+	for _, tx := range ledger.writes[0].Transactions {
+		if tx.ID == "polar-credit:c-sub" && tx.AdjustmentType != nil && *tx.AdjustmentType == "subscription_credits" {
+			foundSub = true
+			break
+		}
+	}
+	if !foundSub {
+		t.Fatal("missing classified subscription credit in atomic backfill write")
+	}
+}
+
+func TestSyncBackfillJobNoPartialWritesOnSubrangeFailure(t *testing.T) {
+	now := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
+	lastSync := time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC)
+	coverageStart := time.Date(2026, 9, 20, 0, 0, 0, 0, time.UTC)
+	cfg := BackfillConfig{OverlapDays: 2, FreshnessMS: float64(dayMS)}
+
+	t.Run("provider_error_on_second_subrange", func(t *testing.T) {
+		over, one := 3.0, 1.0
+		subrangeCalls := 0
+		providerErr := errors.New("Polar event list failed with HTTP 503")
+		lister := func(_ context.Context, r EventsRequest) (EventsPage, error) {
+			if r.Name != "ai_usage" {
+				return EventsPage{MaxPage: &one}, nil
+			}
+			subrangeCalls++
+			switch subrangeCalls {
+			case 1:
+				return EventsPage{MaxPage: &over}, nil
+			case 2:
+				return EventsPage{
+					Items:   []any{usageEvent("ok-sub1", ISO(now.Add(-time.Hour)), map[string]any{"entry_id": "ok-sub1", "credits": 5.0})},
+					MaxPage: &one,
+				}, nil
+			default:
+				return EventsPage{}, providerErr
+			}
+		}
+		history := &History{
+			List:    lister,
+			Sources: func(string) CreditSourceReads { return &fakeReads{} },
+			Limits:  HistoryLimits{MaxPagesPerSubrange: 2},
+		}
+		cache := usagetest.NewCache()
+		ledger := &fakeLedger{state: &LedgerState{CoverageStart: coverageStart, BackfilledAt: lastSync, ReportVersion: ReportVersion}}
+		_, err := SyncBackfillJob(context.Background(), job(ReasonDailySweep, TierPro, ISO(coverageStart)), ledger, history, cache, cfg, now)
+		if !errors.Is(err, providerErr) {
+			t.Fatalf("error = %v, want %v", err, providerErr)
+		}
+		if len(ledger.writes) != 0 || cache.KV[GenerationKey("1")] != "" {
+			t.Fatalf("partial write after subrange failure: writes=%d gen=%q", len(ledger.writes), cache.KV[GenerationKey("1")])
+		}
+	})
+
+	t.Run("dense_spike_limit_after_first_subrange_succeeds", func(t *testing.T) {
+		spikeAt := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+		over, one := 150.0, 1.0
+		lister := func(_ context.Context, r EventsRequest) (EventsPage, error) {
+			if r.Name == "ai_usage" && !spikeAt.Before(r.Start) && !spikeAt.After(r.End) {
+				return EventsPage{MaxPage: &over}, nil
+			}
+			return EventsPage{
+				Items:   []any{usageEvent("ok-newer", ISO(now.Add(-time.Hour)), map[string]any{"entry_id": "ok-newer", "credits": 2.0})},
+				MaxPage: &one,
+			}, nil
+		}
+		cache := usagetest.NewCache()
+		ledger := &fakeLedger{state: &LedgerState{CoverageStart: coverageStart, BackfilledAt: lastSync, ReportVersion: ReportVersion}}
+		_, err := SyncBackfillJob(context.Background(), job(ReasonDailySweep, TierPro, ISO(coverageStart)), ledger, historyWith(lister, &fakeReads{}), cache, cfg, now)
+		if !errors.Is(err, ErrHistoryTooLarge) {
+			t.Fatalf("error = %v, want ErrHistoryTooLarge", err)
+		}
+		if len(ledger.writes) != 0 || cache.KV[GenerationKey("1")] != "" {
+			t.Fatalf("partial write after dense spike failure: writes=%d gen=%q", len(ledger.writes), cache.KV[GenerationKey("1")])
+		}
+	})
 }
