@@ -55,16 +55,16 @@ class Target:
     health: str = "/"
     runtime: str = "node"
     output: str = ""
-    # Memory cap of the verify candidate. Cron runs every TypeScript worker: ~3.4 GiB steady and
-    # ~4.9 GiB right after start in production (2026-11-15), so it gets more room than the rest.
     test_memory: str = "3g"
+    source_project: str = ""  # Separate image context when Compose ownership stays with another project.
 
 
 TARGETS = {
     "analytics": Target("dima-analytics", "analytics", "dima-analytics", command=("node", "src/index.mjs"), port=3210, health="/health"),
     "api": Target("dimabot", "api-server", "dima-server", command=("node", "dist/server/index.js"), port=3000, health="/config/site/analytics"),
     "bot": Target("dimabot", "chat-bot", "dima-bot", command=("node", "dist/bot/index.js")),
-    "cron": Target("dimabot", "dima-cron", "dima-cron", command=("node", "dist/workers/cron.index.js"), test_memory="6g"),
+    "cron": Target("dimabot", "dima-cron", "dima-cron", source_project="cron-go-trio", dockerfile="Dockerfile",
+                   command=("python3", "-c", "import time; time.sleep(420)"), runtime="python3"),
     "embeddings": Target("dimabot", "lfm2.5-embeddings", "lfm2.5-embeddings", dockerfile="dockerfile.lfm2-embeddings", port=8080, health="/health", runtime="python3"),
     "dimafx-server": Target("dimafx", "dimafx-server", "dimafx-server", compose="docker-compose.yml", context="server", dockerfile="Dockerfile", port=8080, health="/health"),
     "dimadb": Target("dimadb", "dimadb", "dimadb", port=80, health="/api/health"),
@@ -391,7 +391,7 @@ class Ops:
 
     def snapshot(self, target, destination, source_dir=None):
         source_root = self.source_root(source_dir)
-        source = source_root / target.project / target.context
+        source = source_root / (target.source_project or target.project) / target.context
         relative = source.relative_to(source_root)
         listed = run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", relative],
                      cwd=source_root, capture=True).split("\0")
@@ -428,9 +428,38 @@ class Ops:
         except OpsError as exc:
             raise OpsError("Shared overlay files are out of sync: run node " + SHARED_FILE_CHECK + " in the source, then build again") from exc
 
-    def build(self, name, source_dir=None):
+    def cron_transition(self, plan_id):
+        """Bind the reviewed TS -> Go command change to the matching image replacement."""
+        path, plan, target = self.config_run(plan_id, {"config-planned"})
+        require(plan["target"] == "cron", "Expected a cron configuration plan")
+        live = self.config_live(plan, target)
+        config, config_hash, full_hash = self.config(target)
+        require(self.live_config_hash(live) == plan["previous_config_hash"] and
+                config_hash == plan["config_hash"] and full_hash == plan["config_digest"],
+                "Cron configuration changed since review")
+        previous = json.loads((path / "previous-compose.json").read_text())
+        require(digest(json.dumps(previous).encode()) == plan["previous_saved_config_digest"],
+                "Saved configuration changed")
+        service = previous["services"][target.service]
+        require(service.get("command") == ["node", "dist/workers/cron.index.js"] and
+                live["Config"]["Cmd"] == service["command"], "Expected the running TypeScript supervisor")
+        expected = dict(previous, services=dict(previous["services"]))
+        expected["services"][target.service] = dict(service, command=["/app/cron"], build={
+            "context": str(self.root / target.source_project), "dockerfile": target.dockerfile})
+        require(config == expected, "Cron cutover permits only the Go build and command change")
+        return (live, config, config_hash, full_hash), previous, plan
+
+    def build(self, name, source_dir=None, *, cron_plan=None):
         target = TARGETS[name]
-        live, config, config_hash, full_hash = self.baseline(target)
+        if cron_plan:
+            require(name == "cron", "--cron-plan applies only to cron")
+            baseline, previous, plan = self.cron_transition(cron_plan)
+        else:
+            baseline = self.baseline(target)
+        live, config, config_hash, full_hash = baseline
+        if name == "cron":
+            require(config["services"][target.service].get("command") == ["/app/cron"],
+                    "Expected the Go supervisor command. Use --cron-plan for the TypeScript cutover")
         run_id = name + "-" + uuid.uuid4().hex[:12]
         path = self.state / run_id
         path.mkdir(mode=0o700)
@@ -442,15 +471,18 @@ class Ops:
         print(f"Run: {run_id}", flush=True)
         try:
             atomic_json(path / "compose.json", config)  # private: resolved config contains credentials
+            if cron_plan:
+                atomic_json(path / "previous-compose.json", previous)
+                receipt.update(cron_plan=cron_plan, previous_config_hash=plan["previous_config_hash"],
+                               previous_saved_config_digest=plan["previous_saved_config_digest"])
             if name in SHARED_FILE_TARGETS:
                 self.check_shared_files(source_dir)
             self.snapshot(target, path / "source", source_dir)
             if name == "cron":
-                # Every cron worker is TypeScript and no compiler runs here. A stale branch whose
-                # image still expects staged Rust binaries would start without half its workers.
+                # The Go image compiles the supervisor and workers together.
                 dockerfile = (path / "source" / target.dockerfile).read_text()
                 require(".saas-native" not in dockerfile and not (path / "source/src/workers/cron_native_bridge.ts").exists(),
-                        "This source still expects Rust worker binaries; update it to the TypeScript cron workers first")
+                        "This source still expects Rust worker binaries; update it to the Go cron workers first")
             receipt["source_digest"] = tree_hash(path / "source")
             if target.output:
                 # Install/build only inside an unserved snapshot, never inside the live output.
@@ -493,6 +525,11 @@ class Ops:
             image = self.inspect("image", receipt["image"])
             self.owned(image, receipt["run"], "image")
             require(image["Id"] == receipt["image"] and bool(IMAGE_RE.fullmatch(image["Id"])), "Candidate image mismatch")
+            if receipt["target"] == "cron":
+                cfg = image["Config"]
+                require(cfg.get("Cmd") == ["/app/cron"] and not cfg.get("Entrypoint") and
+                        cfg.get("User") == "10001:10001" and "NODE_ENV=production" in cfg.get("Env", []),
+                        "Expected the production Go cron image")
 
     def add_resource(self, path, receipt, kind, name):
         receipt["resources"].append({"kind": kind, "name": name})
@@ -587,6 +624,28 @@ class Ops:
             server.server_close()
             thread.join()
 
+    def cron_cases(self, path, receipt):
+        """Compile the companion check offline from the same private snapshot as the image."""
+        go = shutil.which("go")
+        require(go, "Put the prepared Go 1.25 toolchain on PATH for cron verification")
+        fixtures = path / "fixtures"
+        require(not fixtures.is_symlink(), "Refusing linked fixtures")
+        fixtures.mkdir(exist_ok=True)
+        require(all(f.name == "cases" for f in fixtures.iterdir()), "Unexpected cron fixtures")
+        with tempfile.TemporaryDirectory(dir=path) as staging:
+            binary = Path(staging) / "cases"
+            env = {k: os.environ[k] for k in ("GOCACHE", "GOMODCACHE") if k in os.environ}
+            env.update(PATH="/usr/bin:/bin", HOME=staging, TMPDIR=staging, GOENV="off",
+                       CGO_ENABLED="0", GOOS="linux", GOARCH="amd64", GOMAXPROCS="1",
+                       GOPROXY="off", GOSUMDB="off", GOTOOLCHAIN="local", GOWORK="off", GOTELEMETRY="off")
+            run([go, "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
+                 "-o", binary, "./checks/cases"], cwd=path / "source", env=env)
+            binary.chmod(0o755)
+            receipt["fixture_digest"] = digest(binary.read_bytes())
+            os.replace(binary, fixtures / "cases")
+        fixtures.chmod(0o755)
+        return fixtures
+
     def verify(self, run_id, check, fixtures=None, test_env=None, dependencies=()):
         path, receipt, target = self.load(run_id)
         self.intact(receipt)
@@ -594,6 +653,15 @@ class Ops:
         require(not receipt["resources"], "Clean up interrupted test resources first")
         self.artifact(path, receipt, target)
         check = self.check_file(check)
+        if receipt["target"] == "cron":
+            source = path / "source"
+            require(tree_hash(source) == receipt["source_digest"] and check.suffix == ".sh" and
+                    check.read_bytes() == (source / "checks/verify.sh").read_bytes() and
+                    test_env and Path(test_env).read_bytes() == (source / "checks/test-env.json").read_bytes() and
+                    not fixtures and set(dependencies) == {"redis", "mongo"}, "Use the full isolated Go cron check")
+            fixtures = self.cron_cases(path, receipt)
+            receipt["test_env_digest"] = digest((source / "checks/test-env.json").read_bytes())
+            check, test_env = source / "checks/verify.sh", source / "checks/test-env.json"
         saved_check = path / ("behavior-check" + check.suffix)
         shutil.copyfile(check, saved_check)
         # Test containers may run as a non-root user. The enclosing state
@@ -629,6 +697,10 @@ class Ops:
             else:
                 self.verify_container(path, receipt, target, saved_check, fixtures, test_env, dependencies)
             self.artifact(path, receipt, target)
+            if receipt["target"] == "cron":
+                require(tree_hash(source) == receipt["source_digest"] and
+                        digest((fixtures / "cases").read_bytes()) == receipt["fixture_digest"],
+                        "Go cron verification inputs changed")
             receipt["status"] = "verified"
         except BaseException:
             receipt["status"] = "verify-failed"
@@ -658,7 +730,9 @@ class Ops:
                 image_id = self.inspect("image", image)["Id"]  # local-only; never pull a surprise dependency
                 name = prefix + dependency
                 self.add_resource(path, receipt, "container", name)
-                self.docker("run", "--detach", "--pull=never", "--name", name, *self.labels(receipt["run"]),
+                # The cron cases open many isolated databases in one disposable mongod.
+                limits = ("--ulimit", "nofile=65536:65536") if receipt["target"] == "cron" and dependency == "mongo" else ()
+                self.docker("run", "--detach", "--pull=never", *limits, "--name", name, *self.labels(receipt["run"]),
                             "--network", network, "--network-alias", dependency, "--memory", "1g", "--cpus", "1",
                             "--pids-limit", "256", "--security-opt", "no-new-privileges", image_id, *command, capture=True)
         env = {"NODE_ENV": "production"}
@@ -728,6 +802,8 @@ class Ops:
         service["image"] = image
         service["pull_policy"] = "never"
         labels = {OWNER + ".config-hash": receipt[prefix + "config_hash"], OWNER + ".release": label}
+        if receipt.get("cron_plan"):
+            labels[OWNER + ".cron-cutover"] = receipt["run"]
         if receipt.get("kind") == "config":
             labels[OWNER + ".config-run"] = receipt["run"]  # lets an interrupted apply recognize its own container
         service.setdefault("labels", {}).update(labels)
@@ -895,6 +971,11 @@ class Ops:
             shutil.copytree(output, path / "previous-bundle")
             receipt["previous_bundle_digest"] = tree_hash(path / "previous-bundle")
         else:
+            if receipt.get("cron_plan"):
+                self.release_config(path, receipt, target, receipt["baseline_image"], "rollback", previous=True)
+                self.release_config(path, receipt, target, receipt["image"], "deploy")
+                require(receipt.get("fixture_digest"), "Missing Go cron verification")
+                self.check_file(self.root / "ops/checks/cron-go-health.py")
             rollback_tag = "saas-ops/rollback:" + run_id
             self.docker("tag", live["Image"], rollback_tag)
             receipt["rollback_tag"] = rollback_tag
@@ -916,11 +997,14 @@ class Ops:
                 receipt["deployed_bundle"] = tree_hash(output)
             else:
                 receipt["deployed_container"] = self.replace_container(path, receipt, target, receipt["image"], "deploy")
+                if receipt.get("cron_plan"):
+                    self.run_check(receipt["deployed_container"], self.root / "ops/checks/cron-go-health.py", "cron")
             receipt["status"] = "deployed"
             receipt["deployed_at"] = int(time.time())
         except BaseException:
             receipt["status"] = "deploy-failed"
-            self.save(path, receipt)
+            with contextlib.suppress(Exception):
+                self.save(path, receipt)
             try:
                 self.restore(path, receipt, target)
                 receipt["status"] = "rolled-back"
@@ -949,17 +1033,30 @@ class Ops:
             self.publish(previous, self.live_output(target, live))
             self.verify_served(target, live, previous)
         else:
-            self.replace_container(path, receipt, target, receipt["baseline_image"], "rollback")
+            receipt["restored_container"] = self.replace_container(
+                path, receipt, target, receipt["baseline_image"], "rollback", previous=bool(receipt.get("cron_plan")))
 
     def rollback(self, run_id):
         path, receipt, target = self.load(run_id)
         if receipt.get("kind") == "config":
             return self.config_rollback(path, receipt, target)
         self.intact(receipt)
-        require(receipt["status"] == "deployed", "Only the currently deployed run can be rolled back")
-        live = self.unchanged(receipt, target)
+        interrupted = receipt.get("cron_plan") and receipt["status"] in {
+            "deploying", "deploy-failed", "rolling-back", "rollback-failed"}
+        require(receipt["status"] == "deployed" or interrupted, "Only the currently deployed run can be rolled back")
+        # A stopped Go container must still be recoverable. Keep exact container and image ownership checks.
+        if receipt.get("cron_plan"):
+            self.production_root()
+            live = self.target_container(target)
+            require(live is not None, "Missing current cron release")
+        else:
+            live = self.unchanged(receipt, target)
         if target.output:
             require(tree_hash(self.live_output(target, live)) == receipt["deployed_bundle"], "A newer/external website deployment exists")
+        elif interrupted:
+            require(live["Image"] in {receipt["image"], receipt["baseline_image"]} and
+                    live["Config"]["Labels"].get(OWNER + ".cron-cutover") == run_id,
+                    "Interrupted release no longer owns the cron container")
         else:
             require(live["Id"] == receipt["deployed_container"] and live["Image"] == receipt["image"], "A newer/external container deployment exists")
         receipt["status"] = "rolling-back"
@@ -1103,7 +1200,10 @@ class Ops:
             print("Top-level Compose sections that changed (kept in the release file): " + ", ".join(top))
         if others:
             print(f"Other {target.project} services whose configuration also changed: {', '.join(others)} (each needs its own config change)")
-        print(f"Next: scripts/saas-ops config-apply {run_id} [--check <read-only check>]")
+        if receipt["target"] == "cron" and before[target.service].get("command") != service.get("command"):
+            print(f"Changing the cron executable requires a paired release: scripts/saas-ops build cron --cron-plan {run_id}")
+        else:
+            print(f"Next: scripts/saas-ops config-apply {run_id} [--check <read-only check>]")
 
     def run_check(self, container, check, name):
         """Pipe a check into a running container (production filesystems may be read-only)."""
@@ -1118,6 +1218,9 @@ class Ops:
         _, config_hash, full_hash = self.config(target)
         require(config_hash == receipt["config_hash"] and full_hash == receipt["config_digest"],
                 "Configuration files changed since config-plan; run config-plan again and review it")
+        if receipt["target"] == "cron":
+            require(json.loads((path / "compose.json").read_text())["services"][target.service].get("command") ==
+                    live["Config"]["Cmd"], "Changing the cron executable requires a paired image release")
         image = receipt["baseline_image"]
         # Both release files must be valid before anything is replaced, so a restore can always start.
         self.release_config(path, receipt, target, image, "config")
@@ -1241,6 +1344,7 @@ def main(argv=None):
         sub = commands.add_parser(command)
         sub.add_argument("target", choices=TARGETS)
         if command == "build":
+            sub.add_argument("--cron-plan", help="reviewed config-plan ID for the TypeScript to Go cron cutover")
             sub.add_argument("--source-dir", type=Path, help="isolated worktree of this repository; production ownership remains here")
     sub = commands.add_parser("prune", help="remove build files no release among the newest 10 uses")
     sub.add_argument("target", choices=[n for n, t in TARGETS.items() if t.output])
@@ -1296,7 +1400,10 @@ def main(argv=None):
             _, receipt, _ = ops.load(args.run)
             print(json.dumps(receipt, indent=2))
         elif args.command == "build":
-            ops.build(args.target, args.source_dir)
+            if args.cron_plan:
+                ops.build(args.target, args.source_dir, cron_plan=args.cron_plan)
+            else:
+                ops.build(args.target, args.source_dir)
         elif args.command == "verify":
             ops.verify(args.run, args.check, args.fixtures, args.test_env, args.dependency)
         elif args.command == "deploy":

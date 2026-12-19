@@ -9,7 +9,7 @@ RUN --mount=type=cache,id=dimacron-trio-go125-build,target=/root/.cache/go-build
     go build -mod=readonly -trimpath -buildvcs=false -o /out/cron ./cmd/cron
 
 FROM alpine:3.23
-ENV GOMAXPROCS=1
+ENV GOMAXPROCS=1 NODE_ENV=production
 WORKDIR /app
 RUN apk add --no-cache ca-certificates tzdata python3 py3-pip ffmpeg font-dejavu \
     && pip3 install --no-cache-dir --break-system-packages yt-dlp \

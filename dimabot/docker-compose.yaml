@@ -55,13 +55,10 @@ services:
   # =========================================
   dima-cron:
     build:
-      context: .
-      dockerfile: dockerfile
-      args:
-        - SERVICE_NAME=cron
-        - NODE_ENV=production
+      context: ../cron-go-trio
+      dockerfile: Dockerfile
     container_name: dima-cron
-    command: node dist/workers/cron.index.js
+    command: ["/app/cron"]
     restart: always
     env_file:
       - .env

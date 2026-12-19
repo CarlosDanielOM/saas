@@ -408,21 +408,192 @@ class OpsTests(unittest.TestCase):
             with mod.Ops(self.root, self.ops.state).lock():
                 pass
 
+    def cron_pair(self):
+        plan = "cron-abcdefabc123"
+        path = self.ops.state / plan
+        path.mkdir()
+        old = {"services": {"dima-cron": {"command": ["node", "dist/workers/cron.index.js"],
+                                          "container_name": "dima-cron", "environment": {"KEEP": "1"}}}}
+        new = copy.deepcopy(old)
+        new["services"]["dima-cron"].update(command=["/app/cron"], build={
+            "context": str(self.root / "cron-go-trio"), "dockerfile": "Dockerfile"})
+        mod.atomic_json(path / "previous-compose.json", old)
+        mod.atomic_json(path / "compose.json", new)
+        self.ops.current["Config"] = {"Cmd": old["services"]["dima-cron"]["command"],
+                                      "Labels": {mod.OWNER + ".config-hash": "old"}}
+        self.ops.save(path, dict(self.receipt, run=plan, target="cron", kind="config", status="config-planned",
+                                 previous_config_hash="old", config_hash="new", config_digest="full",
+                                 previous_saved_config_digest=mod.digest(json.dumps(old).encode())))
+        self.ops.production = True
+        return plan, old, new
+
+    def test_cron_transition_rejects_environment_drift_and_standalone_apply(self):
+        plan, old, new = self.cron_pair()
+        with patch.object(self.ops, "config", return_value=(new, "new", "full")):
+            self.assertEqual(self.ops.cron_transition(plan)[1], old)
+            with self.assertRaisesRegex(mod.OpsError, "paired image"):
+                self.ops.config_apply(plan)
+            new["services"]["dima-cron"]["environment"]["KEEP"] = "2"
+            with self.assertRaisesRegex(mod.OpsError, "only the Go build"):
+                self.ops.cron_transition(plan)
+        with self.assertRaisesRegex(mod.OpsError, "only to cron"):
+            self.ops.build("api", cron_plan=plan)
+        self.assertFalse(self.ops.calls)
+
+    def test_cron_process_probe_requires_domain_parent_and_all_children(self):
+        import runpy
+        check = runpy.run_path(str(mod.ROOT / "ops/checks/cron-go-health.py"))
+        workers = check["WORKERS"]
+        consumers = check["CONSUMERS"]
+        self.assertEqual((len(workers), len(consumers)), (30, 15))
+        self.assertNotIn("eventsub-reconciliation", workers)
+
+        class Proc:
+            st_uid = 10001
+
+            def __init__(self, pid, parent, *args):
+                self.name, self.parent, self.args = str(pid), parent, args
+
+            def __truediv__(self, filename):
+                return self
+
+            def read_bytes(self):
+                return "\0".join(["/app/cron", *self.args, ""]).encode()
+
+            def read_text(self):
+                return f"{self.name} (cron) S {self.parent} " + "1 " * 24
+
+            def stat(self):
+                return self
+
+        processes = [Proc(1, 0)] + [Proc(i, 1, "--worker=" + w) for i, w in enumerate(workers, 2)]
+        parent = workers.index("domain-events") + 2
+        processes += [Proc(i, parent, "--worker=domain-events", "--consumer=" + c)
+                      for i, c in enumerate(consumers, 100)]
+        with patch.object(Path, "glob", return_value=processes), patch("os.readlink", return_value="/app/cron"):
+            self.assertEqual(len(check["snapshot"]()), 46)
+            zombie = Proc(200, 1)
+            zombie.read_text = lambda: "200 (cron) Z 1 " + "1 " * 24
+            processes.append(zombie)
+            with self.assertRaisesRegex(RuntimeError, "Dead process"):
+                check["snapshot"]()
+            processes.pop()
+            processes[-1].parent = 1
+            with self.assertRaises(RuntimeError):
+                check["snapshot"]()
+            processes.pop()
+            with self.assertRaises(RuntimeError):
+                check["snapshot"]()
+
+    def test_cutover_waits_for_consumers_then_requires_stability(self):
+        import runpy
+        check = runpy.run_path(str(mod.ROOT / "ops/checks/cron-go-health.py"))["check_stable"]
+        with patch.dict(check.__globals__, snapshot=unittest.mock.Mock(side_effect=[RuntimeError(), 1, 1])), \
+             patch("time.sleep") as sleep:
+            check()
+            self.assertEqual([call.args for call in sleep.call_args_list], [(0.5,), (8,)])
+        with patch.dict(check.__globals__, snapshot=unittest.mock.Mock(side_effect=[1, 2])), \
+             patch("time.sleep"), self.assertRaisesRegex(RuntimeError, "changed"):
+            check()
+        with patch.dict(check.__globals__, snapshot=unittest.mock.Mock(side_effect=RuntimeError("missing"))), \
+             patch("time.monotonic", side_effect=[0, 26]), self.assertRaisesRegex(RuntimeError, "missing"):
+            check()
+
+    def test_cron_candidate_runtime_and_verification_inputs(self):
+        target = mod.TARGETS["cron"]
+        self.receipt["target"] = "cron"
+        cfg = self.ops.objects[("image", NEW)]["Config"]
+        cfg.update(Cmd=["/app/cron"], Entrypoint=None, User="10001:10001", Env=["NODE_ENV=production"])
+        self.ops.artifact(self.path, self.receipt, target)
+        for key, bad in dict(Cmd=["node"], Entrypoint=["sh"], User="root", Env=[]).items():
+            with self.subTest(key=key), patch.dict(cfg, {key: bad}), self.assertRaisesRegex(mod.OpsError, "production Go"):
+                self.ops.artifact(self.path, self.receipt, target)
+        source = self.path / "source"
+        checks = source / "checks"
+        checks.mkdir(parents=True)
+        check, env = checks / "verify.sh", checks / "test-env.json"
+        check.write_text("exit 0")
+        env.write_text("{}")
+        self.receipt.update(status="built", source_digest=mod.tree_hash(source))
+        self.ops.save(self.path, self.receipt)
+        with self.assertRaisesRegex(mod.OpsError, "full isolated"):
+            self.ops.verify(RUN, check, test_env=env, dependencies=["mongo"])
+        def compile_cases(argv, cwd, env):
+            self.assertEqual(cwd, source)
+            self.assertEqual((env["CGO_ENABLED"], env["GOPROXY"], argv[-1]), ("0", "off", "./checks/cases"))
+            argv[-2].write_bytes(b"fixture")
+        with patch.object(mod.shutil, "which", return_value="/tools/go"), patch.object(mod, "run", compile_cases), \
+             patch.object(self.ops, "verify_container"), contextlib.redirect_stdout(io.StringIO()):
+            self.ops.verify(RUN, check, test_env=env, dependencies=["mongo", "redis"])
+        self.assertEqual(self.saved()["fixture_digest"], mod.digest(b"fixture"))
+
+    def test_interrupted_cron_rollback_requires_own_release(self):
+        plan, old, new = self.cron_pair()
+        run = "cron-0123456789ab"
+        path = self.ops.state / run
+        path.mkdir()
+        for state, image in (("deploying", NEW), ("deploy-failed", NEW), ("rolling-back", OLD), ("rollback-failed", OLD)):
+            with self.subTest(state=state):
+                self.ops.save(path, dict(self.receipt, run=run, status=state, target="cron", cron_plan=plan))
+                labels = {mod.OWNER + ".cron-cutover": "different"}
+                self.ops.current = {"Image": image, "Config": {"Labels": labels}, "State": {"Running": False}}
+                with self.assertRaisesRegex(mod.OpsError, "no longer owns"):
+                    self.ops.rollback(run)
+                labels[mod.OWNER + ".cron-cutover"] = run
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.ops.rollback(run)
+                self.assertEqual(self.ops.calls[-1], ("replace", "dima-cron", OLD, "rollback", "previous"))
+                self.assertEqual(self.ops.load(run)[1]["restored_container"], "rollback-container")
+
+    def test_cron_paired_manual_and_automatic_rollback(self):
+        plan, old, new = self.cron_pair()
+        original = self.ops.current.copy()
+        for healthy in (True, False):
+            with self.subTest(healthy=healthy):
+                self.ops.current = original.copy()
+                with patch.object(self.ops, "config", return_value=(new, "new", "full")), \
+                     patch.object(self.ops, "snapshot", side_effect=lambda target, dest, src:
+                                  (dest.mkdir(), (dest / target.dockerfile).write_text("FROM scratch"))), \
+                     patch.object(self.ops, "inspect", return_value={"Id": NEW}), contextlib.redirect_stdout(io.StringIO()):
+                    self.ops.build("cron", cron_plan=plan)
+                path = next(p for p in self.ops.state.glob("cron-*") if self.ops.load(p.name)[1]["status"] == "built")
+                _, receipt, _ = self.ops.load(path.name)
+                receipt.update(status="verified", fixture_digest="fixture")
+                self.ops.save(path, receipt)
+                self.ops.calls.clear()
+                with patch.object(self.ops, "artifact"), patch.object(self.ops, "check_file"), \
+                     patch.object(self.ops, "run_check", side_effect=None if healthy else mod.OpsError("tree missing")), \
+                     contextlib.redirect_stdout(io.StringIO()):
+                    if healthy:
+                        self.ops.deploy(path.name)
+                        self.ops.cleanup(path.name)
+                        self.ops.rollback(path.name)
+                    else:
+                        with self.assertRaisesRegex(mod.OpsError, "tree missing"):
+                            self.ops.deploy(path.name)
+                self.assertEqual(self.ops.calls[-1], ("replace", "dima-cron", OLD, "rollback", "previous"))
+                for label, image, cmd, config_hash in (("deploy", NEW, ["/app/cron"], "new"),
+                                                        ("rollback", OLD, ["node", "dist/workers/cron.index.js"], "old")):
+                    service = json.loads((path / (label + ".json")).read_text())["services"]["dima-cron"]
+                    self.assertEqual((service["image"], service["command"], service["labels"][mod.OWNER + ".config-hash"]),
+                                     (image, cmd, config_hash))
+                    self.assertEqual(service["environment"], {"KEEP": "1"})
+
     def cron_build(self, dockerfile, extra=()):
         def snapshot(target, destination, source_dir):
             destination.mkdir()
-            (destination / "dockerfile").write_text(dockerfile)
+            (destination / target.dockerfile).write_text(dockerfile)
             for name in extra:
                 (destination / name).parent.mkdir(parents=True, exist_ok=True)
                 (destination / name).write_text("")
-        with patch.object(self.ops, "baseline", return_value=(self.ops.current, {}, "hash", "digest")), \
+        with patch.object(self.ops, "baseline", return_value=(self.ops.current, {"services": {"dima-cron": {"command": ["/app/cron"]}}}, "hash", "digest")), \
              patch.object(self.ops, "snapshot", side_effect=snapshot), \
              patch.object(self.ops, "inspect", return_value={"Id": NEW}), contextlib.redirect_stdout(io.StringIO()):
             self.ops.build("cron")
         return json.loads(next(self.ops.state.glob("cron-*/receipt.json")).read_text())
 
     def test_cron_build_is_a_plain_image_build_with_no_compiler_step(self):
-        receipt = self.cron_build("FROM node:24-alpine\nRUN npm run build\n")
+        receipt = self.cron_build("FROM golang:1.25-alpine\nRUN go build ./cmd/cron\n")
         self.assertEqual(receipt["status"], "built")
         self.assertEqual(receipt["image"], NEW)
         self.assertFalse([key for key in receipt if key.startswith("rust")])

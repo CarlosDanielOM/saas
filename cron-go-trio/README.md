@@ -1,8 +1,8 @@
-# Go cron comparison
+# Go cron workers
 
-This Go 1.25 module (`dimacron`) is an isolated candidate for the TypeScript cron service at `bb6f4075`. The reference is [the supervisor](../dimabot/src/workers/cron.index.ts), its 31 jobs and [15 consumer definitions](../dimabot/src/domain_events/domain_event_consumers.ts) at that revision. Use [PARITY.md](PARITY.md) for what to compare and where the evidence stops.
+This Go 1.25 module (`dimacron`) runs the production cron service via [saas-ops](../ops/README.md#cron-workers). The reference is [the supervisor](../dimabot/src/workers/cron.index.ts), its 31 jobs and [15 consumer definitions](../dimabot/src/domain_events/domain_event_consumers.ts) at that revision. Use [PARITY.md](PARITY.md) for what to compare and where the evidence stops.
 
-**Lab only.** There is no deployment step. Never start the binary on the host, use Compose, load a real environment file, mount live data or point tests at existing services. Even a single pass can remove roles, send chat or mail, record charges and delete data. Use synthetic records, fake credentials and local provider doubles throughout. Leave the live TypeScript service running.
+**Tests are isolated.** The standalone lab cannot deploy. Never start the binary on the host, use Compose, load a real environment file, mount live data or point tests at existing services. Even a single pass can remove roles, send chat or mail, record charges and delete data. Use synthetic records, fake credentials and local provider doubles throughout. Leave the live service running during tests.
 
 ## How work runs
 
@@ -30,7 +30,7 @@ ps -eo pid,etime,pcpu,rss,args --sort=-pcpu | head
 
 Run only one heavy job across the host. Wait if load exceeds about 8 or another build, preview or browser is active. Keep 3 GB available for the SaaS. Allow at least 9 GB available before a 6 GB capped build and 8 GB before verification with its 3 GB test container and two 1 GB dependencies. Stop your own heavy work and report if load exceeds 16, available memory falls below 3 GB or a live cron worker exits.
 
-Use only [the adapter](verify_candidate.py). It shares the checkout lock with `saas-ops`, stores private state under `tmp/cron-trio-lab/ops-state` and has no Compose or release target. Run each command separately, rechecking resources between steps. Set `RUN` to the exact `cron-trio-lab-…` ID printed by build.
+For a standalone lab run use [the adapter](verify_candidate.py). It shares the checkout lock with `saas-ops`, stores private state under `tmp/cron-trio-lab/ops-state` and has no Compose or release target. Run each command separately, rechecking resources between steps. Set `RUN` to the exact `cron-trio-lab-…` ID printed by build.
 
 ```sh
 systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 python3 -B cron-go-trio/verify_candidate.py build

@@ -19,7 +19,7 @@
 - `src/server/websocket.ts` – WebSocket event contracts
 - **Desktop AI ingress:** turn routes, durable execution, and speech delivery live in `src/server/oauth/routes.ts` and `src/desktop_ai/`; cross-source playback coordination is registered from `src/server/websocket.ts`. See the [v1 wire contract](./DESKTOP_AI_CONTRACT.md) and [release evidence](../migration-notes/desktop-ai-turns.md).
 - `src/bot/index.ts` – Twitch chat bot entrypoint
-- `src/workers/cron.index.ts` – Cron supervisor (self-healing workers)
+- `src/workers/cron.index.ts` – TypeScript cron supervisor retained for rollback
 
 ## Architecture Notes
 
@@ -27,8 +27,8 @@
 - Bot commands are in `src/commands/`.
 - Reusable functions (Helix calls, chat actions, moderation) live in `src/functions/`.
 - Handlers for EventSub, chat messages, redemptions, etc. are in `src/handlers/`.
-- Heavy or scheduled work belongs in `src/workers/` (see root AGENTS.md for worker criteria).
-- All 28 cron worker definitions are TypeScript, supervised by `src/workers/cron.index.ts` in `dima-cron`. The seven returned workers use `worker_loop.ts`; see the [return record](../migration-notes/typescript-workers-return.md).
+- Heavy or scheduled work belongs in `../cron-go-trio/internal/jobs/` (see root AGENTS.md for worker criteria).
+- Production `dima-cron` runs the Go Trio supervisor. TypeScript workers remain available for rollback.
 - `cron:dev` uses `tsx`. Verify changed workers and affected shared behavior in isolation; check all worker startup and health after replacement. See [`ops/README.md`](../ops/README.md).
 - **Account records have distinct roles.** The `accounts` array embedded in `src/schemas/users.schema.ts` stores a user's streaming-platform identities and credentials, such as Twitch or Kick. The separate model in `src/schemas/accounts.schema.ts` stores external non-streaming account records; a Riot account is a possible future example, not an implemented integration. Neither model represents an application authorized to access DomDimaBot. Dima OAuth uses a separate public-client registry and per-user grants, sessions, and refresh-token records; grants and sessions link to `users._id`. See [`OAUTH_BETA.md`](./OAUTH_BETA.md) for the current desktop beta contract.
 - **Moderation actions are always executed by the bot account** (`TWITCH_BOT_ACCOUNT_ID` in `src/utils/header.ts`), whether triggered by the streamer, a mod, a `!`command, or the AI via AST. Helix moderation endpoints require `moderator_id` to match the token owner — always pair the bot token with `moderator_id=TWITCH_BOT_ACCOUNT_ID` via `getTwitchModeratorHeader()`. Never pass a chatter/streamer ID as `moderator_id`.
@@ -57,7 +57,7 @@ scripts/saas-ops cleanup api-<run-id>
 
 Target mapping: `api` → `api-server`, `bot` → `chat-bot`, `cron` → `dima-cron`, `embeddings` → `lfm2.5-embeddings`. Select affected services by actual imports and runtime consumers. Shared code may require separate verified runs for multiple targets. The helper does not provide a bulk deployment command.
 
-- Builds run from source snapshots outside the live checkout. The API/bot/cron images compile `src/` inside their Dockerfile; TTS and embeddings have separate Dockerfiles.
+- Builds run from source snapshots outside the live checkout. The API/bot images compile `src/` and cron builds from `../cron-go-trio/`; TTS and embeddings have separate Dockerfiles.
 - Verification runs the actual candidate command in a disposable container with test data/settings. Use `--test-env`, `--fixtures`, and the allowlisted `--dependency mongo|redis` as needed. API/bot/cron initialization may need provider mocks or additional task-specific test setup; do not point tests at production services to make them pass.
 - `server:dev`, `bot:dev`, and `cron:dev` start real application processes. Running them with production credentials can duplicate live actions. The existing development Compose file is not proof of isolation.
 - The package has no `dev` script. `npm test` runs the unit tests in a sandbox (`scripts/unit-tests.mjs`; `npm test -- --changed` for what you touched); release checks are found with `scripts/find-check.mjs`. See [testing tools](../ops/README.md#testing-tools).
@@ -71,7 +71,7 @@ The `dimabot-site` container belongs to `dimasite/docker-compose.yaml`. Use help
 
 ## Worker Guidelines
 
-See the root [cron architecture](../AGENTS.md#cron-workers-architecture-important). Create a TypeScript entrypoint that calls `runWorker` in `src/workers/worker_loop.ts`, and register its name, source entry, and compiled entry in `WORKERS` in `cron.index.ts`. Choose appropriate pacing, failure handling, health probes, and watchdogs for its work.
+See the root [cron architecture](../AGENTS.md#cron-workers-architecture-important) and the [Go service](../cron-go-trio/README.md) for registration, pacing and verification.
 
 ## Event Pipeline
 

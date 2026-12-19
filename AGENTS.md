@@ -50,7 +50,7 @@ Never mutate live data, restart containers, or change configuration as "diagnost
 
 The helper isolates the test (private network, disposable dependencies, limits, cleanup), promotes the exact tested image or bundle, and keeps a rollback. Your part:
 
-- Identify every affected service from the change and its consumers: `api`, `bot` and `cron` share code.
+- Identify every affected service from the change and its consumers. `api` and `bot` share TypeScript. Check `cron` for changes to shared contracts.
 - Find a feature's check with `scripts/find-check.mjs`, run backend unit tests with `scripts/unit-tests.mjs --changed`, and write browser checks on `ops/checks/lib/browser-kit.mjs`: [testing tools](ops/README.md#testing-tools).
 - Checks must exercise the changed behavior, including its failure cases; the supplied smoke checks are only a baseline. An image that builds, or a container that stays up, is not a passed test. If runtime verification is blocked, report the specific gap; never call a build-only check a runtime test, and never deploy an unverified change.
 - Never test with the production Compose file or `.env`. Test containers must not consume live queues, run a second bot or worker, write to production databases, send real messages, or trigger billing or webhooks. Check what a service does at startup before starting it.
@@ -72,7 +72,7 @@ The helper isolates the test (private network, disposable dependencies, limits, 
 
 | Project | What it is | How it ships |
 |---|---|---|
-| `dimabot/` | Backend API, Twitch bot, cron workers (Node/TypeScript) | Targets `api`, `bot`, `cron`, `embeddings` (`dimabot/docker-compose.yaml`) |
+| `dimabot/` | Node API and bot, Compose owner for Go workers in `cron-go-trio/` | Targets `api`, `bot`, `cron`, `embeddings` (`dimabot/docker-compose.yaml`) |
 | `dimasite/` | Public Angular site | Target `site` → `dimasite/dist/dimasite/browser/`, served by `dimabot-site` |
 | `admin/` | Internal admin panel (Angular) | Target `admin` → `admin/dist/admin/browser/`, served by `dima-admin` |
 | `dimadocs/` | Public docs (Astro + MDX) | Target `docs` → `dimadocs/dist/`, served by `dimadocs` |
@@ -83,7 +83,7 @@ The helper isolates the test (private network, disposable dependencies, limits, 
 
 - One git repository, branch `master` (do not rename it unless asked). **First find the project that owns the feature and read its `AGENTS.md` before editing**; `dimabot/` also has `MCP.md` and `ADMIN_CONSOLE.md`. Root rules win; project guides add detail.
 - Nginx Proxy Manager fronts the static sites; each site owns its own Compose file.
-- **Rust is retired** (2026-11-13: compiling it slowed every cron build); every worker is TypeScript and `dima-rust/` is not built. Do not propose Rust unless the owner asks. [Record](migration-notes/typescript-workers-return.md).
+- **Rust is retired** (2026-11-13: compiling it slowed every cron build); `dima-rust/` is not built. Do not propose Rust unless the owner asks. [Record](migration-notes/typescript-workers-return.md).
 
 ## Subagents and Reviews
 
@@ -211,9 +211,9 @@ Code: `dimabot/src/utils/polarsh.ts` (`ingestPolarSHEvent`), `dimabot/src/utils/
 <a id="cron-workers-architecture-important"></a>
 ## Cron Workers
 
-- `dimabot/src/workers/cron.index.ts` is the single Node supervisor in `dima-cron`. Its `WORKERS` registry holds every worker; each enabled one runs as a child process outside the Twitch message loop and is restarted on its own when it fails. Redeploying `cron` restarts the whole process tree once.
+- `cron-go-trio/cmd/cron` runs the single Go supervisor in `dima-cron`. Its `internal/registry/registry.go` holds every worker; each enabled one runs as a child process outside the Twitch message loop and is restarted on its own when it fails. Redeploying `cron` restarts the whole process tree once.
 - A job belongs in a worker when it runs on a schedule, would add 100–200 ms or more to a chat reply if run inline, or must survive bot restarts and retry on its own.
-- To add one, create `dimabot/src/workers/<name>.worker.ts`, call `runWorker` from `worker_loop.ts` (setup, bounded pass, pacing, failure policy, health probe or watchdog as needed) and register it in `WORKERS`. Do not add a second cron container unless resource isolation is explicitly required.
+- To add one, use `cron-go-trio/internal/jobs/`, the shared `core.Run` lifecycle and the Go registry. Keep the TypeScript tree available for rollback. Do not add a second cron container unless resource isolation is explicitly required.
 - <a id="scheduling-and-pacing-review-for-worker-migrations"></a>Pacing: never sleep while ready work remains just to create a cadence. Keep waits only for work due in the future, real external rate limits, retry backoff, lease coordination, watchdog recovery and orderly shutdown, and keep batches bounded.
 
 ## Demo Videos

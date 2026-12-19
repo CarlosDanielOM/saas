@@ -62,6 +62,9 @@ def guard():
         "EVENTSUB_RECONCILIATION_RUN_ON_START": "false",
         "OBSERVABILITY_DISABLED": "true",
     }
+    # The release helper and the standalone lab use the same inert, isolated container.
+    if os.getenv("SAAS_TARGET") == "cron":
+        os.environ["SAAS_TARGET"] = "cron-trio-lab"
     for key, value in settings.items():
         require(os.getenv(key) == value, f"Unexpected {key}")
     os.environ.clear()

@@ -50,11 +50,12 @@ scripts/saas-ops config-begin cron
 # Create or update dimadb/.env (keep any existing variables) with DIMADB_REDIS_DRAGONFLY=redis://10.10.0.23:6379; chmod 600 dimadb/.env.
 # Recommended in the same edit: blank DRAGONFLY_PASSWORD in dimabot/.env if it is set (Valkey has no password yet).
 scripts/saas-ops config-plan cron-<run-id>
-scripts/saas-ops config-apply cron-<run-id> --check ops/checks/cache-valkey.mjs
-# Plan and apply api, bot, analytics and dimadb with their own run IDs and the same check.
+# The original cache cutover used Node. On Go cron check the process tree and confirm fresh queue probes in Admin.
+scripts/saas-ops config-apply cron-<run-id> --check ops/checks/cron-go-health.py
+# For api, bot, analytics and dimadb use their own run IDs and --check ops/checks/cache-valkey.mjs.
 ```
 
-The plan should show `DRAGONFLY_HOST` changed for cron, api and bot, and `REDIS_URL` or `DIMADB_REDIS_DRAGONFLY` for the other targets. The read-only check uses each service's settings, sends PING, INFO server and CLIENT INFO, prints only the host, port, ACL user and server version, and requires Valkey and the expected user (`DRAGONFLY_USERNAME`, the URL's user, or `default`). Confirm that it prints `10.10.0.23`. It fails on a dimabot image that predates credential support while `DRAGONFLY_USERNAME` is set (with only a password set it notes that such an image ignores it, as the app does), and scrubs credentials from error messages. It also works with `verify ... --dependency redis`. On failure apply restores the service automatically; `rollback RUN` restores an already applied run. After all five connect directly, separately review repointing `database-private-access` to `10.10.0.23:6379`, confirm no connections still use `valkey-forward`, and retire the forwarder and Dragonfly container in a separately reviewed step. Keep the forwarder until the switch runs no longer need `rollback`: rolling one back restores `DRAGONFLY_HOST=dragonfly`, which only works through the forwarder. After it is gone, undo a switch with a new configuration change instead.
+The plan should show `DRAGONFLY_HOST` changed for cron, api and bot, and `REDIS_URL` or `DIMADB_REDIS_DRAGONFLY` for the other targets. The Node cache check uses each Node service's settings, sends PING, INFO server and CLIENT INFO, prints only the host, port, ACL user and server version, and requires Valkey and the expected user (`DRAGONFLY_USERNAME`, the URL's user, or `default`). Confirm that it prints `10.10.0.23`. It fails on a dimabot image that predates credential support while `DRAGONFLY_USERNAME` is set (with only a password set it notes that such an image ignores it, as the app does), and scrubs credentials from error messages. It also works with `verify ... --dependency redis`. On failure apply restores the service automatically; `rollback RUN` restores an already applied run. After all five connect directly, separately review repointing `database-private-access` to `10.10.0.23:6379`, confirm no connections still use `valkey-forward`, and retire the forwarder and Dragonfly container in a separately reviewed step. Keep the forwarder until the switch runs no longer need `rollback`: rolling one back restores `DRAGONFLY_HOST=dragonfly`, which only works through the forwarder. After it is gone, undo a switch with a new configuration change instead.
 
 Dimabot's shared `cacheConnectionOptions()` in `src/utils/databases/redis_connection.ts` supplies the main client, duplicates, telemetry and wakeups. It requires a host, defaults the port to 6379, keeps credentials out of URLs, and sends no AUTH when username and password are empty. A password without a username sends `AUTH default <password>`. While `default` has no password a leftover password is harmless, but becomes wrong when one is set. Set username and password together. Analytics and dimadb accept percent-encoded URL credentials (`redis://user:pass@host:6379`); `redis://:pass@host` also uses `default`. The analytics first-install bootstrap builds `REDIS_URL` from the API's `DRAGONFLY_*` settings including credentials.
 
@@ -180,20 +181,22 @@ For an optional end-to-end MongoDB outbox test, add `--dependency mongo` alongsi
 
 ### Cron workers
 
-The `cron` target builds a plain TypeScript image. The helper rejects sources that reference `.saas-native` or retain `cron_native_bridge.ts`. Use the exact run ID returned by the build:
+The `cron` target builds [Go Trio](../cron-go-trio/README.md) under the existing `dimabot` Compose project. Use the prepared offline Go 1.25 toolchain and caches. Verification compiles the cases from the saved source and runs the supervisor, 31 workers and 15 domain consumers with disposable MongoDB and Valkey. Apply the workspace resource checks and caps before each heavy command.
 
 ```bash
+export PATH="/root/saas/tmp/cron-go-lab/go/bin:$PATH"
+export GOCACHE=/home/dev/.cache/go-build GOMODCACHE=/home/dev/go/pkg/mod
 scripts/saas-ops plan cron
 scripts/saas-ops build cron
-scripts/saas-ops verify cron-<run-id> --check ops/checks/cron-typescript-workers.mjs \
-  --dependency mongo --dependency redis \
-  --test-env ops/checks/cron-typescript-workers-fixtures/test-env.json \
-  --fixtures ops/checks/cron-typescript-workers-fixtures
+scripts/saas-ops verify cron-<run-id> --check cron-go-trio/checks/verify.sh \
+  --dependency mongo --dependency redis --test-env cron-go-trio/checks/test-env.json
 scripts/saas-ops deploy cron-<run-id>
 scripts/saas-ops cleanup cron-<run-id>
 ```
 
-The check runs the real supervisor and seven returned workers against disposable MongoDB and Valkey. Add checks for the actual change. Fully verify each new or changed worker; retest existing workers when their code, relevant dependencies, or shared runtime behavior can affect them. A shared image alone does not establish impact. After deployment check startup and health for all workers, and perform scoped production checks. Historical release evidence is in [migration notes](../migration-notes/README.md).
+For the first switch only, capture `config-begin cron` while TypeScript is live, edit only the build and command, review `config-plan CONFIG_ID` and use `build cron --cron-plan CONFIG_ID`. This replaces the configuration and image together. The release automatically restores TypeScript on failed process checks. While that release is current, `scripts/saas-ops rollback RELEASE_ID` restores the saved Node image, command and configuration even after cleanup. Rollback needs no checkout edits. Before building a subsequent TypeScript hotfix, restore both the TypeScript Compose definition and its matching release helper from the pre-cutover revision. Never run both supervisors against live queues.
+
+Add checks for the actual change. Fully verify each new or changed worker; retest existing workers when their code, relevant dependencies, or shared runtime behavior can affect them. A shared image alone does not establish impact. After deployment check startup and health for all workers, and perform scoped production checks. Historical release evidence is in [migration notes](../migration-notes/README.md).
 
 ```bash
 scripts/saas-ops build embeddings
@@ -206,7 +209,7 @@ scripts/saas-ops cleanup embeddings-<run-id>
 
 `<run-id>` is a placeholder for the generated twelve hexadecimal characters; do not type it literally. Each build prints complete next-step commands with its actual ID. `build` snapshots the current Git-visible project files (including uncommitted changes) outside the served checkout, excluding `.env*`, data, dependencies, and generated output. Review the working tree first so unrelated changes are not included. It builds a uniquely tagged candidate without changing production image tags or containers. For `api`, `bot`, `cron` and `site`, `build` checks the shared overlay files before snapshotting and refuses stale generated copies. It runs this checkout's own copy of `scripts/sync-overlay-widget-contract.mjs` with the source as data (`--check --root`), so a worktree's scripts never run on the host. Edit the canonical dimabot files and run `node scripts/sync-overlay-widget-contract.mjs` before building.
 
-`verify` starts the candidate with its actual runtime command, runs readiness checks and the supplied behavior script, then removes its test containers/network even on failure. Test containers have generated names and ownership labels, CPU/memory/PID limits (2 CPUs; 3 GB memory, 6 GB for `cron`, whose TypeScript workers use ~3.4 GiB steady and ~4.9 GiB at start; set per target as `test_memory`), no Docker socket or host mounts, and no inherited production environment. They use `--network none` unless disposable dependencies are requested. Test images remain available for promotion until cleanup.
+For Go cron the isolated check starts and stops the real supervisor under an inert PID 1. For other containers `verify` starts the candidate with its runtime command. The helper runs readiness checks and the supplied behavior script, then removes its test containers/network even on failure. Test containers have generated names and ownership labels, CPU/memory/PID limits (2 CPUs; 3 GB memory per candidate by default), no Docker socket or host mounts, and no inherited production environment. They use `--network none` unless disposable dependencies are requested. Test images remain available for promotion until cleanup.
 
 Checks are `.py`, `.mjs`, or `.sh` files. They are copied into the candidate and executed there with Python, Node, or sh respectively, so use a runtime installed in that image. Checks must be self-contained or use modules available inside the image. Their working directory is the image's normal working directory. Container checks can call their service on loopback. The checked-in dimadb script establishes baseline behavior; **extend or replace them to verify the actual change**. A passing generic health check does not establish that a new feature works.
 
