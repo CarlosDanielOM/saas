@@ -84,7 +84,13 @@ export function quantityText(quantity: number | null, unit: UsageTransaction['un
 
 /** Voice tiers by provider id: the names streamers see. `piper` is the old Standard voice. */
 export function voiceTierLabel(provider: string | null | undefined): string | null {
-  return provider === 'fish' ? 'AI Voices' : provider === 'kokoro' || provider === 'piper' ? 'Standard' : null;
+  return provider === 'fish'
+    ? 'AI Voices'
+    : provider === 'minimax'
+      ? 'Quality'
+      : provider === 'kokoro' || provider === 'piper'
+        ? 'Standard'
+        : null;
 }
 
 /** Which server spoke a Standard line, from its receipt model (the fallback costs money; our own server does not). */
