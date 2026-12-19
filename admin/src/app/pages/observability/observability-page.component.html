@@ -129,7 +129,7 @@
                   <div class="obs-health__head">
                     <app-icon [name]="h.icon" />
                     <div>
-                      <h2 class="obs-health__title" id="obs-health-title">{{ h.title }}</h2>
+                      <h2 class="obs-health__title" id="obs-health-title">@if (h.tone === 'live') {Urgent · }{{ h.title }}</h2>
                       <p class="obs-health__text">{{ h.text }}</p>
                     </div>
                   </div>
@@ -141,7 +141,7 @@
                             <button type="button" class="lf-row lf-row--link obs-rowbtn obs-attention__row" (click)="follow(action)">
                               <span class="obs-attention__dot" [class.is-live]="item.tone === 'live'" aria-hidden="true"></span>
                               <span class="lf-row__main">
-                                <span class="lf-row__title">{{ item.title }}</span>
+                                <span class="lf-row__title">{{ item.tone === 'live' ? 'Urgent' : 'Review' }} · {{ item.title }}</span>
                                 <span class="lf-row__meta">{{ item.text }}</span>
                                 <span class="obs-attention__go">{{ action.label }}</span>
                               </span>
@@ -151,7 +151,7 @@
                             <div class="lf-row obs-attention__row">
                               <span class="obs-attention__dot" [class.is-live]="item.tone === 'live'" aria-hidden="true"></span>
                               <span class="lf-row__main">
-                                <span class="lf-row__title">{{ item.title }}</span>
+                                <span class="lf-row__title">{{ item.tone === 'live' ? 'Urgent' : 'Review' }} · {{ item.title }}</span>
                                 <span class="lf-row__meta">{{ item.text }}</span>
                               </span>
                             </div>

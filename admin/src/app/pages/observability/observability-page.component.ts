@@ -350,7 +350,8 @@ export class ObservabilityPageComponent implements OnInit {
     }
     for (const w of goWorkers) {
       // Canonical Go failures counted once without summing items + passes or losing custom workers.
-      other += Math.max(w.itemErrors, w.passErrors, w.watchdogs) + w.probeErrors + Math.max(w.goRestarts, w.goProcessErrors);
+      // Only newly persisted dead letters (`dead_added`) count as failures in range; retained stock (`dead`) does not.
+      other += Math.max(w.itemErrors, w.passErrors, w.watchdogs, w.deadAdded ?? 0) + w.probeErrors + Math.max(w.goRestarts, w.goProcessErrors);
     }
     return { api, chat, other, total: api + chat + other };
   });

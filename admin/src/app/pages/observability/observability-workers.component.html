@@ -46,6 +46,9 @@
         <span class="lf-metric__label">Workers with issues</span>
         <strong class="lf-metric__value wk-figure">{{ go.issueWorkers }}</strong>
         <span class="lf-metric__note">{{ goIssuesNote() }}</span>
+        @if (goRetainedDeadNote(); as retained) {
+          <span class="lf-metric__note wk-warn">{{ retained }}</span>
+        }
       </article>
       <article class="lf-metric">
         <span class="lf-metric__label">Pending (recent sample)</span>
@@ -72,6 +75,9 @@
         <span class="lf-metric__label">TS workers with issues</span>
         <strong class="lf-metric__value wk-figure">{{ ts.issueWorkers }}</strong>
         <span class="lf-metric__note">{{ tsIssuesNote() }}</span>
+        @if (tsRetainedDeadNote(); as retained) {
+          <span class="lf-metric__note wk-warn">{{ retained }}</span>
+        }
       </article>
       <article class="lf-metric">
         <span class="lf-metric__label">Batch passes (TS)</span>
@@ -91,7 +97,7 @@
     <div class="lf-tile wk-ts-strip" aria-label="TypeScript fallback totals (separate from Go)">
       <span class="lf-chip lf-chip--accent">TS fallback (separate · batch-only)</span>
       <span class="wk-ts-strip__text">
-        {{ ts.reporting }} workers ({{ ts.batchCovered }} batch · {{ ts.runtimeOnly }} runtime-only) · {{ num(ts.batchPasses) }} combined batch passes · {{ num(ts.batchErrors) }} batch failures · {{ num(ts.restarts) }} restarts@if (ts.processErrors > 0) { · {{ num(ts.processErrors) }} proc errors }
+        {{ ts.reporting }} workers ({{ ts.batchCovered }} batch · {{ ts.runtimeOnly }} runtime-only) · {{ num(ts.batchPasses) }} combined batch passes · {{ num(ts.batchErrors) }} batch failures · {{ num(ts.restarts) }} restarts@if (ts.processErrors > 0) { · {{ num(ts.processErrors) }} proc errors }@if (ts.deadWorkers > 0) { · {{ gauge(ts.deadTotal) }} retained dead (storage) }
       </span>
     </div>
   }
@@ -291,14 +297,10 @@
                   {{ rowErrorPrimary(w) }}
                 </span>
                 <span class="wk-cell__sub">
-                  @if (w.watchdogs > 0) {
-                    <span class="wk-bad">{{ num(w.watchdogs) }} watchdogs</span>
-                  } @else if (w.goRestarts > 0 || w.goProcessErrors > 0) {
-                    <span class="wk-bad">@if (w.goRestarts > 0) { {{ num(w.goRestarts) }} restarts }@if (w.goRestarts > 0 && w.goProcessErrors > 0) { · }@if (w.goProcessErrors > 0) { {{ num(w.goProcessErrors) }} proc err }</span>
-                  } @else if (w.dead && !w.dead.stale && w.dead.value > 0) {
-                    <span class="wk-bad">{{ gauge(w.dead.value) }} dead</span>
-                  } @else if (w.tsRestarts > 0 || w.tsProcessErrors > 0) {
-                    <span class="wk-bad">@if (w.tsRestarts > 0) { {{ num(w.tsRestarts) }} restarts }@if (w.tsRestarts > 0 && w.tsProcessErrors > 0) { · }@if (w.tsProcessErrors > 0) { {{ num(w.tsProcessErrors) }} proc err }</span>
+                  @if (rowCriticalSub(w); as crit) {
+                    <span class="wk-bad">{{ crit }}</span>@if (rowRetainedDeadSub(w); as ret) { · <span class="wk-warn">{{ ret }}</span> }
+                  } @else if (rowRetainedDeadSub(w); as ret) {
+                    <span class="wk-warn">{{ ret }}</span>
                   } @else if (w.retries > 0) {
                     {{ num(w.retries) }} retries
                   } @else if (w.probeErrors > 0) {
@@ -445,7 +447,7 @@
 
                   <div class="wk-detail__section">
                     <h3 class="wk-h3">Queue, backlog &amp; claimed items</h3>
-                    @if (w.pending || w.estimatedBacklog || w.processing || w.oldest.reading || w.oldest.omittedStale || w.oldest.nonePending || w.dead) {
+                    @if (w.pending || w.estimatedBacklog || w.processing || w.oldest.reading || w.oldest.omittedStale || w.oldest.nonePending || w.dead || w.deadAdded !== null || w.deadAuth) {
                       <dl class="wk-facts">
                         @if (w.pending; as p) {
                           <div>
@@ -505,12 +507,37 @@
                             <dd>None pending</dd>
                           </div>
                         }
+                        @if (w.deadAdded !== null || w.dead || w.deadAuth) {
+                          <div>
+                            <dt>New dead letters (last {{ rangeLong() }})</dt>
+                            @if (w.deadAdded !== null) {
+                              <dd [class.wk-bad]="w.deadAdded > 0">
+                                {{ num(w.deadAdded) }}
+                                <small>Sum of newly persisted dead-letter events (dead_added) in selected range</small>
+                              </dd>
+                            } @else {
+                              <dd class="wk-warn">
+                                Unavailable
+                                <small>No current counter to confirm new dead letters in this range</small>
+                              </dd>
+                            }
+                          </div>
+                        }
                         @if (w.dead; as d) {
                           <div>
-                            <dt>Dead letters</dt>
-                            <dd [class.wk-bad]="!d.stale && d.value > 0" [class.wk-warn]="d.stale && d.value > 0">
+                            <dt>Retained dead letters (storage)</dt>
+                            <dd [class.wk-warn]="d.stale || d.value > 0">
                               {{ gauge(d.value) }}
-                              <small>Recent sample {{ d.lastAt | date: 'HH:mm:ss' }} · max {{ gauge(d.max) }}{{ d.stale ? ' · stale' : '' }}</small>
+                              <small>Latest bucket gauge (dead) · {{ d.lastAt | date: 'HH:mm:ss' }} · max {{ gauge(d.max) }}{{ d.stale ? ' · stale' : '' }}</small>
+                            </dd>
+                          </div>
+                        }
+                        @if (w.deadAuth; as da) {
+                          <div>
+                            <dt>Older (&gt;24h) editor auth dead letters</dt>
+                            <dd [class.wk-warn]="da.stale || da.value > 0">
+                              {{ gauge(da.value) }}
+                              <small>Subset of retained dead letters (dead_auth) — not added to total · {{ da.lastAt | date: 'HH:mm:ss' }} · max {{ gauge(da.max) }}{{ da.stale ? ' · stale' : '' }}</small>
                             </dd>
                           </div>
                         }
@@ -615,8 +642,8 @@
                         }
                         @if (w.dead; as d) {
                           <div>
-                            <dt>Dead letters (legacy probe)</dt>
-                            <dd [class.wk-bad]="!d.stale && d.value > 0" [class.wk-warn]="d.stale && d.value > 0">{{ gauge(d.value) }}<small>{{ d.lastAt | date: 'HH:mm:ss' }}{{ d.stale ? ' (stale)' : '' }}</small></dd>
+                            <dt>Retained dead letters (legacy probe)</dt>
+                            <dd [class.wk-warn]="d.stale || d.value > 0">{{ gauge(d.value) }}<small>Retained stock gauge · new-in-range not measured in TS · {{ d.lastAt | date: 'HH:mm:ss' }}{{ d.stale ? ' (stale)' : '' }}</small></dd>
                           </div>
                         }
                         @if (w.lastSuccessAgeMs; as lsa) {
@@ -703,7 +730,10 @@
       <summary>How to read worker telemetry<app-icon name="down" /></summary>
       <div class="lf-more__body">
         <p class="wk-fine">
-          Gauge values (<code class="wk-mono">active</code>, <code class="wk-mono">active_ms</code>, <code class="wk-mono">pending</code>, <code class="wk-mono">pending_min</code>, <code class="wk-mono">backlog</code>, <code class="wk-mono">processing</code>, <code class="wk-mono">oldest_ms</code>, <code class="wk-mono">dead</code>, <code class="wk-mono">stalled</code>, <code class="wk-mono">last_success_age_ms</code>) use overview's latest bucket average and represent recent samples rather than instantaneous state. Readings older than 90 seconds are marked stale.
+          Gauge values (<code class="wk-mono">active</code>, <code class="wk-mono">active_ms</code>, <code class="wk-mono">pending</code>, <code class="wk-mono">pending_min</code>, <code class="wk-mono">backlog</code>, <code class="wk-mono">processing</code>, <code class="wk-mono">oldest_ms</code>, <code class="wk-mono">dead</code>, <code class="wk-mono">dead_auth</code>, <code class="wk-mono">stalled</code>, <code class="wk-mono">last_success_age_ms</code>) use overview's latest bucket average and represent recent samples rather than instantaneous state. Readings older than 90 seconds are marked stale.
+        </p>
+        <p class="wk-fine">
+          Dead letters separate selected-window failures from stored stock: <code class="wk-mono">dead_added</code> is the sum of newly persisted dead-letter events in the selected range (critical when above 0; missing means unavailable, not zero), <code class="wk-mono">dead</code> is the retained stock gauge in storage (shown for review without counting as a new failure), and <code class="wk-mono">domain-events.dead_auth</code> is a gauge subset of <code class="wk-mono">dead</code> for older (&gt;24h) channel editor authorization failures (never added to or subtracted from <code class="wk-mono">dead</code>).
         </p>
         <p class="wk-fine">
           Percentiles (p95, p99) are histogram upper bounds up to 5 min (300,000 ms); <code class="wk-mono">&gt; 5 min</code> indicates overflow above the top bucket while average and max remain exact. When both <code class="wk-mono">pending</code> and capped <code class="wk-mono">pending_min</code> exist, the fresher sample is shown. Stale <code class="wk-mono">oldest_ms</code> readings are omitted when a fresher pending count is 0. Trio Go and TypeScript fallback statistics are never combined.

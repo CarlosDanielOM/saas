@@ -67,8 +67,9 @@ const rt = (prefix, rss, lag, ageMs = 10000) => [
  * (`activation-reminder`) + 1 disabled (`eventsub-reconciliation`), plus:
  * - fractional bucket-average gauge (`tts-usage.active = 0.5`) and estimated TTS `backlog`
  * - `pending_min` preferred when fresher (`ai-usage-receipts`) and `pending` preferred when fresher (`chat-log-retention`)
- * - zero pending omitting stale `oldest_ms` (`follow-ledger`)
- * - stalled + watchdogs + dead letters + item/pass errors (`vod-clip-recommender`)
+ * - zero pending omitting stale `oldest_ms` (`follow-ledger`) + clean 0 dead / 0 dead_added
+ * - stalled + watchdogs + NEW dead letters (`dead_added = 2`, `dead = 3`) + item/pass errors (`vod-clip-recommender`)
+ * - 868 retained dead letters incl. 677 >24h editor auth (`dead_added = 0`) alongside active failures (`domain-events`)
  * - histogram overflow > 300,000 ms (`media-optimize` p95/p99 = null)
  * - stale heartbeat (`stream-memory` 3 min old)
  * - backward-compat `worker.*` / `project_batch` alongside Go `tts-usage` to prove zero mixing/double-counting
@@ -132,14 +133,23 @@ function freshGoGroups() {
     cw('follow-ledger', 'pending', { lastValue: 0, max: 15, lastAt: iso(6_000) }),
     cw('follow-ledger', 'oldest_ms', { lastValue: 480_000, max: 480_000, lastAt: iso(130_000) }),
     cw('follow-ledger', 'dead', { lastValue: 0, max: 0, lastAt: iso(6_000) }),
+    cw('follow-ledger', 'dead_added', { count: 4, sum: 0, average: 0, lastValue: 0, lastAt: iso(6_000) }),
   );
 
-  // vod-clip-recommender: stalled + watchdogs + dead letters + errors
+  // domain-events: 868 retained dead letters incl. 677 older (>24h) editor auth, 0 new in selected window
+  rows.push(
+    cw('domain-events', 'dead', { lastValue: 868, max: 868, lastAt: iso(8_000) }),
+    cw('domain-events', 'dead_auth', { lastValue: 677, max: 677, lastAt: iso(8_000) }),
+    cw('domain-events', 'dead_added', { count: 6, sum: 0, average: 0, lastValue: 0, lastAt: iso(8_000) }),
+  );
+
+  // vod-clip-recommender: stalled + watchdogs + newly persisted dead letters + retained dead + errors
   rows.push(
     cw('vod-clip-recommender', 'active', { lastValue: 1, lastAt: iso(8_000) }),
     cw('vod-clip-recommender', 'active_ms', { lastValue: 360_000, max: 360_000, lastAt: iso(8_000) }),
     cw('vod-clip-recommender', 'watchdogs', { count: 2, sum: 2, average: 1, errors: 2 }),
     cw('vod-clip-recommender', 'dead', { lastValue: 3, max: 3, lastAt: iso(10_000) }),
+    cw('vod-clip-recommender', 'dead_added', { count: 2, sum: 2, average: 1, lastValue: 1, lastAt: iso(10_000) }),
     cw('vod-clip-recommender', 'pending', { lastValue: 4, max: 7, lastAt: iso(10_000) }),
     cw('vod-clip-recommender', 'oldest_ms', { lastValue: 95_000, max: 120_000, lastAt: iso(10_000) }),
     cw('vod-clip-recommender', 'item_ms', { count: 10, average: 4500, p50: 2500, p95: 10_000, p99: 30_000, max: 29_000, errors: 4 }),
@@ -166,6 +176,7 @@ function tsOnlyGroups() {
     metric('cron', 'worker', 'raid_analytics.backlog_channels', { lastValue: 14, max: 20, lastAt: iso(12_000) }),
     metric('cron', 'worker', 'raid_analytics.oldest_due_age_ms', { lastValue: 45_000, max: 60_000, lastAt: iso(12_000) }),
     metric('cron', 'worker', 'raid_analytics.last_success_age_ms', { lastValue: 18_000, lastAt: iso(12_000) }),
+    metric('cron', 'worker', 'raid_analytics.dead', { lastValue: 5, max: 5, lastAt: iso(12_000) }),
     ...rt('raid_analytics', 96_000_000, 42),
 
     // TS batch overflow > 5 min
@@ -201,7 +212,9 @@ function mixedGroups() {
 
 /**
  * Scenario D: Focused edge-case regressions:
- * - dead-only Go worker (`duel`) counted in fleet Workers with issues
+ * - retained-only Go worker missing `dead_added` (`duel`) -> visible for review, NOT in Workers with issues, new unavailable
+ * - new-dead-only Go worker (`goals`: `dead_added = 1`, `dead = 4`, 0 item/pass errors) -> critical live + counted in issues & Overview failures
+ * - stale `dead` + stale `dead_auth` (`credit-gifts`) -> excluded from fresh retained totals, flagged as stale
  * - Go supervisor canonical `cron_worker` `.restarts` & `.process_errors` (`timer`)
  * - stale heartbeat NOT hidden behind errors + aged `last_success_age_ms` NOT shown as live (`domain-events`)
  * - rollback precedence: fresh TS overrides stale historical Go (`raid-analytics`)
@@ -241,8 +254,22 @@ function edgeGroups() {
       cw(name, 'idle_ms', { count: 20, average: 4, p50: 5, p95: 10, p99: 25, max: 12 }),
     );
   }
-  // Dead-only worker (`duel`): no stalls, no watchdogs, no errors
+  // Retained-only worker (`duel`) WITHOUT dead_added counter -> visible for review, new unavailable, NOT a critical issue
   rows.push(cw('duel', 'dead', { lastValue: 2, max: 2, lastAt: iso(8_000) }));
+  // An old zero cannot prove coverage, and a mismatched subset cannot exceed retained stock.
+  rows.push(cw('duel', 'dead_added', { count: 6, sum: 0, average: 0, lastAt: iso(180_000) }),
+    cw('duel', 'dead_auth', { lastValue: 677, max: 677, lastAt: iso(18_000) }));
+  // New-dead-only worker (`goals`): no stalls, no watchdogs, no item/pass errors, 1 new dead letter in range -> critical issue
+  rows.push(
+    cw('goals', 'dead', { lastValue: 4, max: 4, lastAt: iso(8_000) }),
+    cw('goals', 'dead_added', { count: 2, sum: 1, average: 0.5, lastValue: 1, lastAt: iso(8_000) }),
+  );
+  // Stale dead + stale dead_auth (`credit-gifts`) -> must NOT inflate fresh retained totals
+  rows.push(
+    cw('credit-gifts', 'dead', { lastValue: 15, max: 15, lastAt: iso(180_000) }),
+    cw('credit-gifts', 'dead_auth', { lastValue: 9, max: 9, lastAt: iso(180_000) }),
+    cw('credit-gifts', 'dead_added', { count: 3, sum: 0, average: 0, lastValue: 0, lastAt: iso(8_000) }),
+  );
   // Go supervisor canonical restarts & process_errors (`timer`), separate from TS worker.*
   rows.push(
     cw('timer', 'restarts', { count: 2, sum: 2, average: 1, errors: 2, lastAt: iso(8_000) }),
@@ -256,6 +283,43 @@ function edgeGroups() {
     cw('eventsub-reconciliation', 'pass_ms', { count: 3, average: 180, p50: 250, p95: 500, p99: 1000, max: 320 }),
   );
   return rows;
+}
+
+/**
+ * Scenario F: Production retained-only dead letters case (868 retained, 677 editor authorization failures older than 24h, 0 new in range)
+ * across a completely healthy 30-worker Go fleet -> visible for review without critical alarm or new-failure counts.
+ */
+function retainedOnlyGroups() {
+  const rows = [];
+  for (const name of ACTIVE_WORKERS) {
+    rows.push(
+      cw(name, 'heartbeat', { lastValue: 1, lastAt: iso(8_000) }),
+      cw(name, 'active', { lastValue: 0, lastAt: iso(8_000) }),
+      cw(name, 'stalled', { lastValue: 0, lastAt: iso(8_000) }),
+      cw(name, 'idle_ms', { count: 20, average: 4, p50: 5, p95: 10, p99: 25, max: 12 }),
+    );
+  }
+  rows.push(
+    cw('domain-events', 'dead', { lastValue: 868, max: 868, lastAt: iso(8_000) }),
+    cw('domain-events', 'dead_auth', { lastValue: 677, max: 677, lastAt: iso(8_000) }),
+    cw('domain-events', 'dead_added', { count: 6, sum: 0, average: 0, lastValue: 0, lastAt: iso(8_000) }),
+    cw('follow-ledger', 'dead', { lastValue: 0, max: 0, lastAt: iso(8_000) }),
+    cw('follow-ledger', 'dead_added', { count: 6, sum: 0, average: 0, lastValue: 0, lastAt: iso(8_000) }),
+  );
+  return rows;
+}
+
+/** Scenario G: TS-only fallback with ONLY retained dead letters (no restarts, no batch errors). */
+function tsRetainedOnlyGroups() {
+  return [
+    // This scenario isolates retained stock. Missing runtime rows would also trigger a fleet warning.
+    ...ACTIVE_WORKERS.filter(name => name !== 'raid-analytics').flatMap(name =>
+      rt(['roulette-actions', 'activation-reminder'].includes(name) ? name : name.replaceAll('-', '_'), 84_000_000, 14, 10_000)),
+    metric('cron', 'queue_run', 'raid_analytics.project_batch', { count: 20, average: 400, p50: 250, p95: 1000, p99: 2500, max: 1800, errors: 0, lastAt: iso(10_000) }),
+    metric('cron', 'worker', 'raid_analytics.batch_channels', { count: 20, sum: 80, average: 4, max: 8, lastAt: iso(10_000) }),
+    metric('cron', 'worker', 'raid_analytics.dead', { lastValue: 5, max: 5, lastAt: iso(10_000) }),
+    ...rt('raid_analytics', 84_000_000, 14, 10_000),
+  ];
 }
 
 /**
@@ -330,11 +394,15 @@ function createApiHandler(state) {
           ? freshGoGroups()
           : state.mode === 'ts'
             ? tsOnlyGroups()
-            : state.mode === 'mixed'
-              ? mixedGroups()
-              : state.mode === 'edge'
-                ? edgeGroups()
-                : unknownPendingGroups();
+            : state.mode === 'tsRetainedOnly'
+              ? tsRetainedOnlyGroups()
+              : state.mode === 'mixed'
+                ? mixedGroups()
+                : state.mode === 'edge'
+                  ? edgeGroups()
+                  : state.mode === 'retainedOnly'
+                    ? retainedOnlyGroups()
+                    : unknownPendingGroups();
       return reply(200, makeOverview(raw, minutes, query));
     }
     if (endpoint === 'resources') {
@@ -365,24 +433,37 @@ await withBrowser(async (browser) => {
     await page.getByRole('heading', { name: 'Cron workers', exact: true }).waitFor();
     await page.getByText('29 / 30').waitFor();
 
-    // Critical status banner & exact counts
+    // Critical status banner & exact counts (new dead vs retained storage + historical auth, no double-count or subtraction)
     const statusText = await page.locator('.wk-status').innerText();
     assert.match(statusText, /1 worker needs immediate attention/);
     assert.match(statusText, /1 stalled/);
     assert.match(statusText, /2 watchdog expirations/);
-    assert.match(statusText, /3 dead letters/);
+    assert.match(statusText, /2 new dead letters across 1 worker/);
+    assert.match(statusText, /Retained in storage: 871 dead letters across 2 workers \(incl\. 677 editor authorization failures older than 24h\)/);
+    assert.doesNotMatch(statusText, /1,545|1,548|\b191\b/);
 
     // Verify 30 active workers rendered, EventSub disabled shown separately
     assert.equal(await page.locator('.wk-item').count(), 30, `${layout.label}: 30 active workers`);
     await page.getByText('Disabled by default (1)').waitFor();
 
-    // Verify default Attention sort puts stalled vod-clip-recommender first and keeps item/pass errors separate
+    // Verify default Attention sort puts stalled vod-clip-recommender first and keeps item/pass errors, new dead, and retained separate
     const firstRow = await page.locator('.wk-item').first().innerText();
     assert.match(firstRow, /VOD clip recommender/);
     assert.match(firstRow, /Stalled/);
-    assert.match(firstRow, /2 watchdogs/);
+    assert.match(firstRow, /2 watchdogs · 2 new dead/);
+    assert.match(firstRow, /3 retained dead/);
     assert.match(firstRow, /4 item · 1 pass/);
     assert.doesNotMatch(firstRow, /\b5 err\b/);
+
+    // Verify domain-events retained-only dead letters (868 incl. 677 >24h auth, 0 new) stay warn, NOT live critical
+    const domainScenarioARow = page.locator('.wk-item').filter({ hasText: 'domain-events' });
+    assert.equal(await domainScenarioARow.evaluate((el) => el.classList.contains('wk-item--warn')), true, 'domain-events retained-only row is warn');
+    assert.equal(await domainScenarioARow.evaluate((el) => el.classList.contains('wk-item--live')), false, 'domain-events retained-only row is NOT live');
+    const domainScenarioAText = await domainScenarioARow.innerText();
+    assert.match(domainScenarioAText, /Retained dead/);
+    assert.match(domainScenarioAText, /0 err/);
+    assert.match(domainScenarioAText, /868 retained dead \(677 >24h auth\) · 0 new/);
+    assert.doesNotMatch(domainScenarioAText, /1,545|\b191\b/);
 
     // Verify pending_min preferred over older pending (ai-usage-receipts) and fresher pending preferred over older pending_min (chat-log-retention)
     const receiptsRow = page.locator('.wk-item').filter({ hasText: 'ai-usage-receipts' });
@@ -428,7 +509,7 @@ await withBrowser(async (browser) => {
 
     await noOverflow(page, `${layout.label} Go drilldown`);
     await axe(page, { include: ['app-observability-page'], label: `${layout.label} Go drilldown` });
-    if (layout.width === 390 || layout.width === 1280) {
+    if ([320, 390, 1280].includes(layout.width)) {
       await shot(page, `cron-workers-${layout.theme}-${layout.width}-go`, { fullPage: true });
     }
 
@@ -442,11 +523,14 @@ await withBrowser(async (browser) => {
 
     // Keyboard interaction + a11y DOM checks + desktop timing labels + Overview deduplication on 1280 dark
     if (layout.width === 1280 && layout.theme === 'dark') {
-      // Fleet issues KPI uses affected workers count (1) and separate item/pass counts + separate TTS estimate
+      // Fleet issues KPI uses affected failing workers count (1, NOT 2), separates new dead vs retained storage + historical auth, and separate TTS estimate
       const goSummaryText = await page.locator('section[aria-label="Trio Go worker summary"]').innerText();
       assert.match(goSummaryText, /Workers with issues\s*1\b/);
+      assert.match(goSummaryText, /2 new dead/);
       assert.match(goSummaryText, /4 item err · 1 pass err/);
+      assert.match(goSummaryText, /Retained in storage: 871 dead across 2 workers \(incl\. 677 >24h editor auth\)/);
       assert.match(goSummaryText, /~185 TTS est\. \(separate\)/);
+      assert.doesNotMatch(goSummaryText, /1,545|1,548|\b191\b/);
 
       // A11y DOM checks: no divs inside buttons, aria-controls only when expanded, sr-only desktop .wk-cell__label preserved
       assert.equal(await page.locator('button.wk-row div').count(), 0, 'worker row buttons must use spans, not divs');
@@ -498,13 +582,21 @@ await withBrowser(async (browser) => {
       await page.getByRole('button', { name: 'Last 15 minutes', exact: true }).click();
       await until(() => state.overviewQueries.some((q) => q.minutes === 15), 'time filter 15m re-queried overview');
 
-      // Overview deduplicates compat queue_run (77), keeps custom Go failures (4), and alerts on stale/missing
+      // Overview deduplicates compat queue_run (77), separates live new dead vs warn retained dead, keeps custom Go failures (4), and alerts on stale/missing
       await page.getByRole('button', { name: 'Overview', exact: true }).click();
       await page.locator('.obs-attention__row').filter({ hasText: 'VOD clip recommender worker is stalled' }).waitFor();
       await page.locator('.obs-attention__row').filter({ hasText: '2 worker watchdog expirations' }).waitFor();
+      const newDeadAttn = page.locator('.obs-attention__row').filter({ hasText: '2 new dead-letter events in workers' });
+      await newDeadAttn.waitFor();
+      assert.equal(await newDeadAttn.locator('.obs-attention__dot.is-live').count(), 1, 'new dead letters are live critical on Overview');
+      const retainedDeadAttn = page.locator('.obs-attention__row').filter({ hasText: '871 retained dead letters in worker storage' });
+      await retainedDeadAttn.waitFor();
+      assert.equal(await retainedDeadAttn.locator('.obs-attention__dot.is-live').count(), 0, 'retained dead letters are warn (not live) on Overview');
+      assert.match(await retainedDeadAttn.innerText(), /incl\. 677 older \(>24h\) channel editor auth failures/);
       await page.locator('.obs-attention__row').filter({ hasText: 'stale or missing telemetry' }).waitFor();
       const overviewText = await page.locator('app-observability-page').innerText();
       assert.doesNotMatch(overviewText, /77 background jobs failed/);
+      assert.doesNotMatch(overviewText, /1,545|1,548|\b191\b/);
       assert.match(overviewText, /API 0 · chat 0 · other 4/);
       await page.locator('.obs-attention__row').filter({ hasText: 'VOD clip recommender worker is stalled' }).click();
       await until(async () => (await page.getByRole('button', { name: 'Workers', exact: true }).getAttribute('aria-pressed')) === 'true', 'Overview attention deep-linked to Workers');
@@ -525,11 +617,15 @@ await withBrowser(async (browser) => {
       assert.match(raidDetail, /Batch-only coverage \(TypeScript fallback\)/);
       assert.match(raidDetail, /160 channels/);
       assert.match(raidDetail, /raid_analytics\.project_batch/);
+      assert.match(raidDetail, /Retained dead letters \(legacy probe\)/);
+      assert.match(raidDetail, /new-in-range not measured in TS/);
       assert.match(raidDetail, /not measured in TypeScript/);
       assert.match(raidDetail, /Event loop p99/);
       assert.doesNotMatch(raidDetail, /Item duration/);
       assert.doesNotMatch(raidDetail, /^Idle pass$/m);
       assert.equal(await page.locator('#wk-detail-raid-analytics .wk-timings li').count(), 1);
+      const tsSummaryText = await page.locator('section[aria-label="TypeScript fallback worker summary"]').innerText();
+      assert.match(tsSummaryText, /Retained in storage: 5 dead across 1 worker \(new in range not measured in TS\)/);
 
       // Verify TS overflow (> 5 min) on tts-usage
       const tsTtsRow = page.locator('.wk-item').filter({ hasText: 'tts-usage' });
@@ -592,8 +688,119 @@ await withBrowser(async (browser) => {
     await view.close();
   }
 
-  // 2b. Edge regressions: dead-only fleet issue, Go supervisor restarts/process_errors, stale badge + aged success,
-  //     rollback TS over stale Go, promoted EventSub, plus earlier-stall & unknown pending vs zero
+  // 2a. Production 868 retained / 677 >24h editor auth / 0 new case across mobile & desktop (dark + light)
+  //     and TS retained-only fallback (no critical alarms, no double counting, no subtraction)
+  for (const layout of layouts({ widths: [390, 1280], themes: ['dark', 'light'] })) {
+    const state = {
+      mode: 'retainedOnly',
+      grant: { role: 'owner', channels: [], services: [] },
+      overviewQueries: [],
+    };
+    const view = await open(browser, {
+      ...layout,
+      storage: adminSession(),
+      api: createApiHandler(state),
+      path: '/observability?tab=workers',
+    });
+    const { page } = view;
+    page.setDefaultTimeout(15000);
+    await page.getByRole('heading', { name: 'Cron workers', exact: true }).waitFor();
+    await page.getByText('30 / 30').waitFor();
+
+    // Banner is amber warn (NOT red critical live) and answers window failures vs retained storage distinctly
+    const banner = page.locator('.wk-status');
+    assert.equal(await banner.evaluate((el) => el.classList.contains('lf-status--warn')), true, `${layout.label}: retained-only banner is warn`);
+    assert.equal(await banner.evaluate((el) => el.classList.contains('lf-status--live')), false, `${layout.label}: retained-only banner is NOT live`);
+    const bannerText = await banner.innerText();
+    assert.match(bannerText, /No worker failures in the last hour · 868 retained dead letters in storage/);
+    assert.match(bannerText, /0 new dead letters in the last hour/);
+    assert.match(bannerText, /868 dead letters across 1 worker \(incl\. 677 editor authorization failures older than 24h\)/);
+    assert.doesNotMatch(bannerText, /needs immediate attention|1,545|\b191\b/);
+
+    // KPI: Workers with issues = 0 (not red), 0 new dead, distinct retained storage note
+    const issuesCard = page.locator('section[aria-label="Trio Go worker summary"] .lf-metric').nth(1);
+    assert.equal(await issuesCard.evaluate((el) => el.classList.contains('wk-metric--bad')), false, `${layout.label}: Workers with issues is NOT red for retained-only`);
+    const issuesText = await issuesCard.innerText();
+    assert.match(issuesText, /Workers with issues\s*0\b/);
+    assert.match(issuesText, /0 new dead/);
+    assert.match(issuesText, /Retained in storage: 868 dead across 1 worker \(incl\. 677 >24h editor auth\)/);
+    assert.doesNotMatch(issuesText, /1,545|\b191\b/);
+
+    // domain-events row: amber Retained dead (NOT live), 0 err, distinct retained & auth subset & 0 new
+    const domainRow = page.locator('.wk-item').filter({ hasText: 'domain-events' });
+    assert.equal(await domainRow.evaluate((el) => el.classList.contains('wk-item--warn')), true, `${layout.label}: domain-events row is warn`);
+    assert.equal(await domainRow.evaluate((el) => el.classList.contains('wk-item--live')), false, `${layout.label}: domain-events row is NOT live`);
+    const domainRowText = await domainRow.innerText();
+    assert.match(domainRowText, /Retained dead/);
+    assert.match(domainRowText, /0 err/);
+    assert.match(domainRowText, /868 retained dead \(677 >24h auth\) · 0 new/);
+    assert.doesNotMatch(domainRowText, /1,545|\b191\b/);
+
+    // Drilldown separates New dead letters (0), Retained dead letters (868, not .wk-bad), Older >24h auth subset (677)
+    const domainBtn = domainRow.locator('button.wk-row');
+    await domainBtn.click();
+    await until(async () => (await domainBtn.getAttribute('aria-expanded')) === 'true', 'domain-events expanded');
+    const detail = page.locator('#wk-detail-domain-events');
+    const detailText = await detail.innerText();
+    assert.match(detailText, /New dead letters \(last hour\)\s*0\b/);
+    assert.match(detailText, /Retained dead letters \(storage\)\s*868\b/);
+    assert.match(detailText, /Older \(>24h\) editor auth dead letters\s*677\b/);
+    assert.match(detailText, /Subset of retained dead letters \(dead_auth\) — not added to total/);
+    assert.equal(await detail.locator('dd.wk-bad').count(), 0, `${layout.label}: retained-only detail has no red .wk-bad cells`);
+    assert.doesNotMatch(detailText, /1,545|\b191\b/);
+
+    await shot(page, `retained-${layout.theme}-${layout.width}`);
+    await noOverflow(page, `${layout.label} retainedOnly`);
+    await axe(page, { include: ['app-observability-page'], label: `${layout.label} retainedOnly` });
+
+    if (layout.width === 1280 && layout.theme === 'dark') {
+      // Needs look chip surfaces domain-events (1) for review
+      await page.getByRole('button', { name: /^Needs look/ }).click();
+      await until(async () => (await page.locator('.wk-item').count()) === 1, 'Needs look shows 1 retained-dead worker');
+
+      // Overview: Failures = 0 (not red), health card is warn (not live), attention row is warn (not live)
+      await page.getByRole('button', { name: 'Overview', exact: true }).click();
+      const healthCard = page.locator('.obs-health');
+      await healthCard.waitFor();
+      assert.equal(await healthCard.evaluate((el) => el.classList.contains('obs-health--warn')), true, 'Overview health card is warn for retained-only');
+      assert.equal(await healthCard.evaluate((el) => el.classList.contains('obs-health--live')), false, 'Overview health card is NOT live for retained-only');
+      const attnRow = page.locator('.obs-attention__row').filter({ hasText: '868 retained dead letters in worker storage' });
+      await attnRow.waitFor();
+      assert.equal(await attnRow.locator('.obs-attention__dot.is-live').count(), 0, 'Overview retained-only row dot is NOT live');
+      const attnText = await attnRow.innerText();
+      assert.match(attnText, /Review · 868 retained/);
+      assert.match(attnText, /0 new in selected range/);
+      assert.match(attnText, /incl\. 677 older \(>24h\) channel editor auth failures/);
+      assert.doesNotMatch(attnText, /1,545|\b191\b/);
+      const overviewText = await page.locator('app-observability-page').innerText();
+      assert.match(overviewText, /Failures\s*0\b/);
+      assert.match(overviewText, /API 0 · chat 0 · other 0/);
+      assert.equal(await page.locator('.obs-metric--bad').count(), 0, 'Overview Failures card is NOT red for retained-only');
+
+      // Switch to TS retained-only fallback -> warn, 0 TS workers with issues, NOT live critical
+      await page.getByRole('button', { name: 'Workers', exact: true }).click();
+      const refreshBtn = page.getByRole('button', { name: 'Refresh', exact: true });
+      await until(async () => !(await refreshBtn.isDisabled()), 'refresh ready before tsRetainedOnly');
+      state.mode = 'tsRetainedOnly';
+      await refreshBtn.click();
+      await page.getByText(/no batch failures in the last hour · 5 retained dead in storage/).waitFor();
+      assert.equal(await page.locator('.wk-status').evaluate((el) => el.classList.contains('lf-status--live')), false, 'TS retained-only banner is NOT live');
+      const tsIssuesCard = page.locator('section[aria-label="TypeScript fallback worker summary"] .lf-metric').nth(1);
+      assert.equal(await tsIssuesCard.evaluate((el) => el.classList.contains('wk-metric--bad')), false, 'TS retained-only issues card is NOT red');
+      assert.match(await tsIssuesCard.innerText(), /TS workers with issues\s*0\b/);
+      const tsRaidRow = page.locator('.wk-item').filter({ hasText: 'raid-analytics' });
+      assert.equal(await tsRaidRow.evaluate((el) => el.classList.contains('wk-item--live')), false, 'TS retained-only row is NOT live');
+      assert.match(await tsRaidRow.innerText(), /TS · retained dead/);
+      assert.match(await tsRaidRow.innerText(), /5 retained dead · new unavailable in TS/);
+    }
+
+    view.assertClean({ unmocked: true, label: `${layout.label} retainedOnly` });
+    await view.close();
+  }
+
+  // 2b. Edge regressions: missing dead_added (`duel`), new-dead-only critical (`goals`), stale dead/dead_auth (`credit-gifts`),
+  //     Go supervisor restarts/process_errors, stale badge + aged success, rollback TS over stale Go, promoted EventSub,
+  //     plus earlier-stall & unknown pending vs zero
   {
     const state = {
       mode: 'edge',
@@ -613,11 +820,50 @@ await withBrowser(async (browser) => {
     assert.equal(await page.locator('.wk-item').count(), 31, 'promoted EventSub included in active workers');
     assert.equal(await page.locator('.wk-disabled-group').count(), 0, 'disabled group hidden when EventSub reports');
 
-    // Go KPI counts all 3 affected Go workers: timer (restarts/proc err), duel (dead-only), domain-events (item err)
+    // Go KPI counts 3 failing Go workers: timer (restarts/proc err), goals (new dead_added=1), domain-events (item err)
+    // duel (retained-only, missing dead_added) and credit-gifts (stale dead/dead_auth) are NOT counted as failing workers
     const edgeSummary = await page.locator('section[aria-label="Trio Go worker summary"]').innerText();
     assert.match(edgeSummary, /30 \/ 31/);
     assert.match(edgeSummary, /Workers with issues\s*3\b/);
+    assert.match(edgeSummary, /1 new dead \(1 unavailable\)/);
     assert.match(edgeSummary, /2 restarts · 3 proc err/);
+    assert.match(edgeSummary, /Retained in storage: 6 dead across 2 workers/);
+    assert.doesNotMatch(edgeSummary, /677/);
+    assert.doesNotMatch(edgeSummary, /\b21\b|\b30 dead\b/);
+
+    // Banner separates 1 new dead letter vs 6 fresh retained + 1 unavailable (stale credit-gifts excluded)
+    const edgeStatus = await page.locator('.wk-status').innerText();
+    assert.match(edgeStatus, /1 new dead letter across 1 worker/);
+    assert.match(edgeStatus, /Retained in storage: 6 dead letters across 2 workers · new-in-range counter unavailable for 1 worker/);
+
+    assert.doesNotMatch(edgeStatus, /677/);
+    // New-dead-only worker (`goals`): critical live even with 0 item/pass errors
+    const goalsRow = page.locator('.wk-item').filter({ hasText: 'goals' });
+    assert.equal(await goalsRow.evaluate((el) => el.classList.contains('wk-item--live')), true, 'goals new-dead-only row is live critical');
+    assert.match(await goalsRow.innerText(), /New dead letters/);
+    assert.match(await goalsRow.innerText(), /1 new dead/);
+    assert.match(await goalsRow.innerText(), /4 retained dead/);
+
+    // Missing dead_added worker (`duel`): warn Retained dead, NOT live, explicitly says new unavailable
+    const duelRow = page.locator('.wk-item').filter({ hasText: 'duel' });
+    assert.equal(await duelRow.evaluate((el) => el.classList.contains('wk-item--warn')), true, 'duel missing dead_added row is warn');
+    assert.equal(await duelRow.evaluate((el) => el.classList.contains('wk-item--live')), false, 'duel missing dead_added row is NOT live');
+    assert.match(await duelRow.innerText(), /Retained dead/);
+    assert.match(await duelRow.innerText(), /2 retained dead · new unavailable/);
+    await duelRow.locator('button.wk-row').click();
+    const duelDetail = await page.locator('#wk-detail-duel').innerText();
+    assert.match(duelDetail, /New dead letters \(last hour\)\s*Unavailable/);
+    assert.match(duelDetail, /No current counter to confirm new dead letters in this range/);
+    assert.match(duelDetail, /Retained dead letters \(storage\)\s*2\b/);
+
+    // Stale dead + stale dead_auth (`credit-gifts`): flagged stale, excluded from fresh retained totals
+    const giftsRow = page.locator('.wk-item').filter({ hasText: 'credit-gifts' });
+    assert.match(await giftsRow.innerText(), /Stale gauges/);
+    assert.match(await giftsRow.innerText(), /15 retained dead \(stale\) · 0 new/);
+    await giftsRow.locator('button.wk-row').click();
+    const giftsDetail = await page.locator('#wk-detail-credit-gifts').innerText();
+    assert.match(giftsDetail, /Retained dead letters \(storage\)\s*15[\s\S]*stale/);
+    assert.match(giftsDetail, /Older \(>24h\) editor auth dead letters\s*9[\s\S]*stale/);
 
     // Go supervisor restarts & process_errors in detail and Overview attention
     const timerRow = page.locator('.wk-item').filter({ hasText: 'timer' }).first();
@@ -647,16 +893,22 @@ await withBrowser(async (browser) => {
     await raidRow.locator('button.wk-row').click();
     assert.match(await page.locator('#wk-detail-raid-analytics').innerText(), /Fresh TS telemetry was preferred over stale historical Trio Go/);
 
-    // Overview attention surfaces Go supervisor restarts/process_errors and mixed coverage
+    // Overview attention surfaces live new dead, warn retained with unavailable counter, Go supervisor restarts/process_errors, mixed coverage, and counts 1 new dead in Failures
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
     await page.locator('.obs-attention__row').filter({ hasText: 'Timers worker restarted or errored' }).waitFor();
+    await page.locator('.obs-attention__row').filter({ hasText: '1 new dead-letter event in workers' }).waitFor();
+    const edgeRetainedAttn = page.locator('.obs-attention__row').filter({ hasText: '6 retained dead letters in worker storage' });
+    await edgeRetainedAttn.waitFor();
+    assert.match(await edgeRetainedAttn.innerText(), /new-in-range counter unavailable for 1 worker/);
+    assert.equal(await edgeRetainedAttn.locator('.obs-attention__dot.is-live').count(), 0, 'edge retained dead row is warn, not live');
     await page.locator('.obs-attention__row').filter({ hasText: 'Mixed cron worker coverage' }).waitFor();
+    assert.match(await page.locator('app-observability-page').innerText(), /API 0 · chat 0 · other 6/);
     await page.getByRole('button', { name: 'Workers', exact: true }).click();
 
     await noOverflow(page, 'edge dark 1280');
     await axe(page, { include: ['app-observability-page'], label: 'edge dark 1280' });
 
-    // Switch to Scenario E: unknown pending vs zero + earlier stall prevents "reporting smoothly"
+    // Switch to Scenario E: unknown pending vs zero + earlier stall prevents "reporting smoothly" + missing dead_added says unavailable
     const refreshEdge = page.getByRole('button', { name: 'Refresh', exact: true });
     await until(async () => !(await refreshEdge.isDisabled()), 'refresh ready before unknownPending switch');
     state.mode = 'unknownPending';
@@ -666,6 +918,7 @@ await withBrowser(async (browser) => {
     assert.match(upStatus, /1 stalled earlier/);
     assert.doesNotMatch(upStatus, /reporting smoothly/);
     const upSummary = await page.locator('section[aria-label="Trio Go worker summary"]').innerText();
+    assert.match(upSummary, /new dead unavailable/);
     assert.match(upSummary, /Pending \(recent sample\)\s*Unknown/);
     assert.match(upSummary, /No fresh pending probes/);
 
