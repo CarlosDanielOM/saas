@@ -66,3 +66,20 @@ func ListPriceCostUSD(provider, backend string, byteCount int) float64 {
 	}
 	return roundUSD(float64(max(0, byteCount)) * perMillion / 1e6)
 }
+
+// PolarEventCostUSD returns the USD value for Polar's `cost` field. Subscription/Token Plan
+// providers track their reference per-character price here while `_cost` stays 0.
+func PolarEventCostUSD(provider, backend string, characters int, providerCostUSD float64) float64 {
+	var perMillionChars float64
+	switch backend {
+	case "minimax/speech-2.8-turbo":
+		perMillionChars = 60
+	default:
+		if provider == "minimax" {
+			perMillionChars = 60
+		} else {
+			return providerCostUSD
+		}
+	}
+	return roundUSD(float64(max(0, characters)) * perMillionChars / 1e6)
+}

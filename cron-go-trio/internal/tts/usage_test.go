@@ -124,10 +124,12 @@ func TestDimaFXAndKokoro(t *testing.T) {
 		t.Fatal("standard", err)
 	}
 	o.Provider = "minimax"
-	o.ProviderCost = &ProviderCost{Backend: "minimax/speech-2.8-turbo", Bytes: 11}
-	o.Text = strings.Repeat("x", 11)
+	o.ProviderCost = &ProviderCost{Backend: "minimax/speech-2.8-turbo", Bytes: 15}
+	o.Text = "¡Hola Mini!"
 	line, p = o.line(time.Now())
-	if err := deliver(t.Context(), line, r, nil, true); err == nil || p.CreditsConsumed != 3 || r.events[2].Cost != 0 || r.events[2].Reason != "tts_minimax" {
+	if err := deliver(t.Context(), line, r, nil, true); err == nil || p.CreditsConsumed != 3 ||
+		r.events[2].Cost != 0.00066 || r.events[2].ProviderCost == nil || *r.events[2].ProviderCost != 0 ||
+		r.events[2].Usage["receipt"].(map[string]any)["costUsd"] != 0.0 || r.events[2].Reason != "tts_minimax" {
 		t.Fatal("quality", err, p.CreditsConsumed, r.events[2])
 	}
 }

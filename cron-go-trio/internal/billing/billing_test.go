@@ -27,7 +27,7 @@ func response(code int, body string) (*http.Response, error) {
 }
 
 func TestUsageUnits(t *testing.T) {
-	fixed, characters := 48.0, 32
+	fixed, characters, zero := 48.0, 32, 0.0
 	llm := &LLM{Model: "openai/test:model", PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15}
 	for _, tc := range []struct {
 		name         string
@@ -42,6 +42,7 @@ func TestUsageUnits(t *testing.T) {
 		{"tiny", Usage{Cost: 4e-11, LLM: llm}, 4e-11, 0, 4e-9},
 		{"sponsored", Usage{Cost: 0.001234, LLM: llm, NoCharge: true}, 0.001234, 0, 0.1234},
 		{"voice", Usage{Cost: 0.0004123456789, Credits: &fixed, Characters: &characters}, 0.0004123456789, 48, 0.04123457},
+		{"token plan voice", Usage{Cost: 0.00192, ProviderCost: &zero, Credits: &fixed, Characters: &characters}, 0.00192, 48, 0.0},
 		{"self hosted", Usage{Credits: &fixed}, 0, 48, 0.0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -22,6 +22,7 @@ type LLM struct {
 type Usage struct {
 	CustomerID, ChannelID, ExternalID, Reason, Mode string
 	Cost                                            float64
+	ProviderCost                                    *float64
 	Credits                                         *float64
 	Characters                                      *int
 	LLM                                             *LLM
@@ -165,7 +166,7 @@ func (u Usage) event() (Event, error) {
 	if u.CustomerID == "" {
 		return Event{}, errors.New("customerId is required")
 	}
-	if !finite(u.Cost) || (u.Credits != nil && !finite(*u.Credits)) {
+	if !finite(u.Cost) || (u.Credits != nil && !finite(*u.Credits)) || (u.ProviderCost != nil && !finite(*u.ProviderCost)) {
 		return Event{}, errors.New("nonfinite usage")
 	}
 	m := u.context()
@@ -188,7 +189,11 @@ func (u Usage) event() (Event, error) {
 		m["_llm"] = map[string]any{"vendor": vendor, "model": model, "inputTokens": llm.PromptTokens, "outputTokens": llm.CompletionTokens, "totalTokens": llm.TotalTokens}
 		credits = math.Ceil(roundedCents(cost, 1e8, 12) * 1000)
 	case u.Credits != nil:
-		m["_cost"] = map[string]any{"currency": "usd", "amount": math.Round(cost*100*1e8) / 1e8}
+		providerCost := cost
+		if u.ProviderCost != nil {
+			providerCost = *u.ProviderCost
+		}
+		m["_cost"] = map[string]any{"currency": "usd", "amount": math.Round(providerCost*100*1e8) / 1e8}
 		credits = max(0, math.Ceil(*u.Credits))
 		if u.Characters != nil {
 			m["characters"] = *u.Characters
