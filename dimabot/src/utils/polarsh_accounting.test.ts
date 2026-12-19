@@ -88,8 +88,9 @@ test('cost keeps every digit the provider reported; generic prices and grants co
   await ingestPolarSHEvent({ customerId: 'customer', externalId: 'precise', cost: 0.000000123456, reason: 'messages', mode: 'immediate', llm });
   await ingestPolarSHEvent({ customerId: 'customer', externalId: 'tiny', cost: 4e-11, reason: 'messages', mode: 'immediate', llm });
   await ingestPolarSHEvent({ customerId: 'customer', externalId: 'tts-precise', cost: 0.0004123456789, credits: 48, characters: 32, reason: 'tts_fish', mode: 'immediate' });
+  await ingestPolarSHEvent({ customerId: 'customer', externalId: 'tts-minimax', cost: 0.00156, providerCost: 0, credits: 6, characters: 26, reason: 'tts_minimax', mode: 'immediate' });
   await ingestPolarSHEvent({ customerId: 'customer', externalId: 'grant', cost: -25, reason: 'Free benefits', mode: 'immediate' });
-  const [precise, tiny, tts, grant] = ingestedEvents.map(event => event.metadata);
+  const [precise, tiny, tts, minimax, grant] = ingestedEvents.map(event => event.metadata);
   assert.equal(precise.cost, 0.000000123456);
   assert.equal(precise._cost.amount, 0.0000123456);
   assert.equal(precise.credits, 1);
@@ -98,6 +99,10 @@ test('cost keeps every digit the provider reported; generic prices and grants co
   assert.equal(tts.cost, 0.0004123456789);
   assert.equal(tts._cost.amount, 0.04123457);
   assert.equal(tts.credits, 48);
+  assert.equal(minimax.cost, 0.00156);
+  assert.equal(minimax._cost.amount, 0);
+  assert.equal(minimax.credits, 6);
+  assert.equal(minimax.characters, 26);
   assert.equal(grant.cost, -0.25);
   assert.equal(grant.credits, -25_000);
   assert.equal(grant._cost, undefined);

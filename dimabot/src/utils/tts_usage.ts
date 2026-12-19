@@ -3,7 +3,7 @@ import { getDragonflyClient } from "./databases/dragonfly.database.js";
 import { ingestPolarSHEvent } from "./polarsh.js";
 import { error } from "./logger.js";
 import { recordAiCreditUsage } from "./billing.js";
-import { listPriceCostUsd, parkTtsUsage } from "./tts/tts_provider_cost.js";
+import { listPriceCostUsd, parkTtsUsage, polarEventCostUsd } from "./tts/tts_provider_cost.js";
 import TtsUsagePending from "../schemas/tts_usage_pending.schema.js";
 import type { AiUsageContextInput, AiUsageReceiptDetails, AiUsageResourceType } from "./ai_usage_event.js";
 import type { TtsProviderCost } from "../server/services/tts/tts_provider.interface.js";
@@ -220,8 +220,9 @@ export async function trackTtsUsage(
       }
     }
 
-    const costUsd = listPriceCostUsd(provider, cost.backend, cost.bytes);
-    const ingestion = await sendTtsUsageEvent(event, costUsd);
+    const providerCostUsd = listPriceCostUsd(provider, cost.backend, cost.bytes);
+    const polarCostUsd = polarEventCostUsd(provider, cost.backend, characters, providerCostUsd);
+    const ingestion = await sendTtsUsageEvent(event, providerCostUsd, polarCostUsd);
     // A DimaFX play paid for by a durable event must still play during a temporary Polar flush outage.
     const queuedPlay = options.usage?.source === 'dimafx' && ingestion.queued === true;
     if (options.requireDurableUsage && ingestion.error && !queuedPlay) throw new Error('TTS usage recording unavailable');
@@ -242,14 +243,21 @@ export interface TtsUsageEvent {
 }
 
 /**
- * Sends one voice line's `ai_usage` event: `_cost` and `cost` are the provider charge in cents (what we
- * paid), `credits` the fixed price the streamer pays. The receipt gets the same provider cost.
+ * Sends one voice line's `ai_usage` event: `_cost` is the real provider charge in cents (what we
+ * paid), `cost` is the USD usage figure (normally equal to `providerCostUsd`, or the reference USD
+ * rate for Token Plan providers whose `_cost` stays 0), and `credits` is the fixed price the streamer
+ * pays. The receipt gets the real provider cost.
  */
-export function sendTtsUsageEvent(event: TtsUsageEvent, costUsd: number) {
+export function sendTtsUsageEvent(
+  event: TtsUsageEvent,
+  providerCostUsd: number,
+  polarCostUsd = providerCostUsd,
+) {
   return ingestPolarSHEvent({
     customerId: event.customerId,
     channelID: event.channelID,
-    cost: costUsd,
+    cost: polarCostUsd,
+    ...(polarCostUsd !== providerCostUsd ? { providerCost: providerCostUsd } : {}),
     credits: event.credits,
     characters: event.characters,
     reason: `tts_${event.provider}`,
@@ -257,6 +265,6 @@ export function sendTtsUsageEvent(event: TtsUsageEvent, costUsd: number) {
     // Polar and retains the exact event for replay when Polar is unavailable.
     mode: "batch",
     externalId: event.entryId,
-    usage: { ...event.usage, receipt: { ...event.usage.receipt, costUsd } },
+    usage: { ...event.usage, receipt: { ...event.usage.receipt, costUsd: providerCostUsd } },
   });
 }

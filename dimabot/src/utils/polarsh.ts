@@ -66,6 +66,12 @@ interface IngestPolarSHEventOptions {
    * (credits = cost × 1000), stored in `cost` as USD.
    */
   cost: number;
+  /**
+   * Optional override for `_cost.amount` (in USD, converted to cents) on TTS (`credits` set) events
+   * when the real per-call provider charge differs from `cost` (for example a Token Plan subscription
+   * where `_cost.amount` stays 0 while `cost` records the reference USD rate). Defaults to `cost`.
+   */
+  providerCost?: number;
   reason: string;
   llm?: LLMMetadata;
   /**
@@ -360,6 +366,7 @@ export async function ingestPolarSHEvent(
     channelID,
     externalId,
     cost,
+    providerCost,
     reason,
     llm,
     credits: fixedCredits,
@@ -455,8 +462,9 @@ export async function ingestPolarSHEvent(
       };
     } else if (fixedCredits !== undefined) {
       // TTS: `_cost` is the real provider charge in cents (what Polar's cost dashboards read), `cost`
-      // the same charge in USD; the credits are our fixed price per character.
-      const cents = Math.round(cost * 100 * 1e8) / 1e8;
+      // is the USD usage figure; the credits are our fixed price per character.
+      const providerCostUsd = providerCost !== undefined && Number.isFinite(providerCost) ? providerCost : cost;
+      const cents = Math.round(providerCostUsd * 100 * 1e8) / 1e8;
       accountingMetadata = {
         _cost: {
           amount: cents,

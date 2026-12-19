@@ -254,7 +254,7 @@ await ast('tts.ai', ['voice:rias_gremory', 'Welcome'], { kind: 'fish', voice: 'a
 for (const name of ['tts.speak', 'tts.piper']) await ast(name, ['Legacy', 'name'], { kind: 'self-hosted', voice: 'am_michael' });
 await ast('tts.kokoro', ['ef_dora', 'Hola'], { kind: 'self-hosted', voice: 'ef_dora' });
 for (const name of ['tts.clone', 'tts.fish']) await ast(name, ['toji_fushiguro', 'Hello'], { kind: 'fish', voice: '51504afe0e93445c9c507451d6ace486' });
-// Quality (MiniMax Speech 2.8 Turbo): 1 credit per 5 chars, zero provider cost, falls back to Standard on exhaustion or provider error.
+// Quality (MiniMax Speech 2.8 Turbo): 1 credit per 5 chars, cost = $60/1M chars, _cost = 0 on Token Plan, falls back to Standard on exhaustion or provider error.
 await request(settingsUrl, 'PUT', { ...settings, provider: 'minimax', defaultLanguage: 'en', voices: { ...settings.voices, gender: 'male', override: null, qualityGender: 'female', qualityOverride: null } });
 const billingBeforeQuality = calls().filter(c => c.billing === '/v1/events/ingest').length;
 const creditsBeforeQuality = await balance();
@@ -264,7 +264,7 @@ const qualityBilling = calls().filter(c => c.billing === '/v1/events/ingest').sl
 const minimaxEvent = qualityBilling.find(e => e.metadata?.reason === 'tts_minimax');
 assert.ok(minimaxEvent, 'Quality sends tts_minimax Polar event');
 assert.equal(minimaxEvent.metadata.credits, Math.ceil('Hello MiniMax!'.length / 5));
-assert.equal(minimaxEvent.metadata.cost, 0);
+assert.equal(minimaxEvent.metadata.cost, Math.round('Hello MiniMax!'.length * 60 / 1_000_000 * 1e10) / 1e10);
 assert.equal(minimaxEvent.metadata._cost?.amount, 0);
 assert.ok((await balance()) < creditsBeforeQuality, 'Quality debits local credits');
 // MiniMax failure falls back to Standard voice.

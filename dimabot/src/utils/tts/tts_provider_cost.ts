@@ -50,6 +50,35 @@ export function listPriceCostUsd(provider: PaidTtsProvider, backend: string, byt
     return roundUsd(Math.max(0, bytes) * perMillion / 1_000_000);
 }
 
+/**
+ * Reference list prices in USD per million characters for subscription/Token Plan providers whose
+ * Polar `_cost` stays 0 (no per-call provider charge) while `cost` tracks the reference USD rate.
+ */
+export const TTS_REFERENCE_COST_USD_PER_MILLION_CHARS: Readonly<Record<string, number>> = {
+    'minimax/speech-2.8-turbo': 60 // MiniMax Speech 2.8 Turbo: $60 per 1M characters
+};
+const PROVIDER_REFERENCE_COST_PER_MILLION_CHARS: Readonly<Partial<Record<PaidTtsProvider, number>>> = {
+    minimax: 60
+};
+
+/**
+ * Polar `cost` (USD) for a voice line: the real provider charge for pay-per-use providers, or the
+ * reference per-character USD price for subscription/Token Plan providers whose `_cost` stays 0.
+ */
+export function polarEventCostUsd(
+    provider: PaidTtsProvider,
+    backend: string,
+    characters: number,
+    providerCostUsd: number
+): number {
+    const perMillionChars = TTS_REFERENCE_COST_USD_PER_MILLION_CHARS[backend]
+        ?? PROVIDER_REFERENCE_COST_PER_MILLION_CHARS[provider];
+    if (perMillionChars !== undefined) {
+        return roundUsd(Math.max(0, characters) * perMillionChars / 1_000_000);
+    }
+    return providerCostUsd;
+}
+
 export type GenerationLookup =
     | { status: 'found'; costUsd: number }
     | { status: 'pending' }

@@ -16,7 +16,7 @@ mock.module('./logger.js', { namedExports: { error: async () => {} } });
 const { trackTtsUsage, calculateTtsUsage } = await import('./tts_usage.js');
 
 const reset = () => { ingest.mock.resetCalls(); debit.mock.resetCalls(); create.mock.resetCalls(); };
-type Sent = { cost: number; credits: number; reason: string; mode: string; externalId: string; characters: number;
+type Sent = { cost: number; providerCost?: number; credits: number; reason: string; mode: string; externalId: string; characters: number;
   usage: { receipt?: Record<string, unknown>; provider?: string; quantity?: number } };
 const sent = (index = 0) => ingest.mock.calls[index].arguments[0] as Sent;
 const streamer = { polar_sh_customer_id: 'customer' };
@@ -48,14 +48,15 @@ test('a legacy Piper provider is billed as the Standard voice', async () => {
   assert.equal(sent().cost, 0);
 });
 
-test('Quality (MiniMax) speech bills 1 credit per 5 characters rounded up with zero provider cost on Token Plan', async () => {
+test('Quality (MiniMax) speech bills 1 credit per 5 characters rounded up with $60/1M char cost and zero _cost on Token Plan', async () => {
   reset();
   assert.equal(calculateTtsUsage('minimax', 1).creditsConsumed, 1);
   assert.equal(calculateTtsUsage('minimax', 5).creditsConsumed, 1);
   assert.equal(calculateTtsUsage('minimax', 6).creditsConsumed, 2);
+  // Multi-byte UTF-8 characters confirm `cost` uses character count ($60/1M chars), not bytes.
   const usage = await trackTtsUsage({
-    channelID: 'test', streamer, provider: 'minimax', characters: 26, text: 'Hello chat from MiniMax!!!',
-    providerCost: { backend: 'minimax/speech-2.8-turbo', bytes: 26 },
+    channelID: 'test', streamer, provider: 'minimax', characters: 26, text: '¡Hola chat from MiniMax! 😀',
+    providerCost: { backend: 'minimax/speech-2.8-turbo', bytes: 30 },
     usage: { entryId: 'minimax-entry', source: 'chat-command', resourceType: 'speech', resourceId: 'sp-mm' },
   });
   assert.equal(usage.creditsConsumed, 6);
@@ -63,7 +64,8 @@ test('Quality (MiniMax) speech bills 1 credit per 5 characters rounded up with z
   assert.equal(ingest.mock.callCount(), 1);
   const event = sent();
   assert.equal(event.reason, 'tts_minimax');
-  assert.equal(event.cost, 0);
+  assert.equal(event.cost, 0.00156);
+  assert.equal(event.providerCost, 0);
   assert.equal(event.credits, 6);
   assert.equal(event.characters, 26);
   assert.equal(event.usage.provider, 'minimax');

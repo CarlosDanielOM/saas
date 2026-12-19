@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import {
     CLAIM_LEASE_MS, DELIVERY_RETRY_MS, LOOKUP_GIVE_UP_MS, LOOKUP_RETRY_MS, listPriceCostUsd, lookupOpenRouterGeneration,
-    runTtsUsagePass, type GenerationLookup, type PendingTtsUsage, type TtsUsageDeliveryDependencies
+    polarEventCostUsd, runTtsUsagePass, type GenerationLookup, type PendingTtsUsage, type TtsUsageDeliveryDependencies
 } from './tts_provider_cost.js';
 
 test('list prices are per million UTF-8 bytes', () => {
@@ -17,6 +17,16 @@ test('list prices are per million UTF-8 bytes', () => {
     // An unknown model falls back to the provider's price.
     assert.equal(listPriceCostUsd('fish', 'fish', 100), 0.0015);
     assert.equal(listPriceCostUsd('fish', 'fish-audio/drama-3', -5), 0);
+});
+
+test('Polar event cost reflects $60/1M characters for MiniMax while leaving other providers on real provider cost', () => {
+    assert.equal(polarEventCostUsd('minimax', 'minimax/speech-2.8-turbo', 1_000_000, 0), 60);
+    assert.equal(polarEventCostUsd('minimax', 'minimax/speech-2.8-turbo', 14, 0), 0.00084);
+    assert.equal(polarEventCostUsd('minimax', 'minimax/speech-2.8-turbo', 26, 0), 0.00156);
+    assert.equal(polarEventCostUsd('minimax', 'minimax', 100, 0), 0.006);
+    assert.equal(polarEventCostUsd('minimax', 'minimax/speech-2.8-turbo', -5, 0), 0);
+    assert.equal(polarEventCostUsd('fish', 'fish-audio/drama-3', 32, 0.00041), 0.00041);
+    assert.equal(polarEventCostUsd('kokoro', 'kokoro-82m/self-hosted', 100, 0), 0);
 });
 
 const response = (status: number, body?: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status });
