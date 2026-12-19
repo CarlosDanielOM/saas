@@ -4,6 +4,7 @@ import { PetRuntime } from '../../schemas/pet_runtime.schema.js';
 import { PetSettingsSchema, type PetSettings } from '../../schemas/pet_settings.schema.js';
 import { ChannelAIPersonalitySchema } from '../../schemas/channel_ai_personality.schema.js';
 import { FEATURED_VOICES, KOKORO_VOICES, DEFAULT_STANDARD_GENDER, featuredVoiceChoice, kokoroVoiceGender, kokoroVoiceLanguage, mapPiperVoice, normalizeTtsProvider, resolveStandardVoice } from '../../utils/tts/kokoro_voices.util.js';
+import { QUALITY_PROVIDER_BRAND, QUALITY_VOICE_CATALOG, featuredQualityVoiceChoice, qualityVoiceLanguage } from '../../utils/tts/minimax_voices.util.js';
 import { FISH_VOICES } from './tts/fish_tts.service.js';
 import { findAsset, registerAssetConsumer, withAssetLibrary } from '../../assets/library.js';
 import { invalidatePet } from '../../pets/state.js';
@@ -26,11 +27,14 @@ export async function requirePetPlan(userId: string, channelID: string) {
     return user.plan_tier;
 }
 
-/** Standard voices (`kokoro`; featured = the Female / Male pick of a language) and the built-in AI voices (`fish`). */
+/** Standard voices (`kokoro`), Quality voices (`minimax`), and the built-in AI voices (`fish`). */
 export const PET_VOICES = [
     ...KOKORO_VOICES.map(id => ({ provider: 'kokoro', id,
         name: id.split('_')[1].replace(/^./, c => c.toUpperCase()),
         language: kokoroVoiceLanguage(id) ?? 'other', gender: kokoroVoiceGender(id), featured: !!featuredVoiceChoice(id) })),
+    ...QUALITY_VOICE_CATALOG.map(v => ({ provider: 'minimax', id: v.id,
+        name: v.name,
+        language: qualityVoiceLanguage(v.id) ?? 'other', gender: v.gender, featured: !!featuredQualityVoiceChoice(v.id) })),
     ...Object.keys(FISH_VOICES).map(id => ({ provider: 'fish', id: FISH_VOICES[id],
         name: id.split('_').map(word => word.replace(/^./, c => c.toUpperCase())).join(' '), language: 'any' }))
 ];
@@ -154,7 +158,7 @@ export async function getPetConfiguration(userId: string, channelID: string) {
         voiceProfile: profile.voiceProfile, rules: [...(personality?.rules ?? []), ...settings.rules] } :
         { prompt: settings.personality.prompt, rules: settings.rules };
     return { schemaVersion: 3, revision: record?.revision ?? 0, updatedAt: record?.updatedAt ?? null,
-        settings, planTier, moodImageLimit: moodImageLimit(planTier), moods: moodConfiguration(settings.moods, planTier), profiles, voices: PET_VOICES, runtime: { enabled: settings.enabled && !issues.length,
+        settings, planTier, moodImageLimit: moodImageLimit(planTier), moods: moodConfiguration(settings.moods, planTier), profiles, voices: PET_VOICES, qualityBrand: QUALITY_PROVIDER_BRAND, runtime: { enabled: settings.enabled && !issues.length,
             issues, readTtsEnabled: settings.enabled && settings.sources.readTts && !issues.some(issue => issue !== 'personality_unavailable'), personality: resolvedPersonality, playbackAvailable: !!runtimeRecord?.lease && runtimeRecord.lease.expiresAt.getTime() > Date.now() } };
 }
 

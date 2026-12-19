@@ -3,6 +3,7 @@ import { queueDefaultTts } from '../../../utils/tts/queue_default_tts.util.js';
 import { emoteNamesFromEventData } from '../../../utils/tts/normalize_tts_message.util.js';
 import { registerFunction, type FunctionHandler } from '../evaluator.js';
 import { resolveKokoroVoice } from '../../../utils/tts/kokoro_voices.util.js';
+import { resolveQualityVoice } from '../../../utils/tts/minimax_voices.util.js';
 
 function parseRawArgument(args: unknown[], fallback?: string): string {
     if (args.length > 0) {
@@ -38,7 +39,7 @@ function isRedemptionEvent(eventData: Record<string, unknown> | undefined): bool
 }
 
 async function queueTts(
-    mode: 'default' | 'speak' | 'clone' | 'kokoro',
+    mode: 'default' | 'speak' | 'clone' | 'kokoro' | 'quality',
     message: string,
     ctx: Parameters<FunctionHandler>[1],
     cloneName?: string
@@ -90,22 +91,19 @@ function createStandardHandler(ttsType: 'tts.standard' | 'tts.speak' | 'tts.pipe
     };
 }
 
-/** Until Quality launches at its own price, nothing is queued or charged and nothing falls back to Standard. */
-const QUALITY_COMING_SOON = {
-    en: 'Quality voices are coming soon.',
-    es: 'Las voces de Calidad llegarán pronto.'
-} as const;
+/** A leading curated Quality voice id picks that voice; anything else is the message. */
+function splitQualityVoice(args: unknown[], fallback?: string): { voice?: string; message: string } {
+    const raw = parseRawArgument(args, fallback);
+    const [first, ...rest] = raw.split(/\s+/);
+    const voice = resolveQualityVoice(first);
+    return voice && rest.join(' ').trim() ? { voice, message: rest.join(' ').trim() } : { message: raw };
+}
 
+/** `$(tts.quality [voice_id] message)`: always Quality (MiniMax Speech 2.8 Turbo), falling back to Standard if out of credits or unavailable. */
 const ttsQualityHandler: FunctionHandler = async (args, ctx) => {
-    if (!parseRawArgument(args, ctx.argument)) return 'Usage: $(tts.quality message)';
-    let language: 'en' | 'es' = 'es';
-    try {
-        const { getChannelTtsSettings } = await import('../../../schemas/channel_tts_settings.schema.js');
-        language = (await getChannelTtsSettings(ctx.broadcasterId)).defaultLanguage;
-    } catch {
-        // The notice still answers; Spanish is the channel default.
-    }
-    return QUALITY_COMING_SOON[language];
+    const { voice, message } = splitQualityVoice(args, ctx.argument);
+    if (!message) return 'Usage: $(tts.quality message)';
+    return queueTts('quality', message, ctx, voice);
 };
 
 /** `voice:<name>` first picks an AI voice (built-in name, saved favorite nickname or voice id). */
@@ -189,7 +187,7 @@ export function registerTtsFunctions(): void {
         });
     }
     registerFunction('tts', ttsSpeakHandler, {
-        description: "Speaks a message out loud with the channel's default voice tier (Standard or AI Voices, set on the Text to Speech page).",
+        description: "Speaks a message out loud with the channel's default voice tier (Standard, Quality or AI Voices, set on the Text to Speech page).",
         syntax: 'tts message',
         category: 'tts',
         examples: ['tts Hello chat!'],
@@ -203,11 +201,11 @@ export function registerTtsFunctions(): void {
         keywords: ['tts', 'standard', 'standard voice', 'female voice', 'male voice', 'voz estándar', 'voz femenina', 'voz masculina', 'hablar']
     });
     registerFunction('tts.quality', ttsQualityHandler, {
-        description: 'Quality voices are coming soon. Until they launch this queues nothing, spends no credits and replies that Quality is coming soon.',
-        syntax: 'tts.quality message',
+        description: "Speaks a message with the Quality voice (powered by MiniMax; models may change to offer the best quality at this price): the channel's female or male Quality voice for the message language. Put a Quality voice id first (e.g. English_Trustworth_Man, Spanish_SereneWoman) to use that voice. 1 credit per 5 characters, rounded up; uses the Standard voice when credits run out or the Quality voice fails.",
+        syntax: 'tts.quality [voice_id] message',
         category: 'tts',
-        examples: ['tts.quality Hello chat!'],
-        keywords: ['tts', 'quality', 'calidad', 'coming soon', 'próximamente']
+        examples: ['tts.quality Hello chat!', 'tts.quality Spanish_SereneWoman ¡Hola chat!'],
+        keywords: ['tts', 'quality', 'calidad', 'minimax', 'natural voice', 'voz de calidad']
     });
     registerFunction('tts.ai', ttsAiHandler, {
         description: "Speaks a message with AI Voices (cloned voices) using the channel's default AI voice. Start with voice:<name> (a built-in voice such as gojo, a saved favorite nickname, or a voice ID) to pick another. 1.5 credits per character; uses the Standard voice when credits run out or the AI voice fails.",

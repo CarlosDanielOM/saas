@@ -48,6 +48,29 @@ test('a legacy Piper provider is billed as the Standard voice', async () => {
   assert.equal(sent().cost, 0);
 });
 
+test('Quality (MiniMax) speech bills 1 credit per 5 characters rounded up with zero provider cost on Token Plan', async () => {
+  reset();
+  assert.equal(calculateTtsUsage('minimax', 1).creditsConsumed, 1);
+  assert.equal(calculateTtsUsage('minimax', 5).creditsConsumed, 1);
+  assert.equal(calculateTtsUsage('minimax', 6).creditsConsumed, 2);
+  const usage = await trackTtsUsage({
+    channelID: 'test', streamer, provider: 'minimax', characters: 26, text: 'Hello chat from MiniMax!!!',
+    providerCost: { backend: 'minimax/speech-2.8-turbo', bytes: 26 },
+    usage: { entryId: 'minimax-entry', source: 'chat-command', resourceType: 'speech', resourceId: 'sp-mm' },
+  });
+  assert.equal(usage.creditsConsumed, 6);
+  assert.equal(create.mock.callCount(), 0, 'Token Plan MiniMax never parks an OpenRouter lookup');
+  assert.equal(ingest.mock.callCount(), 1);
+  const event = sent();
+  assert.equal(event.reason, 'tts_minimax');
+  assert.equal(event.cost, 0);
+  assert.equal(event.credits, 6);
+  assert.equal(event.characters, 26);
+  assert.equal(event.usage.provider, 'minimax');
+  assert.equal(event.usage.receipt?.model, 'minimax/speech-2.8-turbo');
+  assert.equal(event.usage.receipt?.costUsd, 0);
+});
+
 test('Fish speech keeps its credit rate and, without an OpenRouter generation, sends the list price at once', async () => {
   reset();
   const usage = await trackTtsUsage({

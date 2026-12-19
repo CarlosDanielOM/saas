@@ -8,12 +8,17 @@ import {
     standardVoiceFor,
     type StandardGender
 } from '../utils/tts/kokoro_voices.util.js';
+import {
+    DEFAULT_QUALITY_GENDER,
+    qualityVoiceFor,
+    resolveQualityVoice
+} from '../utils/tts/minimax_voices.util.js';
 import { EXPRESSIVE_TTS_TAGS, normalizeExpressiveTtsTags, type ExpressiveTtsTagSettings } from '../utils/tts/expressive_tts_tags.util.js';
 
 export type TtsLanguage = 'en' | 'es';
 export type TtsMode = 'speak' | 'ai' | 'clone';
-/** `kokoro` is the standard voice (our own Kokoro server, OpenRouter as fallback); `fish` the paid cloned voices. */
-export type TtsProvider = 'fish' | 'kokoro';
+/** `kokoro` = Standard voice, `minimax` = Quality voice (MiniMax Speech 2.8 Turbo), `fish` = AI Voices. */
+export type TtsProvider = 'fish' | 'kokoro' | 'minimax';
 
 export interface ChannelTtsSettingsData {
     channelID: string;
@@ -30,6 +35,14 @@ export interface ChannelTtsSettingsData {
         gender: StandardGender;
         /** "Other voice": a Kokoro id that replaces the Female / Male pick (see `standardVoiceFor`); null = none. */
         override: string | null;
+        /** Quality voice for English messages; derived from `qualityGender` + `qualityOverride`. */
+        qualityEn: string;
+        /** Quality voice for Spanish messages; derived from `qualityGender` + `qualityOverride`. */
+        qualityEs: string;
+        /** The streamer's Female / Male choice for the Quality voice (both languages). */
+        qualityGender: StandardGender;
+        /** "Other voice": a curated Quality voice id that replaces the Female / Male pick; null = none. */
+        qualityOverride: string | null;
         cloneDefault?: string;
         /** Retired 2026-11-24: kept in stored documents for rollback, never read for speech. */
         kokoroDefault?: string;
@@ -69,6 +82,10 @@ export const DEFAULT_TTS_SETTINGS: Omit<ChannelTtsSettingsData, 'channelID' | 'c
         es: standardVoiceFor('es', DEFAULT_STANDARD_GENDER),
         gender: DEFAULT_STANDARD_GENDER,
         override: null,
+        qualityEn: qualityVoiceFor('en', DEFAULT_QUALITY_GENDER),
+        qualityEs: qualityVoiceFor('es', DEFAULT_QUALITY_GENDER),
+        qualityGender: DEFAULT_QUALITY_GENDER,
+        qualityOverride: null,
         cloneDefault: 'gojo'
     },
     filters: {
@@ -149,6 +166,8 @@ export function normalizeChannelTtsSettings(
     const defaults = createDefaultChannelTtsSettings(channelID, channel);
     const provider = sanitizeProvider(input?.provider, defaults.provider);
     const { gender, override } = standardVoiceChoice(input);
+    const qualityGender: StandardGender = isStandardGender(input?.voices?.qualityGender) ? input.voices.qualityGender : DEFAULT_QUALITY_GENDER;
+    const qualityOverride = resolveQualityVoice(input?.voices?.qualityOverride);
     const defaultLanguage: TtsLanguage = input?.defaultLanguage === 'en' ? 'en' : defaults.defaultLanguage;
     const storedKokoroDefault = input?.voices?.kokoroDefault;
 
@@ -163,6 +182,10 @@ export function normalizeChannelTtsSettings(
             es: standardVoiceFor('es', gender, override, defaultLanguage),
             gender,
             override,
+            qualityEn: qualityVoiceFor('en', qualityGender, qualityOverride, defaultLanguage),
+            qualityEs: qualityVoiceFor('es', qualityGender, qualityOverride, defaultLanguage),
+            qualityGender,
+            qualityOverride,
             cloneDefault: typeof input?.voices?.cloneDefault === 'string' && input.voices.cloneDefault.trim() !== ''
                 ? input.voices.cloneDefault.trim()
                 : defaults.voices.cloneDefault ?? 'gojo',
@@ -191,13 +214,17 @@ const channelTtsSettingsSchema = new Schema<IChannelTtsSettings>({
     channel: { type: String, default: '' },
     enabled: { type: Boolean, default: DEFAULT_TTS_SETTINGS.enabled },
     // 'piper' only so documents stored before 2026-11-24 stay valid; it is read (and saved again) as 'kokoro'.
-    provider: { type: String, enum: ['fish', 'kokoro', 'piper'], default: DEFAULT_TTS_SETTINGS.provider },
+    provider: { type: String, enum: ['fish', 'kokoro', 'minimax', 'piper'], default: DEFAULT_TTS_SETTINGS.provider },
     defaultLanguage: { type: String, enum: ['en', 'es'], default: DEFAULT_TTS_SETTINGS.defaultLanguage },
     voices: {
         en: { type: String, default: DEFAULT_TTS_SETTINGS.voices.en },
         es: { type: String, default: DEFAULT_TTS_SETTINGS.voices.es },
         gender: { type: String, enum: ['female', 'male'] },
         override: { type: String, default: null },
+        qualityEn: { type: String, default: DEFAULT_TTS_SETTINGS.voices.qualityEn },
+        qualityEs: { type: String, default: DEFAULT_TTS_SETTINGS.voices.qualityEs },
+        qualityGender: { type: String, enum: ['female', 'male'] },
+        qualityOverride: { type: String, default: null },
         cloneDefault: { type: String, default: 'gojo' },
         // Retired: no default, so new documents never get one; stored values stay for rollback.
         kokoroDefault: { type: String }

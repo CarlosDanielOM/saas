@@ -20,6 +20,7 @@ import { generateSpeechID } from "../utils/tts/generate_speech_id.util.js";
 import { getIO } from "../server/websocket.js";
 import { PUBLIC_SPEECH_DIR } from "../server/services/tts/speech_output.js";
 import { kokoroTtsService } from "../server/services/tts/kokoro_tts.service.js";
+import { minimaxTtsService } from "../server/services/tts/minimax_tts.service.js";
 import { fishTtsService } from "../server/services/tts/fish_tts.service.js";
 import type {
   RuntimeTtsProvider,
@@ -262,6 +263,7 @@ class TtsQueueHandler {
   private readonly services: Record<RuntimeTtsProvider, TtsServiceContract> = {
     fish: fishTtsService,
     kokoro: kokoroTtsService,
+    minimax: minimaxTtsService,
   };
 
   async init(): Promise<void> {
@@ -545,8 +547,8 @@ class TtsQueueHandler {
           console.error("Failed to load TTS billing account; using free voice", { channelID, error });
         }
         let creditStatus: AiCreditStatus = "available";
-        // The Standard voice speaks after credits run out; only AI Voices (Fish) need verified credits.
-        if (queueItem.provider === "fish") {
+        // The Standard voice speaks after credits run out; Quality (MiniMax) and AI Voices (Fish) need verified credits.
+        if (queueItem.provider !== "kokoro") {
           creditStatus = "unavailable";
           try {
             const exhausted = await isAiCreditsExhausted(channelID, this.cache!);
@@ -624,9 +626,9 @@ class TtsQueueHandler {
 
         let synthesisResult = await synthesize();
         let fallbackSkipped = false;
-        // AI Voices (Fish) that fail are spoken once with the Standard voice; the Standard voice has its own fallback inside.
+        // Quality (MiniMax) and AI Voices (Fish) that fail are spoken once with the Standard voice; the Standard voice has its own fallback inside.
         if ((synthesisResult.error || !synthesisResult.outputPath || !synthesisResult.publicPath)
-          && queueItem.provider === "fish") {
+          && queueItem.provider !== "kokoro") {
           const failedItem = queueItem;
           const failedProvider = queueItem.provider;
           const providerError = synthesisResult.message;

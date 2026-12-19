@@ -83,9 +83,10 @@ if (process.env.SAAS_TARGET !== 'api') {
     assert.equal(await run(name,args),'',name);
     assert.deepEqual([last().provider,last().voice,last().cloneName],[provider,voice,cloneName],name);
   }
-  const posts=fs.readFileSync('/tmp/saas-fixtures/calls.jsonl','utf8').trim().split('\n').length;
-  assert.equal(await run('tts.quality',['Hola']),'Las voces de Calidad llegarán pronto.','the channel language (Spanish by default)');
-  assert.equal(fs.readFileSync('/tmp/saas-fixtures/calls.jsonl','utf8').trim().split('\n').length,posts,'tts.quality queues nothing');
+  assert.equal(await run('tts.quality',['Hola']),'','tts.quality queues Quality voice');
+  assert.deepEqual([last().provider,last().voice],['minimax',undefined]);
+  assert.equal(await run('tts.quality',['Spanish_SereneWoman','Hola']),'','tts.quality with explicit voice');
+  assert.deepEqual([last().provider,last().voice],['minimax','Spanish_SereneWoman']);
 }
 if (process.env.SAAS_TARGET === 'api') {
   const token='kokoro-fixture';

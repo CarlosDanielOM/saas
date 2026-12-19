@@ -151,11 +151,12 @@ export function resolveStandardVoice(value: unknown, language: StandardLanguage)
     return piper ?? FEATURED_VOICES[language][DEFAULT_STANDARD_GENDER];
 }
 
-export type StandardTtsProvider = 'kokoro' | 'fish';
+export type StandardTtsProvider = 'kokoro' | 'minimax' | 'fish';
 
 /** Provider ids from settings, tool and request inputs: Piper and its old aliases now mean the standard voice. */
 export function normalizeTtsProvider(value: unknown): StandardTtsProvider | null {
     if (value === 'fish') return 'fish';
+    if (value === 'minimax' || value === 'quality') return 'minimax';
     if (value === 'kokoro' || value === 'piper' || value === 'xai' || value === 'openrouter') return 'kokoro';
     return null;
 }

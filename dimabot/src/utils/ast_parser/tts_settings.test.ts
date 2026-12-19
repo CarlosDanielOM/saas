@@ -154,15 +154,17 @@ test('tts.ai always speaks AI Voices; voice: picks one and a plain first word is
     assert.equal(requests.at(-1)!.provider, 'kokoro');
 });
 
-test('tts.quality queues nothing and says it is coming soon in the channel language', async () => {
+test('tts.quality queues MiniMax Quality voice and accepts an optional curated voice id', async () => {
     settings = createDefaultChannelTtsSettings('fixture');
+    settings.provider = 'kokoro';
     const context = createExecutionContext({ broadcasterId: 'fixture' });
-    const count = requests.length;
-    settings.defaultLanguage = 'es';
-    assert.equal(String((await evaluate(parse('$(tts.quality Hola)').ast, context)).value), 'Las voces de Calidad llegarán pronto.');
-    settings.defaultLanguage = 'en';
-    assert.equal(String((await evaluate(parse('$(tts.quality Hello)').ast, context)).value), 'Quality voices are coming soon.');
-    assert.equal(requests.length, count, 'nothing is queued, so nothing is charged');
+    assert.equal(String((await evaluate(parse('$(tts.quality Hola chat)').ast, context)).value), '');
+    assert.deepEqual([requests.at(-1)!.provider, requests.at(-1)!.mode, requests.at(-1)!.voice, requests.at(-1)!.text], ['minimax', 'speak', undefined, 'Hola chat']);
+    assert.equal(String((await evaluate(parse('$(tts.quality Spanish_SereneWoman ¡Hola!)').ast, context)).value), '');
+    assert.deepEqual([requests.at(-1)!.provider, requests.at(-1)!.mode, requests.at(-1)!.voice, requests.at(-1)!.text], ['minimax', 'speak', 'Spanish_SereneWoman', '¡Hola!']);
+    // A plain first word that is not a Quality voice id stays part of the message.
+    assert.equal(String((await evaluate(parse('$(tts.quality Hello world)').ast, context)).value), '');
+    assert.deepEqual([requests.at(-1)!.provider, requests.at(-1)!.voice, requests.at(-1)!.text], ['minimax', undefined, 'Hello world']);
 });
 
 test('a channel-point redemption is labeled for usage and spoken exactly like any AST voice', async () => {

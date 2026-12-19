@@ -7,7 +7,9 @@ import { getAiCredits } from '../../../utils/billing.js';
 import { calculateTtsUsage, trackTtsUsage } from '../../../utils/tts_usage.js';
 import type { TtsProvider } from '../../../schemas/channel_tts_settings.schema.js';
 import { mapPiperVoice, normalizeTtsProvider, resolveKokoroVoice } from '../../../utils/tts/kokoro_voices.util.js';
+import { resolveQualityVoice } from '../../../utils/tts/minimax_voices.util.js';
 import { kokoroTtsService } from './kokoro_tts.service.js';
+import { minimaxTtsService } from './minimax_tts.service.js';
 import { fishTtsService } from './fish_tts.service.js';
 import { getFishVoice, VoiceRequestError } from './fish_voice_catalog.service.js';
 
@@ -80,8 +82,10 @@ export function registerVoicePreview(io: Server) {
                 // That older page sends the Piper voice (Ryan/Ald): preview the Standard voice that replaced it.
                 const voiceId = provider === 'kokoro'
                     ? (requestedProvider === 'piper' ? mapPiperVoice(requestedVoice) : null) ?? resolveKokoroVoice(requestedVoice)
-                    : requestedVoice;
-                if (!voiceId) throw new VoiceRequestError(400, 'invalid_voice', 'Invalid Standard voice');
+                    : provider === 'minimax'
+                        ? resolveQualityVoice(requestedVoice)
+                        : requestedVoice;
+                if (!voiceId) throw new VoiceRequestError(400, 'invalid_voice', provider === 'minimax' ? 'Invalid Quality voice' : 'Invalid Standard voice');
                 if (provider === 'fish' && !/^[a-f\d]{32}$/i.test(voiceId)) {
                     throw new VoiceRequestError(400, 'invalid_voice', 'Invalid AI voice');
                 }
@@ -99,8 +103,8 @@ export function registerVoicePreview(io: Server) {
                 const streamer = await TwitchStreamers.getTwitchAccountById(channelID);
                 if (!streamer) throw new VoiceRequestError(404, 'preview_unavailable', 'Account not found');
                 const { text, credits } = choosePreviewPhrase(language, provider);
-                // The Standard voice keeps speaking past zero credits, like regular Standard speech; AI Voices need a balance.
-                if (provider === 'fish') {
+                // The Standard voice keeps speaking past zero credits; Quality and AI Voices need a verified balance.
+                if (provider !== 'kokoro') {
                     const balance = await getAiCredits(streamer, channelID, { requireVerified: true });
                     if (!balance.available || balance.status !== 'available' || balance.balance < credits) {
                         throw new VoiceRequestError(402, 'insufficient_credits', 'Not enough available credits for this preview');
@@ -109,7 +113,7 @@ export function registerVoicePreview(io: Server) {
                 if (!socket.connected) return;
                 const speechID = `preview-${randomUUID()}`;
                 const usageRequestID = randomUUID();
-                const service = provider === 'kokoro' ? kokoroTtsService : fishTtsService;
+                const service = provider === 'kokoro' ? kokoroTtsService : provider === 'minimax' ? minimaxTtsService : fishTtsService;
                 const result = await service.synthesize({
                     channelID, speechID, provider, mode: provider === 'fish' ? 'clone' : 'speak',
                     language, text, voice: voiceId, outputPath: ''

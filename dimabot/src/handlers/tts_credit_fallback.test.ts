@@ -43,6 +43,23 @@ test('AI Voices remain selected while credits are available', () => {
   assert.deepEqual(resolveTtsForCreditStatus(fishItem(), 'available'), fishItem());
 });
 
+test('Quality (MiniMax) stays selected while credits are available and falls back to Standard when exhausted or unavailable', () => {
+  const qualityItem: TtsQueueItem = {
+    ...fishItem('speak'),
+    provider: 'minimax',
+    model: undefined,
+    cloneName: undefined,
+    voice: 'English_Trustworth_Man',
+  };
+  assert.deepEqual(resolveTtsForCreditStatus(qualityItem, 'available'), qualityItem);
+  for (const status of ['exhausted', 'unavailable'] as AiCreditStatus[]) {
+    const resolved = resolveTtsForCreditStatus(qualityItem, status, 'pro');
+    assert.equal(resolved.provider, 'kokoro');
+    assert.equal(resolved.mode, 'speak');
+    assert.equal(resolved.voice, 'af_heart');
+  }
+});
+
 test('Standard requests are unchanged whatever the credit status: they speak below zero', () => {
   const item = { ...fishItem('speak'), provider: 'kokoro' as const, voice: 'em_santa' };
   for (const status of ['exhausted', 'unavailable', 'available'] as AiCreditStatus[]) {

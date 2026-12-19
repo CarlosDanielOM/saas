@@ -59,7 +59,8 @@ test('update_tts_settings validates like the page (ranges, voices, tags)', () =>
     assert.throws(() => updateTtsSettings.validate({ otherVoice: 'zz_nope' }), /not a Standard voice id/);
     assert.throws(() => updateTtsSettings.validate({ kokoroVoice: 'zz_nope' }), /not a Standard voice id/);
     assert.throws(() => updateTtsSettings.validate({ voiceGender: 'robot' }), ToolInputError);
-    assert.throws(() => updateTtsSettings.validate({ engine: 'quality' }), ToolInputError);
+    assert.throws(() => updateTtsSettings.validate({ qualityOtherVoice: 'not_a_quality_voice' }), /not a Quality voice id/);
+    assert.throws(() => updateTtsSettings.validate({ engine: 'unknown_tier' }), ToolInputError);
     assert.throws(() => updateTtsSettings.validate({ provider: 'xyz' }), /engine must be/);
     assert.throws(() => updateTtsSettings.validate({ voiceTagsOn: ['whisper'], voiceTagsOff: ['whisper'] }), /both on and off/);
     assert.throws(() => updateTtsSettings.validate({ voiceTagsOff: ['not-a-tag'] }), ToolInputError);
@@ -68,6 +69,9 @@ test('update_tts_settings validates like the page (ranges, voices, tags)', () =>
     assert.equal(updateTtsSettings.validate({ otherVoice: 'None' }).otherVoice, null);
     assert.equal(updateTtsSettings.validate({ provider: 'piper' }).provider, 'kokoro');
     assert.equal(updateTtsSettings.validate({ engine: 'standard' }).provider, 'kokoro');
+    assert.equal(updateTtsSettings.validate({ engine: 'quality' }).provider, 'minimax');
+    assert.equal(updateTtsSettings.validate({ qualityGender: 'female', qualityOtherVoice: 'english_aussie_bloke' }).qualityOtherVoice, 'English_Aussie_Bloke');
+    assert.equal(updateTtsSettings.validate({ qualityOtherVoice: 'none' }).qualityOtherVoice, null);
     assert.equal(updateTtsSettings.validate({ engine: 'ai_voices' }).provider, 'fish');
     assert.equal(updateTtsSettings.validate({ fishVoice: 'gojo' }).fishVoice, 'gojo');
     assert.equal(updateTtsSettings.validate({ voiceGender: 'female' }).voiceGender, 'female');

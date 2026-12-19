@@ -70,7 +70,7 @@ export function reinforceFishTtsTags(text: string): string {
  */
 export function filterExpressiveTtsTags(
   rawText: string,
-  options: { provider: 'fish' | 'kokoro'; enabledTags?: ExpressiveTtsTagSettings; freeformTags?: boolean } = { provider: 'kokoro' },
+  options: { provider: 'fish' | 'kokoro' | 'minimax'; enabledTags?: ExpressiveTtsTagSettings; freeformTags?: boolean } = { provider: 'kokoro' },
 ): string {
   return String(rawText || '')
     .replace(/<\s*(\/?)\s*([a-z][a-z -]*?)\s*>|\[([^\[\]]*)\]/gi, (_match, closing: string | undefined, angleTag: string | undefined, squareTag: string | undefined) => {

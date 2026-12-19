@@ -18,6 +18,7 @@ import {
     type TtsMode
 } from '../../schemas/channel_tts_settings.schema.js';
 import { FEATURED_VOICES, KOKORO_VOICES, normalizeTtsProvider, resolveKokoroVoice } from '../../utils/tts/kokoro_voices.util.js';
+import { FEATURED_QUALITY_VOICES, QUALITY_PROVIDER_BRAND, QUALITY_VOICE_CATALOG, resolveQualityVoice } from '../../utils/tts/minimax_voices.util.js';
 import { resolveFishVoice, getFishVoice, searchFishVoices, parseVoiceSearch, VoiceRequestError } from '../services/tts/fish_voice_catalog.service.js';
 import { saveChannelTtsSettings } from '../services/tts_settings.service.js';
 import { createPreviewTicket } from '../services/tts/voice_preview.service.js';
@@ -31,8 +32,8 @@ const publicDir = path.join(__dirname, 'public');
 
 interface SpeechPostBody {
     mode?: TtsMode;
-    /** `kokoro` or `fish`; the legacy `piper` (and `xai`/`openrouter`) means the Standard voice. */
-    provider?: TtsProvider | 'piper' | 'xai' | 'openrouter';
+    /** `kokoro`, `minimax` (or `quality`), or `fish`; the legacy `piper` (and `xai`/`openrouter`) means the Standard voice. */
+    provider?: TtsProvider | 'quality' | 'piper' | 'xai' | 'openrouter';
     text?: string;
     language?: TtsLanguage;
     voice?: string;
@@ -72,6 +73,10 @@ function resolveRequestedProvider(
 async function resolveVoice(settings: ChannelTtsSettingsData, mode: TtsMode, provider: RuntimeTtsProvider, language: TtsLanguage, cloneName?: string, voice?: string): Promise<string | null> {
     // An explicit voice ($(tts.kokoro voice …)) must be a Standard voice id; otherwise the channel's voice for the language.
     if (provider === 'kokoro') return voice !== undefined && voice !== null && voice !== '' ? resolveKokoroVoice(voice) : settings.voices[language];
+    if (provider === 'minimax') {
+        if (voice !== undefined && voice !== null && voice !== '') return resolveQualityVoice(voice);
+        return language === 'en' ? settings.voices.qualityEn : settings.voices.qualityEs;
+    }
     if (provider === 'fish') {
         const requested = mode === 'clone' && cloneName ? cloneName : settings.voices.cloneDefault;
         const builtIn = resolveFishVoice(requested);
@@ -146,7 +151,10 @@ router.get('/settings/:channelID', authMiddleware as any, async (req: AuthReques
                 role,
                 settings,
                 kokoroVoices: KOKORO_VOICES,
-                featuredVoices: FEATURED_VOICES
+                featuredVoices: FEATURED_VOICES,
+                qualityBrand: QUALITY_PROVIDER_BRAND,
+                qualityVoices: QUALITY_VOICE_CATALOG,
+                featuredQualityVoices: FEATURED_QUALITY_VOICES
             }
         });
     } catch (error) {
@@ -212,7 +220,10 @@ router.put('/settings/:channelID', authMiddleware as any, async (req: AuthReques
             status: 200,
             data: {
                 role,
-                settings: savedSettings
+                settings: savedSettings,
+                qualityBrand: QUALITY_PROVIDER_BRAND,
+                qualityVoices: QUALITY_VOICE_CATALOG,
+                featuredQualityVoices: FEATURED_QUALITY_VOICES
             }
         });
     } catch (error) {

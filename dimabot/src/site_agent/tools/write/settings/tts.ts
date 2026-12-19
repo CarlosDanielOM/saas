@@ -3,6 +3,7 @@ import { getFishVoiceFavorites } from '../../../../schemas/channel_fish_voice_fa
 import { updateChannelTtsSettingsIfUnchanged } from '../../../../server/services/tts_settings.service.js';
 import { FISH_VOICES } from '../../../../server/services/tts/fish_tts.service.js';
 import { KOKORO_VOICES, normalizeTtsProvider, resolveKokoroVoice } from '../../../../utils/tts/kokoro_voices.util.js';
+import { QUALITY_VOICES, resolveQualityVoice } from '../../../../utils/tts/minimax_voices.util.js';
 import { EXPRESSIVE_TTS_TAGS } from '../../../../utils/tts/expressive_tts_tags.util.js';
 import { ToolInputError, type AgentTool, type ChangeProposal, type ToolContext } from '../../../types.js';
 import { asObject, bool, int, oneOf, str } from '../../util.js';
@@ -19,6 +20,8 @@ const LABELS: Record<string, FieldLabel> = {
     defaultLanguage: { en: 'Default language', es: 'Idioma predeterminado' },
     'voices.gender': { en: 'Standard voice', es: 'Voz estándar' },
     'voices.override': { en: 'Other Standard voice', es: 'Otra voz estándar' },
+    'voices.qualityGender': { en: 'Quality voice', es: 'Voz de calidad' },
+    'voices.qualityOverride': { en: 'Other Quality voice', es: 'Otra voz de calidad' },
     'voices.cloneDefault': { en: 'AI voice', es: 'Voz IA' },
     'filters.skipEmotes': { en: 'Skip emotes', es: 'Omitir emotes' },
     'filters.stripLinks': { en: 'Links become [link]', es: 'Los enlaces se leen como [link]' },
@@ -33,12 +36,15 @@ const labelsFor = (paths: string[]): Record<string, FieldLabel> => Object.fromEn
 
 export interface TtsInput {
     enabled?: boolean;
-    /** Internal provider id: `kokoro` = Standard, `fish` = AI Voices (input `engine`, or the legacy `provider`). */
-    provider?: 'kokoro' | 'fish';
+    /** Internal provider id: `kokoro` = Standard, `minimax` = Quality, `fish` = AI Voices. */
+    provider?: 'kokoro' | 'minimax' | 'fish';
     defaultLanguage?: 'en' | 'es';
     voiceGender?: 'female' | 'male';
     /** A Standard voice id, or null to use the female / male voice again. */
     otherVoice?: string | null;
+    qualityGender?: 'female' | 'male';
+    /** A Quality voice id, or null to use the female / male Quality voice again. */
+    qualityOtherVoice?: string | null;
     fishVoice?: string;
     skipEmotes?: boolean;
     stripLinks?: boolean;
@@ -62,9 +68,17 @@ function tagList(input: Record<string, unknown>, key: string): string[] | undefi
 /** Approval-card values in the words the page uses: tier names, never the engines behind them. */
 function readable(values: Record<string, unknown>, lang: 'en' | 'es'): Record<string, unknown> {
     const out = { ...values };
-    if ('provider' in out) out.provider = out.provider === 'fish' ? tr(lang, 'AI Voices', 'Voces IA') : tr(lang, 'Standard', 'Estándar');
+    if ('provider' in out) {
+        out.provider = out.provider === 'fish'
+            ? tr(lang, 'AI Voices', 'Voces IA')
+            : out.provider === 'minimax'
+                ? tr(lang, 'Quality', 'Calidad')
+                : tr(lang, 'Standard', 'Estándar');
+    }
     if ('voices.gender' in out) out['voices.gender'] = out['voices.gender'] === 'female' ? tr(lang, 'Female', 'Femenina') : tr(lang, 'Male', 'Masculina');
     if ('voices.override' in out && !out['voices.override']) out['voices.override'] = tr(lang, 'None (female/male voice)', 'Ninguna (voz femenina/masculina)');
+    if ('voices.qualityGender' in out) out['voices.qualityGender'] = out['voices.qualityGender'] === 'female' ? tr(lang, 'Female', 'Femenina') : tr(lang, 'Male', 'Masculina');
+    if ('voices.qualityOverride' in out && !out['voices.qualityOverride']) out['voices.qualityOverride'] = tr(lang, 'None (female/male voice)', 'Ninguna (voz femenina/masculina)');
     return out;
 }
 
@@ -108,8 +122,8 @@ export const updateTtsSettings: AgentTool<TtsInput> = {
     permissions: TTS_PERMISSIONS,
     description: [
         'Change Text to Speech settings (Modules → Text to Speech). TTS reads chat messages aloud on stream through the Speech URL browser source in OBS (`!s` command, `$(tts ...)` functions, rewards).',
-        'Fields: enabled (channel TTS on/off; off refuses new speech); engine = default voice tier: "standard" (the Standard voice: female or male in English or Spanish, 1 credit per 15 characters, keeps speaking when credits run out) or "ai_voices" (AI Voices: cloned voices, the only tier that reads voice tags, 1.5 credits per character, uses the Standard voice when credits run out or it fails). The Quality tier is not available yet;',
-        `defaultLanguage (en/es); voiceGender ("female" or "male": the Standard voice for both languages); otherVoice (another Standard voice id that replaces the female/male voice, e.g. em_santa or bf_emma, or "none" to go back to female/male; ids: ${KOKORO_VOICES.join(', ')}); aiVoice (the default AI voice: built-in gojo, rias_gremory, toji_fushiguro, carlos_bodoque, a saved favorite nickname, or a 32-character voice ID; it does not switch the tier, set engine "ai_voices" too);`,
+        'Fields: enabled (channel TTS on/off; off refuses new speech); engine = default voice tier: "standard" (the Standard voice: female or male in English or Spanish, 1 credit per 15 characters, keeps speaking when credits run out), "quality" (Quality: more natural voices powered by MiniMax, 1 credit per 5 characters, models may change to offer the best quality at this price, uses the Standard voice when credits run out or it fails) or "ai_voices" (AI Voices: cloned voices, the only tier that reads voice tags, 1.5 credits per character, uses the Standard voice when credits run out or it fails);',
+        `defaultLanguage (en/es); voiceGender ("female" or "male": the Standard voice for both languages); otherVoice (another Standard voice id that replaces the female/male voice, e.g. em_santa or bf_emma, or "none" to go back to female/male; ids: ${KOKORO_VOICES.join(', ')}); qualityGender ("female" or "male": the Quality voice for both languages); qualityOtherVoice (another Quality voice id, or "none"); aiVoice (the default AI voice: built-in gojo, rias_gremory, toji_fushiguro, carlos_bodoque, a saved favorite nickname, or a 32-character voice ID; it does not switch the tier, set engine "ai_voices" too);`,
         'skipEmotes (remove emote names), stripLinks (links become [link]), normalizeWhitespace (collapse spaces), maxLength (30–500 characters, longer messages are cut), maxQueue (1–20 messages waiting, counting the one playing);',
         'playEverywhere (off, the default: each message plays on one open Speech URL that can play it and moves to another copy if that one fails; on: every open copy plays every message at once, e.g. OBS plus a second PC);',
         'voiceTagsOn / voiceTagsOff (AI voice tags like whisper, laugh, excited that viewers may use or not).',
@@ -117,8 +131,8 @@ export const updateTtsSettings: AgentTool<TtsInput> = {
     ].join(' '),
     mcpDescription: [
         'Change Text to Speech settings (Modules → Text to Speech). TTS reads chat messages aloud on stream through the Speech URL browser source in OBS (the !s command, TTS functions in commands, rewards).',
-        'Fields: enabled (through MCP only false, to turn channel TTS off; turning it on lets every stored TTS use speak again, so that is done on the website); engine = default voice tier: "standard" (the Standard voice: female or male in English or Spanish, 1 credit per 15 characters, keeps speaking when credits run out) or "ai_voices" (AI Voices: cloned voices, the only tier that reads voice tags, 1.5 credits per character, uses the Standard voice when credits run out or it fails). The Quality tier is not available yet;',
-        `defaultLanguage (en/es); voiceGender ("female" or "male": the Standard voice for both languages); otherVoice (another Standard voice id that replaces the female/male voice, e.g. em_santa or bf_emma, or "none" to go back to female/male; ids: ${KOKORO_VOICES.join(', ')}); aiVoice (the default AI voice: built-in gojo, rias_gremory, toji_fushiguro, carlos_bodoque, a saved favorite nickname, or a 32-character voice ID; it does not switch the tier, set engine "ai_voices" too);`,
+        'Fields: enabled (through MCP only false, to turn channel TTS off; turning it on lets every stored TTS use speak again, so that is done on the website); engine = default voice tier: "standard" (the Standard voice: female or male in English or Spanish, 1 credit per 15 characters, keeps speaking when credits run out), "quality" (Quality: more natural voices powered by MiniMax, 1 credit per 5 characters, models may change to offer the best quality at this price, uses the Standard voice when credits run out or it fails) or "ai_voices" (AI Voices: cloned voices, the only tier that reads voice tags, 1.5 credits per character, uses the Standard voice when credits run out or it fails);',
+        `defaultLanguage (en/es); voiceGender ("female" or "male": the Standard voice for both languages); otherVoice (another Standard voice id that replaces the female/male voice, e.g. em_santa or bf_emma, or "none" to go back to female/male; ids: ${KOKORO_VOICES.join(', ')}); qualityGender ("female" or "male": the Quality voice for both languages); qualityOtherVoice (another Quality voice id, or "none"); aiVoice (the default AI voice: built-in gojo, rias_gremory, toji_fushiguro, carlos_bodoque, a saved favorite nickname, or a 32-character voice ID; it does not switch the tier, set engine "ai_voices" too);`,
         'skipEmotes (remove emote names), stripLinks (links become [link]), normalizeWhitespace (collapse spaces), maxLength (30–500 characters, longer messages are cut), maxQueue (1–20 messages waiting, counting the one playing);',
         'playEverywhere (off, the default: each message plays on one open Speech URL that can play it and moves to another copy if that one fails; on: every open copy plays every message at once, e.g. OBS plus a second PC);',
         'voiceTagsOn / voiceTagsOff (AI voice tags like whisper, laugh, excited that viewers may use or not).',
@@ -130,10 +144,12 @@ export const updateTtsSettings: AgentTool<TtsInput> = {
         additionalProperties: false,
         properties: {
             enabled: { type: 'boolean' },
-            engine: { type: 'string', enum: ['standard', 'ai_voices'] },
+            engine: { type: 'string', enum: ['standard', 'quality', 'ai_voices'] },
             defaultLanguage: { type: 'string', enum: ['en', 'es'] },
             voiceGender: { type: 'string', enum: ['female', 'male'] },
             otherVoice: { type: 'string', enum: ['none', ...KOKORO_VOICES] },
+            qualityGender: { type: 'string', enum: ['female', 'male'] },
+            qualityOtherVoice: { type: 'string', enum: ['none', ...QUALITY_VOICES] },
             aiVoice: { type: 'string', maxLength: 100 },
             skipEmotes: { type: 'boolean' },
             stripLinks: { type: 'boolean' },
@@ -148,18 +164,22 @@ export const updateTtsSettings: AgentTool<TtsInput> = {
     label: (_input, lang) => tr(lang, 'Preparing TTS changes…', 'Preparando cambios de TTS…'),
     validate(raw) {
         const input = asObject(raw);
-        // `kokoroVoice`, `fishVoice` and `provider` (piper/kokoro/fish) are the older input names; still accepted.
+        // `kokoroVoice`, `fishVoice` and `provider` (piper/kokoro/minimax/fish) are the older input names; still accepted.
         const other = str(input, 'otherVoice', { max: 40 }) ?? str(input, 'kokoroVoice', { max: 40 });
         if (other !== undefined && other.toLowerCase() !== 'none' && !resolveKokoroVoice(other)) throw new ToolInputError('otherVoice is not a Standard voice id');
-        const engine = oneOf(input, 'engine', ['standard', 'ai_voices'] as const);
+        const qualityOther = str(input, 'qualityOtherVoice', { max: 80 });
+        if (qualityOther !== undefined && qualityOther.toLowerCase() !== 'none' && !resolveQualityVoice(qualityOther)) throw new ToolInputError('qualityOtherVoice is not a Quality voice id');
+        const engine = oneOf(input, 'engine', ['standard', 'quality', 'ai_voices'] as const);
         const legacyProvider = input.provider === undefined ? undefined : normalizeTtsProvider(input.provider);
-        if (input.provider !== undefined && !legacyProvider) throw new ToolInputError('engine must be "standard" or "ai_voices"');
+        if (input.provider !== undefined && !legacyProvider) throw new ToolInputError('engine must be "standard", "quality" or "ai_voices"');
         const value: TtsInput = {
             enabled: bool(input, 'enabled'),
-            provider: engine === 'standard' ? 'kokoro' : engine === 'ai_voices' ? 'fish' : legacyProvider ?? undefined,
+            provider: engine === 'standard' ? 'kokoro' : engine === 'quality' ? 'minimax' : engine === 'ai_voices' ? 'fish' : legacyProvider ?? undefined,
             defaultLanguage: oneOf(input, 'defaultLanguage', ['en', 'es'] as const),
             voiceGender: oneOf(input, 'voiceGender', ['female', 'male'] as const),
             otherVoice: other === undefined ? undefined : other.toLowerCase() === 'none' ? null : resolveKokoroVoice(other)!,
+            qualityGender: oneOf(input, 'qualityGender', ['female', 'male'] as const),
+            qualityOtherVoice: qualityOther === undefined ? undefined : qualityOther.toLowerCase() === 'none' ? null : resolveQualityVoice(qualityOther)!,
             fishVoice: str(input, 'aiVoice', { max: 100 }) ?? str(input, 'fishVoice', { max: 100 }),
             skipEmotes: bool(input, 'skipEmotes'),
             stripLinks: bool(input, 'stripLinks'),
@@ -182,6 +202,8 @@ export const updateTtsSettings: AgentTool<TtsInput> = {
         if (input.defaultLanguage !== undefined) wanted.defaultLanguage = input.defaultLanguage;
         if (input.voiceGender !== undefined) wanted['voices.gender'] = input.voiceGender;
         if (input.otherVoice !== undefined) wanted['voices.override'] = input.otherVoice;
+        if (input.qualityGender !== undefined) wanted['voices.qualityGender'] = input.qualityGender;
+        if (input.qualityOtherVoice !== undefined) wanted['voices.qualityOverride'] = input.qualityOtherVoice;
         let fishLabel: string | null = null;
         if (input.fishVoice !== undefined) {
             const choice = await resolveFishChoice(ctx.channelId, input.fishVoice);
@@ -206,6 +228,7 @@ export const updateTtsSettings: AgentTool<TtsInput> = {
         const warnings: string[] = [];
         if (after.enabled === false) warnings.push(tr(ctx.lang, 'New speech requests will be refused while TTS is off.', 'Las nuevas solicitudes de voz se rechazarán mientras el TTS esté apagado.'));
         if (after.provider === 'fish') warnings.push(tr(ctx.lang, 'AI Voices use the most AI credits (1.5 per character).', 'Las Voces IA usan más créditos de IA (1.5 por carácter).'));
+        if (after.provider === 'minimax') warnings.push(tr(ctx.lang, 'Quality uses 1 AI credit per 5 characters.', 'Calidad usa 1 crédito de IA por cada 5 caracteres.'));
         if (paths.some((path) => path.startsWith('filters.expressiveTags.')) && (after.provider ?? current.provider) !== 'fish') {
             warnings.push(tr(ctx.lang, 'Voice tags only work with AI Voices.', 'Las etiquetas de voz solo funcionan con las Voces IA.'));
         }

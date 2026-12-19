@@ -91,6 +91,17 @@ globalThis.fetch = async (input, options = {}) => {
     if (/^[jz]/.test(body.voice)) return json({ error: 'unknown voice' }, 400);
     return new Response(fs.readFileSync('/tmp/saas-fixtures/sample.mp3'), { headers: { 'Content-Type': 'audio/mpeg', 'X-Audio-Seconds': '0.2', 'X-Queue-Ms': '0', 'X-Synth-Ms': '5' } });
   }
+  // MiniMax Speech 2.8 Turbo (Quality tier). `minimax` in state.json: 'down' | 'error' | 'api_error'.
+  if (url.hostname === 'minimax.test' && url.pathname === '/v1/t2a_v2') {
+    const headers = new Headers(options.headers);
+    const body = JSON.parse(options.body);
+    fs.appendFileSync(logPath, JSON.stringify({ minimax: body, auth: headers.get('authorization') === 'Bearer test-only-minimax-token' }) + '\n');
+    if (state.minimax === 'down') throw new TypeError('fetch failed: connect ECONNREFUSED');
+    if (state.minimax === 'error' || headers.get('authorization') !== 'Bearer test-only-minimax-token') return json({ error: 'unauthorized' }, 503);
+    if (state.minimax === 'api_error') return json({ base_resp: { status_code: 1004, status_msg: 'rate limit' } }, 200);
+    const audioHex = fs.readFileSync('/tmp/saas-fixtures/sample.mp3').toString('hex');
+    return json({ data: { audio: audioHex, status: 2 }, base_resp: { status_code: 0, status_msg: 'success' } }, 200);
+  }
   if (url.hostname === 'api.polar.sh') {
     const body = options.body ? JSON.parse(String(options.body)) : input instanceof Request ? await input.clone().json() : undefined;
     fs.appendFileSync(logPath, JSON.stringify({ billing: url.pathname, body }) + '\n');

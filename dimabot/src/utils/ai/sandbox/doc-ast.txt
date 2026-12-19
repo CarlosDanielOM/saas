@@ -1,6 +1,6 @@
 # ==========================================
 # COMMAND VARIABLES & LOGIC (generated from the AST function registry)
-# Catalog version: 58646bc16e0c
+# Catalog version: 2d07018f2dc9
 # ==========================================
 
 # AST SYNTAX CORE (for command & reward message fields)
@@ -350,7 +350,7 @@
 #   Example: $(set.voice gojo)
 #   Example: $(set.voice rias_gremory)
 #   Example: $(set.voice favorite_alias)
-# $(tts message) - Speaks a message out loud with the channel's default voice tier (Standard or AI Voices, set on the Text to Speech page).
+# $(tts message) - Speaks a message out loud with the channel's default voice tier (Standard, Quality or AI Voices, set on the Text to Speech page).
 #   Example: $(tts Hello chat!)
 # $(tts.ai [voice:name] message) - Speaks a message with AI Voices (cloned voices) using the channel's default AI voice. Start with voice:<name> (a built-in voice such as gojo, a saved favorite nickname, or a voice ID) to pick another. 1.5 credits per character; uses the Standard voice when credits run out or the AI voice fails.
 #   Example: $(tts.ai Hello chat!)
@@ -359,8 +359,9 @@
 #   Example: $(tts.clear)
 # $(tts.connected) - Returns a boolean: true when a speech overlay or TTS-enabled Studio source is connected. False when disconnected or lookup fails. Read-only.
 #   Example: $(tts.connected)
-# $(tts.quality message) - Quality voices are coming soon. Until they launch this queues nothing, spends no credits and replies that Quality is coming soon.
+# $(tts.quality [voice_id] message) - Speaks a message with the Quality voice (powered by MiniMax; models may change to offer the best quality at this price): the channel's female or male Quality voice for the message language. Put a Quality voice id first (e.g. English_Trustworth_Man, Spanish_SereneWoman) to use that voice. 1 credit per 5 characters, rounded up; uses the Standard voice when credits run out or the Quality voice fails.
 #   Example: $(tts.quality Hello chat!)
+#   Example: $(tts.quality Spanish_SereneWoman ¡Hola chat!)
 # $(tts.queue.length) - Returns the number of waiting TTS messages, including retained Studio deliveries, excluding current speech. Duplicate OBS sources count once. Returns -1 if lookup fails. Read-only.
 #   Example: $(tts.queue.length)
 # $(tts.refresh) - Resets connected speech playback and reconnects overlay sockets, discarding interrupted speech while preserving waiting TTS requests. An offline OBS source must be reopened manually.

@@ -66,13 +66,14 @@ async function tts(ctx: ToolContext) {
     return {
         enabled: settings.enabled,
         // Tier names only: the engines behind them are never named to users.
-        engine: settings.provider === 'fish' ? 'ai_voices' : 'standard',
+        engine: settings.provider === 'fish' ? 'ai_voices' : settings.provider === 'minimax' ? 'quality' : 'standard',
         defaultLanguage: settings.defaultLanguage,
         voices: {
             standard: { gender: settings.voices.gender, otherVoice: settings.voices.override ?? 'none', english: settings.voices.en, spanish: settings.voices.es },
+            quality: { gender: settings.voices.qualityGender, otherVoice: settings.voices.qualityOverride ?? 'none', english: settings.voices.qualityEn, spanish: settings.voices.qualityEs },
             aiVoice: Object.hasOwn(FISH_VOICES, fish) ? fish : favorite ? `favorite "${favorite.alias}"` : `AI voice ID ${fish}`
         },
-        qualityTier: 'coming soon (not available yet)',
+        qualityTier: 'available (1 credit per 5 characters, powered by MiniMax; models may change to offer the best quality at this price)',
         filters: { skipEmotes: settings.filters.skipEmotes, stripLinks: settings.filters.stripLinks, normalizeWhitespace: settings.filters.normalizeWhitespace, maxLength: settings.filters.maxLength },
         maxQueue: settings.queue.maxItems,
         playEverywhere: settings.playback.allOutputs,

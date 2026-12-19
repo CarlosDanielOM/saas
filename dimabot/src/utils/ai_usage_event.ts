@@ -110,6 +110,7 @@ function classifyLegacyReason(reason: string): Classification {
     switch (reason) {
         case 'tts_fish':
         case 'tts_kokoro':
+        case 'tts_minimax':
         case 'tts_piper':
             return { entryKind: 'usage', category: 'tts', operation: 'synthesize', source: 'tts_queue', provider: reason.slice(4) };
         case 'messages':

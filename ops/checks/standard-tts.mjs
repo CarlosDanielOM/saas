@@ -15,8 +15,8 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
-// 1. The candidate's own unit tests for the Standard voice.
-for (const file of ['server/services/tts/kokoro_tts', 'handlers/tts_credit_fallback', 'handlers/tts_queue_credits', 'utils/ast_parser/tts_settings',
+// 1. The candidate's own unit tests for Standard and Quality voices.
+for (const file of ['server/services/tts/kokoro_tts', 'server/services/tts/minimax_tts', 'handlers/tts_credit_fallback', 'handlers/tts_queue_credits', 'utils/ast_parser/tts_settings',
   'server/services/tts_settings.route', 'utils/tts_usage', 'site_agent/tools/write/settings/tts_follow_defense', 'site_agent/tools/settings_read']) {
   execFileSync(process.execPath, ['--experimental-test-module-mocks', '--test-force-exit', '--test', `/app/dist/${file}.test.js`],
     { stdio: 'inherit', timeout: 120_000, env: { ...process.env, NODE_OPTIONS: '' } });
@@ -39,8 +39,8 @@ const statePath = '/tmp/saas-fixtures/state.json';
 const setState = state => fs.writeFileSync(statePath, JSON.stringify(state));
 const logPath = '/tmp/saas-fixtures/provider-calls.jsonl';
 const calls = () => fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
-const voiceCalls = () => calls().filter(call => call.selfHosted || call.kokoro || call.synthesis);
-const kind = call => call.selfHosted ? 'self-hosted' : call.kokoro ? 'openrouter' : 'fish';
+const voiceCalls = () => calls().filter(call => call.selfHosted || call.kokoro || call.synthesis || call.minimax);
+const kind = call => call.selfHosted ? 'self-hosted' : call.kokoro ? 'openrouter' : call.minimax ? 'minimax' : 'fish';
 const wait = async (condition, message, ms = 30_000) => {
   const deadline = Date.now() + ms;
   while (!await condition()) { assert.ok(Date.now() < deadline, message); await new Promise(resolve => setTimeout(resolve, 25)); }
@@ -73,6 +73,13 @@ let settings = response.body.data.settings;
 assert.deepEqual([settings.provider, settings.voices.gender, settings.voices.override, settings.voices.en, settings.voices.es], ['kokoro', 'male', null, 'am_michael', 'em_alex']);
 assert.deepEqual(response.body.data.featuredVoices, { en: { female: 'af_heart', male: 'am_michael' }, es: { female: 'ef_dora', male: 'em_alex' } });
 assert.equal(response.body.data.kokoroVoices.length, 54);
+assert.equal(response.body.data.qualityBrand, 'MiniMax');
+assert.ok(Array.isArray(response.body.data.qualityVoices) && response.body.data.qualityVoices.length >= 20);
+assert.deepEqual(response.body.data.featuredQualityVoices, {
+  en: { female: 'English_SereneWoman', male: 'English_Trustworth_Man' },
+  es: { female: 'Spanish_SereneWoman', male: 'Spanish_ThoughtfulMan' }
+});
+assert.equal((await request(settingsUrl, 'PUT', { ...settings, voices: { ...settings.voices, qualityOverride: 'not_a_real_voice' } })).status, 400);
 response = await request(settingsUrl, 'PUT', { ...settings, provider: 'piper' });
 assert.equal(response.status, 200);
 assert.equal(response.body.data.settings.provider, 'kokoro', 'legacy piper is saved as the Standard voice');
@@ -236,7 +243,7 @@ async function ast(name, args, expected) {
   await wait(async () => !await redis.exists(`twitch:${channel}:tts:processing`), 'queue settles');
   const made = voiceCalls().slice(before);
   assert.deepEqual(made.map(kind), [expected.kind], `${name}: ${JSON.stringify(made)}`);
-  if (expected.voice) assert.equal(made[0].selfHosted?.voice ?? made[0].kokoro?.voice ?? made[0].synthesis?.reference_id, expected.voice, name);
+  if (expected.voice) assert.equal(made[0].selfHosted?.voice ?? made[0].kokoro?.voice ?? made[0].minimax?.voice_setting?.voice_id ?? made[0].synthesis?.reference_id, expected.voice, name);
 }
 await request(settingsUrl, 'PUT', { ...settings, provider: 'fish', defaultLanguage: 'en', voices: { ...settings.voices, gender: 'male', override: null, cloneDefault: 'gojo' } });
 await ast('tts', ['Default', 'tier'], { kind: 'fish', voice: '7b5626abdaa044babfc3829ec15acf31' });
@@ -247,16 +254,32 @@ await ast('tts.ai', ['voice:rias_gremory', 'Welcome'], { kind: 'fish', voice: 'a
 for (const name of ['tts.speak', 'tts.piper']) await ast(name, ['Legacy', 'name'], { kind: 'self-hosted', voice: 'am_michael' });
 await ast('tts.kokoro', ['ef_dora', 'Hola'], { kind: 'self-hosted', voice: 'ef_dora' });
 for (const name of ['tts.clone', 'tts.fish']) await ast(name, ['toji_fushiguro', 'Hello'], { kind: 'fish', voice: '51504afe0e93445c9c507451d6ace486' });
-// Quality is not launched: nothing queued, nothing charged, a notice in the channel language.
-const quietBefore = voiceCalls().length, creditsBefore = await balance();
-assert.equal(await run('tts.quality', ['Hello', 'chat']), 'Quality voices are coming soon.');
-await request(settingsUrl, 'PUT', { ...settings, defaultLanguage: 'es' });
-assert.equal(await run('tts.quality', ['Hola']), 'Las voces de Calidad llegarán pronto.');
-await new Promise(resolve => setTimeout(resolve, 500));
-assert.equal(voiceCalls().length, quietBefore); assert.equal(await balance(), creditsBefore);
-assert.equal(await redis.zCard(`twitch:${channel}:tts:queue`), 0);
+// Quality (MiniMax Speech 2.8 Turbo): 1 credit per 5 chars, zero provider cost, falls back to Standard on exhaustion or provider error.
+await request(settingsUrl, 'PUT', { ...settings, provider: 'minimax', defaultLanguage: 'en', voices: { ...settings.voices, gender: 'male', override: null, qualityGender: 'female', qualityOverride: null } });
+const billingBeforeQuality = calls().filter(c => c.billing === '/v1/events/ingest').length;
+const creditsBeforeQuality = await balance();
+await ast('tts.quality', ['Hello', 'MiniMax!'], { kind: 'minimax', voice: 'English_SereneWoman' });
+await ast('tts.quality', ['Spanish_SereneWoman', 'Hola!'], { kind: 'minimax', voice: 'Spanish_SereneWoman' });
+const qualityBilling = calls().filter(c => c.billing === '/v1/events/ingest').slice(billingBeforeQuality).flatMap(c => c.body?.events ?? []);
+const minimaxEvent = qualityBilling.find(e => e.metadata?.reason === 'tts_minimax');
+assert.ok(minimaxEvent, 'Quality sends tts_minimax Polar event');
+assert.equal(minimaxEvent.metadata.credits, Math.ceil('Hello MiniMax!'.length / 5));
+assert.equal(minimaxEvent.metadata.cost, 0);
+assert.equal(minimaxEvent.metadata._cost?.amount, 0);
+assert.ok((await balance()) < creditsBeforeQuality, 'Quality debits local credits');
+// MiniMax failure falls back to Standard voice.
+setState({ minimax: 'api_error' });
+const failedQuality = await speak({ mode: 'speak', provider: 'minimax', text: 'Fallback on error', language: 'en' });
+assert.deepEqual(failedQuality.map(kind), ['minimax', 'self-hosted']);
+assert.equal(failedQuality[1].selfHosted.voice, 'am_michael');
+setState({});
+// Exhausted credits fall back to Standard without calling MiniMax.
+await setCredits(0);
+const exhaustedQuality = await speak({ mode: 'speak', provider: 'minimax', text: 'No credits left', language: 'en' });
+assert.deepEqual(exhaustedQuality.map(kind), ['self-hosted']);
+await setCredits(10000);
 // An explicit Spanish message on an English channel uses the Spanish voice.
-await request(settingsUrl, 'PUT', { ...settings, defaultLanguage: 'en' });
+await request(settingsUrl, 'PUT', { ...settings, provider: 'kokoro', defaultLanguage: 'en', voices: { ...settings.voices, gender: 'male', override: null } });
 assert.equal((await speak({ mode: 'speak', text: 'Hola desde inglés', language: 'es' }))[0].selfHosted.voice, 'em_alex');
 console.log('PASS: AST tts / tts.standard / tts.quality / tts.ai and every legacy name');
 
@@ -268,7 +291,10 @@ assert.deepEqual(validatePetSettings({ ...pet, tts: { enabled: true, provider: '
   { enabled: true, provider: 'kokoro', language: 'es', voice: 'em_alex' });
 assert.deepEqual(normalizePetTts({ enabled: true, provider: 'piper', language: 'en', voice: 'en_US-ryan-medium' }).voice, 'am_michael');
 assert.throws(() => validatePetSettings({ ...pet, tts: { enabled: true, provider: 'kokoro', language: 'es', voice: 'af_heart' } }), /invalid_voice/);
-console.log('PASS: pet settings aliasing');
+assert.deepEqual(validatePetSettings({ ...pet, tts: { enabled: true, provider: 'minimax', language: 'es', voice: 'Spanish_SereneWoman' } }).tts,
+  { enabled: true, provider: 'minimax', language: 'es', voice: 'Spanish_SereneWoman' });
+assert.throws(() => validatePetSettings({ ...pet, tts: { enabled: true, provider: 'minimax', language: 'es', voice: 'English_SereneWoman' } }), /invalid_voice/);
+console.log('PASS: pet settings aliasing and Quality validation');
 
 // 11. The migration script on disposable documents.
 const settingsCollection = db.collection('channel_tts_settings'), pets = db.collection('pet_settings');

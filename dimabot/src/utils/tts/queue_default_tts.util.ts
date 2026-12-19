@@ -18,7 +18,7 @@ interface QueueDefaultTtsInput {
      * and the speech route keeps reporting it as 'ast' to Polar and analytics (see `ttsRequestSources`).
      */
     redemption?: boolean;
-    preferredMode?: 'default' | 'speak' | 'clone' | 'kokoro';
+    preferredMode?: 'default' | 'speak' | 'clone' | 'kokoro' | 'quality';
     cloneName?: string;
     userID?: string;
     userLogin?: string;
@@ -52,6 +52,7 @@ function resolveTtsMode(input: QueueDefaultTtsInput, settings: ChannelTtsSetting
 
     // $(tts.kokoro voice …) names a Standard voice; $(tts.speak …) and $(tts.piper …) use the channel's Standard voice.
     if (preferredMode === 'kokoro' || preferredMode === 'speak') return { mode: 'speak', provider: 'kokoro' };
+    if (preferredMode === 'quality') return { mode: 'speak', provider: 'minimax' };
 
     return settings.provider === 'fish'
         ? { mode: 'clone', provider: 'fish' }
@@ -142,8 +143,8 @@ async function queueDefaultTtsRequest(input: QueueDefaultTtsInput, onProvider: (
     const payload: TtsRequestBody = {
         mode: resolvedMode.mode,
         provider: resolvedMode.provider,
-        ...(input.cloneName ? resolvedMode.provider === 'kokoro'
-            ? { voice: input.cloneName } : { cloneName: input.cloneName } : {}),
+        ...(input.cloneName ? resolvedMode.provider === 'fish'
+            ? { cloneName: input.cloneName } : { voice: input.cloneName } : {}),
         text: spokenMessage,
         language,
         requestedBy: {

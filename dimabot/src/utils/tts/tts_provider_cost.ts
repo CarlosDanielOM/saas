@@ -24,9 +24,10 @@ export const TTS_LIST_PRICE_USD_PER_MILLION_BYTES: Readonly<Record<string, numbe
     'fish-audio/drama-3': 10, // OpenRouter, Fish Audio provider
     's2.1-pro': 15, // Fish Audio API
     'hexgrad/kokoro-82m': 0.62, // OpenRouter, DeepInfra only (the Standard voice's fallback)
-    'kokoro-82m/self-hosted': 0 // Our own Kokoro server (Smally2): no provider charge
+    'kokoro-82m/self-hosted': 0, // Our own Kokoro server (Smally2): no provider charge
+    'minimax/speech-2.8-turbo': 0 // MiniMax Token Plan: covered by subscription, no per-call charge
 };
-const PROVIDER_LIST_PRICE: Readonly<Record<PaidTtsProvider, number>> = { fish: 15, kokoro: 0.62 };
+const PROVIDER_LIST_PRICE: Readonly<Record<PaidTtsProvider, number>> = { fish: 15, kokoro: 0.62, minimax: 0 };
 
 /** OpenRouter records a speech generation some 20-60 s after the call. */
 export const FIRST_LOOKUP_DELAY_MS = 30_000;
@@ -37,7 +38,7 @@ export const DELIVERY_RETRY_MS = 60_000;
 /** A claimed row is skipped by other passes this long; a worker that dies mid-row retries it after. */
 export const CLAIM_LEASE_MS = 2 * 60_000;
 
-export type PaidTtsProvider = 'fish' | 'kokoro';
+export type PaidTtsProvider = 'fish' | 'kokoro' | 'minimax';
 
 /** USD, rounded to 1e-10 so tiny lines keep their digits without float noise. */
 export function roundUsd(value: number): number {

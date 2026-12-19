@@ -16,6 +16,7 @@ import type { TtsProviderCost } from "../server/services/tts/tts_provider.interf
  */
 const TTS_CREDITS_PER_CHARACTER: Record<string, number> = {
   kokoro: 15, // Standard voice: one credit per 15 characters, rounded up; keeps speaking after exhaustion
+  minimax: 5, // Quality voice (MiniMax Speech 2.8 Turbo): one credit per 5 characters, rounded up
   fish: 1.5, // AI Voices: 1.5 credits per character
 };
 
@@ -37,7 +38,7 @@ export interface TtsUsageTrackOptions {
     polar_sh_customer_id?: string;
     plan_tier?: string;
   };
-  provider: "fish" | "kokoro";
+  provider: "fish" | "kokoro" | "minimax";
   characters: number;
   text: string;
   requireDurableUsage?: boolean;
@@ -110,7 +111,11 @@ export async function trackTtsUsage(
 ): Promise<TtsUsageResult> {
   const { channelID, streamer, characters, usage: usageContext } = options;
   // Callers normalize providers; anything else is the Standard voice (Piper's old lines included).
-  const provider: TtsUsageTrackOptions["provider"] = options.provider === "fish" ? "fish" : "kokoro";
+  const provider: TtsUsageTrackOptions["provider"] = options.provider === "fish"
+    ? "fish"
+    : options.provider === "minimax"
+      ? "minimax"
+      : "kokoro";
 
   const usage = calculateTtsUsage(provider, characters);
   const grossCredits = usage.creditsConsumed;

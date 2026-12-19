@@ -150,6 +150,11 @@ function kokoroHost(): string | null {
     try { return process.env.KOKORO_TTS_URL ? new URL(process.env.KOKORO_TTS_URL).host : null; } catch { return null; }
 }
 
+/** `host:port` of `MINIMAX_TTS_URL`, read on every call so tests and config changes need no restart. */
+function minimaxHost(): string | null {
+    try { return process.env.MINIMAX_TTS_URL ? new URL(process.env.MINIMAX_TTS_URL).host : null; } catch { return null; }
+}
+
 export function instrumentFetch(): void {
     const original = globalThis.fetch as typeof fetch & { instrumented?: boolean };
     if (original.instrumented) return;
@@ -160,6 +165,7 @@ export function instrumentFetch(): void {
         // Fixed provider labels avoid putting tokens and user-controlled URLs in telemetry.
         // Our own Kokoro server (the Standard voice) is matched first by host:port, which can be a loopback stub in tests.
         const provider = kokoroHost() === url.host ? 'kokoro'
+            : minimaxHost() === url.host || url.hostname === 'api.minimax.io' ? 'minimax'
             : url.hostname === 'api.twitch.tv' ? 'twitch' : url.hostname === 'openrouter.ai' ? 'openrouter'
             : url.hostname.includes('qdrant') ? 'qdrant' : url.hostname === 'dima-server' || url.hostname === '127.0.0.1' ? 'internal-api'
             : 'external';

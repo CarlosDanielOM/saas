@@ -199,7 +199,7 @@ export function ttsGrowthDetails(input: { provider: unknown; text: unknown; sour
     const credits = positive(input.credits, MAX_CREDITS_SPENT);
     return {
         ...(characters ? { tts_characters: characters, measured_by: 'cdom' as const } : {}),
-        voice_tier: input.provider === 'fish' ? 'ai' : 'standard',
+        voice_tier: input.provider === 'fish' || input.provider === 'minimax' ? 'ai' : 'standard',
         input_origin: input.source === 'chat-command' || input.source === 'redemption' ? 'twitch' : input.source === 'ast' ? 'creator_template' : 'unknown',
         ...(credits ? { credits_spent: credits } : {}),
     };

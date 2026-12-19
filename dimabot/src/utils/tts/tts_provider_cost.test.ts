@@ -12,6 +12,8 @@ test('list prices are per million UTF-8 bytes', () => {
     assert.equal(listPriceCostUsd('fish', 'fish-audio/drama-3', 41), 0.00041);
     assert.equal(listPriceCostUsd('fish', 's2.1-pro', 1_000_000), 15);
     assert.equal(listPriceCostUsd('kokoro', 'hexgrad/kokoro-82m', 1_000_000), 0.62);
+    assert.equal(listPriceCostUsd('minimax', 'minimax/speech-2.8-turbo', 1_000_000), 0);
+    assert.equal(listPriceCostUsd('minimax', 'minimax', 100), 0);
     // An unknown model falls back to the provider's price.
     assert.equal(listPriceCostUsd('fish', 'fish', 100), 0.0015);
     assert.equal(listPriceCostUsd('fish', 'fish-audio/drama-3', -5), 0);

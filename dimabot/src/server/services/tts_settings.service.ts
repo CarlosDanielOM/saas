@@ -6,6 +6,7 @@ import {
     type ChannelTtsSettingsData
 } from '../../schemas/channel_tts_settings.schema.js';
 import { isStandardGender, resolveKokoroVoice } from '../../utils/tts/kokoro_voices.util.js';
+import { resolveQualityVoice } from '../../utils/tts/minimax_voices.util.js';
 import { FISH_VOICES } from './tts/fish_tts.service.js';
 import { resolveFishVoice, getFishVoice } from './tts/fish_voice_catalog.service.js';
 
@@ -28,6 +29,7 @@ async function checkFishVoice(selected: string, previous: string | undefined): P
 }
 
 const invalidStandardVoice = { ok: false as const, status: 400, body: { error: true, message: 'Invalid standard voice', status: 400, code: 'invalid_voice' } };
+const invalidQualityVoice = { ok: false as const, status: 400, body: { error: true, message: 'Invalid quality voice', status: 400, code: 'invalid_voice' } };
 
 /** The standard voice choice in a body: gender must be female|male, the other voice a Kokoro id or null. */
 function standardVoiceProblem(gender: unknown, override: unknown): TtsSettingsSaveResult | null {
@@ -36,12 +38,20 @@ function standardVoiceProblem(gender: unknown, override: unknown): TtsSettingsSa
     return null;
 }
 
+/** The quality voice choice in a body: qualityGender must be female|male, qualityOverride a curated Quality id or null. */
+function qualityVoiceProblem(gender: unknown, override: unknown): TtsSettingsSaveResult | null {
+    if (gender !== undefined && !isStandardGender(gender)) return invalidQualityVoice;
+    if (override !== undefined && override !== null && override !== '' && !resolveQualityVoice(override)) return invalidQualityVoice;
+    return null;
+}
+
 /**
  * Saves a full settings body (normalized like the page sends it). A new Fish voice must resolve and,
  * unless it is a built-in voice, exist in the Fish catalog (`getFishVoice` throws VoiceRequestError).
  */
 export async function saveChannelTtsSettings(channelID: string, channelName: string, body: Partial<ChannelTtsSettingsData> | null | undefined): Promise<TtsSettingsSaveResult> {
-    const problem = standardVoiceProblem(body?.voices?.gender, body?.voices?.override);
+    const problem = standardVoiceProblem(body?.voices?.gender, body?.voices?.override)
+        ?? qualityVoiceProblem(body?.voices?.qualityGender, body?.voices?.qualityOverride);
     if (problem) return problem;
     const previous = await getChannelTtsSettings(channelID, channelName);
     // A page loaded before a setting existed sends a body without it: keep the stored value.
@@ -59,9 +69,21 @@ export async function saveChannelTtsSettings(channelID: string, channelName: str
         } else if (body.voices.override === undefined) {
             complete = { ...complete, voices: { ...body.voices, override: previous.voices.override } };
         }
+        // Preserve Quality voice fields when an older page saves without them.
+        const currentVoices = (complete?.voices ?? previous.voices) as Partial<ChannelTtsSettingsData['voices']>;
+        const qualityGender = currentVoices.qualityGender === undefined ? previous.voices.qualityGender : currentVoices.qualityGender;
+        const qualityOverride = currentVoices.qualityOverride === undefined ? previous.voices.qualityOverride : currentVoices.qualityOverride;
         // The retired kokoroDefault is a rollback copy: only the stored value is ever kept, never a sent one.
-        const { kokoroDefault: _sent, ...voices } = (complete?.voices ?? previous.voices) as ChannelTtsSettingsData['voices'];
-        complete = { ...complete, voices: { ...voices, ...(previous.voices.kokoroDefault !== undefined ? { kokoroDefault: previous.voices.kokoroDefault } : {}) } };
+        const { kokoroDefault: _sent, ...voices } = currentVoices as ChannelTtsSettingsData['voices'];
+        complete = {
+            ...complete,
+            voices: {
+                ...voices,
+                qualityGender,
+                qualityOverride,
+                ...(previous.voices.kokoroDefault !== undefined ? { kokoroDefault: previous.voices.kokoroDefault } : {})
+            }
+        };
         if (body.filters && typeof body.filters === 'object' && body.filters.freeformTags === undefined) {
             complete = { ...complete, filters: { ...body.filters, freeformTags: previous.filters.freeformTags } };
         }
@@ -75,7 +97,7 @@ export async function saveChannelTtsSettings(channelID: string, channelName: str
 type Values = Record<string, unknown>;
 
 /** Stored fields the Standard voice is derived from (see `standardVoiceChoice` / `standardVoiceFor`). */
-const STANDARD_VOICE_INPUTS = ['provider', 'defaultLanguage', 'voices.gender', 'voices.override', 'voices.kokoroDefault'];
+const STANDARD_VOICE_INPUTS = ['provider', 'defaultLanguage', 'voices.gender', 'voices.override', 'voices.qualityGender', 'voices.qualityOverride', 'voices.kokoroDefault'];
 
 function readPath(source: unknown, path: string): unknown {
     let value: unknown = source;
@@ -112,7 +134,8 @@ export type TtsSettingsConditionalResult =
  * one only if it still has none.
  */
 export async function updateChannelTtsSettingsIfUnchanged(channelID: string, channelName: string, expected: Values, values: Values): Promise<TtsSettingsConditionalResult> {
-    const problem = standardVoiceProblem(values['voices.gender'], values['voices.override']);
+    const problem = standardVoiceProblem(values['voices.gender'], values['voices.override'])
+        ?? qualityVoiceProblem(values['voices.qualityGender'], values['voices.qualityOverride']);
     if (problem) return problem;
     for (let attempt = 0; attempt < 3; attempt++) {
         const stored = await ChannelTtsSettingsSchema.findOne({ channelID }).lean<Values | null>();
@@ -138,7 +161,7 @@ export async function updateChannelTtsSettingsIfUnchanged(channelID: string, cha
             // The Standard voice is derived from these stored fields: they are part of the guard, and every write
             // stores the choice and both derived voices (also persisting a pre-2026-11-24 document's inherited voice).
             const guard = Object.fromEntries([...new Set([...Object.keys(expected), ...STANDARD_VOICE_INPUTS])].map((path) => [path, readPath(stored, path) ?? null]));
-            const paths = [...new Set([...Object.keys(values), 'voices.gender', 'voices.override', 'voices.en', 'voices.es'])];
+            const paths = [...new Set([...Object.keys(values), 'voices.gender', 'voices.override', 'voices.en', 'voices.es', 'voices.qualityGender', 'voices.qualityOverride', 'voices.qualityEn', 'voices.qualityEs'])];
             const $set = Object.fromEntries(paths.map((path) => [path, readPath(next, path)]));
             const result = await ChannelTtsSettingsSchema.updateOne({ channelID, ...guard }, { $set });
             if (!result.matchedCount) continue; // changed between the read and the write: check it again

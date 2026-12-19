@@ -13,5 +13,7 @@
   "INTERNAL_API_URL": "http://127.0.0.1:3000",
   "OPENROUTER_API_KEY": "dummy",
   "KOKORO_TTS_URL": "http://kokoro.test",
-  "KOKORO_TTS_TOKEN": "test-only-kokoro-token"
+  "KOKORO_TTS_TOKEN": "test-only-kokoro-token",
+  "MINIMAX_TTS_URL": "http://minimax.test",
+  "MINI_TOKEN_PLAN_API_KEY": "test-only-minimax-token"
 }

@@ -26,6 +26,7 @@ import { getAiCredits, isAiCreditsExhausted, type AiCreditStatus } from '../util
 import { resolveTtsForCreditStatus } from '../utils/tts/tts_credit_fallback.util.js';
 import { trackTtsUsage } from '../utils/tts_usage.js';
 import { kokoroTtsService } from '../server/services/tts/kokoro_tts.service.js';
+import { minimaxTtsService } from '../server/services/tts/minimax_tts.service.js';
 import { fishTtsService } from '../server/services/tts/fish_tts.service.js';
 import { OAuthError } from '../server/oauth/catalog.js';
 import { PetError } from '../pets/state.js';
@@ -103,7 +104,7 @@ export async function executeDesktopTurn(turn: DesktopTurn, signal: AbortSignal)
         const emotes = ttsSettings.filters.skipEmotes ? await getTtsEmoteNames(turn.channelId) : [];
         // The Standard voice speaks after credits run out; only AI Voices (Fish) need verified credits.
         let creditStatus: AiCreditStatus = 'available';
-        if (persona.settings.tts.provider === 'fish') {
+        if (persona.settings.tts.provider !== 'kokoro') {
             creditStatus = 'unavailable';
             const creditsCache = await getDragonflyClient('desktop-ai-pet-credits');
             try { creditStatus = await isAiCreditsExhausted(turn.channelId, creditsCache) ? 'exhausted' :
@@ -157,15 +158,19 @@ export async function speakBot(turn: DesktopTurn, streamer: { user_id: string; n
         const settings = await getChannelTtsSettings(turn.channelId);
         if (!settings.enabled) throw new OAuthError('tts_disabled', 409);
         const provider = settings.provider;
-        // The Standard voice speaks after credits run out; only AI Voices (Fish) need verified credits.
+        // The Standard voice speaks after credits run out; Quality (MiniMax) and AI Voices (Fish) need verified credits.
         let creditStatus: AiCreditStatus = 'available';
-        if (provider === 'fish') {
+        if (provider !== 'kokoro') {
             creditStatus = 'unavailable';
             const cache = await getDragonflyClient('desktop-ai-credits');
             try { creditStatus = await isAiCreditsExhausted(turn.channelId, cache) ? 'exhausted' : (await getAiCredits({ plan_tier: streamer.plan_tier ?? 'free', polar_sh_customer_id: streamer.polar_sh_customer_id ?? '' }, turn.channelId, { requireVerified: true, signal })).status; } catch { /* normal TTS fallback */ }
         }
         const language = settings.defaultLanguage;
-        const voice = provider === 'fish' ? settings.voices.cloneDefault || 'gojo' : settings.voices[language];
+        const voice = provider === 'fish'
+            ? settings.voices.cloneDefault || 'gojo'
+            : provider === 'minimax'
+                ? (language === 'en' ? settings.voices.qualityEn : settings.voices.qualityEs)
+                : settings.voices[language];
         const request = resolveTtsForCreditStatus({ mode: 'speak' as const, text: turn.replyText!, provider, language, voice,
             standardFallbackVoice: settings.voices[language] }, creditStatus, streamer.plan_tier);
         signal.throwIfAborted();
@@ -179,11 +184,11 @@ export async function speakBot(turn: DesktopTurn, streamer: { user_id: string; n
             if (!await speechStillPreparing(turn._id) || signal.aborted) return { prevented: true as const };
             const deadlineAt = Date.now() + DESKTOP_SYNTHESIS_BUDGET_MS;
             const synthesisSignal = AbortSignal.any([signal, AbortSignal.timeout(DESKTOP_SYNTHESIS_BUDGET_MS)]);
-            const speak = () => (request.provider === 'fish' ? fishTtsService : kokoroTtsService).synthesize({ ...request, channelID: turn.channelId,
+            const speak = () => (request.provider === 'fish' ? fishTtsService : request.provider === 'minimax' ? minimaxTtsService : kokoroTtsService).synthesize({ ...request, channelID: turn.channelId,
                 speechID: turn._id, outputPath: audioPath, privateOutput: true, singleAttempt: true, signal: synthesisSignal, deadlineAt, maxAudioBytes: 8_000_000 });
             let result = await speak();
-            if ((result.error || result.outputPath !== audioPath || !result.mimeType) && request.provider === 'fish' && !synthesisSignal.aborted) {
-                // AI Voices failed: say it with the Standard voice instead (tags stripped), billed as Standard.
+            if ((result.error || result.outputPath !== audioPath || !result.mimeType) && request.provider !== 'kokoro' && !synthesisSignal.aborted) {
+                // Quality or AI Voices failed: say it with the Standard voice instead (tags stripped), billed as Standard.
                 Object.assign(request, resolveTtsForCreditStatus(request, 'unavailable'));
                 if (request.text.trim()) result = await speak();
             }

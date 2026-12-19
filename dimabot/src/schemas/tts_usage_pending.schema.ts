@@ -12,7 +12,7 @@ export interface ITtsUsagePending {
     entryId: string;
     channelID: string;
     customerId: string;
-    provider: 'fish' | 'kokoro';
+    provider: 'fish' | 'kokoro' | 'minimax';
     /** The model that spoke, e.g. `fish-audio/drama-3`. */
     backend: string;
     generationId: string;
@@ -36,7 +36,7 @@ const ttsUsagePendingSchema = new Schema<ITtsUsagePending>({
     entryId: { type: String, required: true },
     channelID: { type: String, required: true },
     customerId: { type: String, required: true },
-    provider: { type: String, enum: ['fish', 'kokoro'], required: true },
+    provider: { type: String, enum: ['fish', 'kokoro', 'minimax'], required: true },
     backend: { type: String, required: true },
     generationId: { type: String, required: true },
     bytes: { type: Number, required: true },
