@@ -187,7 +187,7 @@ func TestPolicyGuardsAndAudit(t *testing.T) {
 			t.Error(name)
 		}
 	}
-	q := categoryQuestions([]string{"self_promotion"}, true, "name")
+	q := categoryQuestions([]string{"self_promotion"}, true, "name", nil)
 	if strings.Contains(doc.String(q, "self_promotion.instructions"), `"name"`) || !strings.Contains(doc.String(q, "self_promotion.criteria.true"), "explicitly permitted") {
 		t.Fatal(q)
 	}

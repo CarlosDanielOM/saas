@@ -319,7 +319,7 @@ func defenseCheckSemanticModeration(ctx context.Context, s *lab.Suite) error {
 		return err
 	}
 
-	const utf8SpamMsg = "Compra viewers ahora 🚀 café.net"
+	const utf8SpamMsg = "ᐯ𝕀𝐸ᗯ𝙴ᖇ𝚂 𝓞ᑎ 𝖳ᕼᴇ 𝚂𝓽𝕣𝓮𝖺𝐦_𝓟ʀ𝗈𝓶𝑜𝐭𝕚𝚘𝓷_𝖻𝑜ｔ"
 	decIncID := defenseModerationDecisionID(chFree, "m-or-inc", defenseSpamRuleID)
 	decContraID := defenseModerationDecisionID(chFree, "m-or-contra", defenseSpamRuleID)
 	decPaidID := defenseModerationDecisionID(chPaid, "m-or-paid", defenseSpamRuleID)
@@ -401,7 +401,8 @@ func defenseCheckSemanticModeration(ctx context.Context, s *lab.Suite) error {
 				Model     string `json:"model"`
 				User      string `json:"user"`
 				Questions map[string]struct {
-					Instructions string `json:"instructions"`
+					Instructions string            `json:"instructions"`
+					Criteria     map[string]string `json:"criteria"`
 				} `json:"questions"`
 				State struct {
 					Output struct {
@@ -417,6 +418,11 @@ func defenseCheckSemanticModeration(ctx context.Context, s *lab.Suite) error {
 			msg := req.State.Output.Content
 			switch {
 			case msg == utf8SpamMsg:
+				for _, name := range []string{"spam", "ads", "unsafe"} {
+					if !strings.Contains(req.Questions[name].Criteria["true"], "viewer-selling pitch") {
+						httpErrs = append(httpErrs, fmt.Errorf("missing viewer campaign guidance in %s", name))
+					}
+				}
 				if req.Model != defenseLunaModel {
 					httpErrs = append(httpErrs, fmt.Errorf("included review must use %s, got %q", defenseLunaModel, req.Model))
 				}
