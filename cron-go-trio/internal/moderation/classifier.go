@@ -52,28 +52,46 @@ func ParseResponse(raw any, categories []string, threshold float64) Result {
 		if len(categories) == 0 {
 			return invalid
 		}
-		highest := 0.0
-		for _, category := range categories {
-			p, ok := score(raw, category)
+		// Keep the deciding pair together. A higher but safely vetoed
+		// category must not hide an uncertain review or a contradiction.
+		bestRank, selected := -1, -1.0
+		groups := categoryGroups(categories)
+		for _, group := range groups {
+			highest := 0.0
+			for _, category := range group.categories {
+				p, ok := score(raw, category)
+				if !ok {
+					return invalid
+				}
+				scores[category] = doc.NumberValue(p)
+				highest = max(highest, p)
+			}
+			overall, ok := score(raw, group.overall)
 			if !ok {
 				return invalid
 			}
-			scores[category] = doc.NumberValue(p)
-			highest = max(highest, p)
-		}
-		overall, ok := score(raw, "unsafe")
-		if !ok {
-			return invalid
-		}
-		safe := 1 - overall
-		scores["safe"] = doc.NumberValue(safe)
-		scores["violation"] = doc.NumberValue(highest)
-		// Independent answers can disagree. A tie or an overall answer below
-		// the guard cannot authorize punishment even for a very high category.
-		if safe > highest {
-			verdict = "allow"
-		} else if safe < highest && highest >= threshold/100 && overall >= .3 {
-			verdict = "violation"
+			safe := 1 - overall
+			if group.overall == "solicitation_unsafe" {
+				scores["solicitation_safe"] = doc.NumberValue(safe)
+			} else if len(groups) > 1 {
+				scores["standard_safe"] = doc.NumberValue(safe)
+			}
+			rank, outcome := 0, "allow"
+			switch {
+			case safe < highest && highest >= threshold/100:
+				if overall >= .3 {
+					rank, outcome = 3, "violation"
+				} else {
+					rank, outcome = 2, "uncertain"
+				} // contradiction
+			case safe <= highest:
+				rank, outcome = 1, "uncertain"
+			}
+			if rank > bestRank || (rank == bestRank && highest > selected) {
+				verdict, bestRank, selected = outcome, rank, highest
+				scores["safe"] = doc.NumberValue(safe)
+				scores["violation"] = doc.NumberValue(highest)
+			}
 		}
 	}
 	cost, tokens := doc.Get(raw, "usage.cost"), doc.Get(raw, "usage.input_tokens")

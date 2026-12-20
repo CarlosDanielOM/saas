@@ -322,6 +322,8 @@ func defenseCheckSemanticModeration(ctx context.Context, s *lab.Suite) error {
 	const utf8SpamMsg = "ᐯ𝕀𝐸ᗯ𝙴ᖇ𝚂 𝓞ᑎ 𝖳ᕼᴇ 𝚂𝓽𝕣𝓮𝖺𝐦_𝓟ʀ𝗈𝓶𝑜𝐭𝕚𝚘𝓷_𝖻𝑜ｔ"
 	decIncID := defenseModerationDecisionID(chFree, "m-or-inc", defenseSpamRuleID)
 	decContraID := defenseModerationDecisionID(chFree, "m-or-contra", defenseSpamRuleID)
+	protectedRule := defenseSpamRuleDoc("paid_streamer", false)
+	protectedRule["semantic"].(bson.M)["categories"] = bson.A{"spam", "ads", "self_promotion", "sexual_solicitation"}
 	decPaidID := defenseModerationDecisionID(chPaid, "m-or-paid", defenseSpamRuleID)
 	decLiteID := defenseModerationDecisionID(chExh, "m-or-lite", defenseSpamRuleID)
 
@@ -348,8 +350,8 @@ func defenseCheckSemanticModeration(ctx context.Context, s *lab.Suite) error {
 		},
 		{
 			"_id": decPaidID, "channelID": chPaid, "userID": "2003", "userLogin": "regular1", "username": "Regular1",
-			"messageID": "m-or-paid", "messageText": "Hello PAID_ALLOW", "ruleID": defenseSpamRuleID,
-			"rule": defenseSpamRuleDoc("paid_streamer", false), "settingsVersion": 1, "matches": bson.A{}, "context": bson.A{},
+			"messageID": "m-or-paid", "messageText": "Busco chat hot, escríbeme por privado", "ruleID": defenseSpamRuleID,
+			"rule": protectedRule, "settingsVersion": 1, "matches": bson.A{}, "context": bson.A{},
 			"mode": "semantic", "reviewSource": "spam_continuous",
 			"state": "pending", "verdict": "uncertain", "status": "pending",
 			"charge":      bson.M{"status": "none", "credits": 0, "externalID": "", "customerID": ""},
@@ -456,17 +458,24 @@ func defenseCheckSemanticModeration(ctx context.Context, s *lab.Suite) error {
 					},
 					"usage": map[string]any{"input_tokens": 300, "cost": 0.0},
 				})
-			case strings.Contains(msg, "PAID_ALLOW"):
+			case msg == "Busco chat hot, escríbeme por privado":
+				if len(req.Questions) != 6 || strings.Contains(req.Questions["unsafe"].Criteria["true"], "sexting") ||
+					!strings.Contains(req.Questions["sexual_solicitation"].Criteria["true"], "sexting") ||
+					!strings.Contains(req.Questions["solicitation_unsafe"].Criteria["true"], "sexting") {
+					httpErrs = append(httpErrs, errors.New("expected independent solicitation and standard questions"))
+				}
 				if req.Model != defenseLunaModel {
 					httpErrs = append(httpErrs, fmt.Errorf("paid continuous review must use %s, got %q", defenseLunaModel, req.Model))
 				}
 				defenseWriteJSON(w, http.StatusOK, nil, map[string]any{
 					"id": "or-paid-1", "model": defenseLunaModel, "provider": "openai",
 					"answers": map[string]any{
-						"spam":           map[string]any{"type": "noul", "noul": 0.02},
-						"ads":            map[string]any{"type": "noul", "noul": 0.01},
-						"self_promotion": map[string]any{"type": "noul", "noul": 0.01},
-						"unsafe":         map[string]any{"type": "noul", "noul": 0.05},
+						"spam":                map[string]any{"type": "noul", "noul": 0.02},
+						"ads":                 map[string]any{"type": "noul", "noul": 0.73},
+						"self_promotion":      map[string]any{"type": "noul", "noul": 0.01},
+						"unsafe":              map[string]any{"type": "noul", "noul": 0.49},
+						"sexual_solicitation": map[string]any{"type": "noul", "noul": 0.87},
+						"solicitation_unsafe": map[string]any{"type": "noul", "noul": 0.43},
 					},
 					"usage": map[string]any{"input_tokens": 1000, "cost": 0.0001},
 				})
@@ -578,7 +587,7 @@ func defenseCheckSemanticModeration(ctx context.Context, s *lab.Suite) error {
 	}
 	if err := errors.Join(
 		d.count("moderation_decisions", bson.M{"_id": decIncID, "state": "completed", "verdict": "violation", "status": "completed", "model": defenseLunaModel, "cost": 0.000155, "charge.credits": 0, "charge.status": "pending", "charge.customerID": "cust-" + chFree}, 1),
-		d.count("moderation_decisions", bson.M{"_id": decPaidID, "state": "completed", "verdict": "allow", "status": "completed", "model": defenseLunaModel, "charge.credits": 5, "charge.status": "pending", "charge.pricingVersion": defensePricingVer}, 1),
+		d.count("moderation_decisions", bson.M{"_id": decPaidID, "state": "completed", "verdict": "violation", "scores.sexual_solicitation": 0.87, "scores.violation": 0.87, "scores.standard_safe": 0.51, "scores.safe": bson.M{"$gt": 0.56, "$lt": 0.58}, "status": "completed", "model": defenseLunaModel, "charge.credits": 5, "charge.status": "pending", "charge.pricingVersion": defensePricingVer}, 1),
 		d.count("moderation_decisions", bson.M{"_id": decLiteID, "state": "completed", "verdict": "allow", "status": "completed", "model": defenseLiteModel, "charge.credits": 0, "charge.status": "none"}, 1),
 		d.count("moderation_variation_jobs", bson.M{"_id": "var-ok-1", "state": "completed", "error": "", "entries": bson.M{"$size": 2}}, 1),
 		d.count("moderation_variation_caches", bson.M{"_id": defenseVariationKey(chPaid, "café"), "channelID": chPaid, "entry.term": "café", "expiresAt": bson.M{"$type": "date"}}, 1),
