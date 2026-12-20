@@ -15,6 +15,8 @@ No arguments prints help. `list` and `plan` do not change containers or files. O
 
 The script checks the container's Compose project, service, checkout, and configuration against the selected target. It talks only to the local Unix Docker socket, ignoring Docker/Compose environment overrides. It refuses configuration/environment drift rather than guessing which live configuration to replace. Code and asset releases use the workflow below. Container Compose and environment changes use the configuration-change workflow; nginx, networking, and database migrations need separately reviewed procedures.
 
+For the planned move of `domdimabot` to remote MongoDB, start with the [MongoDB maintenance runbook](mongodb-migration.md). It covers rehearsal, event handling, the cutover decision and recovery.
+
 ## Configuration changes
 
 For container targets (`analytics`, `growth`, `api`, `bot`, `cron`, `embeddings`, `dimafx-server`, `dimadb`, `hoststats`), begin before editing Compose or `.env` files:
