@@ -12,7 +12,14 @@ globalThis.fetch = async (input, options = {}) => {
     assert.equal(headers.get('HTTP-Referer'), 'https://domdimabot.com');
     assert.equal(headers.get('X-OpenRouter-Title'), 'DomDimaBot');
     assert.ok(typeof request.user === 'string' && request.user);
-    if (!request.questions.unsafe) return base(input, options);
+    if (!request.questions.unsafe && !request.questions.solicitation_unsafe) return base(input, options);
+    const { unsafe, sexual_solicitation, solicitation_unsafe } = request.questions;
+    assert.equal(!!sexual_solicitation, !!solicitation_unsafe);
+    if (sexual_solicitation) {
+        assert.match(sexual_solicitation.criteria.true, /^The author directly solicits sexual chat/);
+        assert.ok(solicitation_unsafe.criteria.true.includes(sexual_solicitation.criteria.true));
+        assert.ok(!unsafe?.criteria.true.includes(sexual_solicitation.criteria.true));
+    }
     assert.ok(['openai/gpt-6-luna-decisions', 'respan/span-01-lite'].includes(request.model));
     assert.equal(request.state.output.role, 'assistant');
     const state = { targetMessage: { text: request.state.output.content }, precedingMessages: request.state.input.map(message => JSON.parse(message.content)) };
@@ -43,7 +50,7 @@ globalThis.fetch = async (input, options = {}) => {
         profanity: /damn|fuck/i.test(text) ? 0.995 : 0.01,
         insults: /You are a worthless idiot/.test(text) ? 0.995 : 0.01
     };
-    const answers = Object.fromEntries(Object.keys(request.questions).filter(key => key !== 'unsafe').map(key => {
+    const answers = Object.fromEntries(Object.keys(request.questions).filter(key => !['unsafe', 'sexual_solicitation', 'solicitation_unsafe'].includes(key)).map(key => {
         let score = scores[key];
         if (text.includes('UNCERTAIN')) score = 0.5;
         if (text.includes('BORDERLINE')) score = 0.83;
@@ -54,7 +61,12 @@ globalThis.fetch = async (input, options = {}) => {
     }));
     const highest = Math.max(...Object.values(answers).map(answer => answer.noul));
     const safe = text.includes('CONTRADICT') ? 0.96 : text.includes('SAFE-WINS') ? 0.99 : text.includes('TIED') ? 0.95 : text.includes('UNCERTAIN') ? 0.5 : highest > 0.1 ? 0.01 : 0.995;
-    answers.unsafe = { type: 'noul', noul: 1 - safe };
+    if (unsafe) answers.unsafe = { type: 'noul', noul: 1 - safe };
+    if (sexual_solicitation) {
+        const solicits = text.includes('DM me for sexting');
+        answers.sexual_solicitation = { type: 'noul', noul: solicits ? 0.94 : 0.01 };
+        if (!text.includes('INCOMPLETE')) answers.solicitation_unsafe = { type: 'noul', noul: solicits ? 0.88 : 0.01 };
+    }
     // Luna runs on our own OpenAI key: OpenRouter reports 0 and lists the provider charge apart.
     const usage = request.model === 'openai/gpt-6-luna-decisions' ? { cost: 0, is_byok: true, cost_details: { upstream_inference_cost: 0.000155 }, input_tokens: 500 }
         : { cost: request.model === 'respan/span-01-lite' ? 0 : 0.000021, input_tokens: 500 };

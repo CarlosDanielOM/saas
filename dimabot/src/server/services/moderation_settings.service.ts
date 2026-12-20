@@ -22,7 +22,7 @@ import { inspectExpression, type PermissionExpression } from '../../utils/permis
 import Users from '../../schemas/users.schema.js';
 import { parseAdvancedRule, paidModeration } from '../../utils/moderation/advanced.js';
 import { spamProtectionSettings, SPAM_RULE_ID } from '../../utils/moderation/spam.js';
-import { SPAM_CATEGORIES, DEFAULT_SPAM_THRESHOLD, SPAM_EXEMPT_TAGS, type SpamCategory, type SpamExemptTag } from '../../utils/moderation/spam_categories.js';
+import { SPAM_CATEGORIES, SPAM_CATEGORIES_VERSION, DEFAULT_SPAM_THRESHOLD, SPAM_EXEMPT_TAGS, type SpamCategory, type SpamExemptTag } from '../../utils/moderation/spam_categories.js';
 
 /**
  * Chat moderation settings: validation and save shared by `PUT /moderation/:channelID/settings`
@@ -205,6 +205,9 @@ export async function prepareModerationSettings(channelID: string, channelName: 
             || new Set(options.exemptTags).size !== options.exemptTags.length)) {
             throw new ModerationSettingsError(400, 'Invalid protection exemption tags');
         }
+        if (options.categoriesVersion !== undefined && options.categoriesVersion !== SPAM_CATEGORIES_VERSION) {
+            throw new ModerationSettingsError(400, 'Invalid protection categories version');
+        }
         if (options.categories !== undefined && (!Array.isArray(options.categories)
             || options.categories.some(category => !SPAM_CATEGORIES.includes(category as SpamCategory))
             || new Set(options.categories).size !== options.categories.length)) {
@@ -214,9 +217,15 @@ export async function prepareModerationSettings(channelID: string, channelName: 
             || !Number.isFinite(options.thresholdPercent) || options.thresholdPercent < 80 || options.thresholdPercent > 100)) {
             throw new ModerationSettingsError(400, 'Protection confidence must be from 80 to 100 percent');
         }
+        const categories = options.categories === undefined ? spamProtection.categories : [...options.categories as SpamCategory[]];
+        // An older client can only replace the categories it knows, unless it clears the entire selection.
+        if (options.categoriesVersion === undefined && categories.length && !categories.includes('sexual_solicitation')
+            && spamProtection.categories.includes('sexual_solicitation')) {
+            categories.push('sexual_solicitation');
+        }
         spamProtection = { ...spamProtection, enabled: options.enabled as boolean, reviewAllMessages: options.reviewAllMessages as boolean,
             exemptTags: options.exemptTags === undefined ? spamProtection.exemptTags : options.exemptTags as SpamExemptTag[],
-            categories: options.categories === undefined ? spamProtection.categories : options.categories as SpamCategory[],
+            categories,
             thresholdPercent: options.thresholdPercent === undefined ? spamProtection.thresholdPercent : options.thresholdPercent as number };
     }
     if (new Set(rules.map(rule => rule.id)).size !== rules.length) {

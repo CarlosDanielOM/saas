@@ -284,7 +284,7 @@ export const updateModerationSettings: AgentTool<ModerationInput> = {
     permissions: MODERATION_PERMISSIONS,
     description: [
         'Change Chat Moderation (Modules → Chat Moderation). Two parts:',
-        '(1) protection = chat protection, an AI check of each chatter\'s FIRST message that BANS on a match: categories spam, ads, self_promotion (on by default), profanity, insults; exemptRoles (mod, editor, admin by default; also vip, sub, founder);',
+        '(1) protection = chat protection, an AI check of each chatter\'s FIRST message that BANS on a match: default categories spam, ads, self_promotion, sexual_solicitation (direct requests for sexual chat, images, services or encounters), optional categories profanity, insults; exemptRoles (mod, editor, admin by default; also vip, sub, founder);',
         'confidencePercent (score needed to ban, default 85; 80–100 needs Premium/Pro); reviewAllMessages (Premium/Pro: check every message, uses AI credits).',
         '(2) rules: ruleFilterEnabled turns the rules on/off (not chat protection); up to 20 rules of type caps (minCaps capitals or maxCapsPercent, minMessageLength letters), links (blocks links except allowedDomains; a new links rule blocks every link until you add domains),',
         'emote_spam (maxEmotes), blacklist (blocked words/phrases in terms, whole words, ignores capitals and accents). Each rule has steps firstTime, secondTime, everyTimeAfter: off (just count), warn, delete, timeout (timeoutSeconds), ban (permanent);',

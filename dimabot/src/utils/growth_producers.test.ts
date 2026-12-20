@@ -85,6 +85,8 @@ test('distinct timer deliveries in the same minute have distinct stable receipts
 
 test('moderation is classified and only applied actions are sent', () => {
     assert.equal(growth.spamProtectionReason({ spam: 0.2, ads: 0.93, self_promotion: 0.4, safe: 0.05, violation: 0.93 }), 'ads');
+    assert.equal(growth.spamProtectionReason({ ads: 0.99, standard_safe: 0.96, sexual_solicitation: 0.9, solicitation_safe: 0.1, violation: 0.9, safe: 0.1 }), 'other');
+    assert.equal(growth.spamProtectionReason({ ads: 0.9, standard_safe: 0.1, sexual_solicitation: 0.9, solicitation_safe: 0.1, violation: 0.9, safe: 0.1 }), 'ads');
     assert.equal(growth.spamProtectionReason({ violation: 0.9 }), 'spam');
     assert.equal(growth.spamProtectionReason(null), 'spam');
     assert.equal(growth.moderationRuleReason('emote_spam'), 'spam');

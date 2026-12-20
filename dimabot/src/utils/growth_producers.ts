@@ -8,6 +8,7 @@
  * Billing is untouched: credit figures are read from (or computed exactly like) what billing already charged.
  */
 import { randomUUID } from 'node:crypto';
+import { solicitationWon } from './moderation/spam_categories.js';
 import { recordChannel } from './growth/enrollment.js';
 import { countCodePoints, MAX_STREAM_SECONDS, MAX_TTS_CHARACTERS, STREAM_OBSERVED_MAX_AGE_MS, STREAM_OBSERVED_MAX_SKEW_MS,
     type MODERATION_REASONS, type Platform, type VOICE_TIERS } from './growth/events.js';
@@ -89,10 +90,11 @@ export function recordTimerDelivered(channelID: string, timerID: unknown, firedA
 
 const SPAM_CATEGORY_REASONS: readonly ModerationReason[] = ['spam', 'ads', 'self_promotion', 'profanity', 'insults'];
 
-/** Spam protection: the category the classifier scored highest (`decision.scores`), else `spam`. */
+/** Growth has no separate solicitation reason. Keep those actions in the existing other bucket. */
 export function spamProtectionReason(scores: unknown): ModerationReason {
     let best: { reason: ModerationReason; score: number } | null = null;
     if (scores && typeof scores === 'object') {
+        if (solicitationWon(scores as Record<string, unknown>)) return 'other';
         for (const reason of SPAM_CATEGORY_REASONS) {
             const score = (scores as Record<string, unknown>)[reason];
             if (typeof score === 'number' && Number.isFinite(score) && (!best || score > best.score)) best = { reason, score };

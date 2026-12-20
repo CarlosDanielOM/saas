@@ -153,6 +153,8 @@ describe('protection source', () => {
     });
     it('reads scores and models defensively', () => {
         assert.deepEqual(topScore({ violation: 0.3 }), { category: 'violation', score: 0.3 });
+        assert.deepEqual(topScore({ ads: 0.99, standard_safe: 0.96, sexual_solicitation: 0.9, solicitation_safe: 0.1, safe: 0.1, violation: 0.9 }), { category: 'sexual_solicitation', score: 0.9 });
+        assert.deepEqual(topScore({ ads: 0.92, standard_safe: 0.1, sexual_solicitation: 0.99, solicitation_safe: 0.96, safe: 0.1, violation: 0.92 }), { category: 'ads', score: 0.92 });
         assert.equal(topScore(null), null);
         assert.equal(modelWithoutDate('respan/span-01-20260925'), 'respan/span-01');
         assert.equal(modelWithoutDate(''), null);

@@ -1,4 +1,5 @@
 import { ModerationDecision } from '../../../../schemas/moderation_decision.schema.js';
+import { solicitationWon } from '../../../../utils/moderation/spam_categories.js';
 import { SPAM_RULE_ID } from '../../../../utils/moderation/spam.js';
 import { actorOf, clipText, flatData, loginOnly, mongoPage, num, str, type FeedSource } from '../source.js';
 import type { FeedFilters, FeedItem, FeedOutcome } from '../types.js';
@@ -41,12 +42,15 @@ export interface DecisionRow {
 
 export const modelWithoutDate = (model: unknown): string | null => str(model)?.replace(/-\d{8}$/, '') ?? null;
 
-/** The highest category score, ignoring `safe` and the derived `violation` unless it is the only score. */
+/** Highest category in the winning group, falling back to violation for custom rules. */
 export function topScore(scores: DecisionRow['scores']): { category: string; score: number } | null {
     if (!scores || typeof scores !== 'object') return null;
+    if (solicitationWon(scores)) return { category: 'sexual_solicitation', score: scores.sexual_solicitation as number };
     let best: { category: string; score: number } | null = null;
     for (const [category, value] of Object.entries(scores)) {
-        if (category === 'safe' || category === 'violation' || typeof value !== 'number' || !Number.isFinite(value)) continue;
+        if (category === 'safe' || category === 'standard_safe' || category === 'solicitation_safe' || category === 'violation'
+            || (category === 'sexual_solicitation' && scores.standard_safe !== undefined)
+            || typeof value !== 'number' || !Number.isFinite(value)) continue;
         if (!best || value > best.score) best = { category, score: value };
     }
     if (!best && typeof scores.violation === 'number' && Number.isFinite(scores.violation)) best = { category: 'violation', score: scores.violation };

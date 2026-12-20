@@ -1,4 +1,4 @@
-import { DEFAULT_SPAM_CATEGORIES, DEFAULT_SPAM_THRESHOLD, DEFAULT_SPAM_EXEMPT_TAGS } from './spam_categories.js';
+import { SPAM_CATEGORIES_VERSION, DEFAULT_SPAM_CATEGORIES, DEFAULT_SPAM_THRESHOLD, DEFAULT_SPAM_EXEMPT_TAGS } from './spam_categories.js';
 import { createHash } from 'node:crypto';
 import { ModerationChatter } from '../../schemas/moderation_chatter.schema.js';
 import { buildDefaultModerationRules, MODERATION_SETTINGS_DEFAULTS, type IChannelModerationSettings } from '../../schemas/channel_moderation_settings.schema.js';
@@ -73,8 +73,13 @@ export function spamRuleForContext(context: ModerationContextMessage[], settings
 }
 
 export function spamProtectionSettings(settings: Pick<IChannelModerationSettings, 'spamProtection'>) {
+    const categories = [...(settings.spamProtection?.categories ?? DEFAULT_SPAM_CATEGORIES)];
+    // Lean documents and cached pre-v2 settings have no version. An empty selection stays off.
+    if (settings.spamProtection?.categoriesVersion === undefined && categories.length && !categories.includes('sexual_solicitation')) {
+        categories.push('sexual_solicitation');
+    }
     return { enabled: settings.spamProtection?.enabled !== false, reviewAllMessages: settings.spamProtection?.reviewAllMessages === true,
-        categories: [...(settings.spamProtection?.categories ?? DEFAULT_SPAM_CATEGORIES)],
+        categories, categoriesVersion: SPAM_CATEGORIES_VERSION,
         thresholdPercent: settings.spamProtection?.thresholdPercent ?? DEFAULT_SPAM_THRESHOLD,
         exemptTags: [...(settings.spamProtection?.exemptTags ?? DEFAULT_SPAM_EXEMPT_TAGS)] };
 }

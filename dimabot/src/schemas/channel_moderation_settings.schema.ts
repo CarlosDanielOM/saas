@@ -156,6 +156,8 @@ const channelModerationSettingsSchema = new Schema<IChannelModerationSettings>({
     spamProtection: { type: new Schema({
         enabled: { type: Boolean, default: true },
         reviewAllMessages: { type: Boolean, default: false },
+        // Leave absent on legacy documents so hydration cannot mask a pre-v2 selection.
+        categoriesVersion: Number,
         categories: { type: [{ type: String, enum: SPAM_CATEGORIES }], default: () => [...DEFAULT_SPAM_CATEGORIES] },
         exemptTags: { type: [{ type: String, enum: SPAM_EXEMPT_TAGS }], default: () => [...DEFAULT_SPAM_EXEMPT_TAGS] },
         thresholdPercent: { type: Number, default: DEFAULT_SPAM_THRESHOLD, min: 80, max: 100 }

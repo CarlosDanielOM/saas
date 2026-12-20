@@ -13,7 +13,7 @@ export function semanticPrice(inputTokens: number) {
 
 import { ALLOW_THRESHOLD, SEMANTIC_MODEL, paidModeration } from './advanced.js';
 import { SPAM_RULE_ID } from './spam.js';
-import { categoryQuestions, type SpamCategory } from './spam_categories.js';
+import { categoryQuestions, spamQuestionGroups, type SpamCategory } from './spam_categories.js';
 
 // Included reviews (a chatter's first messages, by plan) always run on the classifier and are never
 // charged. Reviewing every later message is an opt-in paid extra: the classifier while the channel
@@ -63,25 +63,33 @@ export function parseSpamResponse(raw: unknown, categories: SpamCategory[], thre
     if (!raw || typeof raw !== 'object' || !categories.length) return fallbackResult('invalid_response');
     const data = raw as Record<string, any>;
     const scores: Record<string, number> = {};
-    for (const name of [...categories, 'unsafe']) {
-        const answer = data.answers?.[name];
-        if (answer?.type !== 'noul' || typeof answer.noul !== 'number' || !Number.isFinite(answer.noul) || answer.noul < 0 || answer.noul > 1) return fallbackResult('invalid_response');
-        scores[name] = answer.noul;
+    const groups = spamQuestionGroups(categories);
+    const results = [];
+    for (const group of groups) {
+        for (const name of [...group.categories, group.overall]) {
+            const answer = data.answers?.[name];
+            if (answer?.type !== 'noul' || typeof answer.noul !== 'number' || !Number.isFinite(answer.noul) || answer.noul < 0 || answer.noul > 1) return fallbackResult('invalid_response');
+            scores[name] = answer.noul;
+        }
+        const overall = scores[group.overall];
+        delete scores[group.overall];
+        const safe = 1 - overall;
+        if (group.overall === 'solicitation_unsafe') scores.solicitation_safe = safe;
+        else if (groups.length > 1) scores.standard_safe = safe;
+
+        // Only this group's overall answer can corroborate or veto its category scores.
+        const highest = Math.max(...group.categories.map(category => scores[category]));
+        const overBar = safe < highest && highest >= thresholdPercent / 100;
+        // A contradiction belongs in Review even if a higher score was vetoed by its own safe answer.
+        const rank = overBar ? (overall >= SPAM_MIN_OVERALL_SCORE ? 3 : 2) : safe <= highest ? 1 : 0;
+        results.push({ highest, safe, rank });
     }
-    // P(none selected) is the complement of the model's P(any selected).
-    // Asking the positive behavior avoids an unreliable negated classifier prompt.
-    const overall = scores.unsafe;
-    scores.safe = 1 - overall;
-    delete scores.unsafe;
-    const highest = Math.max(...categories.map(category => scores[category]));
-    const result = parseSemanticResponse({ ...data, answers: { violation: { type: 'noul', noul: highest } } }, thresholdPercent);
+    const winner = results.reduce((a, b) => b.rank > a.rank || (b.rank === a.rank && b.highest > a.highest) ? b : a);
+    const verdict = winner.rank === 3 ? 'violation' : winner.rank === 0 ? 'allow' : 'uncertain';
+    const result = parseSemanticResponse({ ...data, answers: { violation: { type: 'noul', noul: winner.highest } } }, thresholdPercent);
     if (result.status === 'invalid_response' || result.status === 'invalid_configuration') return result;
-    // These are independent behavior probabilities, not an exclusive distribution.
-    // Safe winning vetoes enforcement; ties, low confidence and a category the overall answer
-    // contradicts never cause bans.
-    const verdict = scores.safe > highest ? 'allow'
-        : scores.safe < highest && highest >= thresholdPercent / 100 && overall >= SPAM_MIN_OVERALL_SCORE ? 'violation' : 'uncertain';
-    return { ...result, verdict, status: verdict === 'uncertain' ? 'uncertain' : 'completed', scores: { ...scores, violation: highest } };
+    return { ...result, verdict, status: verdict === 'uncertain' ? 'uncertain' : 'completed',
+        scores: { ...scores, safe: winner.safe, violation: winner.highest } };
 }
 
 type SemanticState = string | { input: Array<{ role: 'user'; content: string }>; output: { role: 'assistant'; content: string } };

@@ -47,6 +47,9 @@ try {
     assert.equal((await review('spam-free', 'first-ad', 'Want to buy more viewers? Visit viewerbuy . com!', 'advertiser')).actionTaken, true);
     await until(async () => (await decision('first-ad'))?.consequence.status === 'executed', 'first-message ban');
     const first = await decision('first-ad');
+    assert.deepEqual(first.rule.semantic.categories, ['spam', 'ads', 'self_promotion', 'sexual_solicitation']);
+    assert.equal(first.scores.solicitation_safe, 0.99);
+    assert.equal(first.scores.standard_safe, first.scores.safe);
     assert.equal(first.reviewSource, 'first_message');
     assert.equal(first.consequence.action, 'ban');
     assert.equal(first.consequence.offenseNumber, 1);
@@ -328,7 +331,7 @@ try {
         await until(async () => (await api('GET', 'spam-free/settings')).status === 200, 'API ready');
         assert.equal((await api('GET', 'spam-free/settings', null, null)).status, 401);
         const settings = await (await api('GET', 'spam-free/settings')).json();
-        assert.deepEqual(settings.data.spamProtection, { enabled: true, reviewAllMessages: false, categories: DEFAULT_SPAM_CATEGORIES, thresholdPercent: 85, exemptTags: DEFAULT_SPAM_EXEMPT_TAGS });
+        assert.deepEqual(settings.data.spamProtection, { enabled: true, reviewAllMessages: false, categories: DEFAULT_SPAM_CATEGORIES, categoriesVersion: 2, thresholdPercent: 85, exemptTags: DEFAULT_SPAM_EXEMPT_TAGS });
         assert.equal((await api('PUT', 'spam-free/settings', { enabled: true, rules: [], spamProtection: { enabled: true, reviewAllMessages: true } })).status, 403);
         assert.equal((await api('PUT', 'spam-free/settings', { rules: [], spamProtection: { enabled: 'yes', reviewAllMessages: false } })).status, 400);
         assert.equal((await api('PUT', 'spam-free/settings', { enabled: true, rules: [], spamProtection: { enabled: false, reviewAllMessages: false } })).status, 200);
@@ -339,8 +342,29 @@ try {
         assert.ok(view.data.decisions.some(row => row.reviewSource === 'first_message' && row.messageOrdinal === 1 && row.charge.credits === 0));
         assert.equal((await api('GET', 'spam-free/settings', null, 'paid-owner')).status, 403);
         assert.equal((await api('PUT', 'spam-premium/settings', { enabled: true, rules: [], spamProtection: { enabled: true, reviewAllMessages: true } }, 'paid-owner')).status, 200);
-        const protection = { enabled: true, reviewAllMessages: false, categories: ['ads'], thresholdPercent: 85 };
-        for (const invalid of [{ categories: ['unknown'] }, { categories: ['ads', 'ads'] }, { categories: null }, { thresholdPercent: 79 }, { thresholdPercent: 101 }, { thresholdPercent: '90' }]) {
+        const oldClient = { enabled: true, reviewAllMessages: false, categories: ['ads'] };
+        const protection = { ...oldClient, categoriesVersion: 2, thresholdPercent: 85 };
+        const saveSelection = async (input, expected) => {
+            const response = await api('PUT', 'spam-free/settings', { rules: [], spamProtection: input });
+            assert.equal(response.status, 200);
+            const saved = (await response.json()).data.spamProtection;
+            assert.equal(saved.categoriesVersion, 2);
+            assert.deepEqual(saved.categories, expected);
+            const stored = await Settings.findOne({ channelID: 'spam-free' }).lean();
+            assert.equal(stored.spamProtection.categoriesVersion, 2);
+            assert.deepEqual(stored.spamProtection.categories, expected);
+        };
+        await Settings.collection.updateOne({ channelID: 'spam-free' }, { $set: { spamProtection: oldClient } });
+        const legacyView = (await (await api('GET', 'spam-free/settings')).json()).data.spamProtection;
+        assert.deepEqual(legacyView.categories, ['ads', 'sexual_solicitation']);
+        assert.equal(legacyView.categoriesVersion, 2);
+        assert.equal((await Settings.findOne({ channelID: 'spam-free' }).lean()).spamProtection.categoriesVersion, undefined);
+        await saveSelection({ ...oldClient, categories: ['insults'] }, ['insults', 'sexual_solicitation']);
+        await saveSelection(protection, ['ads']);
+        await saveSelection({ ...oldClient, categories: ['spam'] }, ['spam']);
+        await saveSelection({ ...oldClient, categories: ['sexual_solicitation'] }, ['sexual_solicitation']);
+        await saveSelection({ ...oldClient, categories: [] }, []);
+        for (const invalid of [{ categoriesVersion: '2' }, { categories: ['unknown'] }, { categories: ['ads', 'ads'] }, { categories: null }, { thresholdPercent: 79 }, { thresholdPercent: 101 }, { thresholdPercent: '90' }]) {
             assert.equal((await api('PUT', 'spam-free/settings', { rules: [], spamProtection: { ...protection, ...invalid } })).status, 400);
         }
         assert.equal((await api('PUT', 'spam-free/settings', { rules: [], spamProtection: { ...protection, thresholdPercent: 80 } })).status, 403);
@@ -365,7 +389,7 @@ try {
     }
 
     // Score each category separately and enforce only the channel's selected set.
-    await seed('spam-selected', 'free', { enabled: true, reviewAllMessages: false, categories: ['ads'] });
+    await seed('spam-selected', 'free', { enabled: true, reviewAllMessages: false, categoriesVersion: 2, categories: ['ads'] });
     assert.equal((await review('spam-selected', 'disabled-selfpromo', 'Follow my channel at twitch.tv/mine', 'promo')).actionTaken, false);
     assert.equal((await decision('disabled-selfpromo')).scores.self_promotion, undefined);
     assert.equal((await review('spam-selected', 'disabled-profanity', 'What a damn game', 'swear')).actionTaken, false);
@@ -373,11 +397,25 @@ try {
     assert.equal((await review('spam-selected', 'selected-ad', 'Buy my service now!', 'seller')).actionTaken, true);
     await until(async () => (await decision('selected-ad'))?.consequence.status === 'executed', 'selected category ban');
     for (const [category, text] of [['spam', 'SCAM SPAM claim a fake prize'], ['self_promotion', 'Follow my channel'], ['profanity', 'What a damn game'], ['insults', 'You are a worthless idiot']]) {
-        await seed(`only-${category}`, 'free', { enabled: true, reviewAllMessages: false, categories: [category] });
+        await seed(`only-${category}`, 'free', { enabled: true, reviewAllMessages: false, categoriesVersion: 2, categories: [category] });
         assert.equal((await review(`only-${category}`, `only-${category}`, text, category)).actionTaken, true, category);
         assert.equal((await decision(`only-${category}`)).scores[category], 0.995);
         assert.equal(Object.keys((await decision(`only-${category}`)).scores).length, 3);
     }
+    const invitation = 'DM me for sexting';
+    assert.equal((await review('spam-selected', 'disabled-solicitation', invitation, 'opted-out')).actionTaken, false);
+    assert.equal((await decision('disabled-solicitation')).scores.sexual_solicitation, undefined);
+    await seed('only-solicitation', 'free', { enabled: true, reviewAllMessages: false, categoriesVersion: 2, categories: ['sexual_solicitation'] });
+    assert.equal((await review('only-solicitation', 'only-solicitation', invitation)).actionTaken, true);
+    assert.deepEqual((await decision('only-solicitation')).scores, { sexual_solicitation: 0.94, solicitation_safe: 0.12, safe: 0.12, violation: 0.94 });
+    assert.equal((await review('only-solicitation', 'ordinary-contact', 'DM me for a game', 'player')).actionTaken, false);
+    await seed('legacy-selection', 'free', { enabled: true, reviewAllMessages: false, categories: ['ads'] });
+    assert.equal((await review('legacy-selection', 'independent-solicitation', invitation + ' CONTRADICT')).actionTaken, true);
+    const independent = await decision('independent-solicitation');
+    assert.deepEqual(independent.rule.semantic.categories, ['ads', 'sexual_solicitation']);
+    assert.deepEqual(independent.scores, { ads: 0.99, standard_safe: 0.96, sexual_solicitation: 0.94, solicitation_safe: 0.12, safe: 0.12, violation: 0.94 });
+    assert.equal((await review('legacy-selection', 'missing-overall', 'Buy my service INCOMPLETE', 'partial')).actionTaken, false);
+    assert.equal((await decision('missing-overall')).status, 'invalid_response');
     await seed('spam-none', 'free', { enabled: true, reviewAllMessages: true, categories: [] });
     assert.equal((await review('spam-none', 'none-ad', 'Want to buy viewers?', 'not-consumed')).actionTaken, false);
     assert.equal(await decision('none-ad'), null);
@@ -398,13 +436,19 @@ try {
     await seed('spam-old-settings');
     await Settings.updateOne({ channelID: 'spam-old-settings' }, { $unset: { spamProtection: '' } });
     assert.equal((await review('spam-old-settings', 'old-settings-ad', 'Want to buy viewers?')).actionTaken, true);
+    assert.deepEqual((await decision('old-settings-ad')).rule.semantic.categories, DEFAULT_SPAM_CATEGORIES);
+    await seed('missing-categories');
+    await Settings.collection.updateOne({ channelID: 'missing-categories' }, { $unset: { 'spamProtection.categories': '' } });
+    assert.equal((await review('missing-categories', 'no-categories-field', invitation)).actionTaken, true);
+    assert.deepEqual((await decision('no-categories-field')).rule.semantic.categories, DEFAULT_SPAM_CATEGORIES);
 
     // Replay real classifier scores through the actual handler/worker and mocked
     // Twitch boundary, including a quote whose meaning depends on preceding chat.
     const replayCases = JSON.parse(fs.readFileSync('/tmp/saas-fixtures/classifier-replay.json', 'utf8')).cases;
     for (const fixture of replayCases) {
         const channel = `classifier-${fixture.label}`;
-        await seed(channel, 'premium');
+        // These captures predate solicitation and contain answers for just the original defaults.
+        await seed(channel, 'premium', { enabled: true, reviewAllMessages: false, categoriesVersion: 2, categories: ['spam', 'ads', 'self_promotion'] });
         for (const prior of fixture.context) {
             await ChatHistory.addMessage(channel, prior.username, prior.message, prior.isBroadcaster ? ['[STREAMER]'] : [], 'twitch', prior.messageID, Date.now() - 100);
         }
