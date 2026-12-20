@@ -4,6 +4,7 @@ import { StreamActivitySchema as Activity, StreamActivityAggregateSchema as Aggr
 import { StreamSessionSchema as Sessions } from '../schemas/stream_session.schema.js';
 import type { IChatMessage } from '../interfaces/twitch/eventsub.interface.js';
 import { leaseHeartbeat } from './lease_heartbeat.js';
+import { streamActivityWakeups } from './stream_activity_wakeups.js';
 
 const RETENTION = 90 * 86_400_000;
 const hash = (...parts: unknown[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
@@ -33,7 +34,7 @@ export async function captureStreamActivity(input: {
         $or: [{ ended_at: { $gt: at } }, { ended_at: null }] }).sort({ started_at: -1 }).select('_id started_at').maxTimeMS(1500).lean();
     if (!session || at < session.started_at) return;
     try {
-        await Activity.updateOne({ _id: hash(input.channelID, input.kind, input.eventID) }, { $setOnInsert: {
+        const result = await Activity.updateOne({ _id: hash(input.channelID, input.kind, input.eventID) }, { $setOnInsert: {
             channelID: input.channelID, session_id: session._id, occurredAt: at,
             offset: (at.getTime() - session.started_at.getTime()) / 1000,
             kind: input.kind, actor: bounded(input.actor, 64), actorLabel: bounded(input.actorLabel, 64),
@@ -41,6 +42,8 @@ export async function captureStreamActivity(input: {
             outcome: input.outcome === 'error' ? 'error' : 'ok', emotes: input.emotes || [], processed: false,
             expiresAt: new Date(at.getTime() + RETENTION)
         } }, { upsert: true, writeConcern: { w: 1, j: true } });
+        // Journaled and new: wake the Go projector. A replayed receipt changes nothing.
+        if (result.upsertedCount > 0) streamActivityWakeups.notify();
     } catch (error) { if ((error as { code?: number }).code !== 11000) throw error; }
 }
 
