@@ -5,6 +5,16 @@ services:
     restart: unless-stopped
     command: node src/index.mjs
     env_file: .env
+    # The private PostgreSQL certificate identifies the server as "postgres".
+    extra_hosts:
+      postgres: "10.10.0.20"
+    volumes:
+      - type: bind
+        source: /home/dev/.local/state/analytics-postgres.crt
+        target: /run/secrets/analytics-postgres.crt
+        read_only: true
+        bind:
+          create_host_path: false
     mem_limit: 512m
     cpus: 1.0
     pids_limit: 128
