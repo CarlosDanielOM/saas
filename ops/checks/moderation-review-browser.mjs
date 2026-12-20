@@ -14,6 +14,8 @@ const artifacts = process.env.SAAS_SCREENSHOTS || '/tmp/saas-moderation-review';
 fs.mkdirSync(artifacts, { recursive: true });
 
 const CAMPAIGN = 'Best viewers with streamboo .com';
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+const SPLIT = ['spam', 'ads', 'self_promotion', 'sexual_solicitation'];
 let seq = 0;
 const chat = [{ username: 'some_streamer', message: 'bienvenidos al stream', isBroadcaster: true }, { username: 'otro_viewer', message: 'jajaja que buena jugada', isBroadcaster: false }];
 const row = (messageText, scores, extra = {}, latest = {}) => {
@@ -25,7 +27,9 @@ const row = (messageText, scores, extra = {}, latest = {}) => {
             consequence: { status: 'allowed_fallback', action: null, success: null }, thresholdPercent: 85, categories: ['spam', 'ads', 'self_promotion'], scores, ...latest } };
 };
 const queues = {
-    contradiction: [row('🃏 Juega mis cartas en Streamloots: https://l.stls.to/eZdYnC', { spam: 0, ads: 0.99, self_promotion: 0.2, safe: 0.96, violation: 0.99 }, {}, { username: 'StreamlootsBot' })],
+    contradiction: [row('🃏 Juega mis cartas en Streamloots: https://l.stls.to/eZdYnC', { spam: 0, ads: 0.99, self_promotion: 0.2, safe: 0.96, violation: 0.99 }, {}, { username: 'StreamlootsBot' }),
+        // Sexual solicitation has its own check: its category passed the bar but its own overall check did not.
+        row('quien quiere platicar en privado? 😏', { spam: 0, ads: 0.01, self_promotion: 0, sexual_solicitation: 0.9, standard_safe: 0.99, solicitation_safe: 0.8, safe: 0.8, violation: 0.9 }, {}, { categories: SPLIT })],
     near_miss: [
         row(CAMPAIGN, { spam: 0.64, ads: 0.7, self_promotion: 0.02, safe: 0.73, violation: 0.7 }, { ids: Array.from({ length: 44 }, (_, index) => `c${index}`), count: 44, more: 3, channels: 12, withoutContext: 34,
             contexts: [{ copies: 9, channel: 'some_streamer', lines: chat }, { copies: 1, channel: 'other_streamer', lines: [{ username: 'other_streamer', message: 'what did that bot say? copy it here', isBroadcaster: true }] }] }),
@@ -35,7 +39,10 @@ const queues = {
     ],
     ban: [
         row('Compra viewers en viewerstobuydotcom', { spam: 0.9, ads: 0.94, self_promotion: 0.19, safe: 0.09, violation: 0.94 }, {}, { verdict: 'violation', status: 'completed', consequence: { status: 'executed', action: 'ban', success: true } }),
-        row('Sigan mi canal twitch.tv/otro', { spam: 0, ads: 0, self_promotion: 0.9, safe: 0.2, violation: 0.9 }, {}, { verdict: 'violation', status: 'completed', consequence: { status: 'cancelled', action: null, success: null } })
+        row('Sigan mi canal twitch.tv/otro', { spam: 0, ads: 0, self_promotion: 0.9, safe: 0.2, violation: 0.9 }, {}, { verdict: 'violation', status: 'completed', consequence: { status: 'cancelled', action: null, success: null } }),
+        // Ads scored higher, but its group was vetoed by its own safe score; the solicitation group banned.
+        row('dm me for spicy pics, link in bio', { spam: 0.1, ads: 0.97, self_promotion: 0, sexual_solicitation: 0.92, standard_safe: 0.98, solicitation_safe: 0.04, safe: 0.04, violation: 0.92 }, {},
+            { categories: SPLIT, verdict: 'violation', status: 'completed', consequence: { status: 'executed', action: 'ban', success: true } })
     ]
 };
 const puts = [];
@@ -55,7 +62,7 @@ try {
         const url = new URL(request.url());
         if (url.origin === new URL(base).origin) return route.continue();
         if (['fonts.googleapis.com', 'fonts.gstatic.com'].includes(url.hostname)) return request.method() === 'GET' ? route.continue().catch(() => {}) : route.abort();
-        if (url.hostname !== 'api.domdimabot.com') { unexpected.push(`${request.method()} ${url.origin}${url.pathname}`); return route.abort(); }
+        if (url.hostname !== 'api.domdimabot.com' && url.origin !== 'http://localhost:3000') { unexpected.push(`${request.method()} ${url.origin}${url.pathname}`); return route.abort(); }
         const json = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(data) });
         if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' } });
         if (url.pathname === '/admin-site/moderation-reviews') {
@@ -94,11 +101,21 @@ try {
     // Lands on contradictions, answers "does anything need me?" first.
     await page.goto(`${base}/moderation-review`);
     await cards.first().waitFor({ timeout: 60000 });
-    assert.match(await status.innerText(), /5 messages are waiting for your verdict/);
-    assert.equal(await cards.count(), 1);
+    assert.match(await status.innerText(), /7 messages are waiting for your verdict/);
+    assert.equal(await cards.count(), 2);
     assert.match(await cards.first().innerText(), /Ads \/ sales scored 99%, over the 85% bar, but the overall check was only 4% \(it needs 30%\)\. Not banned\./);
     assert.match(await cards.first().innerText(), /some_streamer[\s\S]*StreamlootsBot[\s\S]*first message/);
-    assert.equal(await page.locator('.rv-kinds input:checked + span').innerText().then(text => text.replace(/\s+/g, ' ').trim()), 'Contradictions 1');
+    assert.equal(await page.locator('.rv-kinds input:checked + span').innerText().then(text => text.replace(/\s+/g, ' ').trim()), 'Contradictions 2');
+    // Older reviews keep their single safe score; a split review shows each check's own, never as a category.
+    const scoreNames = card => card.locator('.rv-scores dt').allInnerTexts();
+    assert.deepEqual(await cards.first().locator('[data-review-safe]').evaluateAll(items => items.map(item => item.dataset.reviewSafe)), ['all']);
+    assert.deepEqual(await scoreNames(cards.first()), ['Ads / sales', 'Self-promotion', 'Spam / scams', 'Safe']);
+    const quietContradiction = cards.filter({ hasText: 'platicar en privado' });
+    assert.match(await quietContradiction.locator('.rv-reason').innerText(), /^Sexual solicitation scored 90%, over the 85% bar, but the overall check for sexual solicitation was only 20% \(it needs 30%\)\. Not banned\.$/);
+    assert.deepEqual(await scoreNames(quietContradiction), ['Sexual solicitation', 'Ads / sales', 'Spam / scams', 'Self-promotion', 'Safe from the other behaviors', 'Safe from sexual solicitation']);
+    assert.match(await quietContradiction.locator('[data-review-safe=standard]').innerText(), /99%/);
+    assert.match(await quietContradiction.locator('[data-review-safe=solicitation]').innerText(), /80%/);
+    assert.doesNotMatch(await quietContradiction.locator('.rv-scores').innerText(), /solicitation safe|standard safe|violation/i, 'no safe score or summary listed as a category');
     assert.equal(await page.locator('.bottom-nav').getByRole('link', { name: 'AI', exact: true }).getAttribute('aria-current'), 'page');
 
     // Near misses: one card for the copies of one line, with every chat that preceded them; the queue is kept in the URL.
@@ -130,7 +147,7 @@ try {
     await campaign.getByRole('button', { name: 'Should be a ban', exact: true }).click();
     await until(async () => await cards.count() === 1, 'answered card leaves the queue');
     assert.deepEqual(puts.at(-1), { kind: 'near_miss', ids: Array.from({ length: 44 }, (_, index) => `c${index}`), label: 'violation' });
-    await until(async () => /4 messages are waiting/.test(await status.innerText()), 'count updated');
+    await until(async () => /6 messages are waiting/.test(await status.innerText()), 'count updated');
     assert.match(await toasts(), /Saved on 44 copies: should be a ban\./);
     assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-review-status')), true, 'focus moves to the status line when the card goes away');
 
@@ -141,7 +158,7 @@ try {
     assert.match(await page.locator('[data-review-label]').innerText(), /You said: should be a ban/);
     await page.setViewportSize({ width: 320, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, 'reviewed card fits a 320px phone');
-    const reviewedAxe = await new AxeBuilder({ page }).include('app-moderation-review-page').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+    const reviewedAxe = await new AxeBuilder({ page }).include('app-moderation-review-page').withTags(AXE_TAGS).analyze();
     assert.deepEqual(reviewedAxe.violations.map(item => item.id), [], 'reviewed card is accessible');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Change to "should not be a ban"' }).click();
@@ -160,16 +177,26 @@ try {
     await until(async () => await page.getByRole('radio', { name: /Bans/ }).isChecked(), 'bans selected');
     assert.equal(await cards.count(), 0, 'near-miss cards do not stay clickable while bans load');
     assert.equal(await page.getByRole('button', { name: 'Should be a ban', exact: true }).count(), 0);
-    await until(async () => await cards.count() === 2, 'bans listed');
+    await until(async () => await cards.count() === 3, 'bans listed');
     slowQueue = null;
     const banned = cards.filter({ hasText: 'Compra viewers' });
     assert.match(await banned.innerText(), /The classifier said ban: Ads \/ sales scored 94% \(bar 85%\), overall check 91%\. The chatter was banned\./);
     assert.match(await cards.filter({ hasText: 'Sigan mi canal' }).innerText(), /The classifier said ban: Self-promotion scored 90% \(bar 85%\), overall check 80%\. The ban was cancelled before it ran\./);
     const before = puts.length;
     await banned.getByRole('button', { name: 'Should not be a ban', exact: true }).click();
-    await until(async () => await cards.count() === 1, 'ban answered');
+    await until(async () => await cards.count() === 2, 'ban answered');
     assert.equal(puts.length, before + 1);
     assert.deepEqual(puts.at(-1), { kind: 'ban', ids: queues.ban[0].ids, label: 'allow' });
+    // The ban followed the sexual solicitation check, even though Ads scored higher in the vetoed group.
+    const solicitationBan = cards.filter({ hasText: 'spicy pics' });
+    assert.match(await solicitationBan.locator('.rv-reason').innerText(), /^The classifier said ban: Sexual solicitation scored 92% \(bar 85%\), overall check for sexual solicitation 96%\. The chatter was banned\.$/);
+    assert.match(await solicitationBan.locator('[data-review-safe=standard]').innerText(), /Safe from the other behaviors[\s\S]*98%/);
+    assert.match(await solicitationBan.locator('[data-review-safe=solicitation]').innerText(), /Safe from sexual solicitation[\s\S]*4%/);
+    // A verdict from the keyboard alone.
+    await solicitationBan.getByRole('button', { name: 'Should be a ban', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await until(async () => await cards.count() === 1, 'keyboard verdict saved');
+    assert.deepEqual(puts.at(-1), { kind: 'ban', ids: queues.ban[2].ids, label: 'violation' });
 
     // A link restores the view; a failed load says so, changes nothing and recovers with Retry.
     failNextGet = true;
@@ -180,7 +207,7 @@ try {
     // The queue can be chosen from the keyboard.
     await page.getByRole('radio', { name: /Near misses/ }).focus();
     await page.keyboard.press('ArrowLeft');
-    await until(async () => await page.getByRole('radio', { name: /Contradictions/ }).isChecked() && await cards.count() === 1, 'arrow key switches queue');
+    await until(async () => await page.getByRole('radio', { name: /Contradictions/ }).isChecked() && await cards.count() === 2, 'arrow key switches queue');
 
     // Layout and accessibility, dark first.
     for (const mode of ['dark', 'light']) {
@@ -191,19 +218,27 @@ try {
             await until(async () => await cards.count() === 2, `${mode} ${width} cards`);
             await cards.first().locator('summary').click();
             assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), mode === 'dark');
+            assert.equal(await page.locator('[data-review-safe]').count(), 2, `${mode} ${width}: one safe score per near-miss card`);
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, `${mode} overflow at ${width}`);
             for (const button of await page.locator('.rv-btn, .rv-states .lf-chip, .rv-kinds span').all()) {
                 assert.ok((await button.boundingBox()).height >= 43.5, `${mode} ${width}: 44px touch target`);
             }
-            const axe = await new AxeBuilder({ page }).include('app-moderation-review-page').include('app-navbar').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+            const axe = await new AxeBuilder({ page }).include('app-moderation-review-page').include('app-navbar').withTags(AXE_TAGS).analyze();
             assert.deepEqual(axe.violations.map(item => ({ id: item.id, targets: item.nodes.map(node => node.target) })), [], `${mode} ${width} axe`);
             await page.screenshot({ path: `${artifacts}/${mode}-${width}.png`, fullPage: false });
+            await queue('Contradictions').click();
+            await quietContradiction.locator('[data-review-safe=solicitation]').waitFor();
+            await quietContradiction.scrollIntoViewIfNeeded();
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, 'split scores fit');
+            await quietContradiction.screenshot({ path: `${artifacts}/split-${mode}-${width}.png` });
+            const splitAxe = await new AxeBuilder({ page }).include('app-moderation-review-page').withTags(AXE_TAGS).analyze();
+            assert.deepEqual(splitAxe.violations.map(item => item.id), [], 'split score accessibility');
         }
     }
     assert.equal(await page.locator('.nav__links').getByRole('link', { name: 'AI', exact: true }).getAttribute('aria-current'), 'page');
     assert.deepEqual(unexpected, []);
     assert.deepEqual([...new Set(otherCalls)].filter(call => !/^GET \/(users|auth\/|config\/)/.test(call)), [], 'the page makes no other API calls than the shell\'s known read-only ones');
-    console.log('PASS admin chat protection review: status line, three queues with counts and URL state, grouped copies with every preceding chat, invitation flag, plain reasons on stored scores, save/change/remove verdict on the listed copies, failed save, slow queue switch, error and retry, keyboard, 320/390/1280 px in dark and light, accessibility');
+    console.log('PASS admin chat protection review: sexual solicitation judged apart (reason follows the deciding check, each check\'s safe score labelled, never as a category, older single safe score), status line, three queues with counts and URL state, grouped copies with every preceding chat, invitation flag, plain reasons on stored scores, save/change/remove verdict on the listed copies, failed save, slow queue switch, error and retry, keyboard queue switch and verdict, 320/390/1280 px in dark and light, WCAG 2.2 AA');
 } finally {
     await browser.close();
 }

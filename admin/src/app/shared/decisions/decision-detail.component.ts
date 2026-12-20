@@ -18,6 +18,8 @@ import {
   outcomeLabel,
   percent,
   ruleName,
+  decidingGroup,
+  scoreGroups,
   scoredCategories,
   twitchSaid,
   verdictAgrees,
@@ -91,9 +93,19 @@ export class DecisionDetailComponent implements OnDestroy {
     if (!row || row.kind !== 'ai' || !row.scores) return [];
     return scoredCategories(row, this.detail()?.categories ?? []).map((item) => ({ name: categoryName(item.key), percent: percent(item.value) }));
   });
-  readonly safe = computed(() => {
-    const value = this.shown()?.scores?.['safe'];
-    return typeof value === 'number' ? percent(value) : null;
+  /** Each group's safe score (one for older decisions; sexual solicitation apart from the rest since categoriesVersion 2). */
+  private readonly groups = computed(() => {
+    const row = this.shown();
+    return row && row.kind === 'ai' ? scoreGroups(row.scores, row.thresholdPercent, this.detail()?.categories ?? []) : [];
+  });
+  readonly safes = computed(() => this.groups().flatMap((group) => (group.safe === null ? [] : [{ key: group.key, name: group.safeName, percent: percent(group.safe) }])));
+  /** With two groups, which one the decision followed: each goes through the ban bar and guards on its own. */
+  readonly groupNote = computed(() => {
+    const groups = this.groups();
+    if (groups.length < 2) return null;
+    const deciding = decidingGroup(groups, this.shown()?.scores ?? null);
+    const which = deciding?.key === 'solicitation' ? 'the sexual solicitation check' : 'the check for the other behaviors';
+    return `Sexual solicitation is judged apart from the other behaviors, each against its own safe score and this bar. This decision followed ${which}.`;
   });
   readonly feedback = computed(() => this.shown()?.feedback ?? null);
   readonly agrees = computed(() => {

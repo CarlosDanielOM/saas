@@ -13,7 +13,7 @@ const require = createRequire((process.env.SAAS_BROWSER_TOOLS || '/opt/saas-brow
 const { chromium } = require('playwright');
 const { default: AxeBuilder } = require('@axe-core/playwright');
 const base = process.env.SAAS_PREVIEW_URL || 'http://127.0.0.1:4310';
-const artifacts = process.env.SAAS_SCREENSHOTS || '/tmp/saas-admin-decisions';
+const artifacts = process.env.SAAS_SCREENSHOTS || '/tmp/saas-admin-decisions-solicitation';
 fs.mkdirSync(artifacts, { recursive: true });
 
 // ---- Fixtures (fictional names) ----
@@ -28,7 +28,7 @@ const baseRow = {
 function makeRows() {
   const rows = [
     { ...baseRow, id: 'd1', at: ago(12), chatter: { id: '81001', login: 'pixelpeddler', name: 'PixelPeddler' }, messageText: 'Get cheap viewers and followers at boostr dot shop!! best prices, real people', verdict: 'violation', outcome: 'acted', action: 'ban', scores: { ads: 0.972, spam: 0.62, self_promotion: 0.41, safe: 0.02, violation: 0.972 }, providerUSD: 0.00021, latencyMs: 640 },
-    { ...baseRow, id: 'd2', at: ago(55), channelID: '700002', channel: 'quietfjord', chatter: { id: '81002', login: 'spamsprout', name: 'SpamSprout' }, messageText: 'FREE SKINS at sk1ns-giveaway . net claim before it ends', verdict: 'violation', outcome: 'action_failed', action: 'ban', actionError: 'The user specified in the user_id field is already banned.', scores: { spam: 0.913, ads: 0.55, safe: 0.04, violation: 0.913 }, included: false, credits: 120, providerUSD: 0.00024, latencyMs: 820, feedback: { label: 'violation', note: null, reviewedAt: ago(30) } },
+    { ...baseRow, id: 'd2', at: ago(55), channelID: '700002', channel: 'quietfjord', chatter: { id: '81002', login: 'spamsprout', name: 'SpamSprout' }, messageText: 'DM me for sexual chat', verdict: 'violation', outcome: 'action_failed', action: 'ban', actionError: 'The user specified in the user_id field is already banned.', scores: { spam: 0.02, ads: 0.99, standard_safe: 0.96, sexual_solicitation: 0.913, solicitation_safe: 0.04, safe: 0.04, violation: 0.913 }, included: false, credits: 120, providerUSD: 0.00024, latencyMs: 820, feedback: { label: 'violation', note: null, reviewedAt: ago(30) } },
     { ...baseRow, id: 'd3', at: ago(140), chatter: { id: '81003', login: 'lunaknits', name: 'LunaKnits' }, messageText: 'omg love this! I stream knitting on weekends too, come say hi sometime', scores: { self_promotion: 0.748, ads: 0.12, safe: 0.22, violation: 0.748 }, messageOrdinal: 2, feedback: { label: 'allow', note: 'Friendly regular from another community.', reviewedAt: ago(100) } },
     { ...baseRow, id: 'd4', at: ago(200), chatter: { id: '81004', login: 'speedrunsam', name: 'SpeedrunSam' }, messageText: 'gg that was a clean run', scores: { self_promotion: 0.03, ads: 0.01, safe: 0.97, violation: 0.03 } },
     { ...baseRow, id: 'd5', at: ago(260), channelID: '700002', channel: 'quietfjord', chatter: { id: '81005', login: 'mossy_tea', name: 'Mossy_Tea' }, messageText: 'is the giveaway still on? where do I sign up', verdict: 'uncertain', status: 'timeout', outcome: 'not_reviewed', scores: null, latencyMs: 0, providerUSD: 0, inputTokens: 0, messageOrdinal: 1 },
@@ -75,7 +75,7 @@ function detailOf(row) {
   return {
     ...row,
     invited: row.id === 'd3',
-    categories: row.kind === 'ai' ? ['spam', 'ads', 'self_promotion'] : [],
+    categories: row.id === 'd2' ? ['spam', 'ads', 'sexual_solicitation'] : row.kind === 'ai' ? ['spam', 'ads', 'self_promotion'] : [],
     context: row.id === 'd5' ? [] : [
       { username: 'maplewave', message: 'welcome in everyone, giveaway at 100 followers!', isBroadcaster: true, at: ago(14) },
       { username: 'SpeedrunSam', message: 'lets gooo', isBroadcaster: false, at: ago(13) },
@@ -369,6 +369,12 @@ try {
   await until(async () => (await sheet.locator('[data-decision-twitch]').count()) === 1, 'refused ban says what Twitch said');
   assert.match(await sheet.locator('[data-decision-twitch]').innerText(), /already banned/);
   assert.match(await sheet.locator('[data-decision-cost]').innerText(), /120 credits ≈ \$0\.0012/);
+  const splitScores = await sheet.locator('[data-decision-scores]').innerText();
+  assert.match(splitScores, /Sexual solicitation\s+91\.3%/);
+  assert.match(splitScores, /Safe from the other behaviors\s+96%/);
+  assert.match(splitScores, /Safe from sexual solicitation\s+4%/);
+  assert.equal(await sheet.locator('[data-decision-safe]').count(), 2);
+  assert.match(await sheet.locator('[data-decision-groups]').innerText(), /decision followed the sexual solicitation check/);
   await sheet.locator('[data-decision-prev]').click();
   await until(() => query().get('open') === 'd1', 'previous decision');
   assert.equal(await sheet.locator('[data-decision-prev]').isDisabled(), true, 'nothing before the first row');

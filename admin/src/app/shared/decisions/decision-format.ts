@@ -12,6 +12,7 @@ const CATEGORY: Record<string, { name: string; short: string }> = {
   spam: { name: 'Spam / scams', short: 'spam' },
   ads: { name: 'Ads / sales', short: 'ads' },
   self_promotion: { name: 'Self-promotion', short: 'self promotion' },
+  sexual_solicitation: { name: 'Sexual solicitation', short: 'sexual solicitation' },
   profanity: { name: 'Profanity', short: 'profanity' },
   insults: { name: 'Insults', short: 'insults' },
 };
@@ -35,18 +36,97 @@ const ACTION_NOUN: Record<string, string> = { ban: 'ban', timeout: 'timeout', de
 /** Floors, never rounds up: 84.96% must not read as an 85% bar. */
 export const percent = (value: number | undefined | null): number => Math.floor((value ?? 0) * 1000 + 1e-6) / 10;
 
-/** The categories the model scored, highest first (without the `safe` and `violation` summaries). */
+/**
+ * Score keys that are not categories: `safe` and `violation` are the deciding group's pair, and
+ * `solicitation_safe` / `standard_safe` are each group's own safe score (see `scoreGroups`).
+ */
+const NOT_CATEGORIES = new Set(['safe', 'violation', 'solicitation_safe', 'standard_safe']);
+
+/** The categories the model scored, highest first (without any safe score or the `violation` summary). */
 export function scoredCategories(row: Pick<DecisionRow, 'scores'>, asked: string[] = []): Array<{ key: string; value: number }> {
   const scores = row.scores ?? {};
-  const keys = new Set([...asked, ...Object.keys(scores)]);
-  keys.delete('safe');
-  keys.delete('violation');
-  return [...keys].map((key) => ({ key, value: typeof scores[key] === 'number' ? scores[key] : 0 })).sort((a, b) => b.value - a.value);
+  const keys = [...new Set([...asked, ...Object.keys(scores)])].filter((key) => !NOT_CATEGORIES.has(key));
+  return keys.map((key) => ({ key, value: typeof scores[key] === 'number' ? scores[key] : 0 })).sort((a, b) => b.value - a.value);
 }
 
-export function topCategory(row: Pick<DecisionRow, 'scores'>): { key: string; value: number } | null {
+/** Chat protection never bans when a group's overall check (1 − its safe score) is under this share. */
+export const MIN_OVERALL = 0.3;
+export const SOLICITATION = 'sexual_solicitation';
+
+/**
+ * Sexual solicitation is judged apart from the other behaviors: each group has its own safe score and
+ * goes through the same ban bar and guards on its own. Older decisions (no `solicitation_safe` /
+ * `standard_safe`) have one group judged against `safe`.
+ */
+export interface ScoreGroup {
+  key: 'all' | 'standard' | 'solicitation';
+  /** Name of the group's safe score, in the owner's words. */
+  safeName: string;
+  /** Name of the group's overall check (1 − safe), as used in a sentence. */
+  checkName: string;
+  /** "safe overall", "safe from sexual solicitation": the end of "the model judged the message …". */
+  safeFrom: string;
+  /** "safe", "safe from sexual solicitation": the end of "…% sure the message was …". */
+  safeAs: string;
+  categories: Array<{ key: string; value: number }>;
+  top: { key: string; value: number } | null;
+  safe: number | null;
+  /** This group alone would ban: top over the bar, above its safe score, and its overall check at least 30%. */
+  triggered: boolean;
+}
+
+const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+
+export function scoreGroups(scores: Record<string, number> | null, thresholdPercent: number | null, asked: string[] = []): ScoreGroup[] {
+  if (!scores) return [];
+  const all = scoredCategories({ scores }, asked);
+  const group = (key: ScoreGroup['key'], categories: ScoreGroup['categories'], safe: number | null): ScoreGroup => {
+    const top = categories[0] ?? null;
+    const triggered = thresholdPercent !== null && !!top && safe !== null
+      && top.value >= thresholdPercent / 100 && safe < top.value && 1 - safe >= MIN_OVERALL;
+    const names = {
+      all: { safeName: 'Safe', checkName: 'overall check', safeFrom: 'safe overall', safeAs: 'safe' },
+      standard: { safeName: 'Safe from the other behaviors', checkName: 'overall check for the other behaviors', safeFrom: 'safe from the other behaviors', safeAs: 'safe from the other behaviors' },
+      solicitation: { safeName: 'Safe from sexual solicitation', checkName: 'overall check for sexual solicitation', safeFrom: 'safe from sexual solicitation', safeAs: 'safe from sexual solicitation' },
+    }[key];
+    return { key, ...names, categories, top, safe, triggered };
+  };
+  const split = num(scores['solicitation_safe']) !== null || num(scores['standard_safe']) !== null;
+  if (!split) return all.length || num(scores['safe']) !== null ? [group('all', all, num(scores['safe']))] : [];
+  const stored = Object.keys(scores);
+  const standard = all.filter((item) => item.key !== SOLICITATION);
+  const solicitation = all.filter((item) => item.key === SOLICITATION);
+  const groups: ScoreGroup[] = [];
+  // A group is shown when the model was asked about it: its safe score or one of its categories was stored.
+  if (num(scores['standard_safe']) !== null || stored.some((key) => !NOT_CATEGORIES.has(key) && key !== SOLICITATION)) {
+    groups.push(group('standard', standard, num(scores['standard_safe'])));
+  }
+  if (num(scores['solicitation_safe']) !== null || stored.includes(SOLICITATION)) {
+    groups.push(group('solicitation', solicitation, num(scores['solicitation_safe'])));
+  }
+  return groups;
+}
+
+/**
+ * The group the decision followed. `safe` and `violation` are stored as that group's pair, so a group
+ * matching them is taken; otherwise the same rule the bot uses: the highest group that would ban,
+ * else the highest group.
+ */
+export function decidingGroup(groups: ScoreGroup[], scores: Record<string, number> | null): ScoreGroup | null {
+  if (groups.length <= 1) return groups[0] ?? null;
+  const safe = num(scores?.['safe']);
+  const violation = num(scores?.['violation']);
+  const matches = groups.filter((item) => item.safe === safe && (item.top?.value ?? null) === violation);
+  if (matches.length === 1) return matches[0];
+  const highest = (list: ScoreGroup[]) => list.reduce<ScoreGroup | null>((best, item) => (!best || (item.top?.value ?? 0) > (best.top?.value ?? 0) ? item : best), null);
+  return highest(groups.filter((item) => item.triggered)) ?? highest(groups);
+}
+
+/** The category the decision turned on: the top of the deciding group, when it scored above zero. */
+export function topCategory(row: Pick<DecisionRow, 'scores'> & { thresholdPercent?: number | null }): { key: string; value: number } | null {
   if (!row.scores) return null;
-  return scoredCategories(row).find((item) => item.value > 0) ?? null;
+  const group = decidingGroup(scoreGroups(row.scores, row.thresholdPercent ?? null), row.scores);
+  return group?.categories.find((item) => item.value > 0) ?? null;
 }
 
 export function isNearMiss(row: Pick<DecisionRow, 'nearMiss'>): boolean {
@@ -120,7 +200,8 @@ export function whatHappened(row: DecisionRow): string {
     if (row.outcome === 'action_failed') return `${rule} tried to ${action === 'delete' ? 'delete the message' : action === 'timeout' ? 'time this viewer out' : action === 'warn' ? 'warn this viewer' : 'ban this viewer'}, but Twitch refused.`;
     return `${rule} matched, but nothing was done.`;
   }
-  const top = topCategory(row);
+  const group = decidingGroup(scoreGroups(row.scores, row.thresholdPercent), row.scores);
+  const top = group?.categories.find((item) => item.value > 0) ?? null;
   const why = top ? ` for ${categoryShort(top.key)} (${percent(top.value)}%)` : '';
   const bar = row.thresholdPercent;
   if (row.outcome === 'not_reviewed') return `Not reviewed: ${notReviewedReason(row.status)}, so the message was let through.`;
@@ -134,7 +215,7 @@ export function whatHappened(row: DecisionRow): string {
   if (row.verdict === 'uncertain') return "Allowed: the model wasn't sure, so the message was let through.";
   if (!top) return 'Allowed. The model found nothing to flag.';
   const scored = `${categoryShort(top.key)} ${percent(top.value)}%`;
-  if (bar !== null && top.value * 100 >= bar) return `Allowed. ${capital(scored)} was over this channel's bar of ${bar}%, but the model judged the message safe overall.`;
+  if (bar !== null && top.value * 100 >= bar) return `Allowed. ${capital(scored)} was over this channel's bar of ${bar}%, but the model judged the message ${group?.safeFrom ?? 'safe overall'}.`;
   return `Allowed. Highest score: ${scored}${bar !== null ? `, below this channel's bar of ${bar}%` : ''}.`;
 }
 

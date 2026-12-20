@@ -188,6 +188,14 @@
 .dec-none {
   margin: 0;
 }
+/* Safe scores follow the categories, set apart so they never read as one more category. */
+.dec-bars > div:not([data-decision-safe]) + [data-decision-safe] {
+  padding-top: 0.45rem;
+  border-top: 1px dashed var(--line);
+}
+.dec-groupnote {
+  margin: 0.5rem 0 0;
+}
 
 .dec-history {
   display: grid;

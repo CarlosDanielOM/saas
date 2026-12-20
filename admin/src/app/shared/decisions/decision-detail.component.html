@@ -57,13 +57,16 @@
                   </dd>
                 </div>
               }
-              @if (safe() !== null) {
-                <div>
-                  <dt>Safe</dt>
-                  <dd><span class="lf-bar dec-bar dec-bar--safe" aria-hidden="true"><span [style.width.%]="safe()"></span></span><b>{{ safe() }}%</b></dd>
+              @for (item of safes(); track item.key) {
+                <div [attr.data-decision-safe]="item.key">
+                  <dt>{{ item.name }}</dt>
+                  <dd><span class="lf-bar dec-bar dec-bar--safe" aria-hidden="true"><span [style.width.%]="item.percent"></span></span><b>{{ item.percent }}%</b></dd>
                 </div>
               }
             </dl>
+            @if (groupNote(); as note) {
+              <p class="lf-note dec-groupnote" data-decision-groups>{{ note }}</p>
+            }
           </section>
         } @else if (row.kind === 'ai' && row.outcome === 'not_reviewed') {
           <p class="lf-note dec-none">No scores: the model never answered.</p>

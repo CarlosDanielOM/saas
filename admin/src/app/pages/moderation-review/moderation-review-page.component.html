@@ -109,10 +109,12 @@
                   <dd><span class="lf-bar rv-bar" aria-hidden="true"><span [style.width.%]="category.percent"></span></span><b>{{ category.percent }}%</b></dd>
                 </div>
               }
-              <div>
-                <dt>Safe</dt>
-                <dd><span class="lf-bar rv-bar rv-bar--safe" aria-hidden="true"><span [style.width.%]="round(row.latest.scores['safe'])"></span></span><b>{{ round(row.latest.scores['safe']) }}%</b></dd>
-              </div>
+              @for (safe of safes(row); track safe.key) {
+                <div [attr.data-review-safe]="safe.key">
+                  <dt>{{ safe.name }}</dt>
+                  <dd><span class="lf-bar rv-bar rv-bar--safe" aria-hidden="true"><span [style.width.%]="safe.percent"></span></span><b>{{ safe.percent }}%</b></dd>
+                </div>
+              }
             </dl>
             @if (row.contexts.length) {
               <details class="lf-more rv-context">

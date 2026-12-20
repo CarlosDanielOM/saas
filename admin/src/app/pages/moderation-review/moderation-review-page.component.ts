@@ -9,20 +9,12 @@ import {
   type ReviewRow,
   type ReviewState,
 } from '../../services/moderation-review-api.service';
+import { MIN_OVERALL, categoryName, decidingGroup, scoreGroups, scoredCategories } from '../../shared/decisions/decision-format';
 import { IconComponent } from '../../shared/icon/icon.component';
 import { SkeletonComponent } from '../../shared/skeleton/skeleton.component';
 import { ToastService } from '../../shared/toast/toast.service';
 
 const KINDS: ReviewKind[] = ['contradiction', 'near_miss', 'ban'];
-const CATEGORY_NAMES: Record<string, string> = {
-  spam: 'Spam / scams',
-  ads: 'Ads / sales',
-  self_promotion: 'Self-promotion',
-  profanity: 'Profanity',
-  insults: 'Insults',
-};
-/** Chat protection never bans when the overall check is under this share. */
-const MIN_OVERALL = 0.3;
 
 @Component({
   selector: 'app-moderation-review-page',
@@ -153,16 +145,15 @@ export class ModerationReviewPageComponent implements OnInit, OnDestroy {
     });
   }
 
-  private scored(row: ReviewRow): Array<{ name: string; value: number }> {
-    return Object.entries(row.latest.scores)
-      .filter(([key, value]) => key !== 'safe' && key !== 'violation' && typeof value === 'number')
-      .map(([key, value]) => ({ name: CATEGORY_NAMES[key] || key, value }))
-      .sort((a, b) => b.value - a.value);
-  }
-
   /** The categories the classifier scored, highest first. Never rounded up: 84.96% must not read as the 85% bar. */
   categories(row: ReviewRow): Array<{ name: string; percent: number }> {
-    return this.scored(row).map((item) => ({ name: item.name, percent: this.floor(item.value) }));
+    return scoredCategories(row.latest).map((item) => ({ name: categoryName(item.key), percent: this.floor(item.value) }));
+  }
+
+  /** Each group's safe score: one for older reviews, two once sexual solicitation is judged apart from the rest. */
+  safes(row: ReviewRow): Array<{ key: string; name: string; percent: number }> {
+    return scoreGroups(row.latest.scores, row.latest.thresholdPercent).flatMap((group) =>
+      group.safe === null ? [] : [{ key: group.key, name: group.safeName, percent: this.round(group.safe) }]);
   }
 
   floor(value: number | undefined): number {
@@ -173,14 +164,21 @@ export class ModerationReviewPageComponent implements OnInit, OnDestroy {
     return Math.round((value ?? 0) * 1000) / 10;
   }
 
-  /** One plain sentence: what the classifier saw and what happened. Compared on the stored scores, not the rounded ones. */
+  /**
+   * One plain sentence: what the classifier saw and what happened. Compared on the stored scores, not the rounded
+   * ones. With sexual solicitation judged apart, each group has its own safe score and guards; the sentence
+   * describes the group the decision followed.
+   */
   reason(row: ReviewRow): string {
-    const top = this.scored(row)[0];
-    if (!top) return 'No category scores were stored for this review.';
-    const safe = row.latest.scores['safe'] ?? 0;
+    const groups = scoreGroups(row.latest.scores, row.latest.thresholdPercent);
+    const group = decidingGroup(groups, row.latest.scores);
+    const top = group?.top;
+    if (!group || !top) return 'No category scores were stored for this review.';
+    const safe = group.safe ?? 0;
     const overall = this.round(1 - safe);
+    const check = group.checkName;
     const bar = row.latest.thresholdPercent;
-    const score = `${top.name} scored ${this.floor(top.value)}%`;
+    const score = `${categoryName(top.key)} scored ${this.floor(top.value)}%`;
     const kind = this.shown()?.kind;
     if (kind === 'ban') {
       const outcome =
@@ -191,14 +189,14 @@ export class ModerationReviewPageComponent implements OnInit, OnDestroy {
             : row.latest.consequence.status === 'executed'
               ? 'The chatter was banned.'
               : 'The ban had not been carried out when this was recorded.';
-      return `The classifier said ban: ${score} (bar ${bar}%), overall check ${overall}%. ${outcome}`;
+      return `The classifier said ban: ${score} (bar ${bar}%), ${check} ${overall}%. ${outcome}`;
     }
     if (kind === 'contradiction') {
-      return `${score}, over the ${bar}% bar, but the overall check was only ${overall}% (it needs ${MIN_OVERALL * 100}%). Not banned.`;
+      return `${score}, over the ${bar}% bar, but the ${check} was only ${overall}% (it needs ${MIN_OVERALL * 100}%). Not banned.`;
     }
     if (top.value < bar / 100) return `${score}, under the ${bar}% bar. Not banned.`;
-    if (safe >= top.value) return `${score}, but the classifier was ${this.round(safe)}% sure the message was safe. Not banned.`;
-    return `${score} with the overall check at ${overall}%. Not banned.`;
+    if (safe >= top.value) return `${score}, but the classifier was ${this.round(safe)}% sure the message was ${group.safeAs}. Not banned.`;
+    return `${score} with the ${check} at ${overall}%. Not banned.`;
   }
 
   when(value: string): string {

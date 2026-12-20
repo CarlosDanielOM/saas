@@ -143,6 +143,11 @@
 .rv-bar--safe > span {
   background: var(--ok);
 }
+/* Safe scores follow the categories, set apart so they never read as one more category. */
+.rv-scores > div:not([data-review-safe]) + [data-review-safe] {
+  padding-top: 0.4rem;
+  border-top: 1px dashed var(--line);
+}
 
 .rv-context {
   margin-inline: -1rem;
