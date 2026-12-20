@@ -42,7 +42,7 @@ export class ModerationReviewPageComponent implements OnInit, OnDestroy {
 
   readonly kinds = [
     { key: 'contradiction' as ReviewKind, label: 'Contradictions', hint: 'A category passed the ban bar, but the overall check said the message was fine, so nobody was banned.' },
-    { key: 'near_miss' as ReviewKind, label: 'Near misses', hint: 'A category scored 50% or more and the classifier decided against a ban.' },
+    { key: 'near_miss' as ReviewKind, label: 'Near misses', hint: 'The classifier skipped a ban, but the scores or a familiar spam pattern warrant a closer look.' },
     { key: 'ban' as ReviewKind, label: 'Bans', hint: 'The classifier decided to ban. Each card says whether the ban was carried out.' },
   ];
   readonly kind = signal<ReviewKind>('contradiction');
