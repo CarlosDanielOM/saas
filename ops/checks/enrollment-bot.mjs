@@ -10,6 +10,7 @@ import { messageHandler } from '/app/dist/handlers/message.handler.js';
 import { initializeQueues, drain } from '/app/dist/utils/growth/delivery.js';
 import { startGrowth, recordChannel } from '/app/dist/utils/growth/enrollment.js';
 import { createGrowthIds } from '/app/dist/utils/growth/events.js';
+import { recordTtsCompleted, ttsGrowthDetails } from '/app/dist/utils/growth_producers.js';
 
 assert.equal(process.env.SAAS_TARGET,'bot');
 assert.equal(process.env.MONGO_URI,'mongodb://mongo:27017/saas_ops_moderation_test');
@@ -55,6 +56,15 @@ const live=fs.readFileSync(file,'utf8').trim().split('\n').flatMap(line=>JSON.pa
 assert.deepEqual(live,{...events[0],occurred_at:live.occurred_at,stream_ref:ids.streamRef('twitch',channelID,streamID),
     event_id:ids.eventId({type:'module_used',platform:'twitch',channelId:channelID,receipt:'commands/fixture-live'})});
 console.log('Verified the live command carries only a platform-qualified stream reference');
+recordTtsCompleted(channelID,'speech-quality',ttsGrowthDetails({provider:'minimax',text:'hello 👋',source:'chat-command',credits:2}));
+for (let n=0;n<50&&!await queue.countDocuments();n++) await new Promise(resolve=>setTimeout(resolve,100));
+assert.equal((await drain(queue,'runtime')).sent,1);
+const speech=fs.readFileSync(file,'utf8').trim().split('\n').flatMap(line=>JSON.parse(line).data.events).at(-1);
+assert.deepEqual(speech,{type:'module_used',module:'tts',plan_at_use:'free',scope:'authorized',platform:'twitch',occurred_at:speech.occurred_at,
+    creator_ref:live.creator_ref,channel_ref:live.channel_ref,stream_ref:live.stream_ref,
+    event_id:ids.eventId({type:'module_used',platform:'twitch',channelId:channelID,receipt:'tts/speech-quality'}),
+    voice_tier:'quality',tts_characters:7,measured_by:'cdom',input_origin:'twitch',credits_spent:2});
+console.log('Verified Quality TTS completion without spoken text or provider details');
 const {executeModerationAction}=await import('/app/dist/functions/moderation/execute_action.moderation.js');
 for(const action of ['delete','timeout','ban','warn']){
     const outcome=await executeModerationAction({channelID,userID:'76255',username:'fixture-viewer',messageID:'private-'+action,

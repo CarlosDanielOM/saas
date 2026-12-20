@@ -113,7 +113,9 @@ test('module-specific fields are strict and tied to their module', () => {
     assert.equal(tts.tts_characters, 7);
     assert.throws(() => countCodePoints('a\uD83D'), GrowthValidationError);
     for (const n of [0, 1_000_001, 2.5]) assert.throws(() => serializeEvent(moduleUsed({ module: 'tts', tts_characters: n })));
-    assert.throws(() => serializeEvent(moduleUsed({ module: 'tts', voice_tier: 'quality' })));
+    assert.equal(serializeEvent(moduleUsed({ module: 'tts', voice_tier: 'quality' })).voice_tier, 'quality');
+    assert.throws(() => serializeEvent(moduleUsed({ module: 'tts', voice_tier: 'minimax' })), GrowthValidationError);
+    assert.throws(() => serializeEvent(moduleUsed({ voice_tier: 'quality' })), /only allowed for module tts/);
 
     assert.equal(serializeEvent(moduleUsed({ module: 'overlays', overlay_seconds: 86_400 })).overlay_seconds, 86_400);
     assert.throws(() => serializeEvent(moduleUsed({ module: 'overlays', overlay_seconds: 86_401 })));

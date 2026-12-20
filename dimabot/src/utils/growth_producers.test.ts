@@ -142,6 +142,8 @@ test('AI credits follow the billing rounding and are reported once per answer', 
 test('TTS completions carry code points, the tier that spoke and charged credits only', () => {
     const fish = growth.ttsGrowthDetails({ provider: 'fish', text: 'hola 👋🏽', source: 'chat-command', credits: 12 });
     assert.deepEqual(fish, { tts_characters: 7, measured_by: 'cdom', voice_tier: 'ai', input_origin: 'twitch', credits_spent: 12 });
+    const quality = growth.ttsGrowthDetails({ provider: 'minimax', text: 'hola 👋🏽', source: 'chat-command', credits: 2 });
+    assert.deepEqual(quality, { tts_characters: 7, measured_by: 'cdom', voice_tier: 'quality', input_origin: 'twitch', credits_spent: 2 });
     const standard = growth.ttsGrowthDetails({ provider: 'kokoro', text: 'hi', source: 'ast', credits: 0 });
     assert.deepEqual(standard, { tts_characters: 2, measured_by: 'cdom', voice_tier: 'standard', input_origin: 'creator_template' });
     const broken = growth.ttsGrowthDetails({ provider: 'kokoro', text: 'a\uD800', source: 'other' });
@@ -151,13 +153,15 @@ test('TTS completions carry code points, the tier that spoke and charged credits
     growth.recordTtsCompleted('55', 'speech-1', fish);
     growth.recordTtsCompleted('55', 'speech-2', broken);
     growth.recordTtsCompleted('55', 'speech-3');
+    growth.recordTtsCompleted('55', 'speech-4', quality);
     const sent = take();
-    assert.equal(sent.length, 3);
+    assert.equal(sent.length, 4);
     const event = wire(...sent[0]);
     assert.equal(event.tts_characters, 7);
     assert.equal(event.credits_spent, 12);
     assert.equal(wire(...sent[1]).tts_characters, undefined);
     assert.equal(wire(...sent[2]).voice_tier, undefined);
+    assert.equal(wire(...sent[3]).voice_tier, 'quality');
 });
 
 test('only recent, real closures become stream_ended', () => {

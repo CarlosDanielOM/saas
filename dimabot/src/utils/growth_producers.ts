@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { recordChannel } from './growth/enrollment.js';
 import { countCodePoints, MAX_STREAM_SECONDS, MAX_TTS_CHARACTERS, STREAM_OBSERVED_MAX_AGE_MS, STREAM_OBSERVED_MAX_SKEW_MS,
-    type MODERATION_REASONS, type Platform } from './growth/events.js';
+    type MODERATION_REASONS, type Platform, type VOICE_TIERS } from './growth/events.js';
 import RESERVED_COMMANDS from '../config/commands/reservedcommands.json' with { type: 'json' };
 
 type Milestone = Parameters<typeof recordChannel>[1];
@@ -184,7 +184,7 @@ export function recordAiAnswered(channelID: string, requestID: unknown, tally: A
 export interface TtsGrowthDetails {
     tts_characters?: number;
     measured_by?: 'cdom';
-    voice_tier: 'standard' | 'ai';
+    voice_tier: (typeof VOICE_TIERS)[number];
     input_origin: 'twitch' | 'creator_template' | 'unknown';
     credits_spent?: number;
 }
@@ -199,7 +199,7 @@ export function ttsGrowthDetails(input: { provider: unknown; text: unknown; sour
     const credits = positive(input.credits, MAX_CREDITS_SPENT);
     return {
         ...(characters ? { tts_characters: characters, measured_by: 'cdom' as const } : {}),
-        voice_tier: input.provider === 'fish' || input.provider === 'minimax' ? 'ai' : 'standard',
+        voice_tier: input.provider === 'fish' ? 'ai' : input.provider === 'minimax' ? 'quality' : 'standard',
         input_origin: input.source === 'chat-command' || input.source === 'redemption' ? 'twitch' : input.source === 'ast' ? 'creator_template' : 'unknown',
         ...(credits ? { credits_spent: credits } : {}),
     };

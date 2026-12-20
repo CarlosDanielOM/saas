@@ -13,7 +13,7 @@ export const PRODUCT_ACTIONS = ['command_saved', 'overlay_saved', 'voice_selecte
 export const INPUT_ORIGINS = ['twitch', 'kick', 'creator_template', 'dashboard', 'unknown'] as const;
 export const MEASUREMENT_SOURCES = ['provider', 'cdom'] as const;
 export const COMMAND_KINDS = ['custom', 'built_in'] as const;
-export const VOICE_TIERS = ['standard', 'ai'] as const;
+export const VOICE_TIERS = ['standard', 'quality', 'ai'] as const;
 export const MODERATION_ACTIONS = ['ban', 'timeout', 'message_deleted', 'attack_mitigated'] as const;
 export const MODERATION_REASONS = ['follow_bot', 'spam', 'ads', 'self_promotion', 'profanity', 'insults', 'scam', 'raid', 'rule', 'other'] as const;
 export const MODERATION_INITIATORS = ['automatic', 'manual'] as const;
@@ -262,7 +262,7 @@ export function serializeEvent(input: GrowthEvent): SerializedEvent {
                 if (!has(MEASUREMENT_SOURCES, v) || !present('tts_characters')) fail(k, 'requires a known source and character count');
                 break;
             case 'credits_spent': intIn(k, v, 1, 9_999_999); break;
-            case 'voice_tier': if (!has(VOICE_TIERS, v)) fail(k, 'must be standard or ai'); break;
+            case 'voice_tier': if (!has(VOICE_TIERS, v)) fail(k, 'must be standard, quality or ai'); break;
             case 'overlay_seconds': intIn(k, v, 1, MAX_OVERLAY_SECONDS); break;
             case 'stream_seconds': intIn(k, v, 1, MAX_STREAM_SECONDS); break;
             case 'action': if (!has(MODERATION_ACTIONS, v)) fail(k, 'unknown action'); break;

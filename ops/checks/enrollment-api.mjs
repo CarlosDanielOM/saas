@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import { createGrowthIds } from '/app/dist/utils/growth/events.js';
+import { createGrowthIds, serializeEvent } from '/app/dist/utils/growth/events.js';
 import { initializeQueues, drain, queues, waitForWrites } from '/app/dist/utils/growth/delivery.js';
 import { recordStreamOfflineEvent } from '/app/dist/utils/stream_analytics.js';
 import { StreamSessionSchema } from '/app/dist/schemas/stream_session.schema.js';
@@ -224,6 +224,8 @@ growth.recordChannel('302',{type:'feature_configured',module:'commands',ownerAct
 const sessionStart=Date.now()-60000;
 await StreamSessionSchema.create({channelID:'302',stream_id:'fixture-stream',started_at:new Date(sessionStart)});
 recordTtsCompleted('302','tts-1',ttsGrowthDetails({provider:'fish',text:'a🧪ñ',source:'redemption',credits:12}));
+recordTtsCompleted('302','tts-2',ttsGrowthDetails({provider:'minimax',text:'a🧪ñ',source:'redemption',credits:1}));
+recordTtsCompleted('302','tts-3',ttsGrowthDetails({provider:'kokoro',text:'a🧪ñ',source:'redemption',credits:0}));
 recordAiRequested('302','ai-1');
 recordAiRequested('302','ai-failed');
 recordAiAnswered('302','ai-1',{calls:2,tokens:88,credits:3});
@@ -245,7 +247,10 @@ const calls=()=>fs.readFileSync(dir+'/growth.jsonl','utf8').trim().split('\n').m
 const events=()=>calls().flatMap(c=>c.data.events??[]);
 for(let i=0;i<60;i++) {
   await drain(runtime,'runtime');
-  if (['module_used','product_action','signup','link','module_metric','stream_ended'].every(t=>events().some(e=>e.type===t)) && events().filter(e=>e.type==='link').length>=2 && events().filter(e=>e.type==='module_metric').length>=11) break;
+  const delivered=events();
+  if (['module_used','product_action','signup','link','module_metric','stream_ended'].every(t=>delivered.some(e=>e.type===t))
+      && delivered.filter(e=>e.type==='link').length>=2 && delivered.filter(e=>e.type==='module_metric').length>=11
+      && delivered.filter(e=>e.type==='module_used'&&e.module==='tts').length>=3) break;
   await new Promise(resolve=>setTimeout(resolve,100));
 }
 const sent=events();
@@ -262,9 +267,15 @@ assert.ok(of('link').some(e=>e.anon_ref===ids.anonRef('d'.repeat(32)) && e.creat
 assert.equal(of('dashboard_return').length,1);
 assert.equal(of('module_used')[0].creator_ref,ref);
 assert.ok(!JSON.stringify(sent).includes('owner302'));
-const speech=of('module_used').find(e=>e.module==='tts');
-assert.deepEqual([speech.tts_characters,speech.credits_spent,speech.input_origin],[3,12,'twitch']);
-assert.deepEqual(of('module_used').map(e=>e.module).sort(),['ai','alerts','overlays','pets','tts']);
+const speech=of('module_used').filter(e=>e.module==='tts');
+for (const [id,tier,credits] of [['tts-1','ai',12],['tts-2','quality',1],['tts-3','standard',undefined]]) {
+  const eventID=ids.eventId({type:'module_used',platform:'twitch',channelId:'302',receipt:'tts/'+id});
+  const line=speech.find(e=>e.event_id===eventID);
+  assert.ok(line,tier);
+  assert.deepEqual([line.voice_tier,line.tts_characters,line.credits_spent,line.input_origin],[tier,3,credits,'twitch']);
+}
+assert.throws(()=>serializeEvent({...speech[0],voice_tier:'minimax'}),/voice_tier/);
+assert.deepEqual(of('module_used').map(e=>e.module).sort(),['ai','alerts','overlays','pets','tts','tts','tts']);
 const quantity=(module,metric)=>of('module_metric').filter(e=>e.module===module&&e.metric===metric).reduce((n,e)=>n+e.value,0);
 assert.deepEqual(['requests','tokens','credits'].map(k=>quantity('ai',k)),[2,88,3]);
 assert.equal(quantity('alerts','delivered'),2);

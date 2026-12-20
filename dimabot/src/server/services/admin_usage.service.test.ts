@@ -114,6 +114,8 @@ describe('admin usage shaping', () => {
             totals: [{ count: 3, credits: 300, providerUSD: 0.1 + 0.2, providerKnown: 2 }],
             channels: [{ n: 2 }], chatters: [], withActor: [],
             byCategory: [{ _id: 'tts', count: 2, credits: 200 }, { _id: 'odd', count: 1, credits: 50 }, { _id: 'uncategorized', count: 1, credits: 50 }],
+            byVoiceTier: [{ _id: 'quality', count: 1, credits: 150, providerUSD: 0, providerKnown: 1 },
+                { _id: 'unknown', count: 1, credits: 50 }],
             byModel: [{ _id: { category: 'tts', provider: 'fish' }, count: 2, credits: 200 }],
             bySource: [{ _id: { category: 'tts', source: null }, count: 2, credits: 200 }],
             byChannel: [{ _id: '1', count: 2, credits: 200 }, { _id: '2', count: 1, credits: 100 }],
@@ -124,6 +126,10 @@ describe('admin usage shaping', () => {
             logins: new Map([['1', 'alpha']]), tiers: new Map([['1', 'pro']]) });
         assert.deepEqual(summary.totals, { count: 3, credits: 300, providerUSD: 0.3, providerKnown: 2, channels: 2, chatters: 0, withActor: 0 });
         assert.deepEqual(summary.byCategory.map(row => [row.category, row.count, row.credits]), [['tts', 2, 200], ['uncategorized', 2, 100]]);
+        assert.deepEqual(summary.byVoiceTier, [
+            { tier: 'quality', count: 1, credits: 150, providerUSD: 0, providerKnown: 1 },
+            { tier: 'unknown', count: 1, credits: 50, providerUSD: 0, providerKnown: 0 }
+        ]);
         assert.deepEqual(summary.byModel[0], { count: 2, credits: 200, providerUSD: 0, providerKnown: 0, category: 'tts', provider: 'fish', model: null });
         assert.equal(summary.bySource[0].source, 'unknown');
         assert.deepEqual(summary.byChannel.map(row => [row.channel, row.planTier]), [['alpha', 'pro'], [null, null]]);

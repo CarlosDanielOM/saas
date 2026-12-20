@@ -6,6 +6,7 @@ import {getMongoDBConnection} from '/app/dist/utils/databases/mongodb.database.j
 import {createGrowthIds} from '/app/dist/utils/growth/events.js';
 import {saveEvent,queues} from '/app/dist/utils/growth/delivery.js';
 import {recordChannel} from '/app/dist/utils/growth/enrollment.js';
+import {ttsGrowthDetails} from '/app/dist/utils/growth_producers.js';
 import Users from '/app/dist/schemas/users.schema.js';
 
 assert.equal(process.env.SAAS_TARGET,'cron');
@@ -38,6 +39,11 @@ assert.deepEqual(first,retry);
 assert.equal(first[0].scope,'authorized');
 assert.equal(first[0].module,'timers');
 assert.equal(first[0].creator_ref,ref);
+await recordChannel('785',{type:'module_used',module:'tts',receipt:'speech-quality',
+    ...ttsGrowthDetails({provider:'minimax',text:'hello 👋',source:'chat-command',credits:2})});
+const speech=()=>lines('requests').flatMap(row=>JSON.parse(row)).find(e=>e.module==='tts');
+await until(()=>speech(),'Quality TTS delivery');
+assert.deepEqual([speech().voice_tier,speech().tts_characters,speech().credits_spent],['quality',7,2]);
 for(const value of [400,401,402]) assert.ok(await saveEvent({
     event_id:ids.eventId({type:'module_metric',receipt:String(value)}),type:'module_metric',
     creator_ref:ref,channel_ref:ids.channelRef('twitch','785'),occurred_at:new Date(),

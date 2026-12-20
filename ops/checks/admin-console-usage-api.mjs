@@ -74,7 +74,7 @@ for (const q of ['limit=0', 'limit=101', 'limit=abc', 'sort=oldest', 'entryKind=
 
 // ---- Summary ----
 const summary = await read(`summary?${qs(window)}`);
-assert.deepEqual(Object.keys(summary).sort(), ['byActor', 'byCategory', 'byChannel', 'byModel', 'bySource', 'daily', 'from', 'granted', 'to', 'totals']);
+assert.deepEqual(Object.keys(summary).sort(), ['byActor', 'byCategory', 'byChannel', 'byModel', 'bySource', 'byVoiceTier', 'daily', 'from', 'granted', 'to', 'totals']);
 assert.equal(summary.from, window.from);
 assert.equal(summary.to, window.to);
 assert.deepEqual(summary.daily, seed.dailyFor(new Date(window.from)));
@@ -83,6 +83,10 @@ assert.deepEqual(mine, E.byChannel);
 assert.deepEqual(summary.byActor.filter(row => row.actor.id?.startsWith('72000000')), E.byActor);
 if (exact) {
     assert.deepEqual(summary.totals, E.totals);
+    assert.deepEqual(summary.byVoiceTier, [
+        { tier: 'ai', count: 4, credits: 375, providerUSD: 0.002, providerKnown: 1 },
+        { tier: 'standard', count: 2, credits: 6, providerUSD: 0, providerKnown: 0 }
+    ]);
     assert.equal(summary.granted, E.granted);
     for (const key of ['byCategory', 'byModel', 'bySource', 'byChannel', 'byActor']) assert.deepEqual(summary[key], E[key], key);
     assert.deepEqual((await read('summary')).totals, E.totals, 'default window');
@@ -154,6 +158,36 @@ assert.equal(credits.pages, 5);
 const top = await read(`transactions?${qs({ ...bulk, sort: 'credits', limit: 100 })}`);
 assert.ok(top.items.every((item, i, rows) => !i || rows[i - 1].credits >= item.credits), 'most expensive first');
 assert.equal(top.items[0].credits, 7);
+
+// The bulk channel's paging fixtures predate this window. Put every Quality receipt below the model cutoff.
+const tierWindow = { ...window, channel: C.bulk.id };
+const tierRows = [
+    ...Array.from({ length: 20 }, (_, i) => ({ provider: 'fish', model: 'fish-' + i, credits: 10, costUsd: 0.001 })),
+    { provider: 'minimax', model: 'minimax/speech-2.8-turbo', credits: 2, costUsd: 0 },
+    { provider: 'minimax', model: null, source: 'voice_preview', credits: 1, costUsd: 0 },
+    { provider: 'kokoro', credits: 4, costUsd: 0 },
+    { provider: 'piper', credits: 1 },
+    { provider: 'other', credits: 0 },
+    { provider: 'minimax', category: 'ai_chat', credits: 1 },
+    { provider: 'minimax', entryKind: 'adjustment', credits: 100 },
+    { provider: 'minimax', credits: 100, expiresAt: new Date(now.getTime() - 1) }
+];
+await db.collection('ai_usage_receipts').insertMany(tierRows.map((row, i) => ({
+    channelID: C.bulk.id, customerId: 'SECRET-tiers', entryId: 'usage-tier-' + i, occurredAt: new Date(now.getTime() - 60_000),
+    expiresAt: new Date(now.getTime() + 86_400_000), entryKind: 'usage', category: 'tts', operation: 'synthesize', source: 'tts_queue', ...row
+})));
+const tiers = await read(`summary?${qs(tierWindow)}`);
+assert.equal(tiers.byModel.length, 20);
+assert.ok(tiers.byModel.every(row => row.provider === 'fish'));
+assert.deepEqual(tiers.byVoiceTier, [
+    { tier: 'ai', count: 20, credits: 200, providerUSD: 0.02, providerKnown: 20 },
+    { tier: 'standard', count: 2, credits: 5, providerUSD: 0, providerKnown: 1 },
+    { tier: 'quality', count: 2, credits: 3, providerUSD: 0, providerKnown: 2 },
+    { tier: 'unknown', count: 1, credits: 0, providerUSD: 0, providerKnown: 0 }
+]);
+assert.deepEqual((await read(`summary?${qs({ ...tierWindow, provider: 'minimax', source: 'voice_preview' })}`)).byVoiceTier,
+    [{ tier: 'quality', count: 1, credits: 1, providerUSD: 0, providerKnown: 1 }]);
+assert.deepEqual((await read(`summary?${qs({ ...tierWindow, category: 'ai_chat' })}`)).byVoiceTier, []);
 
 console.log(`PASS admin console usage API: access, input, summary${exact ? ' (exact)' : ` (channel-scoped; ${foreign} foreign receipts)`}, filters, paging, retention, no leaks`);
 await Promise.allSettled([mongo.disconnect(), redis.quit()]);

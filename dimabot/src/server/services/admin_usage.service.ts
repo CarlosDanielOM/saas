@@ -40,6 +40,7 @@ export interface UsageFilterInput {
 
 export interface UsageActor { id: string | null; login: string | null; name: string | null }
 export interface UsageTotals { count: number; credits: number; providerUSD: number; providerKnown: number }
+type VoiceTier = 'standard' | 'quality' | 'ai' | 'unknown';
 
 export interface UsageSummary {
     from: string;
@@ -47,6 +48,7 @@ export interface UsageSummary {
     totals: UsageTotals & { channels: number; chatters: number; withActor: number };
     granted: number;
     byCategory: Array<UsageTotals & { category: UsageCategoryKey }>;
+    byVoiceTier: Array<UsageTotals & { tier: VoiceTier }>;
     byModel: Array<UsageTotals & { category: UsageCategoryKey; provider: string; model: string | null }>;
     bySource: Array<UsageTotals & { category: UsageCategoryKey; source: string }>;
     byChannel: Array<UsageTotals & { channelID: string; channel: string | null; planTier: PlanTier | null }>;
@@ -192,6 +194,15 @@ const totalsGroup = {
 };
 const biggestFirst = { $sort: { credits: -1, count: -1, _id: 1 } } as PipelineStage.Sort;
 const hasActor = { actorId: { $type: 'string' } };
+// Group all TTS receipts before any model ranking. Piper is the former Standard provider.
+const voiceTier = { $switch: {
+    branches: [
+        { case: { $in: ['$provider', ['kokoro', 'piper']] }, then: 'standard' },
+        { case: { $eq: ['$provider', 'minimax'] }, then: 'quality' },
+        { case: { $eq: ['$provider', 'fish'] }, then: 'ai' }
+    ],
+    default: 'unknown'
+} };
 
 export function summaryPipeline(filters: UsageFilterInput, now: Date): PipelineStage[] {
     return [
@@ -202,6 +213,7 @@ export function summaryPipeline(filters: UsageFilterInput, now: Date): PipelineS
             chatters: [{ $match: hasActor }, { $group: { _id: '$actorId' } }, { $count: 'n' }],
             withActor: [{ $match: hasActor }, { $count: 'n' }],
             byCategory: [{ $group: { _id: '$category', ...totalsGroup } }, biggestFirst],
+            byVoiceTier: [{ $match: { category: 'tts' } }, { $group: { _id: voiceTier, ...totalsGroup } }, biggestFirst],
             byModel: [{ $group: { _id: { category: '$category', provider: '$provider', model: { $ifNull: ['$model', null] } }, ...totalsGroup } }, biggestFirst, { $limit: LIMITS.model }],
             bySource: [{ $group: { _id: { category: '$category', source: { $ifNull: ['$source', UNKNOWN_SOURCE] } }, ...totalsGroup } }, biggestFirst, { $limit: LIMITS.source }],
             byChannel: [{ $group: { _id: '$channelID', ...totalsGroup } }, biggestFirst, { $limit: LIMITS.channel }],
@@ -263,6 +275,7 @@ export interface SummaryFacets {
     chatters: Array<{ n: number }>;
     withActor: Array<{ n: number }>;
     byCategory: Array<TotalsRow & { _id: unknown }>;
+    byVoiceTier: Array<TotalsRow & { _id: VoiceTier }>;
     byModel: Array<TotalsRow & { _id: { category?: unknown; provider?: unknown; model?: unknown } }>;
     bySource: Array<TotalsRow & { _id: { category?: unknown; source?: unknown } }>;
     byChannel: Array<TotalsRow & { _id: string }>;
@@ -283,6 +296,7 @@ export function shapeSummary(input: {
             withActor: facets.withActor?.[0]?.n || 0 },
         granted: input.granted,
         byCategory: mergeCategories(facets.byCategory),
+        byVoiceTier: facets.byVoiceTier.map(row => ({ ...totalsOf(row), tier: row._id })),
         byModel: facets.byModel.map(row => ({ ...totalsOf(row), category: safeCategory(row._id.category),
             provider: text(row._id.provider) || 'unknown', model: text(row._id.model) })),
         bySource: facets.bySource.map(row => ({ ...totalsOf(row), category: safeCategory(row._id.category),
