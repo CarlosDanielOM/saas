@@ -58,7 +58,9 @@ Append a UTC date in `YYYYMMDD` format to select one closed day. Each eligible d
 
 ## First install and later releases
 
-The bootstrap is a first-install workflow because the service needs its own PostgreSQL role/database and a read-only MongoDB monitoring account. Run it from the production checkout after reviewing its scope:
+Production uses the remote `observability` database. Compose maps `postgres` to the private server for TLS hostname verification and mounts the trust certificate read-only. When rotating the server certificate, update the trust anchors for both analytics and growth and recreate the clients. The local database stopped receiving writes on 2026-12-20. Reconcile subsequent writes before switching back.
+
+The following bootstrap commands describe the original local installation. They create local credentials and cannot provision the current remote deployment.
 
 ```bash
 python3 ops/bootstrap_analytics.py verify /root/saas/dima-analytics /path/to/analytics-receipt.json
