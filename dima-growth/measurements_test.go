@@ -18,7 +18,7 @@ func TestDetailValidation(t *testing.T) {
 		{"overlays", `"overlay_seconds":86401`}, {"tts", `"tts_characters":"2"`},
 		{"tts", `"tts_characters":1.0`}, {"tts", `"tts_characters":1e2`},
 		{"tts", `"tts_characters":0`}, {"tts", `"tts_characters":1000001`},
-		{"tts", `"voice_tier":"standard","voice_tier":"ai"`},
+		{"tts", `"voice_tier":"standard","voice_tier":"ai"`}, {"tts", `"voice_tier":"minimax"`},
 		{"tts", ban}, {"moderation", `"action":"ban"`}, {"moderation", ban + `,"count":2`},
 		{"moderation", strings.Replace(ban, "applied", "already_banned", 1)},
 		{"moderation", strings.Replace(ban, "follow_bot", "private text", 1)},
@@ -33,6 +33,7 @@ func TestDetailValidation(t *testing.T) {
 		{"tts", `"tts_characters":1`, `"tts_characters":2`},
 		{"overlays", `"overlay_seconds":1`, `"overlay_seconds":86400`},
 		{"tts", `"voice_tier":"ai"`, `"voice_tier":"standard"`},
+		{"tts", `"voice_tier":"quality"`, `"voice_tier":"ai"`},
 		{"commands", `"command_kind":"custom"`, `"command_kind":"built_in"`},
 		{"moderation", ban, strings.Replace(ban, "follow_bot", "spam", 1)},
 	} {

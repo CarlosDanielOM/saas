@@ -86,7 +86,7 @@ Each optional field belongs to one module. Quantities are positive JSON integers
 | Module | Fields |
 |---|---|
 | Commands | `command_kind` is `custom` or `built_in`. |
-| Speech | `tts_characters` counts 1–1,000,000 Unicode code points. `voice_tier` is `standard` or `ai`. Optional `input_origin` is the event platform, `creator_template`, `dashboard` or `unknown`; `measured_by` is `provider` or `cdom` and requires `tts_characters`. `credits_spent` is a positive integer up to 9,999,999. |
+| Speech | `tts_characters` counts 1–1,000,000 Unicode code points. `voice_tier` is `standard`, `quality` or `ai`. Optional `input_origin` is the event platform, `creator_template`, `dashboard` or `unknown`; `measured_by` is `provider` or `cdom` and requires `tts_characters`. `credits_spent` is a positive integer up to 9,999,999. |
 | Overlays | `overlay_seconds` is 1–86,400. |
 | Moderation | Supply `action`, `reason`, `initiator` and `outcome` together with a count of one. |
 

@@ -37,7 +37,7 @@ var (
 		"alerts":   set("delivered"),
 	}
 	commandKinds  = set("custom", "built_in")
-	voiceTiers    = set("standard", "ai")
+	voiceTiers    = set("standard", "quality", "ai")
 	actions       = set("ban", "timeout", "message_deleted", "attack_mitigated")
 	reasons       = set("follow_bot", "spam", "ads", "self_promotion", "profanity", "insults", "scam", "raid", "rule", "other")
 	initiators    = set("automatic", "manual")

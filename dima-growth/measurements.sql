@@ -11,6 +11,11 @@ ALTER TABLE growth_events
     ADD COLUMN IF NOT EXISTS initiator text CHECK (initiator IN ('automatic','manual'));
 DO $$
 BEGIN
+    -- Replace the original inline check once, in the startup schema transaction.
+    IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='growth_events'::regclass AND conname='growth_voice_tier_v3') THEN
+        ALTER TABLE growth_events DROP CONSTRAINT IF EXISTS growth_events_voice_tier_check,
+            ADD CONSTRAINT growth_voice_tier_v3 CHECK (voice_tier IN ('standard','quality','ai'));
+    END IF;
     IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='growth_events'::regclass AND conname='growth_event_details_v2') THEN
         ALTER TABLE growth_events DROP CONSTRAINT growth_events_type_check,
         ADD CONSTRAINT growth_event_details_v2 CHECK (

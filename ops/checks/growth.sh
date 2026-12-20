@@ -123,8 +123,8 @@ tts=$(use 1301 "$middle" twitch authorized tts 3 |jq -c '.+{tts_characters:777,v
 custom=$(use 1302 "$middle" twitch authorized commands 4 |jq -c '.command_kind="custom"')
 duration=$(use 1303 "$middle" twitch authorized overlays 2 |jq -c '.overlay_seconds=640')
 ended=$(use 1304 "$middle" twitch authorized commands 1 |jq -c 'del(.count,.module)|.type="stream_ended"|.stream_seconds=3600')
-organic=$(use 1305 "$middle" twitch ecosystem tts 1 |jq -c 'del(.creator_ref,.stream_ref)|.tts_characters=11')
-for item in "$(echo "$mod"|jq -c '.outcome="already_banned"')" "$(echo "$mod"|jq -c 'del(.reason)')" "$(echo "$tts"|jq -c '.tts_characters=1.5')" "$(echo "$ended"|jq -c '.stream_seconds=604801')"; do
+organic=$(use 1305 "$middle" twitch ecosystem tts 1 |jq -c 'del(.creator_ref,.stream_ref)|.tts_characters=11|.voice_tier="quality"')
+for item in "$(echo "$tts"|jq -c '.voice_tier="minimax"')" "$(echo "$mod"|jq -c '.outcome="already_banned"')" "$(echo "$mod"|jq -c 'del(.reason)')" "$(echo "$tts"|jq -c '.tts_characters=1.5')" "$(echo "$ended"|jq -c '.stream_seconds=604801')"; do
     post 400 "$(batch "$item")"
 done
 typed=$(batch "$mod,$manual,$tts,$custom,$duration,$ended,$organic")
@@ -139,7 +139,7 @@ check '.trigger=="twitch" and .input_origin=="twitch" and .offer_rule=="runtime_
 post 409 "$(batch "$(echo "$mod"|jq -c '.reason="spam"')")"
 post 409 "$(batch "$(echo "$ended"|jq -c '.event_id=("b"*32)')")"
 summary
-check '.measurements.tts_credits_spent==52 and .measurements.tts_characters==788 and .measurements.overlay_seconds==640 and .measurements.stream_seconds==3600 and .measurements.commands_by_kind.custom==4 and .measurements.tts_by_tier.standard==3 and (.measurements.moderation|length)==2'
+check '.measurements.tts_credits_spent==52 and .measurements.tts_characters==788 and .measurements.overlay_seconds==640 and .measurements.stream_seconds==3600 and .measurements.commands_by_kind.custom==4 and .measurements.tts_by_tier.standard==3 and .measurements.tts_by_tier.quality==1 and (.measurements.moderation|length)==2'
 request 200 -H "Authorization: Bearer $readkey" -H "X-Creator-Ref: $creator" "$wrap"
 check '.uses==428 and .measurements.stream_seconds==3600 and .measurements.tts_characters==777 and .identified_streams==2 and (.measurements.moderation|map(select(.action=="ban" and .reason=="follow_bot" and .initiator=="automatic").count)|add)==1'
 unrelated=$(use 1306 "$middle" kick authorized tts 3 |jq -c --arg owner "$other" '.creator_ref=$owner | .channel_ref=("d"*64) | .tts_characters=50')
