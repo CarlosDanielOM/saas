@@ -17,6 +17,7 @@ import (
 )
 
 type collection interface {
+	Find(context.Context, any, ...options.Lister[options.FindOptions]) (*mongo.Cursor, error)
 	FindOne(context.Context, any, ...options.Lister[options.FindOneOptions]) *mongo.SingleResult
 	FindOneAndUpdate(context.Context, any, any, ...options.Lister[options.FindOneAndUpdateOptions]) *mongo.SingleResult
 	InsertOne(context.Context, any, ...options.Lister[options.InsertOneOptions]) (*mongo.InsertOneResult, error)
@@ -82,6 +83,7 @@ type outcome struct {
 	ActionStatus string `bson:"actionStatus"`
 }
 type state struct {
+	ID             string `bson:"_id"`
 	Revision       int
 	Goals          []goal
 	Outcomes       map[string]outcome

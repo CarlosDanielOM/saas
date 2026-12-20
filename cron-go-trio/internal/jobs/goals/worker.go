@@ -19,12 +19,28 @@ func Run(ctx context.Context, env *core.Env) error {
 			if err != nil {
 				return core.Runtime{}, err
 			}
-			pass, err := goals.NewPass(stop, env, delivery(client.RenderSpecial, client.Delivery))
+			pass, err := goals.New(stop, env, delivery(client.RenderSpecial, client.Delivery))
 			if err != nil {
 				_ = client.Close(stop)
 				return core.Runtime{}, err
 			}
-			return core.Runtime{Pass: pass, Delay: func(*core.Outcome) time.Duration { return 5 * time.Second }, Close: client.Close}, nil
+			var hints *waker
+			if !env.HasArg("--once") {
+				hints = listen(stop, env, pass.Watches)
+			}
+			return core.Runtime{Pass: func(ctx context.Context) (core.Outcome, error) {
+				return pass.Refresh(ctx, hints.begin(env.Clock))
+			}, Delay: func(o *core.Outcome) time.Duration {
+				switch {
+				case o == nil:
+					return goals.Poll // a failed pass backs off whatever the hints say
+				case o.Ready:
+					return 0
+				}
+				return hints.wait(stop, env.Clock, pass.Next())
+			}, Close: func(ctx context.Context) error {
+				return errors.Join(hints.close(ctx), client.Close(ctx))
+			}}, nil
 		}})
 }
 

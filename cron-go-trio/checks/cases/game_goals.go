@@ -72,7 +72,10 @@ func gameGoals(ctx context.Context, s *lab.Suite) error {
 	g.expect(gameGoalsStore, gameOwner, bson.M{"revision": 22, "monthlyCursors.mes": "2026-05", "outcomes.mes:2026-04.actionStatus": "finished", "outcomes.mes:2026-05.at": now,
 		"outcomes.drop.phase": "completed", "outcomes.drop.sequence": 5, "outcomes.drop.at": now + 1, "outcomes.future.phase": "completed", "outcomes.running.sequence": 4})
 	gameTwitchGoals(g, now+3)
-	return g.err
+	if g.err != nil {
+		return g.err
+	}
+	return gameGoalsWarm(ctx, s)
 }
 
 func gameTwitchGoals(g *gameLab, now float64) {

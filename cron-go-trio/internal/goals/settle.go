@@ -9,7 +9,7 @@ import (
 	"dimacron/internal/core"
 	"dimacron/internal/doc"
 	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 // Deliver gets the current plan for AST actions. Plain messages bypass AST.
@@ -21,45 +21,22 @@ type settlement struct {
 	revision          int
 	now               int64
 	deliver           Deliver
+	// planned: the owner's account was read. Every write waits for it, so a
+	// channel without a user changes nothing. missed: a claim lost its fence.
+	// behind: a monthly goal still has older months to close.
+	planned, missed, behind bool
 }
 
-func (s *store) settle(ctx context.Context, channel string, now int64, deliver Deliver) error {
-	tier, err := s.plan(ctx, channel)
+func (s *settlement) ensure(ctx context.Context) error {
+	if s.planned {
+		return nil
+	}
+	tier, err := s.plan(ctx, s.channel)
 	if err != nil {
 		return err
 	}
-	initial, err := s.state(ctx, channel)
-	if err != nil {
-		return err
-	}
-	rows, err := s.snapshot(ctx, channel, initial, now)
-	if err != nil {
-		return err
-	}
-	latest, err := s.state(ctx, channel, options.FindOne().SetProjection(bson.M{"monthlyCursors": 1, "outcomes": 1, "twitchActions": 1}))
-	if err != nil {
-		return err
-	}
-	run := settlement{s, channel, tier, initial.Revision, now, deliver}
-	for _, row := range rows {
-		if row.period != nil {
-			if err := run.closeMonth(ctx, row, latest); err != nil {
-				return err
-			}
-		}
-		phase := row.next(now)
-		if phase == "" {
-			continue
-		}
-		key := row.ID
-		if row.period != nil {
-			key += ":" + row.period.key
-		}
-		if err := run.claim(ctx, run.filter(row.ID), nil, key, row.ID, phase, row.previous, row.Actions.selectFor(phase), ""); err != nil {
-			return err
-		}
-	}
-	return run.twitch(ctx, latest)
+	s.planTier, s.planned = tier, true
+	return nil
 }
 
 func (r progress) next(now int64) string {
@@ -83,7 +60,7 @@ func (r progress) next(now int64) string {
 	return ""
 }
 
-func (s settlement) filter(id string) bson.M {
+func (s *settlement) filter(id string) bson.M {
 	f := bson.M{"_id": s.channel, "revision": s.revision}
 	if id != "" {
 		f["goals.id"] = id
@@ -93,7 +70,7 @@ func (s settlement) filter(id string) bson.M {
 
 // Close at most one missed month, atomically advancing the cursor. The
 // current month's completion can still be claimed during the same pass.
-func (s settlement) closeMonth(ctx context.Context, row progress, latest state) error {
+func (s *settlement) closeMonth(ctx context.Context, row progress, latest state) error {
 	cursor, found := latest.MonthlyCursors[row.ID]
 	if !found {
 		cursor = monthKey(row.CreatedAt, row.zone)
@@ -114,33 +91,42 @@ func (s settlement) closeMonth(ctx context.Context, row progress, latest state) 
 	}
 	set := bson.M{path: closed.next}
 	key := row.ID + ":" + cursor
+	advanced := false
 	if _, exists := latest.Outcomes[key]; exists {
-		_, err = s.sets.UpdateOne(ctx, filter, bson.M{"$set": set})
-		return err
+		if err = s.ensure(ctx); err != nil {
+			return err
+		}
+		var moved *mongo.UpdateResult
+		if moved, err = s.sets.UpdateOne(ctx, filter, bson.M{"$set": set}); err != nil {
+			return err
+		}
+		advanced = moved.ModifiedCount > 0
+		s.missed = s.missed || !advanced
+	} else {
+		total, err := s.total(ctx, s.channel, row.goal, s.now, &closed)
+		if err != nil {
+			return err
+		}
+		phase := "failed"
+		if total >= row.Target {
+			phase = "completed"
+		}
+		action := row.Actions.selectFor(phase)
+		reason := ""
+		if action != nil && closed.next < row.period.key {
+			reason = "historical_catchup"
+		}
+		if advanced, err = s.claim(ctx, filter, set, key, row.ID, phase, nil, action, reason); err != nil {
+			return err
+		}
 	}
-	total, err := s.total(ctx, s.channel, row.goal, s.now, &closed)
-	if err != nil {
-		return err
-	}
-	phase := "failed"
-	if total >= row.Target {
-		phase = "completed"
-	}
-	action := row.Actions.selectFor(phase)
-	reason := ""
-	if action != nil && closed.next < row.period.key {
-		reason = "historical_catchup"
-	}
-	return s.claim(ctx, filter, set, key, row.ID, phase, nil, action, reason)
+	s.behind = s.behind || advanced && closed.next < row.period.key
+	return nil
 }
 
-func (s settlement) twitch(ctx context.Context, current state) error {
+func (s *settlement) twitch(ctx context.Context, current state, live *liveState) error {
 	if len(current.TwitchActions) == 0 {
 		return nil
-	}
-	live, err := s.readLive(ctx, s.channel)
-	if err != nil {
-		return err
 	}
 	var goals []any
 	if live != nil {
@@ -157,6 +143,9 @@ func (s settlement) twitch(ctx context.Context, current state) error {
 		}
 	}
 	if len(unset) > 0 {
+		if err := s.ensure(ctx); err != nil {
+			return err
+		}
 		if _, err := s.sets.UpdateOne(ctx, bson.M{"_id": s.channel}, bson.M{"$unset": unset}); err != nil {
 			return err
 		}
@@ -170,9 +159,12 @@ func (s settlement) twitch(ctx context.Context, current state) error {
 			if rule.Type != kind {
 				continue
 			}
+			if err := s.ensure(ctx); err != nil {
+				return err
+			}
 			phase, action, reason := s.twitchAction(doc.Map(g), rule)
 			if action != nil {
-				if err := s.claim(ctx, s.filter(""), nil, key, "twitch-"+kind, phase, nil, action, reason); err != nil {
+				if _, err := s.claim(ctx, s.filter(""), nil, key, "twitch-"+kind, phase, nil, action, reason); err != nil {
 					return err
 				}
 			}
@@ -182,7 +174,7 @@ func (s settlement) twitch(ctx context.Context, current state) error {
 	return nil
 }
 
-func (s settlement) twitchAction(g bson.M, r rule) (string, *Action, string) {
+func (s *settlement) twitchAction(g bson.M, r rule) (string, *Action, string) {
 	phase, when := "completed", doc.String(g, "reachedAt")
 	if when == "" {
 		if g["phase"] != "ended" || g["achieved"] != false || doc.String(g, "aboveSeenAt") != "" {
@@ -209,7 +201,10 @@ func (s settlement) twitchAction(g bson.M, r rule) (string, *Action, string) {
 
 // Claim the transition before sending. A delivery error is terminal, even
 // when its result is ambiguous. A late finish cannot update a newer sequence.
-func (s settlement) claim(ctx context.Context, filter, set bson.M, key, scope, phase string, previous *outcome, action *Action, reason string) error {
+func (s *settlement) claim(ctx context.Context, filter, set bson.M, key, scope, phase string, previous *outcome, action *Action, reason string) (bool, error) {
+	if err := s.ensure(ctx); err != nil {
+		return false, err
+	}
 	path := "outcomes." + key
 	sequence := int64(1)
 	if previous == nil {
@@ -229,8 +224,15 @@ func (s settlement) claim(ctx context.Context, filter, set bson.M, key, scope, p
 	}
 	set[path] = result
 	claimed, err := s.sets.UpdateOne(ctx, filter, bson.M{"$set": set})
-	if err != nil || claimed.ModifiedCount == 0 || action == nil || reason != "" {
-		return err
+	if err != nil {
+		return false, err
+	}
+	if claimed.ModifiedCount == 0 {
+		s.missed = true
+		return false, nil
+	}
+	if action == nil || reason != "" {
+		return true, nil
 	}
 	var tier string
 	if action.Type != "message" {
@@ -246,5 +248,5 @@ func (s settlement) claim(ctx context.Context, filter, set bson.M, key, scope, p
 	}
 	_, err = s.sets.UpdateOne(ctx, bson.M{"_id": s.channel, path + ".sequence": number(sequence), path + ".actionStatus": "running"},
 		bson.M{"$set": bson.M{path + ".actionStatus": status}})
-	return err
+	return true, err
 }

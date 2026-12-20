@@ -38,13 +38,12 @@ func TestMultipleMissedMonthsAndIndependentCompletion(t *testing.T) {
 	env := offline()
 	now := env.Clock.Now().UnixMilli()
 	msg := bson.M{"type": "message", "text": "完了🎉"}
-	initial := bson.M{"revision": 4, "monthlyCursors": bson.M{"g": "2026-01"}, "goals": bson.A{
+	initial := bson.M{"_id": "42", "revision": 4, "monthlyCursors": bson.M{"g": "2026-01"}, "goals": bson.A{
 		bson.M{"id": "g", "mode": "monthly", "timeZone": "UTC", "target": 10, "actions": bson.M{"completion": msg, "failure": msg}},
 	}}
 	user := scripted{find: func(bson.M) (any, error) { return bson.M{"plan_tier": "premium"}, nil }}
 	var calls, writes int
 	s := store{env: env, users: user, sets: scripted{
-		find: func(bson.M) (any, error) { return initial, nil },
 		update: func(f, u bson.M) (int64, error) {
 			writes++
 			set := doc.Map(u, "$set")
@@ -67,22 +66,45 @@ func TestMultipleMissedMonthsAndIndependentCompletion(t *testing.T) {
 			return 1, nil
 		}},
 		contributions: scripted{total: func(match bson.M) (int64, error) {
-			if doc.Int(match, "occurredAt.$gte") == doc.Time("2026-03-01").UnixMilli() {
-				return 10, nil
+			if doc.Int(match, "occurredAt.$gte") != doc.Time("2026-01-01").UnixMilli() || doc.Int(match, "occurredAt.$lt") != doc.Time("2026-02-01").UnixMilli() {
+				t.Fatal("only the closed month is read here", match)
 			}
 			return 9, nil
 		}},
 	}
-	err := s.settle(t.Context(), "42", now, func(_ context.Context, channel, scope, plan string, a Action) error {
+	c := prepared(t, initial, now)
+	c.rows[0].current = 10 // the current month's window, read in a batch
+	p := &Pass{env: env, s: &s, stop: t.Context(), deliver: func(_ context.Context, channel, scope, plan string, a Action) error {
 		calls++
 		if scope != "g" || a.Text != "完了🎉" {
 			t.Fatal(scope, a)
 		}
 		return nil
-	})
-	if err != nil || calls != 1 || writes != 3 {
-		t.Fatalf("%v %d %d", err, calls, writes)
+	}}
+	err := p.settle(t.Context(), c, now)
+	if err != nil || calls != 1 || writes != 3 || !c.behind || c.missed || !c.rows[0].latched {
+		t.Fatalf("%v %d %d %+v", err, calls, writes, c)
 	}
+}
+
+// prepared decodes a stored document and resolves windows as if no row exists.
+func prepared(t *testing.T, stored bson.M, now int64) *channel {
+	t.Helper()
+	raw, err := bson.Marshal(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, active := decode(raw)
+	if !active || c == nil || c.err != nil {
+		t.Fatal("undecodable fixture", c)
+	}
+	var totals []need
+	var ledgers [2][]need
+	c.prepare(nil, true, now, &totals, &ledgers)
+	if c.err != nil || len(totals) != 0 {
+		t.Fatal(c.err, totals)
+	}
+	return c
 }
 
 func TestActionLockFailedDeliveryAndReplay(t *testing.T) {
@@ -114,45 +136,44 @@ func TestActionLockFailedDeliveryAndReplay(t *testing.T) {
 			return refused
 		}}
 	prev := outcome{Phase: "completed", ActionStatus: "running", At: now - 300000, Sequence: 2}
-	initial := state{Outcomes: map[string]outcome{"g": prev}, Goals: []goal{{ID: "g", Mode: "rolling", Target: 5}}}
-	s.contributions = scripted{total: func(bson.M) (int64, error) { return 1, nil }}
+	initial := state{ID: "42", Outcomes: map[string]outcome{"g": prev}, Goals: []goal{{ID: "g", Mode: "rolling", Target: 5}}}
 	for _, at := range []int64{now, now + 1} {
-		rows, err := s.snapshot(t.Context(), "42", initial, at)
-		if err != nil {
-			t.Fatal(err)
+		c := &channel{id: "42", st: initial}
+		var totals []need
+		var ledgers [2][]need
+		c.prepare(nil, false, at, &totals, &ledgers)
+		if c.err != nil || len(totals) != 1 || !c.hot {
+			t.Fatal(c.err, totals)
 		}
-		if phase := rows[0].next(at); (phase == "failed") != (at > now) {
+		totals[0].row().current = 1
+		if phase := c.rows[0].next(at); (phase == "failed") != (at > now) {
 			t.Fatal(at, phase)
 		}
 	}
-	for range 2 {
-		if err := s.claim(t.Context(), s.filter("g"), nil, "g", "g", "failed", &prev, &Action{Type: "ast"}, ""); err != nil {
-			t.Fatal(err)
+	for i := range 2 {
+		claimed, err := s.claim(t.Context(), s.filter("g"), nil, "g", "g", "failed", &prev, &Action{Type: "ast"}, "")
+		if err != nil || claimed != (i == 0) || s.missed != (i == 1) {
+			t.Fatal(err, claimed, s.missed)
 		}
 	}
 	if calls != 1 || writes != 3 {
 		t.Fatal(calls, writes)
 	}
 	s.sets = scripted{update: func(bson.M, bson.M) (int64, error) { return 0, refused }}
-	if err := s.claim(t.Context(), s.filter("g"), nil, "g", "g", "failed", &prev, &Action{Type: "ast"}, ""); !errors.Is(err, refused) || calls != 1 {
+	if _, err := s.claim(t.Context(), s.filter("g"), nil, "g", "g", "failed", &prev, &Action{Type: "ast"}, ""); !errors.Is(err, refused) || calls != 1 {
 		t.Fatal(err, calls)
 	}
 }
 
-func TestLedgerCountsAndFixedLatch(t *testing.T) {
-	calls := 0
-	s := store{follows: scripted{count: func(f bson.M) (int64, error) {
-		if f["followed_id"] != "42" || f["status"] != "active" || f["platform"] != "twitch" {
-			t.Fatal(f)
-		}
-		calls++
-		return 7, nil
-	}}}
-	g := goal{Mode: "current", Metric: "follows", Target: 7}
-	rows, err := s.snapshot(t.Context(), "42", state{Goals: []goal{g, g}}, 100)
-	if err != nil || calls != 1 || rows[0].next(100) != "completed" {
-		t.Fatal(rows, calls, err)
+func TestMissingUserWritesNothing(t *testing.T) {
+	s := settlement{channel: "42", store: &store{env: offline(), users: scripted{find: func(bson.M) (any, error) { return nil, nil }},
+		sets: scripted{update: func(bson.M, bson.M) (int64, error) { t.Fatal("wrote for a missing user"); return 0, nil }}}}
+	if _, err := s.claim(t.Context(), s.filter("g"), nil, "g", "g", "completed", nil, nil, ""); err == nil {
+		t.Fatal("missing user accepted")
 	}
+}
+
+func TestFixedLatch(t *testing.T) {
 	r := progress{goal: goal{Mode: "fixed", EndsAt: 10, Target: 2}}
 	if r.next(9) != "" || r.next(10) != "failed" {
 		t.Fatal("deadline")
@@ -199,20 +220,14 @@ func TestRulesOnlySettlementPrunesAndFences(t *testing.T) {
 	old := number(now.Add(-31 * 24 * time.Hour).UnixMilli())
 	existing := bson.M{"at": old, "sequence": 1, "phase": "completed", "actionStatus": "finished"}
 	rule := bson.M{"type": "follow", "completion": bson.M{"type": "message", "text": "🎉", "armedAt": number(now.Add(-time.Hour).UnixMilli())}}
-	current := bson.M{"revision": 7, "twitchActions": bson.A{rule}, "outcomes": bson.M{"twitch:gone": existing, "twitch:existing": existing, "local:2026-01": existing}}
+	current := bson.M{"_id": "42", "revision": 7, "twitchActions": bson.A{rule}, "outcomes": bson.M{"twitch:gone": existing, "twitch:existing": existing, "local:2026-01": existing}}
 	live := bson.M{"state": bson.M{"goals": bson.A{
 		bson.M{"id": "existing", "type": "follow", "reachedAt": doc.ISOTime(now), "reachedBy": "event"},
 		bson.M{"id": "new", "type": "follow", "reachedAt": doc.ISOTime(now), "reachedBy": "event"},
 	}}}
 	writes, calls := 0, 0
 	s := store{env: env, users: scripted{find: func(bson.M) (any, error) { return bson.M{}, nil }},
-		live: scripted{find: func(f bson.M) (any, error) {
-			if f["_id"] != "42:twitchgoals" {
-				t.Fatal(f)
-			}
-			return live, nil
-		}},
-		sets: scripted{find: func(bson.M) (any, error) { return current, nil }, update: func(f, u bson.M) (int64, error) {
+		sets: scripted{update: func(f, u bson.M) (int64, error) {
 			writes++
 			switch writes {
 			case 1:
@@ -231,14 +246,17 @@ func TestRulesOnlySettlementPrunesAndFences(t *testing.T) {
 			}
 			return 1, nil
 		}}}
-	err := s.settle(t.Context(), "42", now.UnixMilli(), func(_ context.Context, _, scope, _ string, a Action) error {
+	c := prepared(t, current, now.UnixMilli())
+	c.live = &liveState{State: doc.Map(live, "state")}
+	p := &Pass{env: env, s: &s, stop: t.Context(), deliver: func(_ context.Context, _, scope, _ string, a Action) error {
 		calls++
 		if scope != "twitch-follow" || a.Text != "🎉" {
 			t.Fatal(scope, a)
 		}
 		return nil
-	})
-	if err != nil || writes != 3 || calls != 1 {
+	}}
+	err := p.settle(t.Context(), c, now.UnixMilli())
+	if err != nil || writes != 3 || calls != 1 || !c.hot {
 		t.Fatal(err, writes, calls)
 	}
 }
