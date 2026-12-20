@@ -81,6 +81,28 @@
       </div>
     }
 
+    <!-- Voice by tier -->
+    @if (voiceTiers(); as v) {
+      <section class="lf-tile lf-tile--flush" aria-labelledby="usage-tiers" [attr.aria-busy]="loading()" data-usage-tiers>
+        <div class="lf-tile__head">
+          <h2 class="lf-h2" id="usage-tiers"><app-icon name="mic" />Voice by tier</h2>
+          <span class="lf-note">{{ plural(v.count, 'request') }}</span>
+        </div>
+        <ul class="lf-bars" aria-label="Voice by tier, credits and provider cost">
+          @for (row of v.rows; track row.tier) {
+            <li class="lf-bars__row" [attr.data-usage-tier]="row.tier">
+              <span class="lf-bars__name">
+                {{ row.label }}
+                <small>{{ plural(row.count, 'request') }} · {{ row.share }} of voice credits · {{ row.providerKnown > 0 ? usd(row.providerUSD) + ' provider cost' + (row.providerKnown < row.count ? ' (' + plural(row.providerKnown, 'request') + ')' : '') : 'provider cost not recorded' }}</small>
+              </span>
+              <span class="lf-bars__value">{{ credits(row.credits) }}<small>{{ value(row.credits) }}</small></span>
+              <span class="lf-bar" aria-hidden="true">@if (row.width > 0) {<span [style.width.%]="row.width"></span>}</span>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
     <!-- Views -->
     <section class="lf-tile lf-tile--flush" aria-label="Breakdown">
       <div class="lf-tabs ux-tabs" role="tablist" aria-label="View">

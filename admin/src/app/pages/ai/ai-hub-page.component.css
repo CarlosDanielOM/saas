@@ -43,6 +43,25 @@
   gap: 0.15rem 0.9rem;
   margin-top: -0.4rem;
 }
+.hub-tiers {
+  display: block;
+  grid-column: 2 / -1;
+  margin-top: -0.4rem;
+  line-height: 1.5;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.hub-tier {
+  white-space: nowrap;
+}
+.hub-tiers b {
+  color: var(--fg);
+  font-weight: 700;
+}
+.hub-tiers + .hub-warns {
+  margin-top: 0;
+}
 .hub-retry {
   min-height: 2.75rem;
   margin-right: 0.75rem;

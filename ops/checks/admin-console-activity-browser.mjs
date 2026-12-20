@@ -75,6 +75,9 @@ const DIAGNOSTICS = [
     actor: { id: '910000003', login: 'quiet_owl', name: null } }),
   row(16, 'account', { name: 'access', actor: { id: '700000001', login: 'pixel_harbor', name: 'Pixel_Harbor' },
     data: { change: 'first', via: 'register', signedUp: '2026-09-01', accountDays: 99, plan: 'free' } }),
+  // Quality voice (MiniMax): one spoken, one that failed and was spoken once with the Standard voice instead.
+  row(17, 'voice', { name: 'minimax', data: { voice: 'English_Trustworth_Man', chars: 31, source: 'redemption' } }),
+  row(18, 'voice', { name: 'minimax', outcome: 'failed', reason: 'synthesis_failed', data: { voice: 'English_Trustworth_Man', chars: 12, fallback: 'kokoro', source: 'ast' } }),
 ];
 const PAGE2 = [FIRST[5], ...Array.from({ length: 12 }, (_, i) => row(60 * 3 + i * 20, i % 2 ? 'command' : 'twitch_event', { name: i % 2 ? '!lurk' : 'channel.cheer', data: i % 2 ? {} : { amount: 100 } }))];
 const SUMMARY = {
@@ -432,6 +435,8 @@ try {
     'Pixel_Harbor turned the bot back on',
     "quiet_owl couldn't sign up: they didn't share an email on Twitch",
     'Pixel_Harbor gave the bot full access',
+    'Voice for Mossy_Fern',
+    "Voice for Mossy_Fern failed: the voice couldn't be generated",
   ]);
   const details = await page.locator('[data-feed-row]').evaluateAll((els) => els.map((el) => el.querySelector('.feed-row__detail')?.textContent?.trim() ?? null));
   assert.equal(details[1], 'The bot replied how to use it');
@@ -443,6 +448,8 @@ try {
   assert.equal(details[12], 'no hardware decode (browser check) · switched copy once · Trigger page');
   assert.equal(details[13], 'approved again after turning it off · signed up 5 months ago · free plan');
   assert.equal(details[15], 'no earlier approval on file · signed up 3 months ago · free plan');
+  assert.equal(details[16], 'Quality voice · English_Trustworth_Man · 31 characters · from a reward', 'MiniMax reads as the Quality tier');
+  assert.equal(details[17], 'Quality voice · English_Trustworth_Man · 12 characters · from a command · Standard voice spoke instead');
   const open = async (index) => {
     await rows.nth(index).locator('summary').click();
     const body = rows.nth(index).locator('[data-feed-body]');
@@ -458,7 +465,7 @@ try {
   assert.match(await open(5), /Ended as\s+couldn't start the sound/);
   // Tone: a failure is red, a setting at work (turned off, usage) is muted, a played message is ok.
   const tones = await rows.evaluateAll((els) => els.map((el) => el.dataset.tone));
-  assert.deepEqual(tones, ['danger', 'muted', 'muted', 'danger', 'ok', 'danger', 'muted', 'warn', 'accent', 'danger', 'warn', 'danger', 'ok', 'accent', 'warn', 'accent']);
+  assert.deepEqual(tones, ['danger', 'muted', 'muted', 'danger', 'ok', 'danger', 'muted', 'warn', 'accent', 'danger', 'warn', 'danger', 'ok', 'accent', 'warn', 'accent', 'ok', 'danger']);
   const back = await open(13);
   assert.match(back, /What it was\s+Back after turning the bot off/);
   assert.match(back, /From\s+Activate button/);
@@ -503,12 +510,12 @@ try {
       const stick = await page.evaluate(() => ({ bar: document.querySelector('[data-feed-bar]').getBoundingClientRect().bottom, top: parseFloat(getComputedStyle(document.querySelector('.feed__day')).top) }));
       assert.ok(Math.abs(stick.top - stick.bar) < 2, `${mode} ${width}: day heading sticks under the bar (${stick.top} vs ${stick.bar})`);
       await page.evaluate(() => window.scrollTo(0, 0));
-      const axe = await new AxeBuilder({ page }).include('app-feed-explorer').include('app-navbar').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+      const axe = await new AxeBuilder({ page }).include('app-feed-explorer').include('app-navbar').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
       assert.deepEqual(axe.violations.map((item) => ({ id: item.id, targets: item.nodes.map((node) => node.target) })), [], `${mode} ${width} axe`);
       await page.screenshot({ path: `${artifacts}/${mode}-${width}.png` });
       await openSheet();
       await page.waitForTimeout(300);
-      const sheetAxe = await new AxeBuilder({ page }).include('[data-feed-sheet]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+      const sheetAxe = await new AxeBuilder({ page }).include('[data-feed-sheet]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
       assert.deepEqual(sheetAxe.violations.map((item) => item.id), [], `${mode} ${width} filters sheet axe`);
       await page.keyboard.press('Escape');
       await page.goto(`${base}/activity?event=${encodeURIComponent(EVENT.eventKey)}`);
@@ -516,14 +523,14 @@ try {
       await page.locator('[data-event-raw] summary').click();
       await page.waitForTimeout(300);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, `${mode} event overflow at ${width}`);
-      const eventAxe = await new AxeBuilder({ page }).include('[data-event-detail]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+      const eventAxe = await new AxeBuilder({ page }).include('[data-event-detail]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
       assert.deepEqual(eventAxe.violations.map((item) => ({ id: item.id, targets: item.nodes.map((node) => node.target) })), [], `${mode} ${width} event axe`);
       await page.screenshot({ path: `${artifacts}/${mode}-${width}-event.png` });
       await page.setViewportSize({ width, height: width === 1280 ? 900 : 844 });
       await page.goto(`${base}/channels/700000001/activity`);
       await rows.first().waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, `${mode} channel tab overflow at ${width}`);
-      const tabAxe = await new AxeBuilder({ page }).include('app-channel-activity').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+      const tabAxe = await new AxeBuilder({ page }).include('app-channel-activity').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
       assert.deepEqual(tabAxe.violations.map((item) => item.id), [], `${mode} ${width} channel tab axe`);
     }
   }

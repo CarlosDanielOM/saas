@@ -40,7 +40,7 @@ function usageSummary(params) {
   const scale = (channel ? 0.3 : 1) * (actor ? 0.05 : 1) * (category === 'tts' ? 1 : category ? 0.1 : 1) * (params.get('model') ? 0.5 : 1) * (params.get('source') ? 0.6 : 1);
   const n = (value) => Math.round(value * scale);
   const byCategory = [
-    { category: 'tts', ...t(n(7420), n(742300)) },
+    { category: 'tts', ...t(n(7420), n(742300), 0.0004 * scale, n(20)) },
     { category: 'memory', ...t(n(310), n(88100), 0.881 * scale, n(310)) },
     { category: 'ai_chat', ...t(n(188), n(20400), 0.204 * scale, n(120)) },
     { category: 'other', ...t(n(143), n(4770), 0.05 * scale, n(143)) },
@@ -52,8 +52,9 @@ function usageSummary(params) {
   let byActor = VIEWERS.map((v, i) => ({ actor: v, ...t(n(400 / (i + 1)), n(40000 / (i + 1))) }));
   if (actor) byActor = byActor.filter((row) => row.actor.id === actor);
   const byModel = [
-    { category: 'tts', provider: 'fish', model: null, ...t(n(6900), n(700000)) },
-    { category: 'tts', provider: 'kokoro', model: 'kokoro-82m', ...t(n(520), n(42300)) },
+    { category: 'tts', provider: 'fish', model: null, ...t(n(6600), n(670000)) },
+    { category: 'tts', provider: 'kokoro', model: 'kokoro-82m', ...t(n(520), n(42300), 0.0004 * scale, n(20)) },
+    { category: 'tts', provider: 'minimax', model: 'minimax/speech-2.8-turbo', ...t(n(300), n(30000)) },
     { category: 'memory', provider: 'openrouter', model: 'deepseek/deepseek-v4.1-flash', ...t(n(310), n(88100), 0.881 * scale, n(310)) },
     { category: 'ai_chat', provider: 'openrouter', model: 'deepseek/deepseek-v4.1-flash', ...t(n(188), n(20400), 0.204 * scale, n(120)) },
   ].filter((row) => !category || row.category === category).filter((row) => !params.get('model') || row.model === params.get('model'));
@@ -65,11 +66,25 @@ function usageSummary(params) {
     { category: 'ai_chat', source: 'chat', ...t(n(188), n(20400), 0.204 * scale, n(120)) },
     { category: 'other', source: 'moderation', ...t(n(143), n(4770), 0.05 * scale, n(143)) },
   ].filter((row) => !category || row.category === category).filter((row) => !params.get('source') || row.source === params.get('source'));
+  // Voice per tier, from every voice receipt (the API groups them before the 20-model cap). Absent on older APIs.
+  const byVoiceTier = !category || category === 'tts'
+    ? [
+        { tier: 'ai', ...t(n(6600), n(670000)) },
+        { tier: 'standard', ...t(n(520), n(42300), 0.0004 * scale, n(20)) },
+        { tier: 'quality', ...t(n(300), n(30000)) },
+      ]
+    : [];
   const from = params.get('from');
   const days = Math.max(1, Math.round((NOW - new Date(from).getTime()) / 86_400_000));
   const daily = Array.from({ length: days }, (_, i) => ({ date: day(days - 1 - i), count: n(900 + ((i * 377) % 700)), credits: n(90000 + ((i * 37123) % 70000)), providerUSD: 0.1 }));
   const withActor = byActor.reduce((sum, row) => sum + row.count, 0);
-  return { from, to: ago(0), totals: { ...totals, channels: channel ? 1 : 33, chatters: actor ? 1 : 4, withActor }, granted: 1_200_000, byCategory, byModel, bySource, byChannel, byActor, daily };
+  const summary = { from, to: ago(0), totals: { ...totals, channels: channel ? 1 : 33, chatters: actor ? 1 : 4, withActor }, granted: 1_200_000, byCategory, byVoiceTier, byModel, bySource, byChannel, byActor, daily };
+  if (sparseTiers) {
+    summary.byModel = [];
+    summary.byVoiceTier = [{ tier: 'quality', ...t(1, 5, 0, 1) }, { tier: 'unknown', ...t(1, 0) }];
+  }
+  if (oldApi) delete summary.byVoiceTier;
+  return summary;
 }
 const emptySummary = () => ({ from: ago(10080), to: ago(0), totals: { ...t(0, 0), channels: 0, chatters: 0, withActor: 0 }, granted: 0, byCategory: [], byModel: [], bySource: [], byChannel: [], byActor: [], daily: [{ date: day(0), count: 0, credits: 0, providerUSD: 0 }] });
 
@@ -79,7 +94,8 @@ const USAGE_ROWS = Array.from({ length: 95 }, (_, i) => {
   return {
     id: `rcpt-${i}`, at: ago(3 + i * 7), channelID: c.channelID, channel: c.channel, entryKind: 'usage',
     category: voice ? 'tts' : 'ai_chat', operation: voice ? 'synthesize' : 'final_response', source: voice ? 'ast' : 'chat', adjustmentType: null,
-    provider: voice ? 'fish' : 'openrouter', model: voice ? null : 'deepseek/deepseek-v4.1-flash', voice: voice ? 'Dora' : null,
+    provider: voice ? (i % 5 === 3 ? 'minimax' : 'fish') : 'openrouter', model: voice ? (i % 5 === 3 ? 'minimax/speech-2.8-turbo' : null) : 'deepseek/deepseek-v4.1-flash',
+    voice: voice ? (i % 5 === 3 ? 'English_Trustworth_Man' : 'Dora') : null,
     quantity: voice ? 20 + i : 4000 + i * 13, unit: voice ? 'characters' : 'tokens', credits: voice ? (20 + i) * 1.5 : 30 + i,
     providerUSD: voice ? null : 0.0003, actor: i % 3 === 0 ? null : VIEWERS[i % 4],
   };
@@ -129,6 +145,7 @@ const userRows = CHANNELS.slice(0, 4).map((c) => ({ channelID: c.channelID, chan
 // ---------- Harness ----------
 const fail = { usage: 0, transactions: 0, decisions: 0 };
 let empty = false;
+let oldApi = false, sparseTiers = false;
 const seen = { usage: [], transactions: [], decisions: [], assistant: [], docs: [], overview: 0 };
 const unexpected = [];
 const otherCalls = [];
@@ -229,6 +246,14 @@ try {
   assert.doesNotMatch(models, /openai\//, 'model names drop the provider prefix');
   assert.match(models, /fish/);
   assert.match(models, /provider cost not recorded/);
+  assert.match(models, /speech-2\.8-turbo\s*Voice · Quality · 300 calls/, 'the Quality model names its tier');
+  assert.match(models, /fish\s*Voice · AI Voices · 6,600 calls/);
+  assert.match(models, /kokoro-82m\s*Voice · Standard · 520 calls/);
+  // Voice requests per tier under the Voice row, in tier order.
+  const tiers = page.locator('[data-hub-voice-tiers]');
+  assert.deepEqual(await tiers.locator('[data-hub-voice-tier]').evaluateAll((els) => els.map((el) => el.dataset.hubVoiceTier)), ['standard', 'quality', 'ai']);
+  assert.match(await tiers.innerText(), /Standard 520 · Quality 300 · AI Voices 6,600/);
+  assert.match(await area('voice').locator('a').first().evaluate((el) => el.textContent.replace(/\s+/g, ' ')), /Requests by voice tier: Standard 520/, 'tier split has a spoken label');
   assert.match(await textOf('app-day-bars'), /credits/);
 
   // One summary failing leaves the others on screen, with a retry.
@@ -260,13 +285,20 @@ try {
   await page.goto(`${base}/ai/usage`);
   await until(async () => /charged calls/.test(await usageAnswer.innerText()), 'usage answer');
   assert.match(await usageAnswer.innerText(), /8,073 charged calls in the last 7 days across 33 channels: 856,870 credits \(≈ \$8\.57\)\./);
-  assert.match(await usageAnswer.innerText(), /Providers charged us \$1\.15 for the 585 of these calls where it is recorded/);
+  assert.match(await usageAnswer.innerText(), /Providers charged us \$1\.15 for the 605 of these calls where it is recorded/);
   assert.match(await textOf('[data-usage-granted]'), /1\.2M credits ≈ \$12\.00 were added in this range \(plan credits, packs, grants\)/);
   assert.equal(await page.getByRole('tab', { name: 'Channels' }).getAttribute('aria-selected'), 'true', 'channels is the default view');
   const rows = page.locator('[data-usage-row]');
   assert.equal(await rows.count(), 6);
   assert.match(await rows.first().innerText(), /pixel_harbor[\s\S]*Pro[\s\S]*35% of credits · \$0\.20 provider cost \(40 calls\)[\s\S]*300,000 credits[\s\S]*≈ \$3\.00/);
   assert.doesNotMatch(await rows.nth(1).innerText(), /provider/, 'no provider cost when none is recorded');
+  // Voice by tier: Standard, Quality, AI Voices with credits, share of voice credits and provider cost (never $0 when unrecorded).
+  const tierBlock = page.locator('[data-usage-tiers]');
+  assert.match(await tierBlock.innerText(), /Voice by tier\s*7,420 requests/);
+  assert.deepEqual(await tierBlock.locator('[data-usage-tier]').evaluateAll((els) => els.map((el) => el.dataset.usageTier)), ['standard', 'quality', 'ai']);
+  assert.match(await tierBlock.locator('[data-usage-tier="quality"]').innerText(), /Quality\s*300 requests · 4% of voice credits · provider cost not recorded\s*30,000 credits\s*≈ \$0\.30/);
+  assert.match(await tierBlock.locator('[data-usage-tier="standard"]').innerText(), /Standard\s*520 requests · 5\.7% of voice credits · \$0\.0004 provider cost \(20 requests\)\s*42,300 credits/);
+  assert.match(await tierBlock.locator('[data-usage-tier="ai"]').innerText(), /AI Voices\s*6,600 requests · 90% of voice credits · provider cost not recorded\s*670,000 credits/);
 
   // Range.
   await page.locator('.ux-range').getByText('24h').click();
@@ -279,6 +311,12 @@ try {
   await until(async () => /Limited to voice\./.test(await usageAnswer.innerText()), 'answer says it is limited to voice');
   assert.equal(await page.locator('[data-usage-chip="tts"]').getAttribute('aria-pressed'), 'true');
   await until(async () => /8,073|8\.1K/.test(await page.locator('[data-usage-chip="all"]').innerText()), 'All chip keeps the full count');
+  assert.equal(await page.locator('[data-usage-tiers] [data-usage-tier]').count(), 3, 'voice keeps the tier split');
+  await page.locator('[data-usage-chip="memory"]').click();
+  await until(async () => lastUsage().get('category') === 'memory' && /Limited to memory/.test(await usageAnswer.innerText()), 'memory chip');
+  assert.equal(await page.locator('[data-usage-tiers]').count(), 0, 'no voice tiers for another feature');
+  await page.locator('[data-usage-chip="tts"]').click();
+  await until(async () => lastUsage().get('category') === 'tts' && (await page.locator('[data-usage-tiers]').count()) === 1, 'back to voice');
 
   // Streamer through the picker in the sheet.
   await page.locator('[data-usage-open-sheet]').click();
@@ -332,6 +370,7 @@ try {
   await until(async () => query().get('view') === 'models' && /kokoro-82m/.test(await textOf('[data-usage-panel]')), 'models view');
   assert.match(await textOf('[data-usage-panel]'), /deepseek-v4\.1-flash/);
   assert.doesNotMatch(await textOf('[data-usage-panel]'), /deepseek\/deepseek/);
+  assert.match(await textOf('[data-usage-panel]'), /speech-2\.8-turbo\s*Voice · Quality · minimax · /, 'Quality model row');
   await page.getByRole('tab', { name: 'Days' }).click();
   await until(async () => query().get('view') === 'days' && (await page.locator('[data-usage-day]').count()) === 7, 'days view: one row per day');
 
@@ -340,6 +379,7 @@ try {
   const calls = page.locator('[data-usage-call]');
   await until(async () => (await calls.count()) === 40, 'first page of calls');
   assert.match(await calls.first().innerText(), /Voice · AI Voices · 20 characters/);
+  assert.match(await page.locator('[data-usage-call][data-id="rcpt-3"]').innerText(), /Voice · Quality · speech-2\.8-turbo · 23 characters/);
   await page.locator('[data-usage-more]').click();
   await until(async () => (await calls.count()) === 80, 'second page');
   assert.equal(seen.transactions.at(-1).get('cursor'), '40');
@@ -387,6 +427,24 @@ try {
   await until(async () => (await page.locator('[data-usage-calls-empty]').count()) === 1, 'empty calls');
   empty = false;
 
+  sparseTiers = true;
+  await page.goto(`${base}/ai/usage`);
+  await page.locator('[data-usage-tier="unknown"]').waitFor();
+  assert.match(await page.locator('[data-usage-tier="quality"]').innerText(), /Quality[\s\S]*\$0 provider cost/);
+  assert.match(await page.locator('[data-usage-tier="unknown"]').innerText(), /Tier not recorded/);
+  assert.equal(await page.locator('[data-usage-tier="unknown"] .lf-bar > span').count(), 0);
+  sparseTiers = false;
+
+  // An older API without byVoiceTier: no tier split anywhere (no guess from the capped model list), nothing breaks.
+  oldApi = true;
+  await page.goto(`${base}/ai/usage`);
+  await until(async () => /charged calls/.test(await usageAnswer.innerText()) && (await rows.count()) > 0, 'usage without tiers');
+  assert.equal(await page.locator('[data-usage-tiers]').count(), 0, 'no tier block without byVoiceTier');
+  await page.goto(`${base}/ai`);
+  await until(async () => /7,420 requests/.test(await area('voice').innerText()), 'hub without tiers');
+  assert.equal(await page.locator('[data-hub-voice-tiers]').count(), 0, 'no tier line without byVoiceTier');
+  oldApi = false;
+
   // Errors + Retry, filters kept.
   fail.usage = 1;
   await page.goto(`${base}/ai/usage?range=30d`);
@@ -420,9 +478,23 @@ try {
           if (box) assert.ok(box.height >= 43.5, `${mode} ${width} ${path}: touch target ${await target.evaluate((el) => el.className)} is ${box.height}px`);
         }
         await page.evaluate(() => window.scrollTo(0, 0));
-        const axe = await new AxeBuilder({ page }).include(host).include('app-navbar').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+        const axe = await new AxeBuilder({ page }).include(host).include('app-navbar').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
         assert.deepEqual(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target) })), [], `${mode} ${width} ${path}: axe`);
         await page.screenshot({ path: `${artifacts}/${mode}-${width}-${path.replace(/[^a-z0-9]+/gi, '_')}.png` });
+        if (path === '/ai') {
+          const link = page.getByRole('link', { name: /Voice.*Quality/i });
+          assert.equal(await link.count(), 1, 'voice link names its tiers');
+          for (let i = 0; i < 40 && !await link.evaluate(el => el === document.activeElement); i++) {
+            await page.keyboard.press('Tab');
+          }
+          await until(() => link.evaluate(el => {
+            const rect = el.getBoundingClientRect();
+            return el.matches(':focus-visible') && el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+          }), 'keyboard focus visible on voice link');
+          await page.keyboard.press('Enter');
+          await page.getByRole('heading', { name: 'Voice by tier' }).waitFor({ timeout: 10000 });
+          assert.equal(await page.getByRole('list', { name: /Voice by tier/ }).getByRole('listitem').count(), 3);
+        }
       }
       // The filter sheet too.
       if (width !== 1280 || mode === 'dark') {
@@ -431,7 +503,7 @@ try {
         await page.locator('[data-usage-open-sheet]').click();
         await until(() => page.locator('[data-usage-sheet]').evaluate((el) => el.open), 'sheet open for axe');
         await page.waitForTimeout(300);
-        const axe = await new AxeBuilder({ page }).include('app-usage-filter-sheet').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+        const axe = await new AxeBuilder({ page }).include('app-usage-filter-sheet').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
         assert.deepEqual(axe.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target) })), [], `${mode} ${width} sheet: axe`);
         await page.screenshot({ path: `${artifacts}/${mode}-${width}-sheet.png` });
       }
@@ -441,7 +513,7 @@ try {
   assert.deepEqual(errors, [], 'no page errors');
   assert.deepEqual(unexpected, [], 'no unexpected requests');
   assert.deepEqual([...new Set(otherCalls)].filter((call) => !/^GET \/(users|auth\/|config\/)/.test(call)), [], 'no other API calls');
-  console.log('PASS admin console AI: hub answer + five areas with numbers and links, review action, one failing block with retry, range re-requests every summary; usage explorer answer, granted line, range / feature chip / streamer picker / viewer tap / model + source sheet filters in URL and request, removable chips, channels / viewers (coverage) / models / days / every call, paging without duplicates, sort, credit changes, null provider cost, deep link, empty and error states, 320/390/1280 dark + light layout, touch targets and axe');
+  console.log('PASS admin console AI: hub answer + five areas with numbers and links, review action, one failing block with retry, range re-requests every summary; voice requests per tier (Standard/Quality/AI Voices) + tier on model rows; usage explorer answer, granted line, voice-by-tier block (shown for voice, hidden for other features and older APIs), Quality model + call rows, range / feature chip / streamer picker / viewer tap / model + source sheet filters in URL and request, removable chips, channels / viewers (coverage) / models / days / every call, paging without duplicates, sort, credit changes, null provider cost, deep link, empty and error states, 320/390/1280 dark + light layout, touch targets and axe');
 } catch (error) {
   if (page) await page.screenshot({ path: `${artifacts}/failure.png` }).catch(() => {});
   throw error;

@@ -10,6 +10,7 @@ import {
   formatCreditValue,
   formatCredits,
   formatNumber,
+  formatShare,
   formatUSD,
   hoursAgo,
   isRangeKey,
@@ -23,7 +24,7 @@ import { SkeletonComponent } from '../../shared/skeleton/skeleton.component';
 import { UsageBreakdownComponent, type BreakdownRow } from './usage-breakdown.component';
 import { UsageCallsComponent } from './usage-calls.component';
 import { UsageFilterSheetComponent, type SheetChange } from './usage-filter-sheet.component';
-import { ALWAYS_SHOWN_CHIPS, CATEGORY_CHIPS, CATEGORY_LABEL, isCategoryKey, modelName, modelOrProvider, planChipClass, planLabel, sourceLabel } from './usage-labels';
+import { ALWAYS_SHOWN_CHIPS, CATEGORY_CHIPS, CATEGORY_LABEL, isCategoryKey, modelName, modelOrProvider, planChipClass, planLabel, sourceLabel, voiceTierLabel, voiceTierRows } from './usage-labels';
 
 export type UsageView = 'channels' | 'viewers' | 'models' | 'days' | 'calls';
 const VIEWS: Array<{ key: UsageView; label: string }> = [
@@ -176,11 +177,24 @@ export class UsagePageComponent implements OnInit, OnDestroy {
     return summary.byModel.map((row) => ({
       id: JSON.stringify([row.provider, row.model]),
       name: modelOrProvider(row.model, row.provider),
-      sub: `${CATEGORY_LABEL[row.category] ?? 'Other'} · ${row.provider} · ${plural(row.count, 'call')}`,
+      sub: [CATEGORY_LABEL[row.category] ?? 'Other', row.category === 'tts' ? voiceTierLabel(row.provider) : null, row.provider, plural(row.count, 'call')].filter(Boolean).join(' · '),
       monoName: true,
       totals: row,
       active: row.model ? row.model === this.state().model : row.provider === this.state().provider,
     }));
+  });
+  /** Voice by tier (Standard, Quality, AI Voices), when the API sends the split and voice is in view. */
+  readonly voiceTiers = computed(() => {
+    const summary = this.summary();
+    const category = this.state().category;
+    if (!summary || (category !== null && category !== 'tts')) return null;
+    const rows = voiceTierRows(summary);
+    if (!rows.length) return null;
+    const credits = rows.reduce((total, row) => total + row.credits, 0);
+    return {
+      count: rows.reduce((total, row) => total + row.count, 0),
+      rows: rows.map((row) => ({ ...row, share: formatShare(row.credits, credits), width: row.credits > 0 && credits > 0 ? Math.max(0.5, Math.min(100, (row.credits / credits) * 100)) : 0 })),
+    };
   });
   /** How many calls in the range name a viewer. */
   readonly viewerCoverage = computed(() => {

@@ -124,6 +124,13 @@
                   <span class="hub-end"><b>{{ credits(v.credits, true) }}</b><small>{{ value(v.credits) }}</small></span>
                 }
                 <app-icon class="lf-row__chev" name="chevron" />
+                @if (voiceTiers().length) {
+                  <span class="hub-tiers" data-hub-voice-tiers><span class="sr-only">Requests by voice tier: </span>
+                    @for (tier of voiceTiers(); track tier.tier; let last = $last) {
+                      <span class="hub-tier" [attr.data-hub-voice-tier]="tier.tier">{{ tier.label }} <b>{{ num(tier.count) }}</b></span>@if (!last) {<span> · </span>}
+                    }
+                  </span>
+                }
                 @if (failed7d().voice > 0) {
                   <span class="hub-warns"><span class="hub-warn"><app-icon name="alert" />{{ num(failed7d().voice) }} failed in 7 days</span></span>
                 }

@@ -11,7 +11,7 @@ import { DayBarsComponent, type DayBar } from '../../shared/day-bars/day-bars.co
 import { RANGES, formatCreditValue, formatCredits, formatNumber, formatUSD, hoursAgo, isRangeKey, plural, rangeHours, type RangeKey } from '../../shared/format';
 import { IconComponent } from '../../shared/icon/icon.component';
 import { SkeletonComponent } from '../../shared/skeleton/skeleton.component';
-import { CATEGORY_LABEL, modelOrProvider, planChipClass, planLabel } from '../usage/usage-labels';
+import { CATEGORY_LABEL, modelOrProvider, planChipClass, planLabel, voiceTierLabel, voiceTierRows } from '../usage/usage-labels';
 
 const HUB_RANGES = RANGES.filter((range) => range.key !== '1h');
 
@@ -109,6 +109,8 @@ export class AiHubPageComponent implements OnInit, OnDestroy {
     const usage = this.usage.data();
     return usage ? (usage.byCategory.find((row) => row.category === 'tts') ?? ZERO) : null;
   });
+  /** Voice requests per tier (Standard, Quality, AI Voices); empty when the API sends no split. */
+  readonly voiceTiers = computed(() => voiceTierRows(this.usage.data()));
   readonly chatAI = computed<UsageTotals | null>(() => {
     const usage = this.usage.data();
     return usage ? minus(minus(usage.totals, this.voice() ?? undefined), this.protectionReceipts()) : null;
@@ -159,7 +161,7 @@ export class AiHubPageComponent implements OnInit, OnDestroy {
       rows.push({
         key: `u:${row.provider}:${row.model}:${row.category}`,
         name: modelOrProvider(row.model, row.provider),
-        use: CATEGORY_LABEL[row.category] ?? 'Other',
+        use: [CATEGORY_LABEL[row.category] ?? 'Other', row.category === 'tts' ? voiceTierLabel(row.provider) : null].filter(Boolean).join(' · '),
         calls: row.count,
         credits: row.credits,
         providerUSD: row.providerKnown > 0 ? row.providerUSD : null,

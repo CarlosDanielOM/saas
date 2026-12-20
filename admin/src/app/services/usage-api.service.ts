@@ -14,6 +14,9 @@ import { Envelope, httpParams } from './api-util';
  */
 export type UsageCategoryKey = 'tts' | 'ai_chat' | 'ai_agent' | 'memory' | 'clip_recommendation' | 'other' | 'uncategorized';
 
+/** Voice tiers as streamers see them: Standard (Kokoro, old Piper), Quality (MiniMax), AI Voices (Fish). */
+export type VoiceTierKey = 'standard' | 'quality' | 'ai' | 'unknown';
+
 export interface UsageActor {
   id: string | null;
   login: string | null;
@@ -53,6 +56,11 @@ export interface UsageSummary {
   granted: number;
   /** Biggest first. */
   byCategory: Array<UsageTotals & { category: UsageCategoryKey }>;
+  /**
+   * Voice requests per tier (Standard, Quality, AI Voices; `unknown` when the receipt names no known voice engine).
+   * Optional: older APIs leave it out, and the console then shows no tier split rather than a guess.
+   */
+  byVoiceTier?: Array<UsageTotals & { tier: VoiceTierKey }>;
   /** Biggest first, at most 20. `model` is null when the receipt has none (older voice requests). */
   byModel: Array<UsageTotals & { category: UsageCategoryKey; provider: string; model: string | null }>;
   /** Biggest first, at most 12. */

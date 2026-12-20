@@ -67,6 +67,11 @@ await withBrowser(async browser => {
       await see('[data-growth-acquisition]');
       assert.match(await page.locator('[data-growth-goal-active]').innerText(),/128/);
       assert.match(await page.locator('[data-growth-acquisition]').innerText(),/512/);
+      // Speech by voice tier: Quality has its own name next to Standard and AI voices, largest first.
+      const voices=page.locator('[data-growth-measure="speech"] [data-growth-voice]');
+      assert.deepEqual(await voices.evaluateAll(els=>els.map(el=>el.dataset.growthVoice)),['standard','ai','quality']);
+      assert.match(await page.locator('[data-growth-voice="quality"]').innerText(),/Quality voice\s*120/);
+      assert.match(await page.locator('[data-growth-voice="ai"]').innerText(),/AI voices\s*288/);
       await checkLayout('growth');
       for (const [days, short, long] of [[7,'7d','7 days'],[30,'30d','30 days'],[90,'90d','90 days'],[365,'1y','1 year']]) {
         const radio = page.getByRole('radio', {name: short + ', last ' + long, exact: true});

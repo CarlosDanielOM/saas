@@ -181,8 +181,8 @@ const ADJUSTMENT: Record<string, string> = {
 };
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
-/** Voice tiers instead of engine ids (kokoro/piper = Standard, fish = AI Voices), plus which server spoke a Standard line. */
-const VOICE_TIER: Record<string, string> = { kokoro: 'Standard voice', piper: 'Standard voice', fish: 'AI voice' };
+/** Voice tiers instead of engine ids (kokoro/piper = Standard, minimax = Quality, fish = AI Voices), plus which server spoke a Standard line. */
+const VOICE_TIER: Record<string, string> = { kokoro: 'Standard voice', piper: 'Standard voice', minimax: 'Quality voice', fish: 'AI voice' };
 const voiceTier = (value: unknown): string | null => { const id = text(value); return id ? VOICE_TIER[id] ?? id : null; };
 const VOICE_BACKEND: Record<string, string> = { 'self-hosted': 'our server', openrouter: 'backup server' };
 const voiceBackend = (data: Record<string, unknown>): string | null => {

@@ -1,4 +1,4 @@
-import type { UsageCategoryKey, UsageTransaction } from '../../services/usage-api.service';
+import type { UsageCategoryKey, UsageSummary, UsageTotals, UsageTransaction, VoiceTierKey } from '../../services/usage-api.service';
 import { formatNumber } from '../../shared/format';
 
 /** Plain names for usage categories, as the operator says them. */
@@ -91,6 +91,21 @@ export function voiceTierLabel(provider: string | null | undefined): string | nu
       : provider === 'kokoro' || provider === 'piper'
         ? 'Standard'
         : null;
+}
+
+/** Tier keys from the usage summary (`byVoiceTier`), in the order streamers see them. */
+export const VOICE_TIER_ORDER: readonly VoiceTierKey[] = ['standard', 'quality', 'ai', 'unknown'];
+export const VOICE_TIER_LABEL: Record<VoiceTierKey, string> = { standard: 'Standard', quality: 'Quality', ai: 'AI Voices', unknown: 'Tier not recorded' };
+
+export type VoiceTierRow = UsageTotals & { tier: VoiceTierKey; label: string };
+
+/** The summary's voice tiers with any calls, in tier order; empty when the API sends none (older API). */
+export function voiceTierRows(summary: Pick<UsageSummary, 'byVoiceTier'> | null | undefined): VoiceTierRow[] {
+  const rows = (summary?.byVoiceTier ?? []).filter((row) => row && row.count > 0 && VOICE_TIER_ORDER.includes(row.tier));
+  return VOICE_TIER_ORDER.flatMap((tier) => {
+    const row = rows.find((item) => item.tier === tier);
+    return row ? [{ ...row, label: VOICE_TIER_LABEL[tier] }] : [];
+  });
 }
 
 /** Which server spoke a Standard line, from its receipt model (the fallback costs money; our own server does not). */

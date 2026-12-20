@@ -6,7 +6,7 @@ const cohort = (days, eligible=0, returned=0) => ({from_hour_inclusive:days*24,t
     eligible,returned,incomplete:48-eligible,rate:eligible?returned/eligible:null});
 const counts = {uses:14933,active_channels:149,authorized_channels:109,ecosystem_channels:47,feature_configured:88};
 const measurements = {tts_credits_spent:123450,tts_characters:77700,overlay_seconds:219000,stream_seconds:456123,
-    commands_by_kind:{built_in:240,custom:6320},tts_by_tier:{standard:453,ai:288},
+    commands_by_kind:{built_in:240,custom:6320},tts_by_tier:{standard:453,quality:120,ai:288},
     moderation:[{action:'ban',reason:'follow_bot',initiator:'automatic',count:91},
         {action:'timeout',reason:'spam',initiator:'automatic',count:43},{action:'message_deleted',reason:'rule',initiator:'automatic',count:14}]};
 const membership=(creators,previous_creators,retained_creators)=>({creators,previous_creators,retained_creators,rate:previous_creators?retained_creators/previous_creators:null});

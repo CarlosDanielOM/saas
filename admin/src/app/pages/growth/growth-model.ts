@@ -334,7 +334,7 @@ export const productAction = (key: string) => PRODUCT_ACTIONS[key] ?? { label: t
 const COMMAND_KINDS: Record<string, string> = { custom: 'Custom commands', built_in: 'Built-in commands' };
 export const commandKindLabel = (key: string): string => COMMAND_KINDS[key] ?? titleCase(key);
 
-const VOICE_TIERS: Record<string, string> = { standard: 'Standard voice', ai: 'AI voices' };
+const VOICE_TIERS: Record<string, string> = { standard: 'Standard voice', quality: 'Quality voice', ai: 'AI voices', unknown: 'Tier not recorded' };
 export const voiceTierLabel = (key: string): string => VOICE_TIERS[key] ?? titleCase(key);
 
 const ACTIONS: Record<string, [string, string]> = {
