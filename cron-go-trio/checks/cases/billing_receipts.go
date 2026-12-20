@@ -51,6 +51,10 @@ func billingReceipts(ctx context.Context, s *lab.Suite) error {
 	pro := makeRow("pro", 12, bson.M{"channelID": "602", "customerId": "pro-customer", "occurredAt": at.Add(-40 * billingDay)})
 	free := makeRow("free", 2, bson.M{"channelID": "603", "occurredAt": now, "category": "invalid", "actorLogin": "bad-login", "costUsd": -1})
 	const malformed = `{"credits":"oops"}`
+	claimedAt := now.Add(-time.Minute).UnixMilli()
+	if err := s.Redis.HSet(ctx, health, "processingSince", claimedAt).Err(); err != nil {
+		return err
+	}
 	if err := s.Redis.RPush(ctx, processing, first, grant).Err(); err != nil {
 		return err
 	}
@@ -93,6 +97,9 @@ func billingReceipts(ctx context.Context, s *lab.Suite) error {
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 		return fmt.Errorf("partial receipt failure expected exit 1, got %v", err)
+	}
+	if since, err := s.Redis.HGet(ctx, health, "processingSince").Int64(); err != nil || since != claimedAt {
+		return errors.New("reclaim reset processing age")
 	}
 	if err := receiptMetrics(ctx, s); err != nil {
 		return err
@@ -143,7 +150,9 @@ func billingReceipts(ctx context.Context, s *lab.Suite) error {
 	if err != nil || failures != "2" {
 		return errors.New("receipt queue failure counter mismatch")
 	}
-	return errors.Join(
+	if err := errors.Join(
+		b.index(receipts, "channelID customerId aggDay aggPending", false, false),
+		b.index(receipts, "channelID customerId occurredAt expiresAt category entryKind credits", false, false),
 		b.count(receipts, bson.M{}, 5),
 		b.count(receipts, bson.M{"_id": bson.M{"$type": "objectId"}, "entryId": "e1", "customerId": billingCustomer, "channelID": "601", "occurredAt": at, "expiresAt": at.Add(60 * billingDay), "retentionTier": "premium", "credits": 48, "actorId": "72", "actorLogin": "cat_1", "actorName": "$" + strings.Repeat("🐈", 63), "source": "redemption", "model": "drama", "voice": "$credits", "itemized": true, "costUsd": bson.M{"$type": "double", "$eq": 0.00008}}, 1),
 		b.count(daily, bson.M{"date": date, "dayStart": day, "channelID": "601", "customerId": billingCustomer, "transactionCount": 1, "spentCredits": 48, "grantedCredits": 100, "netConsumedCredits": -45, "categories.tts.credits": 48, "categories.tts.transactionCount": 1, "categories.credit_adjustment": bson.M{"$exists": false}, "expiresAt": at.Add(60 * billingDay)}, 1),
@@ -152,7 +161,10 @@ func billingReceipts(ctx context.Context, s *lab.Suite) error {
 		b.index(daily, "channelID customerId date", true, false), b.index(daily, "expiresAt", false, true),
 		b.value(generation, "4"), b.absent(q, processing, lock, "locks:ai-usage-write:"+billingHash(`["601","11111111-1111-4111-8111-111111111111"]`)),
 		billingFields(status, map[string]any{"queue": "receipts", "pending": 0.0, "processing": 0.0, "dead": 1.0, "failures": 2.0, "reasons": []any{"dead_letters"}}),
-		b.ttl(health+":snapshot", 300*time.Second), b.ttl(health+":alert", 300*time.Second), b.ttl("ai-usage:queue-health:backfills:snapshot", 300*time.Second))
+		b.ttl(health+":snapshot", 300*time.Second), b.ttl(health+":alert", 300*time.Second), b.ttl("ai-usage:queue-health:backfills:snapshot", 300*time.Second)); err != nil {
+		return err
+	}
+	return b.receiptRecovery()
 }
 
 // The first claim fails and requeues, the second is a valid grant, the

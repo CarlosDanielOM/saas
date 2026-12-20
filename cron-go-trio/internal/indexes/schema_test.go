@@ -90,7 +90,9 @@ func TestMongooseIndexes(t *testing.T) {
 			"channelID customerId category -occurredAt -entryId, channelID customerId source -occurredAt -entryId, " +
 			"channelID customerId resourceId -occurredAt -entryId, channelID customerId requestId -occurredAt -entryId, " +
 			"channelID customerId entryKind -occurredAt -entryId, channelID customerId adjustmentType -occurredAt -entryId, " +
-			"expiresAt ttl=0, -occurredAt -entryId, category -occurredAt -entryId, actorId -occurredAt -entryId {\"actorId\":{\"$type\":\"string\"}}"},
+			"expiresAt ttl=0, -occurredAt -entryId, category -occurredAt -entryId, actorId -occurredAt -entryId {\"actorId\":{\"$type\":\"string\"}}, " +
+			"channelID customerId aggDay aggPending name=channelID_1_customerId_1_aggDay_1_aggPending_1_partial {\"aggPending\":{\"$type\":\"string\"}}, " +
+			"channelID customerId occurredAt expiresAt category entryKind credits name=channelID_1_customerId_1_occurredAt_1_expiresAt_1_rollup"},
 		{dailies, "ai_usage_dailies", "channelID customerId date unique, expiresAt ttl=0"},
 		{ledgerStates, "ai_usage_ledger_states", "channelID customerId unique"},
 		{dashboards, "ai_usage_dashboards", "key unique, channelID customerId, dirty refreshedAt, expiresAt ttl=0"},

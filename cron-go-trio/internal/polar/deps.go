@@ -9,6 +9,7 @@ import (
 	"dimacron/internal/billing"
 	"dimacron/internal/core"
 	"dimacron/internal/domain"
+	"dimacron/internal/usage"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
@@ -45,7 +46,15 @@ func New(env *core.Env, caller string) *Deps {
 		Now: now,
 	}
 	d.AdjustRetention = func(ctx context.Context, ids []string, tier string) error {
-		return AdjustUsageRetention(ctx, db, now(), ids, tier)
+		database, err := db(ctx)
+		if err != nil {
+			return err
+		}
+		cache, err := env.Redis.Client(ctx, "PolarPlanProjection")
+		if err != nil {
+			return err
+		}
+		return usage.NewLedger(database, cache, env.Clock).AdjustRetention(ctx, ids, tier)
 	}
 	d.ApplyReward = func(ctx context.Context, r RewardInput) error {
 		return ApplyPaidOrderReward(ctx, d.Ledger, d.Users, r)

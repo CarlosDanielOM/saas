@@ -28,5 +28,11 @@ func receiptIndexes() []mongo.IndexModel {
 	}
 	return append(models, ttl("expiresAt"), index("-occurredAt", "-entryId"),
 		index("category", "-occurredAt", "-entryId"),
-		with(options.Index().SetPartialFilterExpression(bson.M{"actorId": bson.M{"$type": "string"}}), "actorId", "-occurredAt", "-entryId"))
+		with(options.Index().SetPartialFilterExpression(bson.M{"actorId": bson.M{"$type": "string"}}), "actorId", "-occurredAt", "-entryId"),
+		// Go owns the recovery markers and the covered UTC-day rebuild.
+		with(options.Index().SetName("channelID_1_customerId_1_aggDay_1_aggPending_1_partial").
+			SetPartialFilterExpression(bson.M{"aggPending": bson.M{"$type": "string"}}),
+			"channelID", "customerId", "aggDay", "aggPending"),
+		with(options.Index().SetName("channelID_1_customerId_1_occurredAt_1_expiresAt_1_rollup"),
+			"channelID", "customerId", "occurredAt", "expiresAt", "category", "entryKind", "credits"))
 }

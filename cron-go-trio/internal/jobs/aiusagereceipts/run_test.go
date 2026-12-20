@@ -5,7 +5,10 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,29 +63,42 @@ func receipt(id string) string {
 }
 
 type harness struct {
-	w                          *worker
-	cache                      *usagetest.Cache
-	clock                      *usagetest.Clock
-	log                        *recorder
-	persisted                  []string
-	lookups, refreshes, checks int
+	w                 *worker
+	cache             *queueCache
+	clock             *usagetest.Clock
+	log               *recorder
+	persisted         []string
+	refreshes, checks int
+	mu                sync.Mutex
 }
 
 func newHarness(vars core.MapVars) *harness {
-	h := &harness{cache: usagetest.NewCache(), clock: usagetest.NewClock(start), log: &recorder{}}
+	h := &harness{cache: &queueCache{Cache: usagetest.NewCache()}, clock: usagetest.NewClock(start), log: &recorder{}}
 	env := &core.Env{Vars: vars, Clock: h.clock, Log: h.log, Stdout: &bytes.Buffer{}}
 	h.w = &worker{env: env, cfg: loadConfig(vars), cache: h.cache, stopping: context.Background(), limit: time.Hour}
-	h.w.persist = func(_ context.Context, r usage.QueuedReceipt, tier string) (string, error) {
-		h.persisted = append(h.persisted, r.ID+":"+tier)
-		switch r.ID {
-		case "dup":
-			return usage.Duplicate, nil
-		case "bad":
-			return "", errors.New("mongo write failed")
+	h.w.persist = func(_ context.Context, ch, customer, tier string, receipts []usage.QueuedReceipt) ([]usage.ReceiptOutcome, error) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		results := make([]usage.ReceiptOutcome, len(receipts))
+		for i, r := range receipts {
+			if tier != "" || r.ChannelID != ch || r.CustomerID != customer {
+				return nil, errors.New("unexpected group or plan")
+			}
+			h.persisted = append(h.persisted, r.ID)
+			switch r.ID {
+			case "dup":
+				results[i].Result = usage.Duplicate
+			case "bad":
+				results[i].Err = errors.New("mongo write failed")
+			case "expired":
+				results[i].Result = usage.Expired
+			default:
+				results[i].Result = usage.Inserted
+			}
 		}
-		return usage.Inserted, nil
+		return results, nil
 	}
-	h.w.lookupTier = func(context.Context, string) (string, error) { h.lookups++; return usage.TierPro, nil }
+	h.w.repair = func(context.Context, string, int) (string, error) { return "", nil }
 	h.w.refresh = func(ctx context.Context, stopping func() bool, bound usage.Bound) error {
 		h.refreshes++
 		return bound(ctx, func(context.Context) error { return nil })
@@ -128,8 +144,8 @@ func TestBatchPersistsRetriesAndDeadLetters(t *testing.T) {
 	if outcome.Events != 0 || !outcome.Failed || outcome.Ready || h.w.delay(&outcome) != time.Second {
 		t.Fatalf("a batch with failures is not counted and keeps the interval: %+v", outcome)
 	}
-	if !slices.Equal(h.persisted, []string{"left:pro", "dup:pro", "bad:pro", "bad:pro", "bad:pro"}) || h.lookups != 1 {
-		t.Fatalf("persist calls = %v, tier lookups = %d", h.persisted, h.lookups)
+	if !slices.Equal(h.persisted, []string{"left", "dup", "bad", "bad", "bad"}) {
+		t.Fatalf("persist calls = %v", h.persisted)
 	}
 	if dead := h.cache.List(usage.ReceiptsQueue.Dead); !slices.Equal(dead, []string{"not json", receipt("bad")}) {
 		t.Fatalf("malformed entries die at once, failing ones after 3 attempts: %v", dead)
@@ -207,9 +223,9 @@ func TestWatchdogFailsThePassWithoutDroppingTheReceipt(t *testing.T) {
 	h.w.limit = 200 * time.Millisecond
 	release := make(chan struct{})
 	defer close(release)
-	h.w.persist = func(context.Context, usage.QueuedReceipt, string) (string, error) {
+	h.w.persist = func(context.Context, string, string, string, []usage.QueuedReceipt) ([]usage.ReceiptOutcome, error) {
 		<-release
-		return "", errors.New("late")
+		return nil, errors.New("late")
 	}
 	h.cache.Push(usage.ReceiptQueueKey, receipt("slow"))
 	if _, err := h.w.pass(context.Background()); !errors.Is(err, errUnitTimeout) {
@@ -220,5 +236,197 @@ func TestWatchdogFailsThePassWithoutDroppingTheReceipt(t *testing.T) {
 	}
 	if _, held := h.cache.KV[defaultLockKey]; !held {
 		t.Fatal("the lease keeps its TTL while the step may still run")
+	}
+}
+
+func TestReclaimBoundAndOwnershipChangeBetweenChunks(t *testing.T) {
+	h := newHarness(core.MapVars{"AI_USAGE_RECEIPTS_BATCH_SIZE": "202"})
+	for i := range 200 {
+		h.cache.Push(usage.ReceiptProcessingKey, receipt(strconv.Itoa(i)))
+	}
+	remaining := []string{receipt("dup"), receipt("bad"), receipt("expired")}
+	h.cache.Push(usage.ReceiptProcessingKey, remaining...)
+	h.cache.Push(usage.ReceiptQueueKey, receipt("next"))
+	persist := h.w.persist
+	h.w.persist = func(ctx context.Context, ch, cust, tier string, rs []usage.QueuedReceipt) ([]usage.ReceiptOutcome, error) {
+		if rs[0].ID == "dup" {
+			h.cache.KV[defaultLockKey] = "successor"
+		}
+		return persist(ctx, ch, cust, tier, rs)
+	}
+	b, err := h.w.runBatch(t.Context())
+	if err != nil || b.success || b.ready || !slices.Equal(h.cache.claims, []int{200, 2}) || !slices.Equal(h.cache.settlements, []int{200, 2}) {
+		t.Fatalf("handoff: %+v %v claims %v settlements %v", b, err, h.cache.claims, h.cache.settlements)
+	}
+	if h.cache.KV[defaultLockKey] != "successor" || h.cache.KV[usage.GenerationKey("1")] != "200" ||
+		!slices.Equal(h.cache.List(usage.ReceiptProcessingKey), remaining) ||
+		!slices.Equal(h.cache.List(usage.ReceiptQueueKey), []string{receipt("next")}) ||
+		h.cache.KV[usage.ReceiptsQueue.RetryKey(receipt("bad"))] != "" || h.log.count(failedLine) != 0 {
+		t.Fatal("stale owner mutated the second chunk or lost the first")
+	}
+	if _, err := h.w.claim(t.Context(), "former-owner", 1, false); !errors.Is(err, errQueueLeaseLost) {
+		t.Fatalf("stale continuation: %v", err)
+	}
+	delete(h.cache.KV, defaultLockKey)
+	h.w.persist = persist
+	if _, err = h.w.runBatch(t.Context()); err != nil || h.cache.KV[usage.GenerationKey("1")] != "203" || len(h.cache.List(usage.ReceiptProcessingKey)) != 0 {
+		t.Fatalf("reclaim after handoff: %v %v", err, h.cache.KV)
+	}
+}
+
+func TestStopFinishesInFlightGroupsOnly(t *testing.T) {
+	h := newHarness(core.MapVars{})
+	stopping, stop := context.WithCancel(t.Context())
+	defer stop()
+	h.w.stopping = stopping
+	var started atomic.Int32
+	var unstarted []string
+	for i := range groupConcurrency + 3 {
+		raw := strings.Replace(receipt(strconv.Itoa(i)), "cus_1", "cus_"+strconv.Itoa(i), 1)
+		h.cache.Push(usage.ReceiptQueueKey, raw)
+		if i >= groupConcurrency {
+			unstarted = append(unstarted, raw)
+		}
+	}
+	persist := h.w.persist
+	h.w.persist = func(ctx context.Context, ch, cust, tier string, rs []usage.QueuedReceipt) ([]usage.ReceiptOutcome, error) {
+		if started.Add(1) == groupConcurrency {
+			stop()
+		}
+		select {
+		case <-stopping.Done():
+		case <-time.After(2 * time.Second):
+			stop()
+			return nil, errors.New("groups did not run concurrently")
+		}
+		return persist(ctx, ch, cust, tier, rs)
+	}
+	out, err := h.w.pass(t.Context())
+	if err != nil || out.Events != groupConcurrency || out.Ready || h.refreshes != 0 || started.Load() != groupConcurrency ||
+		!slices.Equal(h.cache.List(usage.ReceiptProcessingKey), unstarted) || h.cache.KV[defaultLockKey] != "" {
+		t.Fatalf("stop: %+v %v started %d processing %v", out, err, started.Load(), h.cache.List(usage.ReceiptProcessingKey))
+	}
+}
+
+func TestMissingLedgerOutcomeNeverAcknowledged(t *testing.T) {
+	h := newHarness(core.MapVars{})
+	h.cache.Push(usage.ReceiptQueueKey, receipt("a"))
+	h.w.persist = func(context.Context, string, string, string, []usage.QueuedReceipt) ([]usage.ReceiptOutcome, error) {
+		return nil, nil
+	}
+	if _, err := h.w.runBatch(t.Context()); err == nil || len(h.cache.settlements) != 0 || len(h.cache.List(usage.ReceiptProcessingKey)) != 1 || h.cache.KV[defaultLockKey] != "" {
+		t.Fatalf("incomplete ledger result: %v %v", err, h.cache.KV)
+	}
+}
+
+func TestRepairBudgetAndProgressOnPartialFailure(t *testing.T) {
+	h := newHarness(core.MapVars{})
+	var cursors []string
+	h.w.repair = func(ctx context.Context, after string, limit int) (string, error) {
+		deadline, ok := ctx.Deadline()
+		if !ok || time.Until(deadline) > 5*time.Second || time.Until(deadline) <= 0 || limit != 8 {
+			t.Errorf("unexpected repair deadline %v or limit %d", deadline, limit)
+		}
+		cursors = append(cursors, after)
+		return "next-day", context.DeadlineExceeded
+	}
+	for range 4 {
+		if _, err := h.w.pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.clock.Sleep(t.Context(), maintenanceGap)
+	}
+	if !slices.Equal(cursors, []string{"", "next-day"}) || h.refreshes != 4 || h.checks != 4 {
+		t.Fatalf("repair cursors %v, dashboard runs %d, queue checks %d", cursors, h.refreshes, h.checks)
+	}
+}
+
+type heartbeatClock struct {
+	*usagetest.Clock
+	tick chan time.Time
+}
+
+func (c heartbeatClock) After(d time.Duration) <-chan time.Time {
+	if d == 100*time.Second {
+		return c.tick
+	}
+	return c.Clock.After(d)
+}
+
+func TestFailedHeartbeatCancelsPersistenceWithoutRetries(t *testing.T) {
+	h := newHarness(core.MapVars{})
+	tick := make(chan time.Time, 1)
+	h.w.env.Clock = heartbeatClock{h.clock, tick}
+	h.cache.Errors["extend"] = errors.New("renewal failed")
+	h.cache.Push(usage.ReceiptQueueKey, receipt("a"))
+	h.w.persist = func(ctx context.Context, _, _, _ string, _ []usage.QueuedReceipt) ([]usage.ReceiptOutcome, error) {
+		tick <- start
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(2 * time.Second):
+			t.Error("lease loss did not cancel the group")
+			return nil, errors.New("still running")
+		}
+	}
+	b, err := h.w.runBatch(t.Context())
+	if err != nil || b.success || b.ready || len(h.cache.settlements) != 0 || len(h.cache.List(usage.ReceiptProcessingKey)) != 1 || h.log.count(failedLine) != 0 {
+		t.Fatalf("lease loss: %+v %v settlements %v", b, err, h.cache.settlements)
+	}
+}
+
+func TestSettlementFailureReclaimsWithoutSpendingRetries(t *testing.T) {
+	h := newHarness(core.MapVars{})
+	raw := receipt("dup")
+	h.cache.Push(usage.ReceiptQueueKey, raw)
+	h.cache.Errors["complete"] = errors.New("Valkey unavailable")
+	if _, err := h.w.runBatch(t.Context()); err == nil || h.cache.KV[defaultLockKey] != "" ||
+		!slices.Equal(h.cache.List(usage.ReceiptProcessingKey), []string{raw}) || h.cache.KV[usage.ReceiptsQueue.RetryKey(raw)] != "" {
+		t.Fatalf("unconfirmed settlement: %v %v", err, h.cache.KV)
+	}
+	delete(h.cache.Errors, "complete")
+	b, err := h.w.runBatch(t.Context())
+	if err != nil || !b.success || b.processed != 1 || h.cache.KV[usage.GenerationKey("1")] != "1" || len(h.cache.List(usage.ReceiptProcessingKey)) != 0 {
+		t.Fatalf("reclaim: %+v %v %v", b, err, h.cache.KV)
+	}
+}
+
+func TestBusyLedgerDefersWithoutSpendingAttempts(t *testing.T) {
+	for _, cause := range []error{usage.ErrLedgerBusy, usage.ErrLeaseLost} {
+		h := newHarness(core.MapVars{"AI_USAGE_RECEIPTS_BATCH_SIZE": "2"})
+		persist := h.w.persist
+		h.w.persist = func(context.Context, string, string, string, []usage.QueuedReceipt) ([]usage.ReceiptOutcome, error) {
+			return nil, cause
+		}
+		first, second := receipt("first"), receipt("second")
+		h.cache.Push(usage.ReceiptQueueKey, first, second)
+		for range 4 {
+			result, err := h.w.pass(t.Context())
+			if err != nil || result.Ready || !result.Failed || h.w.delay(&result) == 0 {
+				t.Fatal(result, err)
+			}
+			if !slices.Equal(h.cache.List(usage.ReceiptProcessingKey), []string{first, second}) ||
+				len(h.cache.List(usage.ReceiptsQueue.Dead)) != 0 || h.cache.KV[usage.ReceiptsQueue.RetryKey(first)] != "" ||
+				h.cache.Hashes[usage.ReceiptsQueue.HealthKey()]["failures"] != "" {
+				t.Fatal("spent retries on contention")
+			}
+		}
+		h.w.persist = persist
+		result, err := h.w.pass(t.Context())
+		if err != nil || result.Events != 2 || len(h.cache.List(usage.ReceiptProcessingKey)) != 0 {
+			t.Fatal(result, err)
+		}
+	}
+}
+
+func TestRepairWatchdogStopsStalledMaintenance(t *testing.T) {
+	h := newHarness(core.MapVars{})
+	h.w.env.Clock = timerClock{h.clock}
+	h.w.limit = 200 * time.Millisecond
+	release := make(chan struct{})
+	defer close(release)
+	h.w.repair = func(context.Context, string, int) (string, error) { <-release; return "", nil }
+	if err := h.w.maintain(t.Context()); !errors.Is(err, errUnitTimeout) {
+		t.Fatalf("watchdog: %v", err)
 	}
 }

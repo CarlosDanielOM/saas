@@ -407,7 +407,8 @@ func receiptDocument(r QueuedReceipt, planTier string) (bson.D, any, time.Time, 
 	if r.RequestID != nil {
 		requestID = *r.RequestID
 	}
-	document := bson.D{
+	// Leave room for the pending token, day and two write timestamps.
+	document := append(make(bson.D, 0, 29), bson.D{
 		{Key: "channelID", Value: r.ChannelID},
 		{Key: "customerId", Value: r.CustomerID},
 		{Key: "entryId", Value: r.ID},
@@ -433,7 +434,7 @@ func receiptDocument(r QueuedReceipt, planTier string) (bson.D, any, time.Time, 
 		{Key: "itemized", Value: r.Itemized},
 		{Key: "retentionTier", Value: planTier},
 		{Key: "expiresAt", Value: expiresAt},
-	}
+	}...)
 	return document, ptrValue(adjustment), expiresAt, nil
 }
 

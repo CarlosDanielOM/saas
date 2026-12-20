@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -104,9 +105,9 @@ func TestReceiptsTelemetryDeadAdded(t *testing.T) {
 		env, sink := attachTelemetry(t, h)
 		raw := receipt("bad")
 		h.cache.KV[usage.ReceiptsQueue.RetryKey(raw)] = "2"
-		h.w.persist = func(context.Context, usage.QueuedReceipt, string) (string, error) {
+		h.w.persist = func(context.Context, string, string, string, []usage.QueuedReceipt) ([]usage.ReceiptOutcome, error) {
 			delete(h.cache.Lists, usage.ReceiptProcessingKey)
-			return "", errors.New("mongo write failed")
+			return nil, errors.New("mongo write failed")
 		}
 		h.cache.Push(usage.ReceiptQueueKey, raw)
 
@@ -117,4 +118,29 @@ func TestReceiptsTelemetryDeadAdded(t *testing.T) {
 		_ = env.DrainTelemetry(context.Background())
 		assertDeadAdded(t, sink, 0)
 	})
+}
+
+func TestPartialBatchTelemetry(t *testing.T) {
+	h := newHarness(core.MapVars{"DRAGONFLY_HOST": "offline", "AI_USAGE_RECEIPTS_BATCH_SIZE": "3"})
+	env, sink := attachTelemetry(t, h)
+	queued := func(id string) string { return `{"enqueuedAt":"2026-12-17T11:59:57Z",` + receipt(id)[1:] }
+	h.cache.Push(usage.ReceiptProcessingKey, queued("bad"), queued("grant"))
+	h.cache.Push(usage.ReceiptQueueKey, "", receipt("later"))
+	out, err := h.w.pass(t.Context())
+	if err != nil || !out.Failed || out.Events != 0 || out.Ready || !slices.Equal(h.cache.List(usage.ReceiptQueueKey), []string{receipt("later"), queued("bad")}) {
+		t.Fatalf("partial pass: %+v %v queue %v", out, err, h.cache.List(usage.ReceiptQueueKey))
+	}
+	_ = env.DrainTelemetry(context.Background())
+	assertDeadAdded(t, sink, 1)
+	for _, want := range []struct {
+		name, outcome string
+		count         int
+	}{
+		{"item_ms", "ok", 1}, {"item_ms", "error", 2}, {"wait_ms", "ok", 2}, {"retries", "ok", 1},
+	} {
+		row, ok := sink.Find("ai-usage-receipts."+want.name, want.outcome)
+		if !ok || row.Count != want.count || (want.name == "wait_ms" && row.Sum != 6000) {
+			t.Fatalf("metric %v got %+v", want, row)
+		}
+	}
 }

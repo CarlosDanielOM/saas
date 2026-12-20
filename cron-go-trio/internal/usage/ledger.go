@@ -3,7 +3,9 @@ package usage
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
+	"slices"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -40,7 +42,7 @@ const (
 
 func (l *Ledger) markDashboardsDirty(ctx context.Context, channelID, customerID string) error {
 	_, err := l.coll(DashboardsCollection).UpdateMany(ctx,
-		bson.D{{Key: "channelID", Value: channelID}, {Key: "customerId", Value: customerID}},
+		bson.D{{Key: "channelID", Value: channelID}, {Key: "customerId", Value: customerID}, {Key: "dirty", Value: bson.M{"$ne": true}}},
 		bson.D{{Key: "$set", Value: bson.D{{Key: "dirty", Value: true}}}})
 	return err
 }
@@ -67,51 +69,6 @@ func enrichmentPipeline(document bson.D, receiptSource *string, now time.Time) b
 	return bson.A{bson.D{{Key: "$set", Value: fill}}, bson.D{{Key: "$set", Value: bson.D{{Key: "updated_at", Value: now}}}}}
 }
 
-// PersistReceipt is persistAiUsageReceipt. It is idempotent per entry ID:
-// a duplicate only fills missing enrichment, and the day's rollup is rebuilt
-// either way because a crash may have saved only the receipt.
-func (l *Ledger) PersistReceipt(ctx context.Context, receipt QueuedReceipt, planTierInput string) (string, error) {
-	return WithLock(ctx, l.Cache, l.Clock, receipt.ChannelID, receipt.CustomerID, func(ctx context.Context) (string, error) {
-		planTier := ValidTier(planTierInput)
-		if err := l.markDashboardsDirty(ctx, receipt.ChannelID, receipt.CustomerID); err != nil {
-			return "", err
-		}
-		document, _, expiresAt, err := receiptDocument(receipt, planTier)
-		if err != nil {
-			return "", err
-		}
-		now := l.now()
-		if !expiresAt.After(now) {
-			return Expired, nil
-		}
-		filter := bson.D{{Key: "channelID", Value: receipt.ChannelID}, {Key: "customerId", Value: receipt.CustomerID}, {Key: "entryId", Value: receipt.ID}}
-		update := bson.D{
-			{Key: "$setOnInsert", Value: append(append(bson.D{}, document...), bson.E{Key: "created_at", Value: now})},
-			{Key: "$set", Value: bson.D{{Key: "updated_at", Value: now}}},
-		}
-		result, err := l.coll(ReceiptsCollection).UpdateOne(ctx, filter, update, options.UpdateOne().SetUpsert(true))
-		if err != nil {
-			return "", err
-		}
-		if result.UpsertedCount != 1 {
-			if pipeline := enrichmentPipeline(document, receipt.ReceiptSource, l.now()); pipeline != nil {
-				if _, err := l.coll(ReceiptsCollection).UpdateOne(ctx, filter, pipeline); err != nil {
-					return "", err
-				}
-			}
-		}
-		occurredAt, _ := ParseDate(receipt.OccurredAt)
-		dayStart := utcDayStart(occurredAt)
-		if err := l.rebuildDaily(ctx, receipt.ChannelID, receipt.CustomerID, planTier, dayStart, dayStart.Add(time.Duration(dayMS-1)*time.Millisecond)); err != nil {
-			return "", err
-		}
-		if result.UpsertedCount == 1 {
-			return Inserted, nil
-		}
-		return Duplicate, nil
-	})
-}
-
 // BackfillInput is the input of backfillAiUsageLedger.
 type BackfillInput struct {
 	ChannelID, CustomerID string
@@ -122,20 +79,21 @@ type BackfillInput struct {
 	Now                   time.Time
 }
 
-const backfillBatch = 500
+const receiptBatchSize = 500
 
 // backfillModels is the bulk write of one backfill batch: Polar history is
 // inserted once and keeps what a live receipt recorded, and Polar's source
 // fills receipts stored before sources were recorded.
 func backfillModels(receipts []QueuedReceipt, planTier string, now time.Time) ([]mongo.WriteModel, error) {
+	token := NewUUID()
 	models := make([]mongo.WriteModel, 0, 2*len(receipts))
 	for _, receipt := range receipts {
-		filter := bson.D{{Key: "channelID", Value: receipt.ChannelID}, {Key: "customerId", Value: receipt.CustomerID}, {Key: "entryId", Value: receipt.ID}}
+		filter := receiptFilter(receipt)
 		document, adjustment, _, err := receiptDocument(receipt, planTier)
 		if err != nil {
 			return nil, err
 		}
-		insert := append(withoutKey(document, "adjustmentType"), bson.E{Key: "created_at", Value: now})
+		insert := pendingInsert(withoutKey(document, "adjustmentType"), token, doc.Time(document, "occurredAt").Format(time.DateOnly), now)
 		models = append(models, mongo.NewUpdateOneModel().SetFilter(filter).SetUpsert(true).SetUpdate(bson.D{
 			{Key: "$setOnInsert", Value: insert},
 			{Key: "$set", Value: bson.D{{Key: "adjustmentType", Value: adjustment}, {Key: "updated_at", Value: now}}},
@@ -157,6 +115,15 @@ func backfillModels(receipts []QueuedReceipt, planTier string, now time.Time) ([
 // ledger state (coverage only ever moves earlier).
 func (l *Ledger) Backfill(ctx context.Context, in BackfillInput) error {
 	_, err := WithLock(ctx, l.Cache, l.Clock, in.ChannelID, in.CustomerID, func(ctx context.Context) (struct{}, error) {
+		// The history fetch runs outside the lease. A new customer or plan
+		// requires a fresh window before we can advance coverage.
+		owner, err := FindChannelUser(ctx, l.DB, in.ChannelID)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if owner == nil || owner.CustomerID != in.CustomerID || ValidTier(owner.PlanTier) != ValidTier(in.PlanTier) {
+			return struct{}{}, errors.New("AI usage owner or plan changed during backfill")
+		}
 		if err := l.markDashboardsDirty(ctx, in.ChannelID, in.CustomerID); err != nil {
 			return struct{}{}, err
 		}
@@ -167,33 +134,72 @@ func (l *Ledger) Backfill(ctx context.Context, in BackfillInput) error {
 		}
 		now = doc.JSTime(now)
 		floor := now.UnixMilli() - int64(RetentionDays(planTier))*dayMS
+		days := make(map[time.Time]struct{})
+		rebuildStart := in.RebuildStart
+		if rebuildStart.IsZero() {
+			rebuildStart = in.CoverageStart
+		}
+		// Include dates missing both markers and summaries after a legacy crash.
+		// Even the longest plan cannot retain a receipt older than this.
+		first := now.AddDate(0, 0, -RetentionDays(TierPro))
+		if rebuildStart.After(first) {
+			first = rebuildStart
+		}
+		for day := utcDayStart(first); !day.After(now); day = day.AddDate(0, 0, 1) {
+			days[day] = struct{}{}
+		}
 		receipts := make([]QueuedReceipt, 0, len(in.Transactions))
 		for _, transaction := range in.Transactions {
 			at, ok := ParseDate(transaction.OccurredAt)
 			if ok && at.UnixMilli() >= floor {
+				days[utcDayStart(at)] = struct{}{}
 				receipts = append(receipts, QueuedReceipt{Transaction: transaction, ChannelID: in.ChannelID, CustomerID: in.CustomerID})
 			}
 		}
-		for offset := 0; offset < len(receipts); offset += backfillBatch {
-			batch := receipts[offset:min(len(receipts), offset+backfillBatch)]
+		for batch := range slices.Chunk(receipts, receiptBatchSize) {
 			writeNow := l.now()
 			models, err := backfillModels(batch, planTier, writeNow)
 			if err != nil {
 				return struct{}{}, err
 			}
-			if _, err := l.coll(ReceiptsCollection).BulkWrite(ctx, models, options.BulkWrite().SetOrdered(false)); err != nil {
+			res, err := l.coll(ReceiptsCollection).BulkWrite(ctx, models, options.BulkWrite().SetOrdered(true))
+			if err != nil {
 				return struct{}{}, err
 			}
+			if res.UpsertedCount < int64(len(batch)) {
+				ids := make([]string, len(batch))
+				for i, r := range batch {
+					ids[i] = r.ID
+				}
+				stored, err := l.storedDays(ctx, in.ChannelID, in.CustomerID, ids)
+				if err != nil {
+					return struct{}{}, err
+				}
+				for _, day := range stored {
+					days[day] = struct{}{}
+				}
+			}
 		}
-		rebuildStart := in.RebuildStart
-		if rebuildStart.IsZero() {
-			rebuildStart = in.CoverageStart
-		}
-		if err := l.rebuildDaily(ctx, in.ChannelID, in.CustomerID, planTier, rebuildStart, now); err != nil {
-			return struct{}{}, err
+		// Share the indexed header and marker reads across historical days.
+		// Each scan and publication remains guarded by its own revision.
+		dates := slices.SortedFunc(maps.Keys(days), time.Time.Compare)
+		for batch := range slices.Chunk(dates, receiptBatchSize) {
+			snapshots := make(map[string]*dayWrite, len(batch))
+			for _, day := range batch {
+				snapshots[day.Format(time.DateOnly)] = &dayWrite{start: day}
+			}
+			if err := l.readDays(ctx, in.ChannelID, in.CustomerID, snapshots); err != nil {
+				return struct{}{}, err
+			}
+			for _, day := range batch {
+				date := day.Format(time.DateOnly)
+				if err := l.publishDay(ctx, in.ChannelID, in.CustomerID, planTier, date, snapshots[date], "", false); err != nil {
+					return struct{}{}, err
+				}
+			}
 		}
 		writeNow := l.now()
-		_, err := l.coll(LedgerStatesCollection).UpdateOne(ctx,
+		_, err = l.coll(LedgerStatesCollection).UpdateOne(ctx,
 			bson.D{{Key: "channelID", Value: in.ChannelID}, {Key: "customerId", Value: in.CustomerID}},
 			bson.D{
 				{Key: "$min", Value: bson.D{{Key: "coverageStart", Value: doc.JSTime(in.CoverageStart)}}},
@@ -253,25 +259,6 @@ func dateToString(timeZone string) bson.D {
 	return bson.D{{Key: "$dateToString", Value: bson.D{{Key: "date", Value: "$occurredAt"}, {Key: "format", Value: "%Y-%m-%d"}, {Key: "timezone", Value: timeZone}}}}
 }
 
-// dailyPipeline groups receipts by UTC day and category.
-func dailyPipeline(channelID, customerID string, from, to, now time.Time) bson.A {
-	return bson.A{
-		bson.D{{Key: "$match", Value: bson.D{
-			{Key: "channelID", Value: channelID}, {Key: "customerId", Value: customerID},
-			{Key: "occurredAt", Value: bson.D{{Key: "$gte", Value: from}, {Key: "$lte", Value: to}}},
-			{Key: "expiresAt", Value: bson.D{{Key: "$gt", Value: now}}},
-		}}},
-		bson.D{{Key: "$group", Value: bson.D{
-			{Key: "_id", Value: bson.D{{Key: "date", Value: dateToString("UTC")}, {Key: "category", Value: "$category"}}},
-			{Key: "spent", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{usageCondition(), "$credits", int32(0)}}}}}},
-			{Key: "granted", Value: grantedSum()},
-			{Key: "debited", Value: debitedSum()},
-			{Key: "count", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{usageCondition(), int32(1), int32(0)}}}}}},
-			{Key: "expiresAt", Value: bson.D{{Key: "$max", Value: "$expiresAt"}}},
-		}}},
-	}
-}
-
 // BuildDailyRows folds group rows into one row per day, in first-seen order.
 func BuildDailyRows(groups []DailyGroup) []DailyRow {
 	rows := []DailyRow{}
@@ -320,43 +307,6 @@ func (r DailyRow) document(channelID, customerID, planTier string, now time.Time
 		{Key: "updated_at", Value: now},
 		{Key: "__v", Value: int32(0)},
 	}, nil
-}
-
-// rebuildDaily is rebuildUtcDailyAggregates: whole UTC days from..to are
-// recomputed from the receipts and replaced.
-func (l *Ledger) rebuildDaily(ctx context.Context, channelID, customerID, planTier string, from, to time.Time) error {
-	from = utcDayStart(from)
-	to = utcDayStart(to).Add(time.Duration(dayMS-1) * time.Millisecond)
-	cursor, err := l.coll(ReceiptsCollection).Aggregate(ctx, dailyPipeline(channelID, customerID, from, to, l.now()))
-	if err != nil {
-		return err
-	}
-	var groups []DailyGroup
-	if err := cursor.All(ctx, &groups); err != nil {
-		return err
-	}
-	rows := BuildDailyRows(groups)
-	daily := l.coll(DailyCollection)
-	if _, err := daily.DeleteMany(ctx, bson.D{
-		{Key: "channelID", Value: channelID}, {Key: "customerId", Value: customerID},
-		{Key: "date", Value: bson.D{{Key: "$gte", Value: dayLabel(from)}, {Key: "$lte", Value: dayLabel(to)}}},
-	}); err != nil {
-		return err
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-	now := l.now()
-	documents := make([]any, 0, len(rows))
-	for _, row := range rows {
-		document, err := row.document(channelID, customerID, planTier, now)
-		if err != nil {
-			return err
-		}
-		documents = append(documents, document)
-	}
-	_, err = daily.InsertMany(ctx, documents, options.InsertMany().SetOrdered(false))
-	return err
 }
 
 // LedgerState is one ai_usage_ledger_states document.
@@ -570,51 +520,6 @@ func (l *Ledger) LoadTransactions(ctx context.Context, channelID, customerID str
 		out[i] = record.transaction(includeCost)
 	}
 	return out, nil
-}
-
-// AdjustRetention is adjustAiUsageRetention: after a plan change, every
-// receipt, rollup and coverage window moves to the new tier's retention.
-func (l *Ledger) AdjustRetention(ctx context.Context, channelIDs []string, planTierInput string) error {
-	if len(channelIDs) == 0 {
-		return nil
-	}
-	planTier := ValidTier(planTierInput)
-	days := RetentionDays(planTier)
-	now := l.now()
-	inChannels := bson.D{{Key: "channelID", Value: bson.D{{Key: "$in", Value: channelIDs}}}}
-	if _, err := l.coll(DashboardsCollection).DeleteMany(ctx, inChannels); err != nil {
-		return err
-	}
-	states := l.coll(LedgerStatesCollection)
-	if _, err := states.UpdateMany(ctx, inChannels, bson.D{
-		{Key: "$max", Value: bson.D{{Key: "coverageStart", Value: now.Add(-time.Duration(days) * 24 * time.Hour)}}},
-		{Key: "$set", Value: bson.D{{Key: "updated_at", Value: l.now()}}},
-		{Key: "$setOnInsert", Value: bson.D{{Key: "created_at", Value: l.now()}}},
-	}); err != nil {
-		return err
-	}
-	retention := func(start string, amount int) bson.A {
-		return bson.A{
-			bson.D{{Key: "$set", Value: bson.D{
-				{Key: "retentionTier", Value: planTier},
-				{Key: "expiresAt", Value: bson.D{{Key: "$dateAdd", Value: bson.D{{Key: "startDate", Value: start}, {Key: "unit", Value: "day"}, {Key: "amount", Value: int32(amount)}}}}},
-			}}},
-			bson.D{{Key: "$set", Value: bson.D{{Key: "updated_at", Value: l.now()}}}},
-		}
-	}
-	if _, err := l.coll(ReceiptsCollection).UpdateMany(ctx, inChannels, retention("$occurredAt", days)); err != nil {
-		return err
-	}
-	if _, err := l.coll(DailyCollection).UpdateMany(ctx, inChannels, retention("$dayStart", days+1)); err != nil {
-		return err
-	}
-	expired := append(append(bson.D{}, inChannels...), bson.E{Key: "expiresAt", Value: bson.D{{Key: "$lte", Value: now}}})
-	_, receiptsErr := l.coll(ReceiptsCollection).DeleteMany(ctx, expired)
-	_, dailyErr := l.coll(DailyCollection).DeleteMany(ctx, expired)
-	if receiptsErr != nil {
-		return receiptsErr
-	}
-	return dailyErr
 }
 
 // BumpGeneration invalidates the channel's cached usage reads.

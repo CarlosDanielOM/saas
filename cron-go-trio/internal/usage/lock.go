@@ -36,8 +36,13 @@ func LockKey(channelID, customerID string) string {
 // customer (120 s TTL, extended every 30 s). Acquisition waits at most 10 s.
 // A lease lost during fn fails the call even when fn succeeded.
 func WithLock[T any](ctx context.Context, cache Cache, clock core.Clock, channelID, customerID string, fn func(context.Context) (T, error)) (result T, err error) {
+	return withLedgerLock(ctx, cache, clock, channelID, customerID, lockWait, fn)
+}
+
+// Maintenance passes zero wait so one busy customer cannot stall the scan.
+func withLedgerLock[T any](ctx context.Context, cache Cache, clock core.Clock, channelID, customerID string, wait time.Duration, fn func(context.Context) (T, error)) (result T, err error) {
 	key, owner := LockKey(channelID, customerID), NewUUID()
-	deadline := clock.Now().Add(lockWait)
+	deadline := clock.Now().Add(wait)
 	for {
 		acquired, setErr := setNX(ctx, cache, key, owner, lockTTLSeconds)
 		if setErr != nil {
@@ -53,7 +58,7 @@ func WithLock[T any](ctx context.Context, cache Cache, clock core.Clock, channel
 			return result, sleepErr
 		}
 	}
-	var lost bool
+	work, cancelWork := context.WithCancelCause(ctx)
 	beat, stop := context.WithCancel(context.WithoutCancel(ctx))
 	var heartbeat sync.WaitGroup
 	heartbeat.Go(func() {
@@ -62,12 +67,15 @@ func WithLock[T any](ctx context.Context, cache Cache, clock core.Clock, channel
 			case <-beat.Done():
 				return
 			case <-clock.After(lockHeartbeat):
-				ok, extendErr := RenewLease(beat, cache, key, owner)
+				renew, cancel := context.WithTimeout(beat, lockHeartbeat)
+				ok, extendErr := RenewLease(renew, cache, key, owner)
+				cancel()
 				if beat.Err() != nil && errors.Is(extendErr, context.Canceled) {
 					return
 				}
 				if extendErr != nil || !ok {
-					lost = true
+					cancelWork(ErrLeaseLost)
+					return
 				}
 			}
 		}
@@ -75,15 +83,18 @@ func WithLock[T any](ctx context.Context, cache Cache, clock core.Clock, channel
 	defer func() {
 		stop()
 		heartbeat.Wait()
-		if err == nil && lost {
+		cancelWork(nil)
+		if errors.Is(context.Cause(work), ErrLeaseLost) {
 			err = ErrLeaseLost
 		}
 		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lockReleaseWait)
 		defer cancel()
-		if releaseErr := cache.Eval(releaseCtx, scriptLockRelease, []string{key}, owner).Err(); releaseErr != nil {
+		if released, releaseErr := cache.Eval(releaseCtx, scriptLockRelease, []string{key}, owner).Int64(); releaseErr != nil {
 			// As in a JavaScript finally block, a failed release replaces the outcome.
 			err = releaseErr
+		} else if released != 1 && err == nil {
+			err = ErrLeaseLost
 		}
 	}()
-	return fn(ctx)
+	return fn(work)
 }

@@ -8,9 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -21,26 +19,14 @@ import (
 
 const (
 	defaultLockKey = "worker:ai-usage-receipts:lock"
-	// Initialization, each receipt and each maintenance step get their own
+	// Initialization, each customer write and each maintenance step get their own
 	// bound; a whole batch may take longer.
 	unitLimit      = 20 * time.Second
 	maintenanceGap = 10 * time.Second
-	planCacheTTL   = 60 * time.Second
+	repairGap      = 30 * time.Second
+	repairBudget   = 5 * time.Second
+	repairLimit    = 8
 	maxAttempts    = 3
-
-	reclaimScript = `
-local moved = 0
-while true do
-    local item = redis.call('RPOP', KEYS[1])
-    if not item then return moved end
-    redis.call('LPUSH', KEYS[2], item)
-    moved = moved + 1
-end
-`
-	extendLockScript = `
-if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('EXPIRE', KEYS[1], ARGV[2]) end
-return 0
-`
 )
 
 // errUnitTimeout fails the pass; the supervisor restarts the worker and the
@@ -130,10 +116,8 @@ func Run(ctx context.Context, env *core.Env) error {
 			}
 			ledger := usage.NewLedger(s.db, s.cache, env.Clock)
 			w.cache = s.cache
-			w.persist = ledger.PersistReceipt
-			w.lookupTier = func(ctx context.Context, channelID string) (string, error) {
-				return usage.ChannelPlanTier(ctx, s.db, channelID)
-			}
+			w.persist = ledger.PersistReceipts
+			w.repair = ledger.RepairPending
 			w.refresh = func(ctx context.Context, stopping func() bool, bound usage.Bound) error {
 				_, err := ledger.RefreshDashboards(ctx, usage.DashboardRefreshLimit, stopping, bound)
 				return err
@@ -147,11 +131,6 @@ func Run(ctx context.Context, env *core.Env) error {
 	})
 }
 
-type planEntry struct {
-	tier    string
-	expires time.Time
-}
-
 type worker struct {
 	env      *core.Env
 	cfg      config
@@ -160,15 +139,13 @@ type worker struct {
 	once     bool
 	limit    time.Duration
 
-	persist    func(context.Context, usage.QueuedReceipt, string) (string, error)
-	lookupTier func(context.Context, string) (string, error)
-	refresh    func(context.Context, func() bool, usage.Bound) error
-	monitor    func(context.Context) error
+	persist func(context.Context, string, string, string, []usage.QueuedReceipt) ([]usage.ReceiptOutcome, error)
+	repair  func(context.Context, string, int) (string, error)
+	refresh func(context.Context, func() bool, usage.Bound) error
+	monitor func(context.Context) error
 
-	planMu     sync.Mutex
-	plans      map[string]planEntry
-	maintained bool
-	lastMaint  time.Time
+	lastMaint, lastRepair time.Time
+	repairCursor          string
 }
 
 func (w *worker) stopped() bool { return w.stopping.Err() != nil }
@@ -176,6 +153,10 @@ func (w *worker) stopped() bool { return w.stopping.Err() != nil }
 // unit bounds one step. On timeout the step's context is cancelled and the
 // pass fails; the lease keeps its TTL because the step may still be running.
 func unit[T any](w *worker, ctx context.Context, step func(context.Context) (T, error)) (T, error) {
+	if err := context.Cause(ctx); err != nil {
+		var zero T
+		return zero, err
+	}
 	stepCtx, cancel := context.WithCancelCause(ctx)
 	type result struct {
 		value T
@@ -203,114 +184,11 @@ func (w *worker) bound(ctx context.Context, step func(context.Context) error) er
 	return err
 }
 
-// resolvePlan caches each channel's retention tier for 60 s.
-func (w *worker) resolvePlan(ctx context.Context, channelID string) (string, error) {
-	now := w.env.Clock.Now()
-	w.planMu.Lock()
-	if entry, ok := w.plans[channelID]; ok && entry.expires.After(now) {
-		w.planMu.Unlock()
-		return entry.tier, nil
-	}
-	w.planMu.Unlock()
-	tier, err := w.lookupTier(ctx, channelID)
-	if err != nil {
-		return "", err
-	}
-	w.planMu.Lock()
-	if w.plans == nil {
-		w.plans = map[string]planEntry{}
-	}
-	w.plans[channelID] = planEntry{tier, w.env.Clock.Now().Add(planCacheTTL)}
-	w.planMu.Unlock()
-	return tier, nil
-}
-
-type counts struct{ processed, inserted, duplicates, expired, invalid, failed int }
+type counts struct{ processed, inserted, duplicates, expired, invalid, failed, deferred int }
 
 func (c *counts) fields() core.Fields {
 	return core.Fields{"worker": "ai_usage_receipts", "processed": c.processed, "inserted": c.inserted, "duplicates": c.duplicates,
-		"expired": c.expired, "invalid": c.invalid, "failed": c.failed}
-}
-
-const (
-	queueEmpty = iota
-	receiptHandled
-	receiptFailed
-)
-
-// handle persists one receipt, acknowledges it and bumps the read-cache
-// generation. Any failure here requeues the raw entry.
-func (w *worker) handle(ctx context.Context, raw string, receipt usage.QueuedReceipt, c *counts) error {
-	tier, err := w.resolvePlan(ctx, receipt.ChannelID)
-	if err != nil {
-		return err
-	}
-	result, err := w.persist(ctx, receipt, tier)
-	if err != nil {
-		return err
-	}
-	switch result {
-	case usage.Inserted:
-		c.inserted++
-	case usage.Duplicate:
-		c.duplicates++
-	default:
-		c.expired++
-	}
-	if err := usage.CompleteJob(ctx, w.cache, usage.ReceiptsQueue, raw); err != nil {
-		return err
-	}
-	return usage.BumpGeneration(ctx, w.cache, receipt.ChannelID)
-}
-
-func (w *worker) processNext(ctx context.Context, c *counts) (int, error) {
-	raw, ok, err := usage.ClaimJob(ctx, w.cache, usage.ReceiptsQueue, w.env.Clock.Now())
-	if err != nil {
-		return 0, err
-	}
-	if !ok || raw == "" {
-		return queueEmpty, nil
-	}
-	c.processed++
-	receipt, valid := usage.ParseQueuedReceipt(raw)
-	finish := core.BeginWorkerItem(w.env, receipt.EnqueuedAt)
-	handled := false
-	defer func() {
-		if handled {
-			finish(nil)
-		} else {
-			finish(core.ErrPassFailed)
-		}
-	}()
-	if !valid {
-		c.invalid++
-		decision, err := usage.FailJob(ctx, w.cache, usage.ReceiptsQueue, raw, true, maxAttempts)
-		if err != nil {
-			return 0, err
-		}
-		if decision == usage.FailDead {
-			core.WorkerDeadAdded(w.env, 1)
-		}
-		return receiptFailed, nil
-	}
-	if cause := w.handle(ctx, raw, receipt, c); cause != nil {
-		c.failed++
-		decision, err := usage.FailJob(ctx, w.cache, usage.ReceiptsQueue, raw, false, maxAttempts)
-		if err != nil {
-			return 0, err
-		}
-		switch decision {
-		case usage.FailRequeued:
-			core.WorkerRetry(w.env)
-		case usage.FailDead:
-			core.WorkerDeadAdded(w.env, 1)
-		}
-		w.env.Log.Error("Receipt persistence failed; requeued or retained in dead letters",
-			core.Fields{"worker": "ai_usage_receipts", "channelID": receipt.ChannelID, "error": cause.Error()})
-		return receiptFailed, nil
-	}
-	handled = true
-	return receiptHandled, nil
+		"expired": c.expired, "invalid": c.invalid, "failed": c.failed, "deferred": c.deferred}
 }
 
 type batch struct {
@@ -323,82 +201,92 @@ func (w *worker) runBatch(ctx context.Context) (batch, error) {
 	if w.stopped() {
 		return idle, nil
 	}
-	owner := fmt.Sprintf("%d-%d", os.Getpid(), w.env.Clock.Now().UnixMilli())
-	acquired, err := unit(w, ctx, func(ctx context.Context) (bool, error) {
-		return usage.SetNX(ctx, w.cache, w.cfg.lockKey, owner, w.cfg.lockTTLSeconds)
-	})
-	if err != nil {
+	owner := usage.NewUUID()
+	limit := min(queueChunk, w.cfg.batchSize)
+	raws, err := w.claim(ctx, owner, limit, true)
+	if err != nil || len(raws) == 0 {
+		if w.once && err == nil && raws != nil {
+			w.env.Log.Info("AI usage receipt batch completed", (&counts{}).fields())
+		}
 		return idle, err
 	}
-	if !acquired {
-		return idle, nil
-	}
-	var lockLost atomic.Bool
-	stopBeat := make(chan struct{})
-	beatCtx := context.WithoutCancel(ctx)
-	go func() {
-		for {
-			select {
-			case <-stopBeat:
-				return
-			case <-w.env.Clock.After(w.cfg.heartbeat()):
-				n, err := w.cache.Eval(beatCtx, extendLockScript, []string{w.cfg.lockKey}, owner, usage.JSString(w.cfg.lockTTLSeconds)).Int64()
-				if err != nil || n != 1 {
-					lockLost.Store(true)
-				}
-			}
+
+	work, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	beat, stop := context.WithCancel(work)
+	var heartbeat sync.WaitGroup
+	heartbeat.Go(func() { w.renew(beat, owner, cancel) })
+
+	var c counts
+	var released bool
+	for len(raws) > 0 && !w.stopped() && work.Err() == nil {
+		var retried bool
+		last := len(raws) < limit || c.processed+len(raws) == w.cfg.batchSize
+		retried, released, err = w.process(work, owner, raws, &c, last, stop)
+		remaining := w.cfg.batchSize - c.processed
+		if released || err != nil || c.deferred > 0 || remaining <= 0 || w.stopped() || (len(raws) < limit && !retried) {
+			break
 		}
-	}()
-	c := &counts{}
-	success := true
-	var failure error
-	func() {
-		defer close(stopBeat)
-		if !w.stopped() {
-			if _, err := unit(w, ctx, func(ctx context.Context) (any, error) {
-				return w.cache.Eval(ctx, reclaimScript, []string{usage.ReceiptProcessingKey, usage.ReceiptQueueKey}).Result()
-			}); err != nil {
-				failure = err
-				return
-			}
-			for !w.stopped() && !lockLost.Load() && c.processed < w.cfg.batchSize {
-				state, err := unit(w, ctx, func(ctx context.Context) (int, error) { return w.processNext(ctx, c) })
-				if err != nil {
-					failure = err
-					return
-				}
-				if state == queueEmpty {
-					break
-				}
-				success = success && state == receiptHandled
-			}
+		limit = min(queueChunk, remaining)
+		raws, err = w.claim(work, owner, limit, false)
+		if err != nil {
+			break
 		}
-		if c.processed > 0 || w.once {
-			w.env.Log.Info("AI usage receipt batch completed", c.fields())
-		}
-	}()
-	if errors.Is(failure, errUnitTimeout) {
-		return batch{}, failure
 	}
-	released, err := unit(w, ctx, func(ctx context.Context) (bool, error) {
-		return usage.ReleaseLock(ctx, w.cache, w.cfg.lockKey, owner)
-	})
-	if failure == nil {
-		failure = err
+	stop()
+	heartbeat.Wait()
+	if cause := context.Cause(work); cause != nil && !released && !errors.Is(err, errUnitTimeout) {
+		err = cause
 	}
-	if failure != nil {
-		return batch{}, failure
+	if errors.Is(err, errUnitTimeout) {
+		// A timed-out call may still be unwinding. Leave the TTL in place.
+		return batch{}, err
 	}
-	// Continue at once only after a clean, full batch whose lock was still
-	// ours when released. A partial batch already saw the queue empty, and a
-	// failed one keeps the normal interval so retries are paced.
-	ready := success && c.processed == w.cfg.batchSize && !w.stopped() && !lockLost.Load() && released
-	return batch{processed: c.processed, success: success, ready: ready}, nil
+	var releaseErr error
+	if !released {
+		released, releaseErr = unit(w, ctx, func(ctx context.Context) (bool, error) {
+			return usage.ReleaseLock(ctx, w.cache, w.cfg.lockKey, owner)
+		})
+	}
+	if err != nil && !errors.Is(err, errQueueLeaseLost) {
+		return batch{}, err
+	}
+	if releaseErr != nil {
+		return batch{}, releaseErr
+	}
+	if !released || errors.Is(err, errQueueLeaseLost) {
+		w.env.Log.Warn("AI usage receipt queue lease lost", core.Fields{"worker": "ai_usage_receipts"})
+	}
+	if c.processed > 0 || w.once {
+		w.env.Log.Info("AI usage receipt batch completed", c.fields())
+	}
+	success := released && err == nil && c.failed == 0 && c.invalid == 0 && c.deferred == 0
+	return batch{processed: c.processed, success: success, ready: success && c.processed == w.cfg.batchSize && !w.stopped()}, nil
 }
 
 func (w *worker) maintain(ctx context.Context) error {
-	if w.stopped() || (!w.once && w.maintained && w.env.Clock.Now().Sub(w.lastMaint) < maintenanceGap) {
+	now := w.env.Clock.Now()
+	if w.stopped() || (!w.once && !w.lastMaint.IsZero() && now.Sub(w.lastMaint) < maintenanceGap) {
 		return nil
+	}
+	if w.once || w.lastRepair.IsZero() || now.Sub(w.lastRepair) >= repairGap {
+		next, err := unit(w, ctx, func(ctx context.Context) (string, error) {
+			repairCtx, cancel := context.WithTimeout(ctx, repairBudget)
+			defer cancel()
+			return w.repair(repairCtx, w.repairCursor, repairLimit)
+		})
+		if errors.Is(err, errUnitTimeout) {
+			return err
+		}
+		// The ledger returns progress even when a day was busy or the
+		// budget ran out. Do not let a single bad day starve later ones.
+		w.repairCursor, w.lastRepair = next, w.env.Clock.Now()
+		if err != nil {
+			w.env.Log.Warn("AI usage pending day repair incomplete", core.Fields{"worker": "ai_usage_receipts", "error": fmt.Sprintf("%T", err)})
+		}
+		if w.stopped() || ctx.Err() != nil {
+			return ctx.Err()
+		}
 	}
 	if err := w.refresh(ctx, w.stopped, w.bound); err != nil {
 		return err
@@ -409,7 +297,7 @@ func (w *worker) maintain(ctx context.Context) error {
 	if err := w.bound(ctx, w.monitor); err != nil {
 		return err
 	}
-	w.maintained, w.lastMaint = true, w.env.Clock.Now()
+	w.lastMaint = w.env.Clock.Now()
 	return nil
 }
 
