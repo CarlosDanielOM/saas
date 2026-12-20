@@ -1,3 +1,5 @@
+import Users from '../schemas/users.schema.js';
+import { getDragonflyClient } from './databases/dragonfly.database.js';
 import Dashboards from '../schemas/ai_usage_dashboard.schema.js';
 import { withAiUsageLock } from './ai_usage_lock.js';
 import { classifyAdjustment } from './ai_usage_classification.js';
@@ -255,6 +257,16 @@ async function fillReceiptEnrichment(
     if (Object.keys(fill).length > 0) await AiUsageReceiptSchema.updateOne(filter, [{ $set: fill }]);
 }
 
+// Go owns these fields outside the Mongoose schema. Clear them before writing
+// receipts so even an interrupted legacy write forces Go to rebuild the day.
+async function invalidateDailyAggregates(channelID: string, customerId: string, dates?: string[]): Promise<void> {
+    if (dates?.length === 0) return;
+    await AiUsageDailySchema.collection.updateMany(
+        { channelID, customerId, ...(dates ? { date: { $in: dates } } : {}) },
+        { $unset: { aggVer: '', aggMinExpiresAt: '' }, $set: { updated_at: new Date() } }
+    );
+}
+
 export async function persistAiUsageReceipt(
     receipt: QueuedAiUsageReceipt,
     planTierInput: unknown
@@ -265,11 +277,11 @@ export async function persistAiUsageReceipt(
     const document = receiptDocument(receipt, planTier);
     if (document.expiresAt.getTime() <= Date.now()) return 'expired';
     const filter = { channelID: receipt.channelID, customerId: receipt.customerId, entryId: receipt.id };
+    await invalidateDailyAggregates(receipt.channelID, receipt.customerId, [document.occurredAt.toISOString().slice(0, 10)]);
     const result = await AiUsageReceiptSchema.updateOne(filter, { $setOnInsert: document }, { upsert: true });
     if (result.upsertedCount !== 1) await fillReceiptEnrichment(filter, document, receipt.receiptSource);
     // Rebuild on duplicate as well: a prior crash may have saved only the receipt.
-    const dayStart = new Date(receipt.occurredAt.slice(0, 10) + 'T00:00:00.000Z');
-    await rebuildUtcDailyAggregates(receipt.channelID, receipt.customerId, planTier, dayStart, new Date(dayStart.getTime() + 86_400_000 - 1));
+    await rebuildUtcDailyAggregates(receipt.channelID, receipt.customerId, planTier, document.occurredAt, document.occurredAt);
     return result.upsertedCount === 1 ? 'inserted' : 'duplicate';
     });
 }
@@ -291,6 +303,8 @@ export async function backfillAiUsageLedger(input: {
     const receipts = input.transactions
         .map((transaction) => ({ ...transaction, channelID: input.channelID, customerId: input.customerId }))
         .filter((receipt) => new Date(receipt.occurredAt).getTime() >= floor);
+    const touchedDates = [...new Set(receipts.map(receipt => new Date(receipt.occurredAt).toISOString().slice(0, 10)))];
+    await invalidateDailyAggregates(input.channelID, input.customerId, touchedDates);
 
     for (let offset = 0; offset < receipts.length; offset += 500) {
         const batch = receipts.slice(offset, offset + 500);
@@ -309,13 +323,15 @@ export async function backfillAiUsageLedger(input: {
         }), { ordered: false });
     }
 
-    await rebuildUtcDailyAggregates(
-        input.channelID,
-        input.customerId,
-        planTier,
-        input.rebuildStart || input.coverageStart,
-        now
-    );
+    const start = input.rebuildStart || input.coverageStart;
+    await rebuildUtcDailyAggregates(input.channelID, input.customerId, planTier, start, now);
+    const firstDate = start.toISOString().slice(0, 10);
+    const lastDate = now.toISOString().slice(0, 10);
+    for (const date of touchedDates) {
+        if (date >= firstDate && date <= lastDate) continue;
+        const day = new Date(date);
+        await rebuildUtcDailyAggregates(input.channelID, input.customerId, planTier, day, day);
+    }
     await AiUsageLedgerStateSchema.findOneAndUpdate(
         { channelID: input.channelID, customerId: input.customerId },
         {
@@ -359,20 +375,28 @@ async function rebuildUtcDailyAggregates(
     }
     const fromDate = from.toISOString().slice(0, 10);
     const toDate = to.toISOString().slice(0, 10);
-    await AiUsageDailySchema.deleteMany({ channelID, customerId, date: { $gte: fromDate, $lte: toDate } });
+    // Keep aggRev on surviving rows, including when a duplicate repairs a partial write.
+    await AiUsageDailySchema.deleteMany({ channelID, customerId, date: { $gte: fromDate, $lte: toDate, $nin: [...rows.keys()] } });
     if (rows.size > 0) {
-        await AiUsageDailySchema.insertMany([...rows.entries()].map(([date, row]) => ({
-            channelID,
-            customerId,
-            date,
-            dayStart: new Date(`${date}T00:00:00.000Z`),
-            spentCredits: row.spentCredits,
-            grantedCredits: row.grantedCredits,
-            netConsumedCredits: row.spentCredits + row.debitedCredits - row.grantedCredits,
-            transactionCount: row.transactionCount,
-            categories: row.categories,
-            retentionTier: planTier,
-            expiresAt: row.expiresAt
+        // The rebuild may also rewrite days with no incoming transaction.
+        // Revoke Go trust in the same write as each replacement.
+        const writtenAt = new Date();
+        await AiUsageDailySchema.collection.bulkWrite([...rows.entries()].map(([date, row]) => ({
+            updateOne: {
+                filter: { channelID, customerId, date },
+                update: { $set: {
+                    dayStart: new Date(date),
+                    spentCredits: row.spentCredits,
+                    grantedCredits: row.grantedCredits,
+                    netConsumedCredits: row.spentCredits + row.debitedCredits - row.grantedCredits,
+                    transactionCount: row.transactionCount,
+                    categories: row.categories,
+                    retentionTier: planTier,
+                    expiresAt: row.expiresAt,
+                    updated_at: writtenAt
+                }, $unset: { aggVer: '', aggMinExpiresAt: '' }, $setOnInsert: { created_at: writtenAt, __v: 0 } },
+                upsert: true
+            }
         })), { ordered: false });
     }
 }
@@ -503,23 +527,51 @@ export async function adjustAiUsageRetention(channelIDs: string[], planTierInput
     if (channelIDs.length === 0) return;
     const planTier = validTier(planTierInput);
     const days = getAiUsageRetentionDays(planTier);
-    const now = new Date();
-    await Dashboards.deleteMany({ channelID: { $in: channelIDs } });
-    await AiUsageLedgerStateSchema.updateMany({ channelID: { $in: channelIDs } }, { $max: { coverageStart: new Date(now.getTime() - days * 86_400_000) } });
-    await AiUsageReceiptSchema.updateMany({ channelID: { $in: channelIDs } }, [{
-        $set: {
-            retentionTier: planTier,
-            expiresAt: { $dateAdd: { startDate: '$occurredAt', unit: 'day', amount: days } }
+    for (const channelID of new Set(channelIDs)) {
+        // A channel can have previous customers, or only cached data after receipt TTL cleanup.
+        const ownerFilter = { accounts: { $elemMatch: { type: 'twitch', id: channelID } } };
+        const owner = await Users.findOne(ownerFilter).select('polar_sh_customer_id').lean().exec();
+        const customers = await Promise.all([
+            Dashboards.distinct('customerId', { channelID }),
+            AiUsageLedgerStateSchema.distinct('customerId', { channelID }),
+            AiUsageDailySchema.distinct('customerId', { channelID }),
+            AiUsageReceiptSchema.distinct('customerId', { channelID })
+        ]);
+        const ids = new Set(customers.flat());
+        if (owner?.polar_sh_customer_id) ids.add(owner.polar_sh_customer_id);
+        for (const customerId of ids) {
+            await withAiUsageLock(channelID, customerId, async () => {
+                // A webhook may have superseded the operator's plan while we waited.
+                const current = await Users.findOne(ownerFilter).select('plan_tier').lean().exec();
+                if ((owner && !current) || (current && validTier(current.plan_tier) !== planTier)) {
+                    throw new Error('Retention tier changed during plan projection');
+                }
+                const scope = { channelID, customerId };
+                const now = new Date();
+                const floor = new Date(now.getTime() - days * 86_400_000);
+                await Dashboards.deleteMany(scope);
+                await AiUsageLedgerStateSchema.updateMany(scope, { $max: { coverageStart: floor } });
+                await invalidateDailyAggregates(channelID, customerId);
+                await AiUsageReceiptSchema.updateMany(scope, [{
+                    $set: {
+                        retentionTier: planTier,
+                        expiresAt: { $dateAdd: { startDate: '$occurredAt', unit: 'day', amount: days } }
+                    }
+                }]);
+                await AiUsageReceiptSchema.deleteMany({ ...scope, expiresAt: { $lte: now } });
+                // Only part of the oldest UTC day may remain. Recompute it before
+                // applying the existing end-of-day expiry to all retained summaries.
+                await rebuildUtcDailyAggregates(channelID, customerId, planTier, floor, floor);
+                await AiUsageDailySchema.updateMany(scope, [{
+                    $set: {
+                        retentionTier: planTier,
+                        expiresAt: { $dateAdd: { startDate: '$dayStart', unit: 'day', amount: days + 1 } }
+                    }
+                }]);
+                await AiUsageDailySchema.deleteMany({ ...scope, expiresAt: { $lte: now } });
+            });
         }
-    }]);
-    await AiUsageDailySchema.updateMany({ channelID: { $in: channelIDs } }, [{
-        $set: {
-            retentionTier: planTier,
-            expiresAt: { $dateAdd: { startDate: '$dayStart', unit: 'day', amount: days + 1 } }
-        }
-    }]);
-    await Promise.all([
-        AiUsageReceiptSchema.deleteMany({ channelID: { $in: channelIDs }, expiresAt: { $lte: now } }),
-        AiUsageDailySchema.deleteMany({ channelID: { $in: channelIDs }, expiresAt: { $lte: now } })
-    ]);
+        const cache = await getDragonflyClient('AiUsageRetention');
+        await cache.incr(`twitch:${channelID}:ai:usage-receipts:generation`);
+    }
 }
