@@ -8,7 +8,7 @@ import { DEFAULT_SPAM_THRESHOLD, SPAM_MIN_OVERALL_SCORE } from '../../utils/mode
  * classifier's bar and guards can be tuned on real cases later.
  * - contradiction: a category passed the ban bar and beat the safe score, but the overall answer
  *   stayed under the minimum, so the guard (not the bar) stopped the ban.
- * - near_miss: no ban although a category scored at least half, and the model was not sure it was safe.
+ * - near_miss: no ban despite a suspicious score or a known photo-link campaign Luna misses.
  * - ban: the classifier's verdict was a ban (the ban itself may have been cancelled or refused).
  * The first two only hold decisions the classifier answered in time: a late answer was not what
  * stopped a ban, the deadline was.
@@ -20,6 +20,10 @@ export type ModerationReviewLabel = typeof MODERATION_REVIEW_LABELS[number];
 export const NEAR_MISS_MIN_SCORE = 0.5;
 // Old classifiers scored plain greetings high in one category while 97% sure they were safe; those are not near misses.
 export const NEAR_MISS_MAX_SAFE = 0.9;
+// Keep this wider review window tied to Luna's stored IDs even if the live classifier changes.
+const LUNA_MODELS = ['openai/gpt-6-luna-decisions', 'openai/gpt-6-luna-decisions-20261006'];
+// Luna can call this entire pitch safe. Require the whole line, including a link, to match.
+const PHOTO_LURE = /^\s*my\s+(?:sexy\s+)?foto\s+here(?:\s*-\s*|\s+)(?:https?:\/\/)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?:[/?#]\S*)?\s*$/i;
 // A verdict is only given to copies whose preceding chat the operator was shown.
 export const REVIEW_CONTEXTS_SHOWN = 8;
 const COPIES_READ = 300;
@@ -33,11 +37,17 @@ const contradiction = { $and: [
 const answered = { $in: ['completed', 'uncertain'] };
 
 export function moderationReviewFilter(kind: ModerationReviewKind): Record<string, unknown> {
-    const scored = { ruleID: SPAM_RULE_ID, 'scores.safe': { $type: 'number' } };
-    if (kind === 'ban') return { ...scored, 'scores.violation': { $type: 'number' }, verdict: 'violation' };
-    if (kind === 'contradiction') return { ...scored, 'scores.violation': { $type: 'number' }, verdict: { $ne: 'violation' }, status: answered, $expr: contradiction };
-    return { ...scored, 'scores.violation': { $type: 'number', $gte: NEAR_MISS_MIN_SCORE }, 'scores.safe': { $type: 'number', $lte: NEAR_MISS_MAX_SAFE },
-        verdict: { $ne: 'violation' }, status: answered, $expr: { $not: [contradiction] } };
+    const scored = { ruleID: SPAM_RULE_ID, 'scores.safe': { $type: 'number' }, 'scores.violation': { $type: 'number' } };
+    if (kind === 'ban') return { ...scored, verdict: 'violation' };
+    const unbanned = { ...scored, verdict: { $ne: 'violation' }, status: answered };
+    if (kind === 'contradiction') return { ...unbanned, $expr: contradiction };
+    return { ...unbanned, $expr: { $not: [contradiction] }, $or: [
+        { 'scores.violation': { $gte: NEAR_MISS_MIN_SCORE }, 'scores.safe': { $lte: NEAR_MISS_MAX_SAFE } },
+        { model: { $in: LUNA_MODELS }, $or: [
+            { 'scores.violation': { $gte: 0.3 }, 'scores.safe': { $lte: 0.95 } },
+            { messageText: PHOTO_LURE }
+        ] }
+    ] };
 }
 
 const labelledFilter = (labelled: boolean) => labelled ? { 'feedback.label': { $in: [...MODERATION_REVIEW_LABELS] } } : { 'feedback.label': { $exists: false } };

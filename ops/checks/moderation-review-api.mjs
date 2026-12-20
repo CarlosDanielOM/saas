@@ -47,7 +47,7 @@ await Decisions.collection.insertMany([
     row('Juega mis cartas en Streamloots', [0.99, 0.96]),
     row('Over a custom bar', [0.92, 0.8], { rule: rule({ thresholdPercent: 90 }) }),
     // In no queue: an old model's greeting, a clear allow, a custom rule, no scores, and answers that came after the deadline.
-    row('Hola', [0.76, 0.97], { verdict: 'allow', status: 'completed' }),
+    row('Hola', [0.76, 0.97], { model: 'respan/span-01-lite', verdict: 'allow', status: 'completed' }),
     row('buenas noches', [0.02, 0.99], { verdict: 'allow', status: 'completed' }),
     row('custom rule hit', [0.95, 0.05], { ruleID: 'custom-rule', verdict: 'violation' }),
     row('no scores', [0.9, 0.1], { scores: null, status: 'timeout' }),
@@ -142,6 +142,41 @@ assert.equal((await put({ kind: 'near_miss', ids: campaign.ids, label: null })).
 for (const id of campaign.ids) assert.equal((await Decisions.findById(id).lean()).feedback, null);
 assert.equal((await list('kind=near_miss')).rows.find(item => item.messageText === CAMPAIGN).count, 4);
 assert.equal((await Decisions.findById('review-10').lean()).feedback, null, 'decisions outside the queues are never touched');
-console.log('PASS moderation review API: contradiction, near-miss and ban queues (custom bars, ties, late answers and old-model greetings handled), cards split by invitation and limited to copies whose chat is shown, counts, paging, verdicts on exactly the listed copies without touching retention, later copies waiting on their own, change and clear, strict validation, nothing secret in responses, owner-only access');
+
+// Luna's wider window and photo-link exception apply to both stored model IDs, only in this queue.
+const luna = { model: 'openai/gpt-6-luna-decisions', verdict: 'allow', status: 'completed' };
+const old = { model: 'respan/span-01-lite' };
+const photo = 'my foto here abc.site.test';
+const linked = 'My Sexy Foto Here - https://site.test/a?b=1';
+const eligible = [
+    row('Luna at both limits', [0.3, 0.95], luna),
+    row('Dated Luna campaign', [0.31, 0.94]),
+    row('Old model at both limits', [0.5, 0.9], old),
+    row(photo, [0, 1], luna),
+    row(photo, [0.01, 0.99]),
+    row(linked, [0.02, 0.99])
+];
+const excluded = [
+    row('Below Luna minimum', [0.299, 0.9]), row('Above Luna safe limit', [0.6, 0.951], luna),
+    row('Below old minimum', [0.49, 0.9], old), row('Above old safe limit', [0.6, 0.91], old),
+    row('my foto here', [0.01, 1]), row('my foto here - later', [0.01, 1]),
+    row('look at my foto here abc.site.test', [0.01, 1]), row('my foto here abc.site.test is spam', [0.01, 1]),
+    row('abc.site.test', [0.01, 1]), row(photo, [0.01, 1], old),
+    row(photo, [0.01, 1], { model: luna.model + '-other' }),
+    row(photo, [0.01, 1], { status: 'timeout' }), row(photo, [0.01, 1], { ruleID: 'custom-rule' }),
+    row(photo, [null, 1]), row(photo, [0.01, '1']),
+    row(photo, [0.99, 0.96]), row(photo, [0.95, 0.05], { verdict: 'violation', status: 'completed' })
+];
+await Decisions.collection.insertMany([...eligible, ...excluded]);
+const expanded = await list('kind=near_miss');
+assert.deepEqual(expanded.counts, { contradiction: 3, near_miss: 11, ban: 4 });
+assert.deepEqual(texts(expanded), [...texts(misses), ...new Set(eligible.map(item => item.messageText))].sort());
+assert.deepEqual(expanded.rows.find(item => item.messageText === photo).ids.sort(), eligible.filter(item => item.messageText === photo).map(item => item._id).sort());
+const ids = [...eligible, ...excluded].map(item => item._id);
+assert.equal((await (await put({ kind: 'near_miss', ids, label: 'violation' })).json()).data.updated, eligible.length);
+const reviewed = await list('kind=near_miss&state=labelled');
+assert.deepEqual(reviewed.rows.filter(item => item.label === 'violation').flatMap(item => item.ids).sort(), eligible.map(item => item._id).sort());
+assert.equal(reviewed.counts.near_miss, 6);
+console.log('PASS moderation review API: contradiction, near-miss and ban queues (Luna score limits and photo links, custom bars, ties, late answers and old-model greetings handled), cards split by invitation and limited to copies whose chat is shown, counts, paging, verdicts on exactly the listed copies without touching retention, later copies waiting on their own, change and clear, strict validation, nothing secret in responses, owner-only access');
 await Promise.allSettled([mongo.disconnect(), redis.quit()]);
 process.exit(0);

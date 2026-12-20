@@ -177,7 +177,7 @@ The queues use stored built-in spam decisions with numeric scores and are mutual
 | Queue | Selection |
 | --- | --- |
 | Contradictions | No violation verdict; the highest category score reached that decision's threshold and exceeded the safe score, but the overall score was below the 0.3 minimum. Only `completed` or `uncertain` decisions are included. |
-| Near misses | No violation verdict; the highest category score is at least 0.5 and the safe score is at most 0.9, the decision is `completed` or `uncertain`, and it is not a contradiction. The safe cutoff excludes older-model greetings scored highly in a category while 97% safe. |
+| Near misses | Completed or uncertain answers without a ban or contradiction. The Review queue includes Luna scores of at least 0.30 with safe at most 0.95, plus complete “my foto here” link pitches regardless of score. Older models and the separate Decisions ledger keep the 0.50 and 0.90 cutoffs for comparable history. |
 | Bans | The classifier verdict was `violation`, regardless of whether the ban was executed, cancelled, or refused by Twitch. |
 
 Late answers retained after the deadline do not enter these queues, nor do custom-rule decisions. A six-week replay of 6,284 reviews on the current classifier found 1 contradiction, 13 other near misses, and 156 ban verdicts. Contradictions are rare by design, so the other queues provide more cases for review. The filters are in [`moderation_review.service.ts`](src/server/services/moderation_review.service.ts).
