@@ -29,11 +29,15 @@ func TestConsumerDeliveryTelemetrySuccessAndRetry(t *testing.T) {
 	rt := &observer{}
 	s := Store{env: env, Batch: 1, Lease: time.Minute, MaxAttempts: 3}
 	id := bson.NewObjectID()
+	var due time.Time
 	s.deliveries = scriptedCollection{
 		change: func(f, u bson.M) (any, error) {
 			if has(u, "$setOnInsert") {
 				row := doc(u["$setOnInsert"])
 				row["_id"] = id
+				if !due.IsZero() {
+					row["status"], row["nextAttemptAt"] = "retry", due
+				}
 				return row, nil
 			}
 			set := doc(u["$set"])
@@ -65,15 +69,43 @@ func TestConsumerDeliveryTelemetrySuccessAndRetry(t *testing.T) {
 		t.Fatalf("retry process = %q %v", status, err)
 	}
 
+	// A follow awaiting a possible late stream start is normal work.
+	waitDef := Definition{ID: "stream-analytics-v1", Topic: e.Topic, Handler: func(context.Context, *core.Env, Event) error {
+		return Missing("metric-session:42")
+	}}
+	if status, err := s.process(t.Context(), waitDef, rt, e); err != nil || status != "retry-scheduled" {
+		t.Fatalf("follow session check = %q %v", status, err)
+	}
+	due = e.JournaledAt.Add(15 * time.Minute)
+	clock.now = due.Add(time.Second)
+	if status, err := s.process(t.Context(), waitDef, rt, e); err != nil || status != "skipped" {
+		t.Fatalf("offline follow = %q %v", status, err)
+	}
 	_ = env.DrainTelemetry(context.Background())
 
-	if r, ok := sink.Find("domain-events.item_ms", "ok"); !ok || r.Count != 1 {
+	assertDeadAdded(t, sink, 0)
+	for _, check := range []struct {
+		kind, outcome string
+		count         int
+	}{
+		{"queue_run", "deferred", 1}, {"queue_run", "ok", 1}, {"queue_run", "error", 0},
+		{"queue_total", "ok", 1}, {"queue_wait", "ok", 2},
+	} {
+		r, _ := sink.FindKind(check.kind, waitDef.ID, check.outcome)
+		if r.Count != check.count || check.kind == "queue_wait" && r.Sum != 4000 {
+			t.Errorf("%+v got %+v", check, r)
+		}
+	}
+	if r, ok := sink.FindKind("queue_run", retryDef.ID, "error"); !ok || r.Count != 1 {
+		t.Fatalf("handler failure = %+v %v", r, ok)
+	}
+	if r, ok := sink.Find("domain-events.item_ms", "ok"); !ok || r.Count != 3 {
 		t.Fatalf("item_ms ok = %+v %v", r, ok)
 	}
 	if r, ok := sink.Find("domain-events.item_ms", "error"); !ok || r.Count != 1 {
 		t.Fatalf("item_ms error = %+v %v", r, ok)
 	}
-	if r, ok := sink.Find("domain-events.wait_ms", "ok"); !ok || r.Count != 2 || r.Sum < 6000 {
+	if r, ok := sink.Find("domain-events.wait_ms", "ok"); !ok || r.Count != 4 || r.Sum != 10000 {
 		t.Fatalf("wait_ms = %+v %v", r, ok)
 	}
 	if r, ok := sink.Find("domain-events.retries", "ok"); !ok || r.Count != 1 {

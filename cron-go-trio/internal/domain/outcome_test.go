@@ -42,6 +42,7 @@ func TestBudgetAndRetention(t *testing.T) {
 
 func TestMetricScheduleAndEphemeralBoundary(t *testing.T) {
 	e := followEvent()
+	e.Type = "channel.bits.received"
 	age := time.Duration(0)
 	for _, offset := range []int{30, 90, 210, 450, 750, 900} {
 		row, refund := outcome(e, Missing("metric-session:42"), 5, 5, e.JournaledAt.Add(age), 0)
@@ -62,5 +63,27 @@ func TestMetricScheduleAndEphemeralBoundary(t *testing.T) {
 	e.SchemaVersion = 2
 	if status, _ := d.policy(e, e.JournaledAt); status != "dead" {
 		t.Fatal("unsupported schema allowed")
+	}
+}
+
+func TestFollowWithoutSession(t *testing.T) {
+	e := followEvent()
+	miss := Missing("metric-session:42")
+	for _, step := range []struct{ age, next int }{{0, 30}, {30, 90}, {90, 210}, {210, 450}, {450, 750}, {750, 900}, {900, 0}} {
+		row, refund := outcome(e, miss, 1, 5, e.JournaledAt.Add(time.Duration(step.age)*time.Second), 1)
+		if !refund || row["lastErrorCode"] != "" || row["lastError"] != "" || row["deadLetteredAt"] != nil {
+			t.Fatal(row)
+		}
+		if step.next == 0 {
+			if row["status"] != "skipped" || !strings.HasPrefix(str(row["skipReason"]), "Offline follow") || row["nextAttemptAt"] != nil {
+				t.Fatal(row)
+			}
+		} else if row["status"] != "retry" || row["lastPrerequisiteKind"] != "metric" || row["completedAt"] != nil || row["nextAttemptAt"] != e.JournaledAt.Add(time.Duration(step.next)*time.Second) {
+			t.Fatal(row)
+		}
+	}
+	e.ExpiresAt = e.JournaledAt.Add(10 * time.Second)
+	if row, _ := outcome(e, miss, 1, 5, e.JournaledAt, 1); row["nextAttemptAt"] != e.ExpiresAt {
+		t.Fatal(row)
 	}
 }

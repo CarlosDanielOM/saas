@@ -149,10 +149,18 @@ func (s *Store) process(stop context.Context, def Definition, rt Runtime, e Even
 		set = policyResult(status, reason, now, elapsed(started, now))
 		refund = true
 	} else {
+		var finish func(error)
 		handlerErr = Validate(e)
 		if handlerErr == nil {
-			handlerErr, err = s.execute(ctx, rt, def, e, claimed.ID, &lease)
+			queued := e.JournaledAt
+			if def.ID == "stream-analytics-v1" && e.Type == "channel.follow.received" {
+				queued = due // Exclude the scheduled grace period from queue latency.
+			}
+			var handlerCtx context.Context
+			handlerCtx, finish = core.BeginQueue(ctx, s.env, def.ID, e.ChannelID, queued, core.Fields(doc(e.Metadata["observability"])))
+			handlerErr, err = s.execute(handlerCtx, rt, def, e, claimed.ID, &lease)
 			if err != nil {
+				finish(err)
 				itemErr = err
 				return "", err
 			}
@@ -160,6 +168,16 @@ func (s *Store) process(stop context.Context, def Definition, rt Runtime, e Even
 		now = s.env.Clock.Now()
 		set, refund = outcome(e, handlerErr, claimed.Attempts, s.MaxAttempts, now, elapsed(started, now))
 		status = str(set["status"])
+		if finish != nil {
+			switch {
+			case status == "retry" && set["lastErrorCode"] == "":
+				finish(core.ErrQueueDeferred)
+			case status == "skipped" && set["lastErrorCode"] == "":
+				finish(nil)
+			default:
+				finish(handlerErr)
+			}
+		}
 	}
 	now = s.env.Clock.Now()
 	if err = checkLease(rt, lease, now); err != nil {
@@ -193,6 +211,11 @@ func (s *Store) process(stop context.Context, def Definition, rt Runtime, e Even
 	}
 	switch status {
 	case "retry":
+		// A scheduled session check uses the durable retry queue without
+		// recording a handler failure or consuming the retry budget.
+		if refund && set["lastErrorCode"] == "" {
+			return "retry-scheduled", nil
+		}
 		core.WorkerRetry(s.env)
 		if handlerErr != nil {
 			itemErr = handlerErr
@@ -265,12 +288,10 @@ func invoke(ctx context.Context, env *core.Env, handler Handler, e Event) (err e
 func (s *Store) execute(ctx context.Context, rt Runtime, def Definition, e Event, id bson.ObjectID, l *Lease) (error, error) {
 	result := make(chan error, 1)
 	clock := s.env.Clock
-	handlerCtx, finish := core.BeginQueue(ctx, s.env, def.ID, e.ChannelID, e.JournaledAt, core.Fields(doc(e.Metadata["observability"])))
-	go func() { result <- invoke(handlerCtx, s.env, def.Handler, e) }()
+	go func() { result <- invoke(ctx, s.env, def.Handler, e) }()
 	for {
 		select {
 		case err := <-result:
-			finish(err)
 			return err, nil
 		case <-clock.After(max(time.Second, s.Lease/3)):
 			now := clock.Now()

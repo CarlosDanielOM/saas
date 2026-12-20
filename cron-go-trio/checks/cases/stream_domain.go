@@ -32,6 +32,21 @@ func streamBitsEvent(now time.Time, name string, bits int, offset time.Duration)
 	}
 }
 
+func streamFollowEvent(at time.Time, name string) bson.M {
+	return bson.M{
+		"_id": bson.NewObjectIDFromTimestamp(at), "sourceEventId": name,
+		"eventKey": "twitch-eventsub:" + name + ":channel.follow.received",
+		"source":   "twitch-eventsub", "type": "channel.follow.received", "topic": "channel", "schemaVersion": 1,
+		"subject": bson.M{"provider": "twitch", "kind": "streaming-account", "id": "771"}, "channelID": "771",
+		"occurredAt": at, "journaledAt": at, "expiresAt": at.Add(24 * time.Hour), "dispatchPending": true,
+		"payload": bson.M{
+			"subscription": bson.M{"type": "channel.follow", "version": "2"},
+			"event":        bson.M{"broadcaster_user_id": "771", "user_id": "882", "followed_at": at.Format(time.RFC3339Nano)},
+		},
+		"metadata": bson.M{"originalEventType": "channel.follow"},
+	}
+}
+
 func streamDomain(ctx context.Context, s *lab.Suite) error {
 	_, err := s.Exec(ctx, nil, "--once", "--consumer="+streamConsumer)
 	var exit *exec.ExitError
@@ -43,11 +58,13 @@ func streamDomain(ctx context.Context, s *lab.Suite) error {
 	checkpoints := s.DB.Collection("domain_event_checkpoints")
 	sessions := s.DB.Collection("streamsessions")
 	now := time.Now().UTC().Truncate(time.Millisecond)
+	offline := streamFollowEvent(now.Add(-2*time.Hour), "offline")
+	follow := streamFollowEvent(now.Add(-40*time.Second), "before-start-arrived")
 	missing := streamBitsEvent(now, "recover", 11, -2*time.Second)
 	bad := streamBitsEvent(now, "malformed", 0, -time.Second)
 	future := streamBitsEvent(now, "future", 99, 0)
 	future["schemaVersion"] = 2
-	if _, err := journal.InsertMany(ctx, []bson.M{missing, bad, future}); err != nil {
+	if _, err := journal.InsertMany(ctx, []bson.M{offline, follow, missing, bad, future}); err != nil {
 		return err
 	}
 	if _, err := deliveries.InsertOne(ctx, bson.M{
@@ -85,7 +102,21 @@ func streamDomain(ctx context.Context, s *lab.Suite) error {
 	if err := streamCount(ctx, checkpoints, checkpoint, 1, "checkpoint advances past scheduled recovery, excludes unsupported schema"); err != nil {
 		return err
 	}
-	if err := streamCount(ctx, journal, bson.M{"dispatchPending": false}, 3, "acknowledged dispatch"); err != nil {
+	if err := streamCount(ctx, journal, bson.M{"dispatchPending": false}, 5, "acknowledged dispatch"); err != nil {
+		return err
+	}
+	if err := streamCount(ctx, deliveries, bson.M{
+		"consumer": streamConsumer, "eventID": offline["_id"], "status": "skipped", "attempts": 0,
+		"lastErrorCode": "", "lastError": "", "lastPrerequisiteKind": "", "skipReason": "Offline follow: no stream session at follow time",
+		"completedAt": streamType("date"), "nextAttemptAt": streamType("null"),
+	}, 1, "offline follow retained without a stream metric or failure"); err != nil {
+		return err
+	}
+	wait := bson.M{
+		"consumer": streamConsumer, "eventID": follow["_id"], "status": "retry", "attempts": 0,
+		"lastErrorCode": "", "lastError": "", "lastPrerequisiteKind": "metric", "nextAttemptAt": now.Add(50 * time.Second),
+	}
+	if err := streamCount(ctx, deliveries, wait, 1, "late stream check scheduled without an error"); err != nil {
 		return err
 	}
 	if err := streamCount(ctx, deliveries, bson.M{"eventID": future["_id"]}, 0, "no future schema deliveries"); err != nil {
@@ -132,6 +163,9 @@ func streamDomain(ctx context.Context, s *lab.Suite) error {
 	if _, err := deliveries.UpdateOne(ctx, retry, bson.M{"$set": bson.M{"nextAttemptAt": now}}); err != nil {
 		return err
 	}
+	if _, err := deliveries.UpdateOne(ctx, wait, bson.M{"$set": bson.M{"nextAttemptAt": now}}); err != nil {
+		return err
+	}
 	late := streamBitsEvent(now, "late", 7, -3*time.Second)
 	if _, err := journal.InsertOne(ctx, late); err != nil {
 		return err
@@ -140,12 +174,12 @@ func streamDomain(ctx context.Context, s *lab.Suite) error {
 		return err
 	}
 	success := bson.M{
-		"consumer": streamConsumer, "eventID": bson.M{"$in": bson.A{missing["_id"], late["_id"]}},
+		"consumer": streamConsumer, "eventID": bson.M{"$in": bson.A{missing["_id"], late["_id"], follow["_id"]}},
 		"status": "succeeded", "attempts": 1, "lastErrorCode": "", "lastPrerequisiteKind": "",
 		"completedAt": streamType("date"), "leaseToken": streamType("null"), "lockedUntil": streamType("null"),
 		"nextAttemptAt": streamType("null"),
 	}
-	if err := streamCount(ctx, deliveries, success, 2, "retry and late dispatch both committed"); err != nil {
+	if err := streamCount(ctx, deliveries, success, 3, "session checks and late dispatch committed"); err != nil {
 		return err
 	}
 	if err := streamCount(ctx, s.DB.Collection("stream_markers"), bson.M{
@@ -181,8 +215,8 @@ func streamDomain(ctx context.Context, s *lab.Suite) error {
 		return err
 	}
 	if err := streamCount(ctx, sessions, bson.M{
-		"_id": id, "bits": 20,
-		"applied_domain_event_keys": bson.M{"$size": 2, "$all": bson.A{late["eventKey"], missing["eventKey"]}},
+		"_id": id, "bits": 20, "follows": 1,
+		"applied_domain_event_keys": bson.M{"$size": 3, "$all": bson.A{late["eventKey"], missing["eventKey"], follow["eventKey"]}},
 	}, 1, "metric exactly once across retries and replay"); err != nil {
 		return err
 	}

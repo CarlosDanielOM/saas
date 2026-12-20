@@ -42,12 +42,16 @@ func (s *TelemetrySink) Eval(_ context.Context, _ string, _ []string, args ...an
 func (s *TelemetrySink) Close() error { return nil }
 
 func (s *TelemetrySink) Find(name, outcome string) (TelemetryRow, bool) {
+	return s.FindKind("cron_worker", name, outcome)
+}
+
+func (s *TelemetrySink) FindKind(kind, name, outcome string) (TelemetryRow, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var merged TelemetryRow
 	found := false
 	for _, r := range s.rows {
-		if r.Kind == "cron_worker" && r.Name == name && r.Outcome == outcome {
+		if r.Kind == kind && r.Name == name && r.Outcome == outcome {
 			if !found {
 				merged = r
 				found = true

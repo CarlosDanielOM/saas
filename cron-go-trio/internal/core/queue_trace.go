@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"time"
 )
@@ -44,6 +45,9 @@ func observeChannel(e *Env, kind, name string, value float64, outcome, channel s
 	e.Metrics.Observe(kind, name, value, outcome)
 }
 
+// ErrQueueDeferred reports a normal scheduled check without closing the queue timer.
+var ErrQueueDeferred = errors.New("queue work deferred")
+
 // BeginQueue restores only the trace identity and sampling decision. Channel
 // ownership always comes from the event. Call finish once after the handler.
 func BeginQueue(ctx context.Context, e *Env, name, channel string, queued time.Time, saved Fields) (context.Context, func(error)) {
@@ -58,7 +62,9 @@ func BeginQueue(ctx context.Context, e *Env, name, channel string, queued time.T
 	return context.WithValue(ctx, traceKey{}, run), func(err error) {
 		end := e.Clock.Now()
 		outcome := "ok"
-		if err != nil {
+		if err == ErrQueueDeferred {
+			outcome = "deferred"
+		} else if err != nil {
 			outcome = "error"
 		}
 		recordSpan(e, "queue_run", name, outcome, start, max(0, end.Sub(start)), run)

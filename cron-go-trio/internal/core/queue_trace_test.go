@@ -82,8 +82,10 @@ func TestQueueTraceSamplingBoundsAndMalformedInput(t *testing.T) {
 	saved := Fields{"traceId": strings.Repeat("a", 32), "spanId": strings.Repeat("b", 16), "sampled": "true"}
 	_, finish = BeginQueue(t.Context(), env, "worker", "42", start, saved)
 	finish(nil)
+	_, finish = BeginQueue(t.Context(), env, "worker", "42", start, saved)
+	finish(ErrQueueDeferred)
 	if len(m.spans) != 1 {
-		t.Fatal("non-boolean forced sampling")
+		t.Fatal("normal or deferred work forced sampling")
 	}
 	for range 300 {
 		_, finish = BeginQueue(t.Context(), env, "worker", "42", start, saved)

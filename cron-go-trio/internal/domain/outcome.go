@@ -95,6 +95,18 @@ func outcome(e Event, err error, attempts, limit int, now time.Time, duration in
 		var until time.Time
 		kind, until, next = prerequisite(miss.name, e, now)
 		exhausted = !now.Before(until)
+		if kind == "metric" && e.Type == "channel.follow.received" {
+			// A follow needs no live stream. Allow a late stream start to
+			// claim it on the usual schedule without recording a failure.
+			if exhausted {
+				return policyResult("skipped", "Offline follow: no stream session at follow time", now, duration), true
+			}
+			wait := baseResult("retry", now, duration)
+			wait["completedAt"] = nil
+			wait["nextAttemptAt"] = next
+			wait["lastPrerequisiteKind"] = kind
+			return wait, true
+		}
 		if exhausted {
 			message = "Prerequisite horizon exceeded: " + miss.name
 		}
