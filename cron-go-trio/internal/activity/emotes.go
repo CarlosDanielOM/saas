@@ -117,29 +117,9 @@ func loadCatalog(ctx context.Context, env *core.Env, helix Helix, channelID stri
 			previous = &row
 		}
 	}
-	view := func(row cachedCatalog) EmoteCatalog {
-		age := math.Inf(1)
-		if row.CheckedAt != nil {
-			if t, ok := ParseDate(*row.CheckedAt); ok {
-				age = nowMs() - float64(t.UnixMilli())
-			} else {
-				age = math.NaN()
-			}
-		}
-		emotes := []CatalogEmote{}
-		if age < 86400000 {
-			emotes = row.Emotes
-		}
-		status := "stale"
-		if age >= 86400000 {
-			status = "unavailable"
-		} else if age < 3600000 {
-			status = "ready"
-		}
-		return EmoteCatalog{Emotes: emotes, Status: status, CheckedAt: row.CheckedAt}
-	}
+
 	if previous != nil && previous.RetryAt > nowMs() {
-		return view(*previous)
+		return previous.view(env.Clock.Now())
 	}
 	save := func(row cachedCatalog) error {
 		var b bytes.Buffer
@@ -155,7 +135,7 @@ func loadCatalog(ctx context.Context, env *core.Env, helix Helix, channelID stri
 		checked := ISO(env.Clock.Now())
 		saved := cachedCatalog{Emotes: emotes, CheckedAt: &checked, RetryAt: nowMs() + 3600000}
 		if err = save(saved); err == nil {
-			return view(saved)
+			return saved.view(env.Clock.Now())
 		}
 	}
 	saved := cachedCatalog{Emotes: []CatalogEmote{}, RetryAt: nowMs() + 60000}
@@ -165,7 +145,29 @@ func loadCatalog(ctx context.Context, env *core.Env, helix Helix, channelID stri
 	if err := save(saved); err != nil {
 		return unavailableCatalog()
 	}
-	return view(saved)
+	return saved.view(env.Clock.Now())
+}
+
+func (row cachedCatalog) view(now time.Time) EmoteCatalog {
+	age := math.Inf(1)
+	if row.CheckedAt != nil {
+		if t, ok := ParseDate(*row.CheckedAt); ok {
+			age = float64(now.UnixMilli()) - float64(t.UnixMilli())
+		} else {
+			age = math.NaN()
+		}
+	}
+	emotes := []CatalogEmote{}
+	if age < 86400000 {
+		emotes = row.Emotes
+	}
+	status := "stale"
+	if age >= 86400000 {
+		status = "unavailable"
+	} else if age < 3600000 {
+		status = "ready"
+	}
+	return EmoteCatalog{Emotes: emotes, Status: status, CheckedAt: row.CheckedAt}
 }
 
 // validCached applies the cached row checks; retryAt must be a finite number.

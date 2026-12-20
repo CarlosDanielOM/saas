@@ -439,7 +439,12 @@ func activityCheckDashboard(ctx context.Context, s *lab.Suite) error {
 		return fmt.Errorf("injected emote catalog checks: %w", err)
 	}
 
-	// 6. Injected dashboard insights calculations, gaps, raids, overlaps, sample guard & truncation.
+	// 6. Warm state, published timestamps, replay and competing leases.
+	if err := activityCheckWarmDashboard(ctx, s); err != nil {
+		return fmt.Errorf("warm dashboard: %w", err)
+	}
+
+	// 7. Injected dashboard insights calculations, gaps, raids, overlaps, sample guard & truncation.
 	if err := activityCheckDashboardInsightsInjected(ctx, s); err != nil {
 		return fmt.Errorf("injected insights checks: %w", err)
 	}
