@@ -78,6 +78,26 @@ func TestRuntimeIdentityAndPrivacy(t *testing.T) {
 	}
 }
 
+func TestTTSVoiceTiers(t *testing.T) {
+	c := &Client{key: testKey}
+	user := M{"_id": "owner", "accounts": bson.A{M{"type": "twitch", "id": "55", "chat_enabled": true}}}
+	for provider, tier := range map[string]string{"kokoro": "standard", "minimax": "quality", "fish": "ai"} {
+		m := ttsCompleted("speech-1", provider, "hola 👋🏽", "chat-command", 2)
+		e, _, err := c.event("twitch", "55", "", m, epoch, user)
+		if err != nil || e["voice_tier"] != tier || e["tts_characters"] != 7 || e["credits_spent"] != int64(2) ||
+			e["event_id"] != mac(testKey, "event", "module_used", "twitch", "55", "", "tts/speech-1")[:32] {
+			t.Fatalf("incorrect %s completion: %v, %v", provider, e, err)
+		}
+		if _, err := serialize(e); err != nil {
+			t.Fatalf("rejected %s: %v", tier, err)
+		}
+		e["voice_tier"] = "minimax"
+		if _, err := serialize(e); err == nil {
+			t.Fatal("accepted raw provider as a voice tier")
+		}
+	}
+}
+
 func TestObservationThrottleAndBounds(t *testing.T) {
 	c := New(&core.Env{Vars: core.MapVars{}, Clock: fixedClock{}})
 	defer c.Close(context.Background())

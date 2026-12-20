@@ -51,13 +51,18 @@ func (c *Client) RecordModerationApplied(channel, action, reason, initiator, rec
 }
 
 func (c *Client) RecordTTSCompleted(channel, speechID, provider, spoken, source string, credits int64) {
-	receipt := Receipt(speechID)
-	if receipt == "" {
-		return
+	if receipt := Receipt(speechID); receipt != "" {
+		c.RecordChannel(channel, ttsCompleted(receipt, provider, spoken, source, credits))
 	}
+}
+
+func ttsCompleted(receipt, provider, spoken, source string, credits int64) M {
 	m := M{"type": "module_used", "module": "tts", "receipt": receipt, "voice_tier": "standard", "input_origin": "unknown"}
-	if provider == "fish" || provider == "minimax" {
+	switch provider {
+	case "fish":
 		m["voice_tier"] = "ai"
+	case "minimax":
+		m["voice_tier"] = "quality"
 	}
 	switch source {
 	case "chat-command", "redemption":
@@ -71,7 +76,7 @@ func (c *Client) RecordTTSCompleted(channel, speechID, provider, spoken, source 
 	if credits > 0 && credits <= 9999999 {
 		m["credits_spent"] = credits
 	}
-	c.RecordChannel(channel, m)
+	return m
 }
 
 func realStream(id string) bool { return validID(id, 400) && !strings.HasPrefix(id, "stream-") }

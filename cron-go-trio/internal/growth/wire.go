@@ -113,7 +113,7 @@ var enums = map[string]string{
 	"platform": "twitch kick", "scope": "authorized ecosystem",
 	"module":    "commands timers overlays triggers tts moderation alerts ai rewards sounds widgets analytics goals roulettes pets clips games",
 	"bot_state": "enabled disabled unknown", "plan_at_use": "free premium pro", "command_kind": "custom built_in",
-	"input_origin": "twitch kick creator_template dashboard unknown", "measured_by": "provider cdom", "voice_tier": "standard ai",
+	"input_origin": "twitch kick creator_template dashboard unknown", "measured_by": "provider cdom", "voice_tier": "standard quality ai",
 	"action": "ban timeout message_deleted attack_mitigated", "reason": "follow_bot spam ads self_promotion profanity insults scam raid rule other", "initiator": "automatic manual", "outcome": "applied",
 	"plan": "free premium pro unknown", "cadence": "monthly yearly", "status": "trialing active past_due canceling ended", "feature": "tts ai moderation clips other", "kind": "pack plan other",
 }

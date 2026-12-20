@@ -8,7 +8,10 @@ import (
 	"time"
 
 	"dimacron/checks/lab"
+	"dimacron/internal/core"
+	"dimacron/internal/growth"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 func init() { lab.Register("growth-delivery", streamDelivery) }
@@ -121,8 +124,44 @@ func streamDelivery(ctx context.Context, s *lab.Suite) error {
 	}, 1, "cron heartbeat"); err != nil {
 		return err
 	}
-	return streamCount(ctx, health, bson.M{
+	if err := streamCount(ctx, health, bson.M{
 		"_id": "queue:runtime", "accepted": 2, "deduplicated": 1, "rejected": 1, "exhausted": 0,
 		"updated_at": streamType("date"),
-	}, 1, "settlement counters after replay")
+	}, 1, "settlement counters after replay"); err != nil {
+		return err
+	}
+	return streamQualityDelivery(ctx, s, vars, now.Add(6*time.Minute))
+}
+
+type streamGrowthDB struct{ db *mongo.Database }
+
+func (d streamGrowthDB) Database(ctx context.Context, _ string) (*mongo.Database, error) {
+	return d.db, ctx.Err()
+}
+
+// Exercise the producer and its wire validator before the delivery worker claims the real outbox row.
+func streamQualityDelivery(ctx context.Context, s *lab.Suite, vars map[string]string, now time.Time) error {
+	const channel = "785"
+	owner := bson.NewObjectID()
+	account := bson.M{"type": "twitch", "id": channel, "actived": true, "has_permissions": true}
+	if _, err := s.DB.Collection("users").InsertOne(ctx, bson.M{"_id": owner, "accounts": bson.A{account}}); err != nil {
+		return err
+	}
+	env := core.NewEnv(nil)
+	defer env.Close(ctx)
+	env.Vars = core.MapVars{"CRON_SUPERVISOR": "true", "GROWTH_HMAC_KEY": scheduledGrowthKey}
+	env.Mongo, env.Clock = streamGrowthDB{s.DB}, streamClock{core.RealClock{}, now}
+	producer := growth.New(env)
+	producer.RecordTTSCompleted(channel, "speech-quality", "minimax", "hello 👋", "chat-command", 2)
+	if err := producer.Close(ctx); err != nil {
+		return err
+	}
+	want := map[string]any{
+		"event_id":    scheduledGrowthID("event", "module_used", "twitch", channel, "", "tts/speech-quality")[:32],
+		"creator_ref": scheduledGrowthID("creator", owner.Hex()), "channel_ref": scheduledGrowthID("channel", "twitch", channel),
+		"occurred_at": now.Format("2006-01-02T15:04:05.000Z"), "type": "module_used", "module": "tts",
+		"scope": "authorized", "platform": "twitch", "voice_tier": "quality", "input_origin": "twitch",
+		"tts_characters": float64(7), "measured_by": "cdom", "credits_spent": float64(2),
+	}
+	return streamGrowthPass(ctx, s, vars, now, false, streamBatch{[]map[string]any{want}, 200, 0})
 }
