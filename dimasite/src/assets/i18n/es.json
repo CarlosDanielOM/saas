@@ -2501,7 +2501,7 @@
       "title": "Protección del chat",
       "free": "Todos los planes",
       "description": "Revisa los primeros mensajes de cada participante nuevo para detectar las conductas que elijas y banea al momento a los spammers y bots de estafas evidentes. El plan gratis revisa el primer mensaje, Premium los dos primeros y Pro los tres primeros.",
-      "action": "Solo banea cuando una conducta supera tu confianza para banear y la puntuación de contenido seguro. Los casos dudosos se permiten y se registran. Funciona aparte de tus reglas. Se aplican límites de revisión.",
+      "action": "Para banear, la puntuación debe alcanzar la confianza para banear y superar la puntuación de contenido seguro. Las solicitudes sexuales tienen su propia revisión con la misma confianza para banear, y cualquiera de las dos revisiones puede banear. Los casos dudosos se permiten y se registran. Funciona aparte de tus reglas. Se aplican límites de revisión.",
       "continuous": "Revisar los mensajes posteriores",
       "paid": "Premium · Pro",
       "continuousDescription": "Revisa todos los mensajes, no solo los primeros de cada participante. Cada una de estas revisiones consume créditos de IA; si se agotan, pasa a Span-1 Lite.",
@@ -2510,7 +2510,7 @@
       "thirdDecision": "Protección del tercer mensaje",
       "continuousDecision": "Protección continua del chat",
       "categoriesTitle": "Qué detectar",
-      "categoriesHint": "El spam, los anuncios y la autopromoción están activados por defecto. Si no eliges ninguna, estas revisiones se pausan; tus reglas siguen vigentes.",
+      "categoriesHint": "El spam, los anuncios, la autopromoción y las solicitudes sexuales están activados por defecto. Si no eliges ninguna, estas revisiones se pausan; tus reglas siguen vigentes.",
       "exemptionsTitle": "Roles exentos",
       "exemptionsHint": "Las personas con estos roles nunca se revisan. Moderadores, editores y administradores del canal se omiten por defecto; el streamer y el bot, siempre.",
       "exemptions": {
@@ -2524,14 +2524,22 @@
       "threshold": "Confianza para banear",
       "thresholdHint": "Más alto significa menos baneos automáticos. Por defecto 85 %; Premium y Pro pueden elegir entre 80 y 100 %.",
       "thresholdInvalid": "La confianza para banear debe ser un número entre 80 y 100.",
-      "scoresHint": "Son probabilidades independientes; no suman el 100 %. Seguro significa que no aparece ninguna de las conductas seleccionadas.",
+      "scoresHint": "Son probabilidades independientes; no suman el 100 %. Cada puntuación de contenido seguro indica que no aparece ninguna de las conductas que cubre su revisión: las solicitudes sexuales tienen la suya y las demás conductas seleccionadas comparten otra.",
       "categories": {
         "spam": "Spam / estafas",
         "ads": "Anuncios / ventas",
         "self_promotion": "Autopromoción",
+        "sexual_solicitation": "Solicitudes sexuales",
         "profanity": "Groserías",
-        "insults": "Insultos",
-        "safe": "Seguro para las categorías seleccionadas"
+        "insults": "Insultos"
+      },
+      "categoryHints": {
+        "sexual_solicitation": "Solicitudes sexuales detecta mensajes que ofrecen o piden contenido, servicios o contacto sexual, como “mándame DM para fotos picantes”. Está activada por defecto y tiene su propia revisión, así que nunca cambia cómo se juzgan las demás conductas."
+      },
+      "safeScores": {
+        "safe": "Seguro para las categorías seleccionadas",
+        "standard_safe": "Seguro frente a las demás conductas",
+        "solicitation_safe": "Seguro frente a solicitudes sexuales"
       },
       "modelHint": "La protección del chat usa GPT-6 Luna en todos los planes. El primer mensaje de cada participante en el plan gratis, los dos primeros en Premium y los tres primeros en Pro se revisan sin costo. Revisar los mensajes posteriores consume créditos de IA; si se agotan, esas revisiones pasan a Span-1 Lite, que puede ser menos preciso con textos complejos o ambiguos.",
       "reviewCredits": "Créditos de IA consumidos: {{credits}}",

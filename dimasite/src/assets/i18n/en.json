@@ -2501,7 +2501,7 @@
       "title": "Chat protection",
       "free": "Every plan",
       "description": "Checks each new chatter's first messages for the behaviors you pick, and bans clear spammers and scam bots right away. Free checks the first message, Premium the first two and Pro the first three.",
-      "action": "Bans only when a behavior scores above your ban confidence and above the safe score. Unsure cases are allowed and logged. Runs separately from your rules. Review limits apply.",
+      "action": "A ban requires a score that meets your ban confidence and beats its safe score. Sexual solicitation has its own check with the same ban confidence, and either check can ban. Unsure cases are allowed and logged. Runs separately from your rules. Review limits apply.",
       "continuous": "Review subsequent messages",
       "paid": "Premium · Pro",
       "continuousDescription": "Check every message, not just a chatter's first ones. Each of these reviews uses AI credits; it falls back to Span-1 Lite if they run out.",
@@ -2510,7 +2510,7 @@
       "thirdDecision": "Third-message protection",
       "continuousDecision": "Continuous chat protection",
       "categoriesTitle": "What to detect",
-      "categoriesHint": "Spam, ads and self-promotion are on by default. Pick none to pause these checks; your rules still apply.",
+      "categoriesHint": "Spam, ads, self-promotion and sexual solicitation are on by default. Pick none to pause these checks; your rules still apply.",
       "exemptionsTitle": "Exempt roles",
       "exemptionsHint": "People with these roles are never checked. Moderators, editors and channel admins are skipped by default; the broadcaster and the bot always are.",
       "exemptions": {
@@ -2524,14 +2524,22 @@
       "threshold": "Ban confidence",
       "thresholdHint": "Higher means fewer automatic bans. Default 85%; Premium and Pro can choose 80–100%.",
       "thresholdInvalid": "Ban confidence must be a number from 80 to 100.",
-      "scoresHint": "These are independent behavior probabilities; they do not add up to 100%. Safe means none of your selected behaviors.",
+      "scoresHint": "These are independent behavior probabilities; they do not add up to 100%. A safe score means none of the behaviors its check covers: sexual solicitation has its own check, the other selected behaviors share one.",
       "categories": {
         "spam": "Spam / scams",
         "ads": "Ads / sales",
         "self_promotion": "Self-promotion",
+        "sexual_solicitation": "Sexual solicitation",
         "profanity": "Profanity",
-        "insults": "Insults",
-        "safe": "Safe for selected categories"
+        "insults": "Insults"
+      },
+      "categoryHints": {
+        "sexual_solicitation": "Sexual solicitation catches messages that offer or ask for sexual content, services or contact, like “DM me for spicy pics”. It's on by default and has its own check, so it never changes how the other behaviors are judged."
+      },
+      "safeScores": {
+        "safe": "Safe for selected categories",
+        "standard_safe": "Safe from the other behaviors",
+        "solicitation_safe": "Safe from sexual solicitation"
       },
       "modelHint": "Chat protection uses GPT-6 Luna on every plan. Each chatter's first message on Free, first two on Premium and first three on Pro are reviewed at no cost. Reviewing later messages uses AI credits; if credits run out, those reviews fall back to Span-1 Lite, which can be less accurate on complex or ambiguous text.",
       "reviewCredits": "AI credits used: {{credits}}",

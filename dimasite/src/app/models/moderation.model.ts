@@ -1,6 +1,12 @@
-export type SpamCategory = 'spam' | 'ads' | 'self_promotion' | 'profanity' | 'insults';
+export type SpamCategory = 'spam' | 'ads' | 'self_promotion' | 'sexual_solicitation' | 'profanity' | 'insults';
+/** Safe scores are not categories: `safe` is the deciding group's, the others each group's own (see the moderation page). */
+export type SpamSafeScore = 'safe' | 'solicitation_safe' | 'standard_safe';
 export type SpamExemptTag = 'vip' | 'mod' | 'sub' | 'founder' | 'editor' | 'admin';
-export interface SpamProtection { enabled: boolean; reviewAllMessages: boolean; categories?: SpamCategory[]; thresholdPercent?: number; exemptTags?: SpamExemptTag[] }
+/**
+ * `categoriesVersion: 2` means `categories` already says whether sexual solicitation is on. Older settings
+ * (no version) predate it: a non-empty selection gets it added, an empty one stays empty.
+ */
+export interface SpamProtection { enabled: boolean; reviewAllMessages: boolean; categories?: SpamCategory[]; categoriesVersion?: number; thresholdPercent?: number; exemptTags?: SpamExemptTag[] }
 import type { PermissionExpression } from './permission-expression.model';
 
 export type ModerationRuleType = 'caps' | 'links' | 'emote_spam' | 'blacklist';
@@ -67,7 +73,7 @@ export interface ModerationDecisionEntry {
   mode: 'literal' | 'regex' | 'semantic';
   verdict: 'allow' | 'violation' | 'uncertain';
   status: string;
-  scores: Partial<Record<SpamCategory | 'safe' | 'violation', number>> | null;
+  scores: Partial<Record<SpamCategory | SpamSafeScore | 'violation', number>> | null;
   consequence: { status: string; action?: ModerationAction; offenseNumber?: number; success?: boolean };
   charge: { credits: number };
   createdAt: string;

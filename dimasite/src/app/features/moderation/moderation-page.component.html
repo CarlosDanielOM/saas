@@ -111,11 +111,13 @@
                 @for (category of spamCategories; track category) {
                   <label class="lf-pill-check">
                     <input type="checkbox" [attr.data-spam-category]="category" [checked]="spamCategoryEnabled(category)"
+                      [attr.aria-describedby]="category === 'sexual_solicitation' ? 'moderation-spam-solicitation-hint' : null"
                       (change)="updateSpamCategory(category, $any($event.target).checked)" />
                     <span>{{ t('moderation.spam.categories.' + category) }}</span>
                   </label>
                 }
               </div>
+              <p class="lf-note" id="moderation-spam-solicitation-hint" data-spam-category-hint="sexual_solicitation">{{ t('moderation.spam.categoryHints.sexual_solicitation') }}</p>
               <p class="lf-note">{{ t('moderation.spam.categoriesHint') }}</p>
             </fieldset>
 
@@ -868,10 +870,17 @@
                     @if (spamScores(decision).length) {
                       <ul class="lf-scores">
                         @for (score of spamScores(decision); track score.category) {
-                          <li class="lf-spam-score" [class.lf-spam-score--safe]="score.category === 'safe'">
+                          <li class="lf-spam-score" [attr.data-spam-score]="score.category">
                             <span class="lf-spam-score__label">{{ t('moderation.spam.categories.' + score.category) }}</span>
                             <span class="lf-spam-score__bar" aria-hidden="true"><span [style.width.%]="score.score * 100"></span></span>
                             <span class="lf-spam-score__value">{{ (score.score * 100).toFixed(1) }}%</span>
+                          </li>
+                        }
+                        @for (safe of spamSafeScores(decision); track safe.key) {
+                          <li class="lf-spam-score lf-spam-score--safe" [attr.data-spam-safe]="safe.key">
+                            <span class="lf-spam-score__label">{{ t('moderation.spam.safeScores.' + safe.key) }}</span>
+                            <span class="lf-spam-score__bar" aria-hidden="true"><span [style.width.%]="safe.score * 100"></span></span>
+                            <span class="lf-spam-score__value">{{ (safe.score * 100).toFixed(1) }}%</span>
                           </li>
                         }
                       </ul>

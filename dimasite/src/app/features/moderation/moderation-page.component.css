@@ -1374,6 +1374,13 @@
   background: var(--ok);
 }
 
+/* Safe scores follow the behaviors, set apart so they never read as one more behavior. */
+.lf-spam-score:not(.lf-spam-score--safe) + .lf-spam-score--safe {
+  margin-top: 0.15rem;
+  padding-top: 0.35rem;
+  border-top: 1px dashed var(--line);
+}
+
 .lf-spam-score__value {
   color: var(--fg);
   font-weight: 750;

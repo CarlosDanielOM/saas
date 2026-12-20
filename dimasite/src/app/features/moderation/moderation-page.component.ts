@@ -26,6 +26,7 @@ import {
 import type {
   SpamCategory,
   SpamExemptTag,
+  SpamSafeScore,
   SpamProtection,
   VariationMode,
   GeneratedVariation,
@@ -577,7 +578,8 @@ export class ModerationPageComponent implements OnInit, OnDestroy {
     this.settings.update((s) => (s ? { ...s, enabled } : s));
   }
 
-  readonly spamCategories: SpamCategory[] = ['spam', 'ads', 'self_promotion', 'profanity', 'insults'];
+  readonly spamCategories: SpamCategory[] = ['spam', 'ads', 'self_promotion', 'sexual_solicitation', 'profanity', 'insults'];
+  private readonly defaultSpamCategories: SpamCategory[] = ['spam', 'ads', 'self_promotion', 'sexual_solicitation'];
   readonly spamExemptTags: SpamExemptTag[] = ['vip', 'mod', 'sub', 'founder', 'editor', 'admin'];
   readonly moderationActive = computed(() => {
     const settings = this.settings();
@@ -586,11 +588,21 @@ export class ModerationPageComponent implements OnInit, OnDestroy {
     return settings.enabled || (protection.enabled && !!protection.categories?.length);
   });
 
+  /**
+   * The settings as the page edits and saves them. Always `categoriesVersion: 2` with an explicit list, so
+   * turning sexual solicitation off is kept. Settings from before it existed (no version) get it added to a
+   * non-empty selection; an empty selection stays empty and the on/off switch is never touched.
+   */
   spamOptions(settings: ModerationSettings): SpamProtection {
-    return { enabled: settings.spamProtection?.enabled !== false, reviewAllMessages: settings.spamProtection?.reviewAllMessages === true,
-      categories: settings.spamProtection?.categories ?? ['spam', 'ads', 'self_promotion'],
-      thresholdPercent: settings.spamProtection?.thresholdPercent ?? 85,
-      exemptTags: settings.spamProtection?.exemptTags ?? ['mod', 'editor', 'admin'] };
+    const stored = settings.spamProtection;
+    const saved = stored?.categories;
+    const categories = !saved ? this.defaultSpamCategories
+      : stored?.categoriesVersion !== 2 && saved.length && !saved.includes('sexual_solicitation')
+        ? this.spamCategories.filter(item => item === 'sexual_solicitation' || saved.includes(item)) : saved;
+    return { enabled: stored?.enabled !== false, reviewAllMessages: stored?.reviewAllMessages === true,
+      categories, categoriesVersion: 2,
+      thresholdPercent: stored?.thresholdPercent ?? 85,
+      exemptTags: stored?.exemptTags ?? ['mod', 'editor', 'admin'] };
   }
 
   spamTagExempt(tag: SpamExemptTag): boolean {
@@ -632,10 +644,20 @@ export class ModerationPageComponent implements OnInit, OnDestroy {
     } } : settings);
   }
 
-  spamScores(decision: ModerationDecisionEntry): Array<{ category: SpamCategory | 'safe'; score: number }> {
-    const categories: Array<SpamCategory | 'safe'> = [...this.spamCategories, 'safe'];
-    return categories.flatMap(category => typeof decision.scores?.[category] === 'number'
+  /** Behavior scores only: safe scores are listed apart by `spamSafeScores`. */
+  spamScores(decision: ModerationDecisionEntry): Array<{ category: SpamCategory; score: number }> {
+    return this.spamCategories.flatMap(category => typeof decision.scores?.[category] === 'number'
       ? [{ category, score: decision.scores[category]! }] : []);
+  }
+
+  /**
+   * Sexual solicitation is checked apart from the other behaviors, each check with its own safe score. Such
+   * decisions show both (`safe` then only repeats the deciding check's); older ones show their single `safe`.
+   */
+  spamSafeScores(decision: ModerationDecisionEntry): Array<{ key: SpamSafeScore; score: number }> {
+    const split: SpamSafeScore[] = ['standard_safe', 'solicitation_safe'];
+    const keys: SpamSafeScore[] = split.some(key => typeof decision.scores?.[key] === 'number') ? split : ['safe'];
+    return keys.flatMap(key => typeof decision.scores?.[key] === 'number' ? [{ key, score: decision.scores[key]! }] : []);
   }
 
   updateSpamProtection(field: 'enabled' | 'reviewAllMessages', enabled: boolean): void {
