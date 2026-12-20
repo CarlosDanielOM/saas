@@ -24,18 +24,35 @@ func Spec(env *core.Env) core.Spec {
 				return core.Runtime{}, err
 			}
 			idle := core.IdleBackoff()
+			projector := activity.NewStreamProjector(env, batchLimit)
+			var hints *waker
+			if !env.HasArg("--once") {
+				hints = listen(stopping, env)
+			}
 			return core.Runtime{
 				Pass: func(ctx context.Context) (core.Outcome, error) {
-					events, err := activity.ProjectStreamActivityBatch(ctx, env, batchLimit)
-					if err != nil {
-						return core.Outcome{}, err
-					}
-					return core.Outcome{Events: events}, nil
+					hints.begin()
+					return projector.Pass(ctx)
 				},
-				Delay: func(outcome *core.Outcome) time.Duration { return idle(outcome != nil && outcome.Events > 0) },
+				Delay: func(o *core.Outcome) time.Duration {
+					switch {
+					case o == nil:
+						return idle(false)
+					case o.Ready:
+						return idle(true)
+					case hints == nil:
+						return idle(o.Events > 0)
+					}
+					if o.Events > 0 {
+						idle(true)
+					}
+					// Idle polls back off as before; a capture hint ends the wait at once.
+					return hints.wait(stopping, env.Clock, idle(false))
+				},
 				Health: func(ctx context.Context) (core.Health, error) {
 					return activity.StreamActivityHealth(ctx, env, env.Clock.Now())
 				},
+				Close: hints.close,
 			}, nil
 		},
 	}

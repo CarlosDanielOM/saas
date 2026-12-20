@@ -42,10 +42,13 @@ func TestConsumerDrainsOriginalProducer(t *testing.T) {
 
 func TestAnnouncementShutdownScope(t *testing.T) {
 	env := &core.Env{Log: testLog{}}
-	for _, id := range []string{"chat-announcements-v1", "account-health-notifications-v1"} {
+	for _, id := range []string{"chat-announcements-v1", "account-health-notifications-v1", "stream-timeline-v1"} {
 		if consumerCloser(env, id) == nil {
 			t.Fatal("no commands drain", id)
 		}
+	}
+	if err := consumerCloser(env, "stream-timeline-v1")(t.Context()); err != nil {
+		t.Fatal("idle wake hint close", err)
 	}
 	if consumerCloser(env, "polar-plan-v1") != nil {
 		t.Fatal("unrelated consumer acquired a producer")

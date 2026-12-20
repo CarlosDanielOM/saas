@@ -438,5 +438,5 @@ func activityCheckStream(ctx context.Context, s *lab.Suite) error {
 	if err := activityCheckTTLIndexes(ctx, s.DB, "stream_activity_aggregates", "expiresAt"); err != nil {
 		return err
 	}
-	return nil
+	return activityCheckStreamWarm(ctx, s)
 }

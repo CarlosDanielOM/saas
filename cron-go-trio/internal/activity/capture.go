@@ -105,7 +105,7 @@ func CaptureStreamActivity(ctx context.Context, env *core.Env, in CaptureInput) 
 		emotes = append(emotes, bson.D{{Key: "key", Value: e.Key}, {Key: "label", Value: e.Label}, {Key: "count", Value: Num(e.Count)}})
 	}
 	offset := float64(at.UnixMilli()-Millis(session.StartedAt).UnixMilli()) / 1000
-	_, err = JournaledCollection(db, CollActivity).UpdateOne(ctx,
+	res, err := JournaledCollection(db, CollActivity).UpdateOne(ctx,
 		bson.D{{Key: "_id", Value: Hash(in.ChannelID, in.Kind, in.EventID)}},
 		bson.D{{Key: "$setOnInsert", Value: bson.D{
 			{Key: "channelID", Value: in.ChannelID}, {Key: "session_id", Value: session.ID}, {Key: "occurredAt", Value: at},
@@ -117,8 +117,15 @@ func CaptureStreamActivity(ctx context.Context, env *core.Env, in CaptureInput) 
 			// Mongoose setDefaultsOnInsert: the dashboard projection's null marker.
 			{Key: "dashboardProcessed", Value: nil},
 		}}}, options.UpdateOne().SetUpsert(true))
-	if err != nil && !isDuplicate(err) {
+	if err != nil {
+		if isDuplicate(err) {
+			return nil
+		}
 		return err
+	}
+	// Journaled and new: wake the projector. A replayed receipt changes nothing.
+	if res.UpsertedCount > 0 {
+		notifyStreamWake(env)
 	}
 	return nil
 }

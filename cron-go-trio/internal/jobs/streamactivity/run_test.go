@@ -13,6 +13,7 @@ import (
 const (
 	activities = "stream_activities"
 	states     = "stream_activity_states"
+	aggregates = "stream_activity_aggregates"
 )
 
 func TestEntry(t *testing.T) {
@@ -27,7 +28,8 @@ func TestProbeThenBoundedPass(t *testing.T) {
 	if err := Run(r.Ctx, r.Env); err != nil {
 		t.Fatal(err)
 	}
-	if cmds[4].Lookup("limit").AsInt64() != 500 || cmds[4].Lookup("filter", "processed").Boolean() ||
+	// One row past the batch tells whether more are waiting.
+	if cmds[4].Lookup("limit").AsInt64() != 501 || cmds[4].Lookup("filter", "processed").Boolean() ||
 		cmds[4].Lookup("filter", "expiresAt", "$gt").DateTime() != r.Now().UnixMilli() {
 		t.Fatalf("pending activity query %v", cmds[4])
 	}
@@ -58,15 +60,20 @@ func TestResumeCheckpointDrainsImmediatelyThenResetsIdlePoll(t *testing.T) {
 		wt.Update(states), wt.Claim(states, nil),
 		wt.Update(states), wt.Claim(states, bson.M{"_id": "projector-v1", "seq": 12, "active": bson.M{"ids": bson.A{"e"}, "seq": 12}}),
 		wt.Find(activities, bson.M{"_id": "e", "channelID": "7", "kind": "follow", "occurredAt": r.Now(), "expiresAt": r.Now().Add(time.Hour)}),
-		wt.Find(states, bson.M{"_id": "projector-v1"}), wt.Update("stream_activity_aggregates"),
-		wt.Find(states, bson.M{"_id": "projector-v1"}), wt.Update(activities), wt.Update(states), wt.Update(states),
-		wt.Update(states), wt.Claim(states, nil))
+		wt.Find(states, bson.M{"_id": "projector-v1"}), wt.Find(aggregates), wt.Insert(aggregates), wt.ClientBulk(3),
+		// Warm after the replay: an idle poll is one read and no write.
+		wt.Find(activities))
 	if err := Run(r.Ctx, r.Env); err != nil {
 		t.Fatal(err)
 	}
-	if cmds[10].Lookup("updates", "0", "u", "$set", "lastSeq").AsInt64() != 12 ||
-		!cmds[12].Lookup("updates", "0", "u", "$set", "processed").Boolean() {
-		t.Fatalf("checkpoint replay %v, acknowledgement %v", cmds[10], cmds[12])
+	if cmds[11].Lookup("documents", "0", "lastSeq").AsInt64() != 12 || cmds[11].Lookup("documents", "0", "follows").AsInt64() != 1 ||
+		cmds[11].Lookup("documents", "1", "scope").StringValue() != "summary" {
+		t.Fatalf("checkpoint replay %v", cmds[11])
+	}
+	if !cmds[12].Lookup("ordered").Boolean() || cmds[12].Lookup("errorsOnly").Boolean() ||
+		!cmds[12].Lookup("ops", "0", "upsert").Boolean() || cmds[12].Lookup("ops", "0", "filter", "active.seq").AsInt64() != 12 ||
+		!cmds[12].Lookup("ops", "1", "updateMods", "$set", "processed").Boolean() || cmds[12].Lookup("ops", "1", "multi").Boolean() || cmds[12].Lookup("ops", "1", "filter", "_id").StringValue() != "e" {
+		t.Fatalf("acknowledgement %v", cmds[12])
 	}
 	idle := wt.Sample{Outcome: "idle"}
 	r.Check(t, "worker/stream_activity.batch_events", idle, idle, wt.Sample{Value: 1, Outcome: "ok"}, idle)

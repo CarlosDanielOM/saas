@@ -43,6 +43,21 @@ func Claim(collection string, row bson.M) Step {
 	return Step{"findAndModify", collection, bson.D{{Key: "ok", Value: 1}, {Key: "value", Value: row}}}
 }
 
+// Reply answers op on collection with a raw server reply.
+func Reply(op, collection string, reply bson.D) Step { return Step{op, collection, reply} }
+
+// ClientBulk answers a client-level bulkWrite of ops operations, each
+// matching and changing one document.
+func ClientBulk(ops int) Step {
+	results := make(bson.A, ops)
+	for i := range results {
+		results[i] = bson.M{"ok": 1, "idx": int32(i), "n": int32(1), "nModified": int32(1)}
+	}
+	return Step{"bulkWrite", "", bson.D{{Key: "ok", Value: 1}, {Key: "nErrors", Value: 0}, {Key: "nInserted", Value: 0},
+		{Key: "nMatched", Value: ops}, {Key: "nModified", Value: ops}, {Key: "nUpserted", Value: 0}, {Key: "nDeleted", Value: 0},
+		{Key: "cursor", Value: bson.M{"id": int64(0), "ns": "admin.$cmd.bulkWrite", "firstBatch": results}}}}
+}
+
 func Fail(op, collection string) Step {
 	return Step{op, collection, bson.D{{Key: "ok", Value: 0}, {Key: "code", Value: 2}, {Key: "errmsg", Value: "storage rejected operation"}}}
 }
