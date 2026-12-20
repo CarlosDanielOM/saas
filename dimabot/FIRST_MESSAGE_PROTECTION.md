@@ -20,11 +20,11 @@ Chat protection has its own settings object, `spamProtection`, alongside the mai
 | --- | --- | --- |
 | `spamProtection.enabled` | `true` | Turns category-based protection on or off. |
 | `spamProtection.reviewAllMessages` | `false` | On Premium or Pro, extends review to messages after the plan’s included first messages. It has no effect on Free. |
-| `spamProtection.categories` | `spam`, `ads`, `self_promotion` | Categories the classifier checks. An empty list pauses category checks. |
+| `spamProtection.categories` | `spam`, `ads`, `self_promotion`, `sexual_solicitation` | Categories the classifier checks. An empty list pauses category checks. |
 | `spamProtection.thresholdPercent` | `85` | Minimum selected-category score for a violation, subject to the safe-score and overall-score checks below. Persisted/API values are limited to 80–100. |
 | `spamProtection.exemptTags` | `mod`, `editor`, `admin` | Role tags that bypass protection. An empty list exempts no role tags. |
 
-The valid categories are `spam`, `ads`, `self_promotion`, `profanity`, and `insults`. Categories are independently scored; the scores are probabilities for separate behaviors and do not sum to 100%. Their behavioral definitions and caveats are in [`spam_categories.ts`](src/utils/moderation/spam_categories.ts).
+The valid categories are `spam`, `ads`, `self_promotion`, `sexual_solicitation`, `profanity`, and `insults`. Categories are independently scored; the scores are probabilities for separate behaviors and do not sum to 100%. Their behavioral definitions and caveats are in [`spam_categories.ts`](src/utils/moderation/spam_categories.ts).
 
 ### What the categories detect
 
@@ -33,12 +33,17 @@ The valid categories are `spam`, `ads`, `self_promotion`, `profanity`, and `insu
 | `spam` | Yes | Scams, credential theft, fake-viewer/follower sales, or disruptive mass repetition supported by preceding chat. | A lone greeting, bare domain, ordinary enthusiasm, benign repetition, quotes, reports, and scam warnings. Ordinary ads or channel promotion alone do not count as this category. |
 | `ads` | Yes | Soliciting purchases of products or paid services, including fake engagement. Disguised domains and sales pitches without links are included. | Free resources, ordinary product discussion, recommendations answering a question, quotes, reports, and warnings. Channel/social promotion alone is separate. |
 | `self_promotion` | Yes | Explicit requests to visit, follow, or subscribe to the author's own channel or social account without a qualifying broadcaster invitation. | Encouraging support for the broadcaster of this chat, merely mentioning that one streams, answering a streaming question, quotations, reports, and invited promotion. |
+| `sexual_solicitation` | Yes | Direct requests for sexual chat, sexting, intimate images, sexual services or encounters. | Ordinary flirting, compliments, jokes, nonsexual contact requests, discussion, warnings and quoted or reported solicitations. |
 | `profanity` | No | Explicit vulgar swearing used by the speaker, even casually or positively. | Quoting/reporting the word, discussing filter vocabulary, and harmless words containing a similar substring. |
 | `insults` | No | Clearly abusive attacks or targeted humiliation of a person or group. | Disagreement, criticism of ideas or gameplay, harmless banter, self-deprecation, and quoted/reported abuse. |
 
 For example, `AI viewers boostchat . net` is defined as a fake-engagement sales pitch even without an explicit “buy” or “sell” verb. A bare domain alone is not enough. These are classifier policy definitions, not a guarantee that every model response will match the intended interpretation.
 
 **Every enabled category uses the same permanent-ban consequence.** Enabling profanity or insults does not select a warning or timeout for those categories. The configurable first/second/third penalties belong to ordinary rules and do not alter this built-in protection.
+
+**Release compatibility.** Deploy the worker and API before the dashboard and bot. After any version 2 saves, keep a compatible API and worker running even if the dashboard or bot needs a rollback. Older validators reject the new category. Preserve saved opt-outs.
+
+Legacy nonempty category lists without `categoriesVersion` gain `sexual_solicitation` on read. Version 2 preserves an explicit opt-out; disabled protection remains disabled and empty lists remain empty.
 
 Defaults also apply to channels without a saved moderation document: the message path uses a version-zero in-memory default that keeps first-message protection enabled. This is not the same object as the settings GET view used by the dashboard. A later settings save increments `settingsVersion`, and a save during an in-flight default review cancels that review before enforcement. See [`spam.ts`](src/utils/moderation/spam.ts), [`moderation.handler.ts`](src/handlers/moderation.handler.ts), and [`moderation.route.ts`](src/server/routes/moderation.route.ts).
 
@@ -108,7 +113,9 @@ Messages from the same channel/chatter are serialized by the moderation gate, wh
 
 ## Scoring and enforcement
 
-The classifier returns one score for each selected category and a score for `unsafe`, meaning any selected behavior. The implementation derives `safe = 1 - unsafe` and finds the highest selected-category score. A decision is a **violation only when** the highest category score meets or exceeds the configured threshold **and is strictly greater than the safe score**, and `unsafe` is at least `SPAM_MIN_OVERALL_SCORE` (0.3), equivalent to safe being at most 70%. If safe is higher, the result is allow. Otherwise, a tie, a category score below threshold, or an overall score below 30% produces uncertain (allowed and logged). This overall check prevents a contradictory result, such as a 0.99 category score with 0.04 overall, from causing a ban. This protection path does not use the generic semantic allow threshold. See [`parseSpamResponse`](src/utils/moderation/semantic.ts) and the tie/threshold cases in [`spam.test.ts`](src/utils/moderation/spam.test.ts).
+The classifier returns one score for each selected category. In the same request, standard categories use `unsafe` and sexual solicitation uses its own `solicitation_unsafe` overall score; each group is guarded independently before a violation can win. For each group, the implementation derives its safe score as one minus its overall score and finds its highest selected-category score. A decision is a **violation only when** the highest category score meets or exceeds the configured threshold **and is strictly greater than the safe score**, and that group’s overall score is at least `SPAM_MIN_OVERALL_SCORE` (0.3), equivalent to safe being at most 70%. If safe is higher, the result is allow. Otherwise, a tie, a category score below threshold, or an overall score below 30% produces uncertain (allowed and logged). This overall check prevents a contradictory result, such as a 0.99 category score with 0.04 overall, from causing a ban. This protection path does not use the generic semantic allow threshold. See [`parseSpamResponse`](src/utils/moderation/semantic.ts) and the tie/threshold cases in [`spam.test.ts`](src/utils/moderation/spam.test.ts).
+
+The stored `violation` and `safe` scores describe the deciding group. A violation takes priority, followed by a contradiction, another uncertain result, then an allow. Within each level the higher category score wins, with the original group first on ties. Growth reports solicitation actions under `other`.
 
 At the default 85% threshold:
 
@@ -156,7 +163,8 @@ The default protection object is:
 {
   "enabled": true,
   "reviewAllMessages": false,
-  "categories": ["spam", "ads", "self_promotion"],
+  "categories": ["spam", "ads", "self_promotion", "sexual_solicitation"],
+  "categoriesVersion": 2,
   "thresholdPercent": 85,
   "exemptTags": ["mod", "editor", "admin"]
 }
@@ -205,7 +213,7 @@ The response includes message text, preceding chat, scores, threshold, model, an
 | MongoDB decision | Stores target text, context, policy snapshot, scores, usage, consequence, and any operator `feedback` verdict; recent earlier decisions can supply the same chatter's context for a second or third included review. | Expiry scheduled at 180 days, including labelled decisions; channel API visibility limited to 30 days. Account deletion also removes the channel's decisions. |
 | MongoDB moderation action log | Stores attempted action, a 200-character message excerpt, success, and error. | 30-day TTL and 30-day API visibility. |
 
-A decision’s stored provider `cost` includes `usage.cost` plus a valid positive `usage.cost_details.upstream_inference_cost`; models using the service’s own key can report zero in `usage.cost`. Channel credit charges are unaffected and are computed from input tokens.
+A decision’s stored provider `cost` includes `usage.cost` plus a valid positive `usage.cost_details.upstream_inference_cost`; models using the service’s own key can report zero in `usage.cost`. Channel credit charges are computed from input tokens; the added category can increase input tokens and the cost of paid continuous reviews.
 
 MongoDB TTL removal is asynchronous. Account deletion removes the channel's decisions through [`account_deletion.ts`](src/utils/account_deletion.ts); it does not change the action-log TTL or the hash-only chatter marker's lack of TTL. An `executed` consequence means the executor recorded its result; check `success` and `errorMessage` to know whether Twitch accepted the action. It does not mean success by itself. Source: [`moderation_action_log.schema.ts`](src/schemas/moderation_action_log.schema.ts) and [`execute_action.moderation.ts`](src/functions/moderation/execute_action.moderation.ts).
 

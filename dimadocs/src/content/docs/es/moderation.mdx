@@ -36,16 +36,17 @@ La página se divide en cuatro pestañas: **Protección**, **Reglas**, **Accione
 
 Para cada persona nueva en el chat, la protección revisa automáticamente su primer mensaje en Gratis, sus primeros dos mensajes en Premium y sus primeros tres mensajes en Pro según las categorías que tengas activas. El segundo y el tercer mensaje se evalúan junto con lo que esa misma persona escribió antes. Ninguna de estas revisiones incluidas gasta créditos de IA en ningún plan. Cuando hay una coincidencia confirmada, el bot aplica un **ban** de inmediato.
 
-| Opción | Predeterminado | Qué detecta |
-|---|---|---|
-| **Spam / estafas** | Activado | Fraudes, robo de cuentas o credenciales, y venta de espectadores o follows falsos. |
-| **Anuncios / ventas** | Activado | Ofertas no solicitadas para vender productos, servicios, espectadores o follows. |
-| **Autopromoción** | Activado | Pedir a los espectadores que sigan o visiten el canal o redes del propio autor (invitar a seguir al streamer dueño de este chat no cuenta). |
-| **Groserías** | Desactivado | Groserías explícitas escritas por el autor del mensaje. |
-| **Insultos** | Desactivado | Ataques directos y abusivos dirigidos a una persona o grupo. |
+- **Spam / estafas** (por defecto) — Fraudes, robo de cuentas o credenciales, y venta de espectadores o follows falsos.
+- **Anuncios / ventas** (por defecto) — Ofertas no solicitadas para vender productos, servicios, espectadores o follows.
+- **Autopromoción** (por defecto) — Pedir a los espectadores que sigan o visiten el canal o redes del propio autor (invitar a seguir al streamer dueño de este chat no cuenta).
+- **Solicitudes sexuales** (por defecto) — Peticiones directas de chat sexual, imágenes íntimas, servicios o encuentros sexuales. Se excluyen el coqueteo común y las denuncias.
+- **Groserías** (opcional) — Groserías explícitas escritas por el autor del mensaje.
+- **Insultos** (opcional) — Ataques directos y abusivos dirigidos a una persona o grupo.
 
-- **Revisar los mensajes posteriores** (Premium y Pro) sigue revisando todos los mensajes posteriores a las revisiones iniciales incluidas. Estas revisiones extra usan créditos de IA si tienes saldo disponible; si se acaban o no se pueden verificar, corre una revisión de respaldo sin costo.
-- **Confianza para banear** define la puntuación mínima necesaria antes de banear. El valor predeterminado es 85% (fijo en 85% en Gratis; ajustable entre 80% y 100% en Premium y Pro). Además, la evaluación general debe confirmar que el mensaje contiene una conducta no deseada antes de aplicar el ban.
+La categoría Solicitudes sexuales viene activada por defecto en canales nuevos y existentes. Puedes desactivarla en Qué detectar. El bot la evalúa por separado en la misma consulta que las demás categorías. La protección apagada sigue apagada y una lista de categorías vacía sigue en pausa.
+
+- **Revisar los mensajes posteriores** (Premium y Pro) sigue revisando todos los mensajes posteriores a las revisiones iniciales incluidas. Estas revisiones extra usan créditos de IA. Activar Solicitudes sexuales añade tokens de entrada y puede aumentar el consumo de créditos. Si se acaban los créditos o no se pueden verificar, se realiza una revisión de respaldo gratuita.
+- **Confianza para banear** define la puntuación mínima necesaria antes de banear. El valor predeterminado es 85% (fijo en 85% en Gratis; ajustable entre 80% y 100% en Premium y Pro). Además, la evaluación general de la categoría coincidente debe confirmar que el mensaje contiene una conducta no deseada antes de aplicar el ban.
 - Los casos dudosos se dejan pasar y se registran, sin contar para los pasos de tus reglas.
 - **Roles exentos** quedan fuera de la protección del chat. Moderadores, editores y administradores del canal vienen exentos por defecto, y también puedes eximir a VIPs, suscriptores y fundadores.
 - El dueño del canal, la cuenta del bot y bots de servicio conocidos (como Nightbot, StreamElements, SoundAlerts y StreamlootsBot) siempre se omiten.
@@ -56,12 +57,10 @@ Para cada persona nueva en el chat, la protección revisa automáticamente su pr
 
 Cada regla vigila un tipo puntual de mensaje:
 
-| Regla | Qué filtra | Opciones y predeterminados |
-|---|---|---|
-| **Mayúsculas** | Mensajes cargados de letras mayúsculas | **Cantidad de mayúsculas** (predeterminado 8) o **Porcentaje de mayúsculas** (predeterminado 70%). **Longitud mínima del mensaje** cuenta solo letras (predeterminado 10). Los nombres de emotes no cuentan. |
-| **Enlaces** | Enlaces fuera de tu lista permitida | **Dominios permitidos** (hasta 50). Incluye subdominios automáticamente: permitir `twitch.tv` también deja pasar `clips.twitch.tv`. Una regla nueva bloquea todos los enlaces hasta que agregues dominios. |
-| **Spam de emotes** | Mensajes con más emotes de Twitch del límite | **Máximo de emotes** (predeterminado 10) |
-| **Palabras bloqueadas** | Palabras o frases completas que escribas | Hasta 200 términos, separados por comas o Enter. No distingue mayúsculas ni acentos y no se activa dentro de palabras más largas. |
+- **Mayúsculas** — Mensajes cargados de letras mayúsculas. **Cantidad de mayúsculas** (predeterminado 8) o **Porcentaje de mayúsculas** (predeterminado 70%). **Longitud mínima del mensaje** cuenta solo letras (predeterminado 10). Los nombres de emotes no cuentan.
+- **Enlaces** — Enlaces fuera de tu lista permitida. **Dominios permitidos** (hasta 50). Incluye subdominios automáticamente: permitir `twitch.tv` también deja pasar `clips.twitch.tv`. Una regla nueva bloquea todos los enlaces hasta que agregues dominios.
+- **Spam de emotes** — Mensajes con más emotes de Twitch del límite. **Máximo de emotes** (predeterminado 10).
+- **Palabras bloqueadas** — Palabras o frases completas que escribas. Hasta 200 términos, separados por comas o Enter. No distingue mayúsculas ni acentos y no se activa dentro de palabras más largas.
 
 El filtro de enlaces es una detección práctica y no un validador estricto de URL; si no reconoce un texto como enlace, no lo bloquea.
 
@@ -75,13 +74,11 @@ Cada regla sigue una escalera de tres pasos, y el tercero se repite en todas las
 - Acciones posibles por paso: **Solo contarlo**, **Aviso**, **Borrar**, **Timeout** o **Ban**.
 - Valores predeterminados: primero aviso, segundo borrar y de la tercera en adelante un timeout de 60 segundos.
 
-| Acción | Qué hace |
-|---|---|
-| **Solo contarlo** | Anota la infracción y avanza la escalera sin tocar el mensaje. |
-| **Aviso** | Envía una advertencia de Twitch junto con un aviso público en el chat. |
-| **Borrar** | Elimina el mensaje y publica un aviso en el chat. |
-| **Timeout** | Impide escribir al usuario durante el tiempo que elijas, hasta 14 días. |
-| **Ban** | Banea permanentemente al usuario del canal. |
+- **Solo contarlo** — Anota la infracción y avanza la escalera sin tocar el mensaje.
+- **Aviso** — Envía una advertencia de Twitch junto con un aviso público en el chat.
+- **Borrar** — Elimina el mensaje y publica un aviso en el chat.
+- **Timeout** — Impide escribir al usuario durante el tiempo que elijas, hasta 14 días.
+- **Ban** — Banea permanentemente al usuario del canal.
 
 Para no saturar el chat, los avisos públicos se envían máximo una vez por minuto por persona, aunque la sanción se aplica en cada coincidencia.
 

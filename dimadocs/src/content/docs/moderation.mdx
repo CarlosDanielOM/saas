@@ -36,16 +36,17 @@ The page is organized into four tabs: **Protection**, **Rules**, **Recent Action
 
 For every new chatter, chat protection automatically reviews their first message on Free, their first two messages on Premium, and their first three messages on Pro against the categories you enable. Second and third messages are evaluated alongside what that chatter already sent earlier. None of these included new-chatter checks spend AI credits on any plan. When a message triggers a match, the bot issues an immediate **ban**.
 
-| Setting | Default | What it catches |
-|---|---|---|
-| **Spam / scams** | On | Phishing, credential theft, scams, and offers to sell fake viewers or followers. |
-| **Ads / sales** | On | Unsolicited pitches selling products, services, viewers, or followers. |
-| **Self-promotion** | On | Promoting the chatter's own channel or socials (encouraging viewers to follow the channel's own streamer is ignored). |
-| **Profanity** | Off | Explicit swear words written by the chatter. |
-| **Insults** | Off | Direct abusive attacks aimed at a person or group. |
+- **Spam / scams** (on by default) — Phishing, credential theft, scams, and offers to sell fake viewers or followers.
+- **Ads / sales** (on by default) — Unsolicited pitches selling products, services, viewers, or followers.
+- **Self-promotion** (on by default) — Promoting the chatter's own channel or socials (encouraging viewers to follow the channel's own streamer is ignored).
+- **Sexual solicitation** (on by default) — Direct requests for sexual chat, intimate images, sexual services or encounters. Ordinary flirting and reports are excluded.
+- **Profanity** (off by default) — Explicit swear words written by the chatter.
+- **Insults** (off by default) — Direct abusive attacks aimed at a person or group.
 
-- **Review subsequent messages** (Premium and Pro) continues checking every message after a chatter's included initial checks. These extra reviews draw from your AI credits when available; if credits run out or can't be verified, a fallback check runs at no charge.
-- **Ban confidence** sets the minimum score required to issue a ban. It defaults to 85% (locked at 85% on Free, adjustable between 80% and 100% on Premium and Pro). Before banning, the overall assessment must also confirm that the message contains unwanted behavior.
+Sexual solicitation is on by default for new and existing channels. You can turn it off under What to detect. The bot checks it separately from the other categories in the same request. Disabled protection stays off, and an empty category list stays paused.
+
+- **Review subsequent messages** (Premium and Pro) continues checking every message after a chatter's included initial checks. These extra reviews use AI credits. Enabling sexual solicitation adds input tokens and can increase credit usage. If credits run out or can't be verified, a fallback check runs at no charge.
+- **Ban confidence** sets the minimum score required to issue a ban. It defaults to 85% (locked at 85% on Free, adjustable between 80% and 100% on Premium and Pro). Before banning, the overall assessment for the matching category must also confirm that the message contains unwanted behavior.
 - Borderline or uncertain messages are allowed through and logged, without advancing any rule's offense ladder.
 - **Exempt roles** bypass chat protection completely. Moderators, editors, and channel admins are exempt by default, and you can optionally add VIPs, subscribers, and founders.
 - The broadcaster, the bot itself, and recognized service bots (such as Nightbot, StreamElements, SoundAlerts, and StreamlootsBot) are always bypassed.
@@ -56,12 +57,10 @@ For every new chatter, chat protection automatically reviews their first message
 
 Each rule targets one specific type of chat behavior:
 
-| Rule | What it filters | Options and defaults |
-|---|---|---|
-| **Caps** | Messages heavy on uppercase letters | **Caps count** (default 8 capitals) or **Caps percentage** (default 70%). **Minimum message length** counts letters only (default 10). Emote names are ignored. |
-| **Links** | URLs outside your allowlist | **Allowed domains** (up to 50). Subdomains are automatically permitted—allowing `twitch.tv` also permits `clips.twitch.tv`. A brand-new link rule blocks all links until you add allowed domains. |
-| **Emote spam** | Messages exceeding your Twitch emote limit | **Maximum emotes** (default 10) |
-| **Blocked words** | Exact words or phrases you define | Up to 200 entries, separated by commas or Enter. Case- and accent-insensitive; won't trigger inside longer words. |
+- **Caps** — Messages heavy on uppercase letters. **Caps count** (default 8 capitals) or **Caps percentage** (default 70%). **Minimum message length** counts letters only (default 10). Emote names are ignored.
+- **Links** — URLs outside your allowlist. **Allowed domains** (up to 50). Subdomains are automatically permitted—allowing `twitch.tv` also permits `clips.twitch.tv`. A brand-new link rule blocks all links until you add allowed domains.
+- **Emote spam** — Messages exceeding your Twitch emote limit. **Maximum emotes** (default 10).
+- **Blocked words** — Exact words or phrases you define. Up to 200 entries, separated by commas or Enter. Case- and accent-insensitive; won't trigger inside longer words.
 
 Note that the link filter uses practical URL detection rather than strict validation—anything it doesn't recognize as a URL will pass through.
 
@@ -75,13 +74,11 @@ Every rule uses a three-step offense ladder, with the third step repeating for a
 - Available actions per step: **Just count it**, **Warn**, **Delete**, **Timeout**, or **Ban**.
 - Defaults: warn first, delete second, and issue a 60-second timeout from the third offense onward.
 
-| Action | Effect |
-|---|---|
-| **Just count it** | Logs the violation and advances the ladder without touching the message. |
-| **Warn** | Issues a Twitch warning plus a public notice in chat. |
-| **Delete** | Removes the message and posts a public chat notice. |
-| **Timeout** | Mutes the chatter for your chosen duration, up to 14 days. |
-| **Ban** | Permanently bans the chatter from your channel. |
+- **Just count it** — Logs the violation and advances the ladder without touching the message.
+- **Warn** — Issues a Twitch warning plus a public notice in chat.
+- **Delete** — Removes the message and posts a public chat notice.
+- **Timeout** — Mutes the chatter for your chosen duration, up to 14 days.
+- **Ban** — Permanently bans the chatter from your channel.
 
 To prevent chat clutter, public notices fire at most once per chatter per minute, even though the underlying moderation action still runs on every match.
 
