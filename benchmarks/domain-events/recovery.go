@@ -1,0 +1,109 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"sync/atomic"
+	"time"
+
+	"dimacron/internal/core"
+	"dimacron/internal/domain"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+)
+
+// Exit between the durable claim and handler. The next process must wait for
+// expiry, then retry only this delivery while retaining its completed sibling.
+type crashAfterClaim struct{ observer }
+
+func (crashAfterClaim) Report(kind string, _ *domain.Lease) {
+	if kind == "claimed" {
+		os.Exit(82)
+	}
+}
+
+func recoverClaim(mode string, db *mongo.Database, store *domain.Store, journal *mongo.Collection) {
+	var def domain.Definition
+	for _, d := range registry() {
+		if d.ID == "goal-custom-contributions-v1" {
+			def = d
+		}
+	}
+	assert(def.ID != "", "missing recovery consumer")
+	calls := 0
+	def.Handler = func(_ context.Context, _ *core.Env, e domain.Event) error {
+		calls++
+		if e.SourceEventID != "11" {
+			return fmt.Errorf("unexpected handler %s", e.SourceEventID)
+		}
+		return nil
+	}
+	if mode == "crash" {
+		names, err := db.ListCollectionNames(ctx, bson.M{})
+		check(err)
+		assert(len(names) == 0, "requires empty lab")
+		check(store.EnsureIndexes(ctx))
+		for i := 9; i <= 10; i++ {
+			r, _ := fixture(i, time.Now().UTC().Truncate(time.Millisecond))
+			_, err := journal.InsertOne(ctx, r)
+			check(err)
+			n, err := store.Dispatch(ctx, registry())
+			check(err)
+			assert(n == 1, "dispatch")
+			if i == 9 {
+				def.Handler = func(_ context.Context, _ *core.Env, e domain.Event) error {
+					assert(e.SourceEventID == "10", "wrong sibling")
+					return nil
+				}
+				dr, err := store.Drain(ctx, def, observer{})
+				check(err)
+				assert(dr.Succeeded == 1, "sibling missing")
+			} else {
+				_, err = store.Drain(ctx, def, crashAfterClaim{})
+				check(err)
+			}
+		}
+		panic("crash point missed")
+	}
+	deliveries := db.Collection("domain_event_deliveries")
+	count, err := deliveries.CountDocuments(ctx, bson.M{})
+	check(err)
+	assert(count == 2, "wrong recovery delivery count")
+	var d struct {
+		Until time.Time     `bson:"lockedUntil"`
+		First time.Time     `bson:"firstAttemptAt"`
+		ID    bson.ObjectID `bson:"_id"`
+	}
+	check(deliveries.FindOne(ctx, bson.M{"status": "processing", "attempts": 1}).Decode(&d))
+	assert(time.Now().Before(d.Until), "restart missed lease")
+	dr, err := store.Drain(ctx, def, observer{})
+	check(err)
+	assert(calls == 0 && dr.Deferred == 1 && dr.Succeeded == 0, "live claim stolen")
+	for remaining := time.Until(d.Until); remaining > 0; remaining = time.Until(d.Until) {
+		time.Sleep(remaining)
+	}
+	dr, err = store.Drain(ctx, def, observer{})
+	check(err)
+	end := time.Now()
+	assert(dr.Succeeded == 1 && calls == 1, "recovery failed")
+	// One complete idle pass after recovery, with no scheduler or network wakeups.
+	measuring.Store(true)
+	defs := registry()
+	n, err := store.Dispatch(ctx, defs)
+	check(err)
+	assert(n == 0, "remaining dispatch")
+	parallel(len(defs), func(j int) {
+		defs[j].Handler = func(context.Context, *core.Env, domain.Event) error { return fmt.Errorf("unexpected idle work") }
+		idle, err := store.Drain(ctx, defs[j], observer{})
+		check(err)
+		assert(idle.Ready == 0 && idle.Scanned == 0, "not drained")
+	})
+	measuring.Store(false)
+	idleCommands := map[string]int64{}
+	commands.Range(func(k, v any) bool { idleCommands[k.(string)] = v.(*atomic.Int64).Load(); return true })
+	check(deliveries.FindOne(ctx, bson.M{"_id": d.ID, "status": "succeeded", "attempts": 2}).Err())
+	check(deliveries.FindOne(ctx, bson.M{"_id": bson.M{"$ne": d.ID}, "status": "succeeded", "attempts": 1}).Err())
+	check(json.NewEncoder(os.Stdout).Encode(map[string]any{"claimToDrainMs": end.Sub(d.First).Milliseconds(), "afterExpiryMs": end.Sub(d.Until).Milliseconds(), "recovered": calls, "siblingAttempts": 1, "recoveredAttempts": 2, "idlePassCommands": idleCommands}))
+}

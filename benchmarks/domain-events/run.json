@@ -1,0 +1,55 @@
+{
+  "sourceRevision": "8f7250e8704fa20263191d9889bf78d56aa73bc5",
+  "goVersion": "1.25.14 linux/amd64",
+  "mongoImage": "mongo:8.2.6",
+  "mongoImageId": "sha256:9690b268c50317b2988a7f84f514a2cdcf4de6836e12c295b48f3a203731fce1",
+  "startedUTC": "2026-12-21T15:39:25Z",
+  "stopRequestedUTC": "2026-12-21T15:49:25Z",
+  "stopReason": "600 second wall-clock limit, externally stopped during the 100k stage",
+  "verifiedEvents": [
+    1000,
+    10000,
+    50000
+  ],
+  "held": [
+    250000,
+    500000,
+    750000,
+    1000000
+  ],
+  "windowSize": 1000,
+  "progressOnly": [
+    {
+      "events": 10000,
+      "utc": "15:40:35.969163609Z"
+    },
+    {
+      "events": 20000,
+      "utc": "15:41:47.613229906Z"
+    },
+    {
+      "events": 30000,
+      "utc": "15:42:57.957293446Z"
+    },
+    {
+      "events": 40000,
+      "utc": "15:44:09.700450814Z"
+    },
+    {
+      "events": 50000,
+      "utc": "15:45:21.253425541Z"
+    },
+    {
+      "events": 60000,
+      "utc": "15:46:32.590898335Z"
+    },
+    {
+      "events": 70000,
+      "utc": "15:47:43.573413007Z"
+    },
+    {
+      "events": 80000,
+      "utc": "15:48:54.133460389Z"
+    }
+  ]
+}
