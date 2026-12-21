@@ -10,12 +10,16 @@ Preparation for [the offline MongoDB migration](../mongodb-migration.md). This f
 | `src/dimafx.mjs` | `/extensions/dimafx/internal/*`: service token, `overlay-status` offline, EBS-verified Bits receipts stored by Twitch transaction ID. |
 | `src/page.mjs` | Static maintenance page (no scripts, no external resources, dark first, English + es-MX). |
 | `src/spool.mjs`, `src/crypto-box.mjs`, `src/fs-atomic.mjs`, `src/state.mjs` | Bounded, encrypted, crash-safe spool, abort latch and counters. |
-| `src/replay.mjs` | Replay contract to an in-process consumer, plus the fake consumer used in tests. No HTTP repost. |
+| `src/replay.mjs` | Replay loop to an in-process consumer (outcomes, holds, cursor), plus the fake consumer used in tests. No HTTP repost. |
+| `src/app-replay.mjs` | Real replay adapter: Twitch / Polar / DimaFX consumers on the compiled dimabot modules, Polar SDK schemas, private-socket route dispatch, database authority, URI, `hello` and journal-index checks. |
+| `src/extension-reconcile.mjs` | Buyer-exit gap: trusted Twitch Helix extension-transaction provider and bounded reconciliation through the purchase route. |
+| `src/reconciliation.mjs` | Reconciliation ledger, operator resolution and the clean-handoff gate. |
+| `bin/replay.mjs` | Operator commands: `replay`, `reconcile-extension`, `open-items`, `resolve`, `handoff`. |
 | `src/writer-pause.mjs` | Writer-pause file format, the reference gate an app would embed, and the operator controller. |
 | `bin/maintenance-ctl.mjs` | Operator commands: `status`, `clear-abort`, `unlock`, `gen-key`, `pause …`. |
 | `test/` | Synthetic `node:test` suites (no network beyond loopback, no browser, no real secrets). |
 
-Run the tests: `cd ops/mongo-maintenance && node --test --test-concurrency=1 test/*.test.mjs` (about 2 s, under 100 MB).
+Run the tests: `cd ops/mongo-maintenance && node --test --test-concurrency=1 test/*.test.mjs` (53 tests, about 3 s, under 150 MB). `test/app-replay.test.mjs` uses the local `dimabot/dist` build and `dimabot/node_modules/@polar-sh/sdk` when present (skipped otherwise) with an in-memory journal; nothing connects to a database or the network.
 
 ## Behaviour
 
@@ -51,7 +55,7 @@ Headers `webhook-id`, `webhook-timestamp`, `webhook-signature` required; key = U
 
 - Every internal call needs `x-dimafx-service-token` or `Authorization: Bearer` (constant-time); otherwise 401.
 - `GET`/`POST …/channels/:id/overlay-status` → 200 `{ data: { connected: false, maintenance: true } }`. Open panels poll every 5 s (`dimafx/panel.js` `refreshOverlayStatus`) and close checkout on `connected: false`; hidden panels re-check before any action.
-- `POST …/items/:item/purchase` with `bitsTransaction`: same shape rules as `dimafx.route.ts` (verified channel, transaction ID, user, SKU, amount / in-development rules; bad → 400). Stored by transaction ID with binding `{ channelID, userID }`, then **503** `code: MAINTENANCE_RECEIPT_KEPT`, `retryable: true`, `Retry-After`. The panel keeps the receipt on 5xx; the EBS falls back to the public address, which must also reach this receiver; both land on the same entry. The same transaction ID with another channel or buyer is kept separately in `conflicts/`, never replaces the original, and answers 503 "retain this receipt". Recovery requires a replay consumer. If the viewer leaves before the EBS confirms the transaction, this spool has no receipt. Rehearse independent reconciliation before use.
+- `POST …/items/:item/purchase` with `bitsTransaction`: same shape rules as `dimafx.route.ts` (verified channel, transaction ID, user, SKU, amount / in-development rules; bad → 400). Stored by transaction ID with binding `{ channelID, userID }`, then **503** `code: MAINTENANCE_RECEIPT_KEPT`, `retryable: true`, `Retry-After`. The panel keeps the receipt on 5xx; the EBS falls back to the public address, which must also reach this receiver; both land on the same entry. The same transaction ID with another channel or buyer is kept separately in `conflicts/`, never replaces the original, and answers 503 "retain this receipt". Recovery: `bin/replay.mjs replay`. If the viewer leaves before the EBS confirms the transaction, this spool has no receipt: `reconcile-extension` covers it from Twitch Helix.
 - Free plays, credits, saved copies, `init` and everything else → retryable 503. Nothing else is stored.
 
 ### Spool, abort latch, counters
@@ -65,7 +69,40 @@ Headers `webhook-id`, `webhook-timestamp`, `webhook-signature` required; key = U
 
 ### Replay contract
 
-`replaySpool({ spool, consumer, verify })` (spool opened with role `replayer`, allowed while the receiver still runs) hands `pending/` entries in arrival order to `consumer.apply(envelope)` in process. `envelope.rawBody` is the exact verified bytes; `meta` holds the provider headers needed to rebuild the app's input. Twitch and Polar signatures are re-checked (not their timestamps); DimaFX receipts rely on the EBS verification plus the spool's authenticated encryption. `apply` returns `applied` or `duplicate`; anything else, a throw, a failed re-check or an unreadable entry stops the replay and leaves the rest pending, in order. After each success the entry moves to `replayed/` (fsynced). Unfiltered replay records `lastSeq` in `replay-cursor.json`. **The consumer must be idempotent by provider ID**: a crash between `apply` and the move re-applies the entry, and the live path may receive the same ID after cutover. A redelivery of an ID already in `replayed/` is acknowledged without storing it again. Nothing is reposted over HTTP. `createFakeConsumer()` is the test stand-in (unique index on source + ID, failure and crash injection).
+`replaySpool({ spool, consumer, verify })` (spool opened with role `replayer`, allowed while the receiver still runs) hands `pending/` entries in arrival order to `consumer.apply(envelope)` in process. `envelope.rawBody` is the exact verified bytes; `meta` holds the provider headers needed to rebuild the app's input. Twitch and Polar signatures are re-checked (not their timestamps); DimaFX receipts rely on the EBS verification plus the spool's authenticated encryption. Successful outcomes are `applied` and `duplicate`. Review and unresolved outcomes enter the ledger as described below. An unrecognized result, exception, failed re-check or unreadable entry stops replay and leaves the rest pending. After each success the entry moves to `replayed/` (fsynced). Unfiltered replay records `lastSeq` in `replay-cursor.json`. **The consumer must be idempotent by provider ID**: a crash between `apply` and the move re-applies the entry, and the live path may receive the same ID after cutover. A redelivery of an ID already in `replayed/` is acknowledged without storing it again. Only the in-process purchase handler receives a local HTTP request over a Unix socket. `createFakeConsumer()` is the test stand-in (unique index on source + ID, failure and crash injection).
+
+### Real replay, reconciliation and handoff (`bin/replay.mjs`)
+
+Secrets and the URI come from files named by `MM_SPOOL_KEY_FILE`, `MM_TWITCH_SECRET_FILE`, `MM_POLAR_SECRET_FILE`, `MM_DIMAFX_TOKEN_FILE`, `MM_MONGO_URI_FILE` and, for credits, `MM_EXTENSION_CLIENT_ID_FILE` / `MM_EXTENSION_CLIENT_SECRET_FILE`; never arguments. Errors print only their name and code unless the message was written here. Exit 0 = done or clean, 3 = something left, 1 = error.
+
+```sh
+B="node ops/mongo-maintenance/bin/replay.mjs"
+# 1. Replay to the database the recorded decision names (first run pins it in replay-authority.json).
+$B replay --spool <state>/spool --dimabot /app --authority remote --expect-host 10.10.0.21:27017
+$B open-items --spool <state>/spool                      # unresolved + review items (no bodies or IDs)
+$B resolve --spool <state>/spool --entry NAME --note "verified settlement" [--settle]
+# 2. Keep checkout closed. Cover the last possible purchase plus the settlement delay.
+# Use the actual window for every command below. These are isolated examples.
+$B reconcile-extension --spool <state>/spool --from 2026-12-28T11:45:00Z --to 2026-12-28T12:30:00Z
+$B reconcile-extension --spool <state>/spool --dimabot /app --authority remote --expect-host 10.10.0.21:27017 \
+   --from 2026-12-28T11:45:00Z --to 2026-12-28T12:30:00Z --apply-credits
+# 3. Gate for retiring the receiver.
+$B handoff --spool <state>/spool --from 2026-12-28T12:00:00Z --to 2026-12-28T12:30:00Z
+```
+
+Run `replay` and `reconcile-extension --apply-credits` where the compiled app and its environment exist (e.g. a one-off container from the exact deployed api image, `--dimabot /app`), while the writer pause allows only this replay path.
+
+**Before any write.** `--authority local|remote` is required and must match the URI: one `mongodb://` host equal to `--expect-host` (no `+srv`), database `domdimabot`; remote also needs `replicaSet=rs0`, `tls=true`, no `directConnection` and no disabled certificate or hostname checks; local must be a standalone. Mongoose `autoIndex` and `autoCreate` are off before any model compiles and in the connect options. After connecting, `hello` must show a writable primary, `setName: rs0` for remote and none for local, then a read-only `listIndexes` must find the journal's unique, non-partial, non-collated `{ eventKey: 1 }` and `{ source: 1, sourceEventId: 1, type: 1 }` (without them a retried delivery journals twice). The first replay records `{ authority, host, db }`; any later run naming another target is refused.
+
+**Twitch.** Producer input as the bot builds it, including the anonymous-chatter rule (`null` → `''` for `chatter_user_id/login/name` when `chatter_is_anonymous`), with `staleRetry: true` and `durableDefenseHandled: false`, to the real `ingestDomainEvent(twitch)`; inserted → applied, not inserted → duplicate. Revocations → the real `revocationHandler` (an error stops), then a **review** item: someone must decide whether the subscription comes back. A type without a journal producer (paid chat, extension Bits, charity, foreign shared chat) or a contract error → **unresolved**. The bot's inline reactions (`eventsubHandler`: alerts, chat replies, TTS) are not re-run late.
+
+**Polar.** After the signature re-check, the stored bytes are parsed with the SDK's own inbound schema for that type (the list equals `parseEvent` in `@polar-sh/sdk` `webhooks.js`; a test fails when it changes), then `ingestDomainEvent(polar, { webhookId, event })`. Unknown type, schema failure or contract error → unresolved **and every later Polar entry waits** (billing order); Twitch and DimaFX continue.
+
+**DimaFX.** Envelope re-checked (EBS shape rules, transaction ID = provider ID = meta, binding = channel and buyer), then the stored body is posted to the real `dimafxRoute` purchase handler in the same process over a mode-600 Unix socket (claim by transaction ID, `materializeBitsClaim`, `recoverBitsPurchase`). 200 → applied (duplicate when `data.duplicate`); 409 or a "claimed by another purchase / requires reconciliation" 503 → unresolved conflict; other 4xx → unresolved; 401/403, 429, 5xx and timeouts stop the replay. Receiver-level conflict files become unresolved items.
+
+**Buyer-exit gap.** `reconcile-extension` lists the extension's Helix transactions (one request at a time, 100 per page, `--max-pages` 1–200, a 401 refreshes the app token once) and reads each like the EBS does (`BITS_IN_EXTENSION`, Bits cost, safe integer amount ≥ 1, SKU, buyer, channel, development flag). It refuses while DimaFX entries are still pending, a window longer than 7 days, or a window ending less than `--min-age-minutes` (5–1440, default 15) ago. In the window, transactions the spool did not carry and that are not test products are posted to the purchase route with item ID `maintenance-reconciled`; the route claims them and, since the item is unknown, converts them to DimaFX credits equal to the paid Bits. An applied credit must equal the Helix amount, otherwise unresolved. Without `--apply-credits` it is a dry run (nothing posted, `extension-reconciliation.dry-run.json`); credits are applied only from the built-in Helix provider. The report (`extension-reconciliation.json`) holds counts and hashed transaction IDs, the spool fingerprint and the number of DimaFX receipts carried.
+
+**Clean handoff** (`handoff`, window required, ISO with a zone): no abort latched, nothing pending, every conflict, unresolved and review item resolved, and an applied, complete, clean extension report of this spool that covers the window, was made after its end and after the last DimaFX receipt the spool carried. Anything else exits 3 with the blockers.
 
 ### Writer pause contract
 
@@ -103,9 +140,9 @@ None of this has been applied. Names and paths are proposals; `<state>` = a priv
 **Disable (reopen, in this order)**
 
 1. Keep the apps paused while switching and validating every client. Follow the runbook decision clock. Record the authority decision before enabling destination TTL or any application or replay write. Verify all indexes. On any abort or unresolved conflict, keep the pause. A later rollback to local is unsafe after remote commitment, writes, replay or expiry.
-2. Permit only the chosen replay path and required payment consumers. Reconcile all sources through a recorded queue position. Require zero unresolved conflicts, zero pending entries and no replay errors. Only unfiltered replay updates the shared cursor. Check pending entries directly even after a cursor update.
-3. Only after reconciliation, use `pause release --reason "cutover decided"`. Resume each worker once.
-4. Route EventSub and Polar back to the apps. Replay again for anything that arrived in between; confirm the receiver's counters stop moving and `pending` stays empty (last handoff).
+2. Permit only the chosen replay path and required payment consumers. `bin/replay.mjs replay --authority …` (repeat until exit 0, resolving `open-items`). Only unfiltered replay updates the shared cursor. Check pending entries directly even after a cursor update.
+3. Keep checkout closed. Establish the last possible purchase time, wait for the configured minimum age and compare Helix with the protected receipts. Run `reconcile-extension` in dry-run mode first. Review any proposed make-good credits before applying. Require a clean report and delivery history checks. Only after reconciliation, use `pause release --reason "cutover decided"`. Resume each worker once.
+4. Route EventSub and Polar back to the apps. Replay again for anything that arrived in between; confirm the receiver's counters stop moving and `pending` stays empty (last handoff). Repeat reconciliation for late arrivals. Require `handoff --from … --to …` to exit 0 before reopening checkout. Keep routing and receiver health under observation until the final drain.
 5. Route the site, API and MCP hosts back.
 6. Route the DimaFX internal and public paths back last (checkout reopens).
 7. Stop the receiver with SIGTERM (releases its lock). Keep the spool and key private for at least seven days.
@@ -122,13 +159,16 @@ None of this has been applied. Names and paths are proposals; `<state>` = a priv
 | `dimabot/src/utils/databases/mongodb.database.ts` | `autoIndex`/`autoCreate` off unless the gate is open (Mongoose index builds are writes). |
 | `cron-go-trio/cmd/cron`, `internal/core` | Go port of the gate (same file format; `encodeState` output is the test vector): supervisor waits before starting children; `internal/core/mongo_indexes.go` index creation and each `core.Run` lease claim go through it; one ack per worker (`cron.<name>`). |
 | API readiness | `saas-ops` health uses `/config/site/analytics`; keep it available internally with HTTP 200 without starting application work. Also require a fresh acknowledgement of the current pause epoch. |
-| Replay consumers | Twitch: rebuild the producer input from `meta` + `rawBody` and call `ingestDomainEvent` (dedupe by `sourceEventId` = message ID, `staleRetry: true`); revocations → `revocationHandler`. Polar: `ingestDomainEvent(DOMAIN_EVENT_PRODUCERS.polar, { webhookId, event })` after `validateEvent`-equivalent parsing. DimaFX: the purchase route's `DimafxTransactionClaim` upsert by `_id = transactionID` and `materializeBitsClaim`. Each must be confirmed idempotent against the real database. |
+| Replay consumers | Implemented in `src/app-replay.mjs` (above). Still to confirm against a restored database with the compiled image: idempotency of each path and the journal indexes. |
 | `dimadb`, scripts, consoles | Block writes or stop them; they have no gate. |
 
 ## Limitations and open points
 
-- The replay contract stops on unknown outcomes. Implement explicit reconciliation for revocations, foreign shared chat, paid chat and types without a journal producer. Normalize anonymous chat notifications as the live handler does. Decode Polar payloads using the SDK inbound schemas after signature verification. Resubmitting an old webhook to the live endpoint can fail its timestamp check.
-- The [receipt fixture](../mongo-rehearsal/receipts.mjs) uses a private HTTP listener to test the compiled DimaFX make-good route. Real replay needs in-process fulfillment while the public API is paused, plus tests for playable items and all pending states.
+- The offline tests run the real compiled producers and the real Polar SDK with an in-memory journal, and a stand-in for the DimaFX route. They do not prove the route, `revocationHandler`, `loadDimabotRuntime` or the index check against a real database: that is the [rehearsal](../mongo-rehearsal/) fixture's job, with the exact image.
+- Unresolved items (types without a journal producer, contract errors, conflicts) need a person: refetch or settle outside the app, then `resolve … --settle`. A held Polar source stays held until its first unresolved event is resolved.
+- The DimaFX route still logs its own errors as the live API does. The conflict reading relies on the route's two 503 message texts (tested here, not against the compiled route).
+- Reconciled Helix transactions become credits, never plays, and the buyer is not told. After reconciliation, the same receipt returns the already-recorded credits. The minimum transaction age must fit the measured recovery budget. Helix listing order is not assumed: every page is read up to `--max-pages`, otherwise the report is incomplete.
+- Buyer-exit transactions outside the window (before maintenance or after the window end) are not reconciled here.
 
 - **No full writer pause can be claimed.** Only code wrapped by the gate pauses. Unwrapped Mongoose calls, Go workers without the port, `dimadb`, `mongosh` sessions and scripts keep writing; quiescence must be proven at the database.
 - One receiver per spool. After a crash it will not restart until an operator unlocks it; meanwhile NPM returns 502 and Twitch and Polar retry. Repeated EventSub failures can make Twitch revoke subscriptions, so receiver downtime must stay short and be watched.

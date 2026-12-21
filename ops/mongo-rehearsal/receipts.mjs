@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { networkInterfaces } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createAppConsumer, createRouteDispatcher, loadDimabotRuntime } from './maintenance/app-replay.mjs';
 import { once } from 'node:events';
-import express from 'express';
 import mongoose from 'mongoose';
+import { createHelixTransactionsProvider, reconcileExtensionTransactions } from './maintenance/extension-reconcile.mjs';
+import { handoffStatus } from './maintenance/reconciliation.mjs';
 import { replaySpool } from './maintenance/replay.mjs';
 import { Spool } from './maintenance/spool.mjs';
 import { AbortLatch, Counters } from './maintenance/state.mjs';
@@ -59,7 +60,20 @@ assert.equal((await post(base + '/eventsub', twitch, {
   'twitch-eventsub-message-signature': twitchSignature(twitchSecret, 'lab-cheer', timestamp, twitch),
 })).status, 204);
 const polar = JSON.stringify({ type: 'order.paid', timestamp,
-  data: { id: 'lab-order', customer_id: 'lab-customer', status: 'paid', paid: true } });
+  data: {
+    id: 'lab-order', customer_id: 'lab-customer', status: 'paid', paid: true,
+    created_at: timestamp, modified_at: null, subtotal_amount: 500, discount_amount: 0,
+    net_amount: 500, tax_amount: 0, total_amount: 500, applied_balance_amount: 0, due_amount: 0,
+    refunded_amount: 0, refunded_tax_amount: 0, currency: 'usd', billing_reason: 'purchase',
+    billing_name: null, billing_address: null, invoice_number: 'test', is_invoice_generated: false,
+    product_id: null, discount_id: null, subscription_id: null, checkout_id: null, metadata: {},
+    platform_fee_amount: 0, platform_fee_currency: null, user_id: 'lab', product: null,
+    discount: null, subscription: null, items: [], description: 'fixture',
+    customer: { id: 'lab-customer', created_at: timestamp, modified_at: null, metadata: {},
+      external_id: null, email: 'lab@example.test', email_verified: false, name: null,
+      billing_address: null, tax_id: null, organization_id: 'lab', deleted_at: null, avatar_url: '' },
+  },
+});
 assert.equal((await post(base + '/polar/webhook', polar, {
   'webhook-id': 'lab-paid', 'webhook-timestamp': String(seconds),
   'webhook-signature': polarSignature(polarSecret, 'lab-paid', seconds, polar),
@@ -71,40 +85,36 @@ await spool.close();
 
 // Restart with only the spool. Replay twice as if interrupted between the
 // application commit and the durable move from pending to replayed.
-await mongoose.connect('mongodb://127.0.0.1:27017/saas_ops_receipts_test');
-const { dimafxRoute } = await import('./dist/server/routes/dimafx.route.js');
-const { DOMAIN_EVENT_PRODUCERS, ingestDomainEvent } = await import('./dist/domain_events/domain_event_producers.js');
+const chosen = { uri: 'mongodb://127.0.0.1:27017/saas_ops_receipts_test', authority: 'local',
+  expectHost: '127.0.0.1:27017', dbName: 'saas_ops_receipts_test' };
+const { connect, dimafxApp, deps, mongoose: runtimeMongo } = await loadDimabotRuntime({ dimabotDir: '/app' });
+assert.equal(runtimeMongo, mongoose);
 const { DomainEventSchema: Journal } = await import('./dist/schemas/domain_event.schema.js');
 const { UserExtensionInventorySchema: Wallet } = await import('./dist/schemas/user_extension_inventory.schema.js');
 const { ExtensionWalletTransactionSchema: Ledger, DimafxTransactionClaimSchema: Claim } =
   await import('./dist/schemas/extension_wallet_transaction.schema.js');
-const api = createServer(express().use(express.json()).use('/extensions/dimafx', dimafxRoute));
-const origin = await listen(api);
+// Recreate the restored unique definitions explicitly. Replay must never create indexes.
+await assert.rejects(connect(chosen), /journal indexes/);
+assert.equal(mongoose.connection.readyState, 0);
+await mongoose.connect(chosen.uri);
+for (const model of [Journal, Wallet, Ledger, Claim]) await model.createIndexes();
+await mongoose.disconnect();
+await connect(chosen);
+const dispatcher = await createRouteDispatcher({ handler: dimafxApp, serviceToken: dimafxServiceToken });
+const app = createAppConsumer({ ...deps, dimafx: dispatcher });
 const replay = await Spool.open({ ...config, role: 'replayer' });
 const committed = new Set();
 const consumer = {
   async apply(e) {
-    const event = JSON.parse(e.rawBody);
-    const duplicate = committed.has(e.seq);
-    if (e.source === 'dimafx') {
-      const result = await post(origin + purchase, e.rawBody, { 'x-dimafx-service-token': dimafxServiceToken });
-      assert.equal(result.status, 200);
-      assert.equal((await result.json()).data.madeGood.credits, 5);
-    } else {
-      // Only the two synthetic event shapes above. Real Polar replay needs
-      // full SDK deserialization and reconciliation of unsupported payloads.
-      const input = e.source === 'twitch'
-        ? { messageId: e.providerId, messageTimestamp: e.meta.timestamp, ...event }
-        : { webhookId: e.providerId, event: { ...event, timestamp: new Date(event.timestamp),
-            data: { ...event.data, customerId: event.data.customer_id } } };
-      const result = await ingestDomainEvent(DOMAIN_EVENT_PRODUCERS[e.source], input);
-      assert.equal(result.inserted, !duplicate);
-    }
-    if (!duplicate) {
+    const result = await app.apply(e);
+    assert(['applied', 'duplicate'].includes(result));
+    if (!committed.has(e.seq)) {
+      assert.equal(result, 'applied');
       committed.add(e.seq);
       throw new Error('simulated interruption after commit');
     }
-    return 'duplicate';
+    if (e.source !== 'dimafx') assert.equal(result, 'duplicate');
+    return result;
   },
 };
 for (let i = 0; i <= 3; i++) {
@@ -118,8 +128,31 @@ assert.equal(await Journal.countDocuments(), 2);
 assert.equal(await Claim.countDocuments({ _id: 'lab-tx' }), 1);
 assert.equal(await Ledger.countDocuments({ twitchTransactionID: 'lab-tx' }), 1);
 assert.equal((await Wallet.findOne({ channelID: '42', userID: '77' })).balance, 5);
+// The other buyer closed Twitch before the EBS could verify a receipt.
+// Only the synthetic provider reports this transaction. Reconcile twice to
+// exercise an interruption after the wallet commit and before handoff.
+const window = { from: new Date(Date.now() - 60000).toISOString(), to: new Date().toISOString() };
+const providerTransaction = {
+  id: 'lab-gap', broadcaster_id: '42', user_id: '78', timestamp, product_type: 'BITS_IN_EXTENSION',
+  product_data: { sku: 'bits5', inDevelopment: false, cost: { type: 'bits', amount: 5 } },
+};
+const status = () => handoffStatus({ spool: replay, window });
+assert.equal((await status()).clean, false);
+for (const outcome of ['applied', 'duplicate']) {
+  const report = await reconcileExtensionTransactions({
+    spool: replay, mode: 'apply', listPage: createHelixTransactionsProvider({ clientId: 'fixture', getToken: async () => 'fixture',
+      fetchImpl: async () => Response.json({ data: [providerTransaction], pagination: {} }) }),
+    postPurchase: dispatcher.postPurchase, ...window, now: Date.now() + 20 * 60000,
+  });
+  assert.equal(report.clean, true);
+  assert.equal(report.counts[outcome], 1);
+}
+assert.equal(await Claim.countDocuments({ _id: 'lab-gap' }), 1);
+assert.equal(await Ledger.countDocuments({ twitchTransactionID: 'lab-gap' }), 1);
+assert.equal((await Wallet.findOne({ channelID: '42', userID: '78' })).balance, 5);
+assert.equal((await status()).clean, true);
 await replay.close();
-await new Promise(resolve => api.close(resolve));
+await dispatcher.close();
 await mongoose.disconnect();
-console.log('EBS fallback, closed panel, two journal events, one Bits make-good and duplicate replay passed');
+console.log('EBS fallback, panel exit before and after confirmation, two journal events, two single credits and duplicate replay passed');
 process.exit(0);

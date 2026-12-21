@@ -55,7 +55,7 @@ async function init() {
   console.log(destinationVersion, 'destination, rs0, verified TLS and wrong identity refusal passed');
 }
 
-function synthetic({ name, indexes, size, count }) {
+function synthetic({ indexes, size, count }) {
   // Populate indexed paths including dotted keys. Use high cardinality and
   // incompressible padding rather than generating copies of a single string.
   const paths = new Map();
@@ -86,7 +86,6 @@ function synthetic({ name, indexes, size, count }) {
         }
       }
     }
-    if (name === 'activity_logs' && n === 0) doc.expiresAt = new Date(0);
     return doc;
   }
   const bytes = [100000, 100001].map(n => Math.max(0, Math.min(16384,
@@ -104,7 +103,6 @@ async function indexes(db, c, staged) {
 }
 
 async function seed() {
-  await admin(local).command({ setParameter: 1, ttlMonitorEnabled: false });
   for (const c of catalog) {
     assert.match(c.name, /^[a-zA-Z0-9_.-]+$/);
     assert.deepEqual(c.options, {});
@@ -122,7 +120,7 @@ async function seed() {
   // Additional sentinel in an excluded database.
   const canary = local.db('expiry_test').collection('items');
   await canary.createIndex({ at: 1 }, { expireAfterSeconds: 0 });
-  await canary.insertOne({ at: new Date(0) });
+  await canary.insertOne({ at: new Date('2100-01-01') });
   const { objects, dataSize, indexes: total } = await source.stats();
   console.log({ objects, dataSize, indexes: total });
 }
@@ -168,8 +166,17 @@ async function empty(db) {
   assert.equal((await db.listCollections().toArray()).length, 0, 'nonempty target refused');
 }
 
-async function compare() {
-  await locked();
+async function frozen() {
+  const { ttlMonitorEnabled } = await admin(local).command({ getParameter: 1, ttlMonitorEnabled: 1 });
+  assert.equal(ttlMonitorEnabled, false);
+  assert(!(await admin(local).command({ currentOp: 1 })).fsyncLock);
+  return (await admin(local).command({ hello: 1 })).topologyVersion.processId.toString();
+}
+
+async function compare(stream = false) {
+  const baseline = stream ? JSON.parse(readFileSync('baseline.json')) : null;
+  if (stream) assert.equal(await frozen(), baseline.process);
+  else await locked();
   for (const c of catalog) await indexes(target, c, true);
   await schema(source, false);
   assert.equal((await admin(remote).command({ getParameter: 1, ttlMonitorEnabled: 1 })).ttlMonitorEnabled, true);
@@ -183,12 +190,14 @@ async function compare() {
   let documents = 0;
   for (const c of catalog) {
     const before = await fingerprint(source.collection(c.name));
+    if (stream) assert.deepEqual(before, baseline.collections[c.name]);
     assert.equal(before.count, scale === 'full' ? c.count : Math.min(10, c.count));
     assert.deepEqual(await fingerprint(target.collection(c.name)), before);
     documents += before.count;
   }
   console.timeEnd('ordered raw BSON comparison');
-  await locked();
+  if (stream) assert.equal(await frozen(), baseline.process);
+  else await locked();
   assert.equal(await local.db('expiry_test').collection('items').countDocuments(), 1);
   console.log('Compared', documents, 'documents and all staged indexes');
 }
@@ -256,10 +265,80 @@ async function clients() {
   assert.equal(pending.length, 0);
 }
 
+async function verifyInterrupted() {
+  const partial = remote.db('interrupted');
+  assert.equal(await partial.collection('activity_logs').countDocuments(), scale === 'full'
+    ? catalog.find(c => c.name === 'activity_logs').count : 10);
+  await assert.rejects(empty(partial), /nonempty target refused/);
+  const test = partial.collection('types');
+  await test.insertOne({ value: BSON.Long.fromNumber(1) });
+  const first = await fingerprint(test);
+  await test.updateOne({}, { $set: { value: 1 } });
+  assert.notDeepEqual(await fingerprint(test), first);
+}
+
 async function main() {
   switch (action) {
     case 'init': return init();
     case 'seed': return seed();
+    case 'pause-expiry': {
+      const a = admin(local);
+      const initial = await a.command({ getParameter: 1, ttlMonitorEnabled: 1 });
+      assert.equal(initial.ttlMonitorEnabled, true);
+      writeFileSync('ttl-original', JSON.stringify(initial.ttlMonitorEnabled), { flag: 'wx' });
+      await a.command({ setParameter: 1, ttlMonitorEnabled: false });
+      const busy = async () => (await a.command({ currentOp: 1, active: true })).inprog
+        .some(op => /TTLMonitor/i.test(op.desc));
+      for (let i = 0; i < 50 && await busy(); i++) await sleep(200);
+      assert(!(await busy()));
+      await frozen();
+      // Only test data. Create overdue rows after stopping the expiry worker.
+      for (const col of [source.collection('activity_logs'), local.db('expiry_test').collection('items')]) {
+        const activity = col.collectionName === 'activity_logs';
+        assert.equal((await col.updateOne(activity ? { _id: 0 } : {},
+          { $set: { [activity ? 'expiresAt' : 'at']: new Date(0) } })).matchedCount, 1);
+      }
+      return;
+    }
+    case 'baseline': {
+      const process = await frozen();
+      await schema(source, false);
+      const collections = Object.create(null);
+      for (const c of catalog) collections[c.name] = await fingerprint(source.collection(c.name));
+      writeFileSync('baseline.json', JSON.stringify({ process, collections }), { flag: 'wx', mode: 0o600 });
+      return;
+    }
+    case 'prepare-stream': {
+      await verifyInterrupted();
+      assert.equal(await frozen(), JSON.parse(readFileSync('baseline.json')).process);
+      // The control database can still accept writes during the transfer.
+      await local.db('expiry_test').collection('unrelated').insertOne({ ok: true });
+      await empty(target);
+      for (const c of catalog) await target.createCollection(c.name, c.options);
+      await assert.rejects(empty(target), /nonempty target refused/);
+      return;
+    }
+    case 'compare-stream': {
+      await compare(true);
+      // A late source mutation must invalidate the baseline even when
+      // the number of rows stays unchanged.
+      const col = source.collection('activity_logs');
+      const original = JSON.parse(readFileSync('baseline.json')).collections.activity_logs;
+      await col.updateOne({ _id: 0 }, { $set: { drift: BSON.Long.fromNumber(1) } });
+      assert.notDeepEqual(await fingerprint(col), original);
+      await col.updateOne({ _id: 0 }, { $unset: { drift: '' } });
+      assert.deepEqual(await fingerprint(col), original);
+      return;
+    }
+    case 'resume-expiry': {
+      const original = JSON.parse(readFileSync('ttl-original', 'utf8'));
+      await admin(local).command({ setParameter: 1, ttlMonitorEnabled: original });
+      assert.equal((await admin(local).command({ getParameter: 1, ttlMonitorEnabled: 1 })).ttlMonitorEnabled, original);
+      const col = local.db('expiry_test').collection('items');
+      for (let i = 0; i < 50 && await col.countDocuments(); i++) await sleep(200);
+      assert.equal(await col.countDocuments(), 0);
+      return;
+    }
     case 'lock': {
       const h = await admin(local).command({ hello: 1 });
       assert(!h.setName);
@@ -276,15 +355,7 @@ async function main() {
       return;
     case 'prepare': {
       await locked();
-      const partial = remote.db('interrupted');
-      assert.equal(await partial.collection('activity_logs').countDocuments(), scale === 'full'
-        ? catalog.find(c => c.name === 'activity_logs').count : 10);
-      await assert.rejects(empty(partial), /nonempty target refused/);
-      const test = partial.collection('types');
-      await test.insertOne({ value: BSON.Long.fromNumber(1) });
-      const first = await fingerprint(test);
-      await test.updateOne({}, { $set: { value: 1 } });
-      assert.notDeepEqual(await fingerprint(test), first);
+      await verifyInterrupted();
       await empty(target);
       for (const c of catalog) await target.createCollection(c.name, c.options);
       console.log('Partial restore refused and BSON type drift detected');

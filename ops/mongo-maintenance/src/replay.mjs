@@ -5,6 +5,7 @@
 // between apply() and markReplayed(), and the live path may receive the same ID concurrently.
 import path from 'node:path';
 import { writeFileAtomic } from './fs-atomic.mjs';
+import { readLedger, writeLedger, noteItem } from './reconciliation.mjs';
 import { verifyTwitchSignature } from './twitch.mjs';
 import { polarSignature } from './polar.mjs';
 import crypto from 'node:crypto';
@@ -41,37 +42,75 @@ export function reverify(envelope, { twitchSecret, polarSecret } = {}) {
     return envelope.source === 'dimafx';
 }
 
+/** A consumer result is 'applied' | 'duplicate', or { outcome: 'review' | 'unresolved', reason, holdSource }. */
+function readOutcome(result) {
+    if (typeof result === 'string') return { outcome: result };
+    if (result && typeof result === 'object' && typeof result.outcome === 'string') return result;
+    return { outcome: 'invalid' };
+}
+
 /**
- * Replay pending entries in seq order. Stops at the first failure (later entries wait: order matters for
- * payments and subscriptions). Records the last replayed seq in replay-cursor.json for the execution sheet.
- * consumer.apply(envelope) resolves to 'applied' or 'duplicate'; anything else stops the replay.
+ * Replay pending entries in seq order. consumer.apply(envelope) decides each entry:
+ * - 'applied' / 'duplicate': moved to replayed/.
+ * - { outcome: 'review', reason }: the app applied it, but an operator must decide something (a revocation);
+ *   noted in reconciliation.json first, then moved. Blocks a clean handoff until resolved.
+ * - { outcome: 'unresolved', reason, holdSource }: the app has no safe path for it (no journal producer,
+ *   contract error, receipt conflict). Stays pending, noted, and the replay moves on; with holdSource every
+ *   later entry of that source also waits (Polar order matters). Blocks a clean handoff.
+ * Anything else, a throw (e.g. a database error), a failed re-check or an unreadable entry stops the replay
+ * and leaves the rest pending, in order. replay-cursor.json holds the last seq of the contiguous replayed
+ * prefix (only on unfiltered runs, and only while nothing was left behind in this run).
  */
 export async function replaySpool({ spool, consumer, verify, sources, limit = Infinity }) {
-    const summary = { applied: 0, duplicates: 0, lastSeq: null, remaining: 0, stopped: null };
+    const summary = { applied: 0, duplicates: 0, reviews: 0, unresolved: 0, held: 0, lastSeq: null, remaining: 0, stopped: null };
     if (!spool.healthy) return { ...summary, stopped: { reason: 'unhealthy' } };
-    let entries;
-    try { entries = await spool.list('pending'); } catch (error) {
+    let entries, ledger;
+    try {
+        entries = await spool.list('pending');
+        ledger = await readLedger(spool.dir);
+        let noted = false;
+        for (const entry of await spool.list('conflicts')) {
+            if (ledger.items[entry.name]) continue;
+            noteItem(ledger, { name: entry.name, seq: entry.seq, source: entry.envelope.source, kind: entry.envelope.kind, type: entry.envelope.meta?.type, state: 'unresolved', reason: 'receipt-conflict' });
+            noted = true;
+        }
+        if (noted) await writeLedger(spool.dir, ledger);
+    } catch {
         summary.stopped = { reason: 'integrity' };
         return summary;
     }
     const todo = entries.filter((entry) => !sources || sources.includes(entry.envelope.source));
+    const heldSources = new Set();
+    let contiguous = !sources;
     let done = 0;
     for (const entry of todo) {
         if (!spool.healthy) { summary.stopped = { reason: 'unhealthy' }; break; }
         if (done >= limit) break;
+        if (heldSources.has(entry.envelope.source)) { summary.held += 1; contiguous = false; continue; }
         const envelope = decodeEnvelope(entry);
         if (!reverify(envelope, verify)) { summary.stopped = { reason: 'signature', seq: entry.seq }; break; }
-        let outcome;
-        try { outcome = await consumer.apply(envelope); } catch (error) {
-            summary.stopped = { reason: 'consumer', seq: entry.seq };
+        let result;
+        try { result = readOutcome(await consumer.apply(envelope)); } catch (error) {
+            summary.stopped = { reason: 'consumer', seq: entry.seq, ...(error?.replayReason ? { detail: String(error.replayReason).slice(0, 80) } : {}) };
             break;
         }
-        if (outcome !== 'applied' && outcome !== 'duplicate') { summary.stopped = { reason: 'consumer outcome', seq: entry.seq }; break; }
-        await spool.markReplayed(entry.name);
-        summary[outcome === 'applied' ? 'applied' : 'duplicates'] += 1;
-        summary.lastSeq = entry.seq;
+        const { outcome } = result;
+        if (!['applied', 'duplicate', 'review', 'unresolved'].includes(outcome)) { summary.stopped = { reason: 'consumer outcome', seq: entry.seq }; break; }
+        if (outcome === 'review' || outcome === 'unresolved') {
+            noteItem(ledger, { name: entry.name, seq: entry.seq, source: envelope.source, kind: envelope.kind, type: envelope.meta?.type || envelope.meta?.subscriptionType, state: outcome, reason: result.reason || outcome });
+            try { await writeLedger(spool.dir, ledger); } catch { summary.stopped = { reason: 'ledger', seq: entry.seq }; break; }
+        }
         done += 1;
-        if (!sources) {
+        if (outcome === 'unresolved') {
+            summary.unresolved += 1;
+            contiguous = false;
+            if (result.holdSource) heldSources.add(envelope.source);
+            continue;
+        }
+        await spool.markReplayed(entry.name);
+        summary[{ applied: 'applied', duplicate: 'duplicates', review: 'reviews' }[outcome]] += 1;
+        summary.lastSeq = entry.seq;
+        if (contiguous) {
             try {
                 await writeFileAtomic(path.join(spool.dir, 'replay-cursor.json'), JSON.stringify({ lastSeq: entry.seq, at: new Date().toISOString() }));
             } catch {

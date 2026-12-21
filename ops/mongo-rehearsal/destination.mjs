@@ -1,0 +1,85 @@
+// Read-only destination preflight. Load MONGO_ADMIN_URI privately inside the
+// operator shell. Never pass a URI in argv or print a provider error message.
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { connect } from 'node:tls';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+
+const address = '10.10.0.21:27017';
+const database = 'domdimabot';
+const require = createRequire(import.meta.url);
+class PreflightError extends Error {}
+function check(ok, message) {
+  if (!ok) throw new PreflightError(message);
+}
+
+export function endpoint(raw) {
+  const uri = new URL(raw);
+  check(uri.protocol === 'mongodb:' && uri.host === address && uri.username && uri.password &&
+    ['', '/', '/admin', '/domdimabot'].includes(uri.pathname) && !uri.hash, 'Wrong server');
+  const opts = uri.searchParams;
+  if (opts.getAll('tls').length === 1 && opts.get('tls') === 'true') opts.delete('tls');
+  // The trusted CA comes from the operator, never from an unverified URI.
+  if (opts.getAll('tlsCAFile').length === 1 && opts.get('tlsCAFile') === process.env.MONGO_CA_FILE) opts.delete('tlsCAFile');
+  check(opts.size === 2 && opts.get('authSource') === 'admin' && opts.get('replicaSet') === 'rs0',
+    'Unexpected connection options');
+  return { username: decodeURIComponent(uri.username), password: decodeURIComponent(uri.password) };
+}
+
+export function identity(hello) {
+  check(hello.isWritablePrimary && hello.setName === 'rs0' && hello.me === address &&
+    hello.primary === address && hello.hosts?.length === 1 && hello.hosts[0] === address &&
+    !hello.arbiters?.length && !hello.passives?.length, 'Unexpected topology');
+}
+
+export async function inspect(client) {
+  const admin = client.db('admin');
+  identity(await admin.command({ hello: 1 }));
+  const { version } = await admin.command({ buildInfo: 1 });
+  check(version === '9.0.8', 'Unrehearsed server version');
+  const listing = await admin.command({ listDatabases: 1, authorizedDatabases: false,
+    nameOnly: true, filter: { name: database } });
+  check(listing.databases.length === 0, 'Destination database already exists');
+  check((await client.db(database).listCollections({}, { nameOnly: true }).toArray()).length === 0,
+    'Unexpected destination collections');
+}
+
+export function handshake(host, port, ca) {
+  return new Promise((accept, reject) => {
+    const socket = connect({ host, port, ca, rejectUnauthorized: true, minVersion: 'TLSv1.2' });
+    socket.setTimeout(4000, () => socket.destroy(new Error('TLS timeout')));
+    socket.once('error', reject);
+    socket.once('close', () => reject(new Error('TLS connection closed')));
+    socket.once('secureConnect', () => {
+      if (!socket.authorized) reject(new Error('TLS identity not verified'));
+      else accept();
+      socket.destroy();
+    });
+  });
+}
+
+async function main() {
+  let phase = 'certificate';
+  let client;
+  try {
+    const ca = process.env.MONGO_CA_FILE ? readFileSync(process.env.MONGO_CA_FILE) : undefined;
+    await handshake('10.10.0.21', 27017, ca);
+    phase = 'credential scope';
+    const auth = endpoint(process.env.MONGO_ADMIN_URI);
+    const { MongoClient } = require(require.resolve('mongodb', { paths: [fileURLToPath(new URL('../../dimabot/', import.meta.url))] }));
+    // Pin the first connection. Only allow discovery after the advertised
+    // addresses have been checked. The driver verifies identity again.
+    client = new MongoClient('mongodb://' + address, {
+      auth, authSource: 'admin', tls: true, ca, directConnection: true, replicaSet: 'rs0',
+      connectTimeoutMS: 4000, serverSelectionTimeoutMS: 6000, socketTimeoutMS: 6000,
+    });
+    phase = 'read-only topology, version and empty target';
+    await inspect(client);
+    console.log('Verified TLS, rs0 primary, server version and absent destination');
+  } catch (error) {
+    console.error('Destination preflight blocked at ' + phase, error instanceof PreflightError ? error.message : '');
+    process.exitCode = 1;
+  } finally { await client?.close(); }
+}
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) await main();

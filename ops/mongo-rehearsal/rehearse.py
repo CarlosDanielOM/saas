@@ -12,6 +12,7 @@ import secrets
 import signal
 import subprocess as sp
 import tarfile
+import snapshot
 import tempfile
 import time
 from contextlib import contextmanager
@@ -153,29 +154,78 @@ def run(args, folder):
 
         lab("init")
         lab("seed")
-        lab("lock")
-        try:
-            with phase("dump"):
-                docker("exec", dst, "/tmp/mongodump", "--quiet", "--host=127.0.0.1", "--port=27017",
-                       "--config=/tmp/dump.yml", "--username=snapshot", "--authenticationDatabase=admin",
-                       "--db=" + DB, "--out=/tmp/dump", "--numParallelCollections=1")
-                docker("exec", dst, "sh", "-ec", "unlink /tmp/dump/prelude.json 2>/dev/null || true; "
-                       "for f in /tmp/dump/domdimabot/*.metadata.json; do unlink \"$f\"; done")
-            with phase("encrypt, checksum, recover"):
-                backup(dst, folder)
-            restore("interrupted", True)
+        if args.stream:
+            # Exercise the separately recoverable per-collection format. Both
+            # Mongo servers are local to the sandbox, with no external NIC.
+            root = folder / "sealed"
+            key = folder / "recovery.key"
+            key.write_bytes(secrets.token_bytes(32))
+            catalog = json.loads(args.catalog.read_text())
+            if not args.full:
+                for c in catalog:
+                    c["count"] = min(10, c["count"])
+            dump_cmd = [*DOCKER, "exec", dst, "/tmp/mongodump", "--host=127.0.0.1",
+                        "--config=/tmp/dump.yml", "--username=snapshot", "--authenticationDatabase=admin"]
+            load_cmd = [*DOCKER, "exec", "-i", dst, "/tmp/mongorestore", "--host=localhost",
+                        "--port=27018", "--ssl", "--sslCAFile=/tmp/ca.pem", "--username=loader",
+                        "--authenticationDatabase=admin", "--config=/tmp/restore.yml"]
+
+            def prepare(manifest):
+                if catalog != manifest:
+                    return False
+                # Exercise a failed restart in a separate disposable database.
+                def partial():
+                    cmd = [*load_cmd, "--quiet", "--db=interrupted", "--collection=activity_logs",
+                           "--noIndexRestore", "--noOptionsRestore", "--stopOnError", "-"]
+                    cipher = snapshot.key_for(key, root)
+                    with snapshot.tool(cmd, writing=True) as pipe:
+                        for chunk in snapshot.unseal(root / "activity_logs.bson.enc", cipher):
+                            pipe.write(chunk)
+                partial()
+                try:
+                    partial()
+                except (RuntimeError, BrokenPipeError):
+                    print("Duplicate stream rejected in disposable database", flush=True)
+                else:
+                    raise RuntimeError("Duplicate import did not stop")
+                lab("prepare-stream")
+                return True
+
             try:
+                lab("pause-expiry")
+                lab("baseline")
+                with phase("stream and seal"):
+                    receipt = snapshot.dump(root, key, catalog, dump_cmd)
+                with phase("validate and load"):
+                    snapshot.restore(root, key, receipt, load_cmd, prepare)
+                lab("compare-stream")
+            finally:
+                lab("resume-expiry")
+        else:
+            lab("pause-expiry")
+            lab("lock")
+            try:
+                with phase("dump"):
+                    docker("exec", dst, "/tmp/mongodump", "--quiet", "--host=127.0.0.1", "--port=27017",
+                           "--config=/tmp/dump.yml", "--username=snapshot", "--authenticationDatabase=admin",
+                           "--db=" + DB, "--out=/tmp/dump", "--numParallelCollections=1")
+                    docker("exec", dst, "sh", "-ec", "unlink /tmp/dump/prelude.json 2>/dev/null || true; "
+                           "for f in /tmp/dump/domdimabot/*.metadata.json; do unlink \"$f\"; done")
+                with phase("encrypt, checksum, recover"):
+                    backup(dst, folder)
                 restore("interrupted", True)
-            except sp.CalledProcessError:
-                print("Restore into duplicate fixture failed as expected", flush=True)
-            else:
-                raise RuntimeError("Duplicate import did not stop")
-            lab("prepare")
-            with phase("restore"):
-                restore(DB)
-            lab("compare")
-        finally:
-            lab("unlock")
+                try:
+                    restore("interrupted", True)
+                except sp.CalledProcessError:
+                    print("Restore into duplicate fixture failed as expected", flush=True)
+                else:
+                    raise RuntimeError("Duplicate import did not stop")
+                lab("prepare")
+                with phase("restore"):
+                    restore(DB)
+                lab("compare")
+            finally:
+                lab("unlock")
         lab("activate")
         with phase("Go driver and index bootstrap"):
             docker("exec", node, "./" + args.go_probe.name)
@@ -189,6 +239,7 @@ if __name__ == "__main__":
     for name in ("catalog", "tools", "go-probe"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--same-version", action="store_true", help="8.2.6 control only, no migration proof")
+    parser.add_argument("--stream", action="store_true", help="test per-collection recovery without global write lock")
     parser.add_argument("--full", action="store_true")
     with tempfile.TemporaryDirectory(dir=Path.home() / ".local/state", prefix="mongo-lab-") as work:
         run(parser.parse_args(), Path(work))
