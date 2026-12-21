@@ -67,7 +67,7 @@ for (const path of PUBLIC) {
 }
 assert.equal(new Set(titles.values()).size, PUBLIC.length, `each public page has its own title: ${[...titles.values()]}`);
 
-for (const [path, lang, h1, question] of [['/', 'en', /Twitch chatbot/, /What is DomDimaBot\?/], ['/es', 'es-MX', /Bot de Twitch/, /¿Qué es DomDimaBot\?/]]) {
+for (const [path, lang, h1, question] of [['/', 'en', /runs your Twitch chat/, /What is DomDimaBot\?/], ['/es', 'es-MX', /cuida tu chat de Twitch/, /¿Qué es DomDimaBot\?/]]) {
   const { html } = await get(path);
   assert.match(html, new RegExp(`<html[^>]*lang="${lang}"`), `${path} html lang ${lang}`);
   assert.match(html.match(/<h1[\s\S]*?<\/h1>/)?.[0] ?? '', h1, `${path} h1 in its language`);
@@ -135,7 +135,7 @@ await withBrowser(async (browser) => {
     await view.page.waitForTimeout(800);
     let state = await headState(view.page);
     assert.equal(state.lang, 'es-MX', `${label} /es keeps Spanish after hydration`);
-    assert.match(state.h1, /Bot de Twitch/, `${label} /es h1 Spanish`);
+    assert.match(state.h1, /cuida tu chat de Twitch/, `${label} /es h1 Spanish`);
     assert.deepEqual(state.robots, ['index, follow'], `${label} /es robots`);
     assert.deepEqual(state.canonical, [`${ORIGIN}/es`], `${label} /es canonical`);
     assert.deepEqual(state.faq, ['¿Qué es DomDimaBot?'], `${label} /es FAQ data Spanish, once`);
@@ -143,17 +143,19 @@ await withBrowser(async (browser) => {
     await noOverflow(view.page, `${label} /es`);
 
     // FAQ by keyboard.
-    const summary = view.page.locator('summary.lf-faq__q').first();
+    const summary = view.page.locator('summary.lf-faq__q').nth(1); // the first one starts open
     await summary.focus();
     await view.page.keyboard.press('Enter');
-    assert.equal(await view.page.locator('details.lf-faq__item').first().evaluate((d) => d.open), true, `${label} Enter opens an FAQ item`);
-    assert.ok(await view.page.locator('.lf-faq__a').first().isVisible(), `${label} answer visible`);
+    assert.equal(await view.page.locator('#faq details').nth(1).evaluate((d) => d.open), true, `${label} Enter opens an FAQ item`);
+    assert.ok(await view.page.locator('.lf-faq__a').nth(1).isVisible(), `${label} answer visible`);
     await shot(view.page, `seo-faq-es-${layout.theme}-${layout.width}`);
     await view.page.keyboard.press('Space');
-    assert.equal(await view.page.locator('details.lf-faq__item').first().evaluate((d) => d.open), false, `${label} Space closes it`);
+    assert.equal(await view.page.locator('#faq details').nth(1).evaluate((d) => d.open), false, `${label} Space closes it`);
     await axe(view.page, { include: ['#faq'], label: `${label} FAQ` });
 
     // Language button moves between the two URLs, and the head follows.
+    const openMenu = async () => { if (layout.width < 1080) await view.page.locator('[data-lf="menu"]').click(); };
+    await openMenu();
     await view.page.getByRole('link', { name: /^ES:/ }).click();
     await view.page.waitForURL((url) => url.pathname === '/', { timeout: 5000 });
     await view.page.waitForTimeout(300);
@@ -162,6 +164,7 @@ await withBrowser(async (browser) => {
     assert.deepEqual(state.canonical, [`${ORIGIN}/`], `${label} / canonical after toggle`);
     assert.deepEqual(state.faq, ['What is DomDimaBot?'], `${label} FAQ data English after toggle`);
     assert.deepEqual(state.hreflang, [`en=${ORIGIN}/`, `es=${ORIGIN}/es`, `x-default=${ORIGIN}/`], `${label} hreflang after toggle`);
+    await openMenu();
     await view.page.getByRole('link', { name: /^EN:/ }).click();
     await view.page.waitForURL((url) => url.pathname.replace(/\/$/, '') === '/es', { timeout: 5000 });
     await view.page.waitForTimeout(300);
@@ -180,7 +183,7 @@ await withBrowser(async (browser) => {
     assert.equal((await headState(view.page)).lang, 'es-MX', `${label} Forward to /es → Spanish`);
 
     // Client navigation to another public page updates the head.
-    await view.page.locator('a.lf-footer__a11y[href="/accessibility"]').click();
+    await view.page.locator('footer a[href="/accessibility"]').click();
     await view.page.waitForURL((url) => url.pathname.startsWith('/accessibility'), { timeout: 5000 });
     await view.page.waitForTimeout(300);
     state = await headState(view.page);

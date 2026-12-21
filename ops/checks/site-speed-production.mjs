@@ -103,36 +103,17 @@ async function checkLanding(browser, layout, es) {
   assert.ok(await page.locator('.skip-link:focus').count(), label + ' first Tab');
   await page.keyboard.press('Enter');
   await page.locator('main:focus-within').waitFor();
-  await page.locator(`header a[hreflang][href="${es ? '/' : '/es'}"]`).waitFor();
+  // In the menu on phones.
+  await page.locator(`header a[hreflang][href="${es ? '/' : '/es'}"]`).waitFor({ state: 'attached' });
   await page.locator(`footer a[href="https://docs.domdimabot.com${prefix}/commands/"]`).waitFor();
   await page.locator(`footer a[href="${prefix}/vs"]`).waitFor();
   await page.locator('main a[href="/download"]').waitFor();
   const pricing = page.locator('#pricing');
-  // Below-fold plans use content-visibility. Read rendered prices once a visitor reaches them.
-  await pricing.locator('.lf-bento--pricing').scrollIntoViewIfNeeded();
-  await page.waitForFunction(() => document.querySelector('#pricing .lf-plan__price')?.innerText.trim());
   await pricing.getByText(es ? 'Gratis' : 'Free', { exact: true }).first().waitFor();
   const prices = await pricing.locator('.lf-plan__price').evaluateAll(nodes => nodes.map(n => n.innerText.replace(/\s/g, '')));
-  assert.deepEqual(prices, ['$0', '$6', '$15'].map(price => price + (es ? '/mes' : '/mo')), label);
-  if (layout.width < 768) {
-    const tabs = pricing.getByRole('tab');
-    await tabs.nth(1).focus();
-    assert.ok(await tabs.nth(1).evaluate(tab => tab.dispatchEvent(new KeyboardEvent('keydown', {
-      key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true
-    }))), 'preserve browser shortcuts');
-    for (const [key, index] of [['ArrowRight', 2], ['ArrowRight', 0], ['ArrowLeft', 2], ['Home', 0], ['End', 2], ['ArrowLeft', 1]]) {
-      await page.keyboard.press(key);
-      await pricing.locator('[role="tab"][aria-selected="true"][tabindex="0"]:focus').waitFor();
-      assert.deepEqual(await tabs.evaluateAll(items => items.map(el =>
-        [el === document.activeElement, el.getAttribute('aria-selected'), el.tabIndex])),
-        [0, 1, 2].map(i => [i === index, String(i === index), i === index ? 0 : -1]), label + ' ' + key);
-    }
-    await pricing.getByRole('tab', { name: 'Pro', exact: true }).tap();
-    await pricing.getByText('800,000', { exact: true }).waitFor();
-    assert.equal(await pricing.getByText('200,000', { exact: true }).isVisible(), false);
-  }
-  await pricing.getByRole('button', { name: es ? 'Mostrar más funciones' : 'Show more features' }).press('Enter');
-  await pricing.getByText(es ? 'Conservación de la memoria del chat' : 'Chat memory retention').waitFor();
+  assert.deepEqual(prices, ['$0', '$6', '$15'].map(price => price + (es ? 'USDalmes' : 'amonth')), label);
+  await pricing.locator('summary').press('Enter');
+  await pricing.getByRole('row', { name: es ? /Tiempo de espera mínimo de comandos/ : /Shortest command cooldown/ }).waitFor();
   await noOverflow(page, label);
   await shot(page, label, { fullPage: true });
   if (layout.theme === 'dark' && layout.width === 390 && es) {

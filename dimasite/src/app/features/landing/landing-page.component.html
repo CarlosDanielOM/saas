@@ -1,318 +1,449 @@
-<!-- data-lf hooks, data-lf-labels and the matrix attributes drive landing-runtime.ts, which runs
-     this prerendered page on / and /es without Angular. Keep them when editing the markup. -->
-<div class="lf" [class.lf--live]="liveChannels().length > 0" [attr.data-lf-labels]="runtimeLabels()">
-  <header class="lf-nav" [class.lf-nav--scrolled]="navScrolled()">
-    <a class="lf-brand" [attr.href]="homeHref" [attr.aria-label]="t('common.sliceAccessibility.home')">
-      <app-brand-logo />
-    </a>
+<!-- data-lf hooks and data-lf-labels drive landing-runtime.ts, which runs this prerendered page on
+     / and /es without Angular, and landing-interactions.ts, which runs in both. Keep them when
+     editing the markup. The loop has one item: another language gets a fresh copy of the page. -->
+@for (copy of [language()]; track copy) {
+<div class="lf" #page [attr.data-lf-labels]="labelsJson()">
+  <svg class="lf-art" width="0" height="0" aria-hidden="true">
+    <defs>
+  <clipPath id="lf-dima-head"><rect x="44" y="84" width="272" height="220" rx="56" /></clipPath>
+  <symbol id="lf-dima" viewBox="0 0 360 330">
+  <g fill="none" stroke="#0b0714" stroke-width="10" stroke-linecap="round"><path d="M92 92 82 46M268 92l10-46"/><path d="M158 56a32 32 0 0 1 44 0M142 36a56 56 0 0 1 76 0"/></g>
+  <g stroke="#0b0714" stroke-width="9"><circle cx="82" cy="32" r="17" fill="#d98df6"/><circle cx="278" cy="32" r="17" fill="#d98df6"/><circle cx="180" cy="84" r="15" fill="#d98df6"/>
+  <rect x="14" y="150" width="50" height="88" rx="22" fill="#b98cff"/><rect x="296" y="150" width="50" height="88" rx="22" fill="#b98cff"/></g>
+  <g clip-path="url(#lf-dima-head)"><path fill="#5f39bb" d="M40 80h280v230H40z"/><path fill="#4a2a9a" d="M320 110v200H60c150 4 240-40 260-200z"/><path fill="#8259e0" d="M40 84h280v14C200 92 80 100 58 180H40z"/></g>
+  <rect x="44" y="84" width="272" height="220" rx="56" fill="none" stroke="#0b0714" stroke-width="10"/>
+  <rect x="78" y="126" width="204" height="146" rx="40" fill="#fff" stroke="#0b0714" stroke-width="9"/>
+  <circle cx="128" cy="182" r="19" fill="#0b0714"/><circle cx="232" cy="182" r="19" fill="#0b0714"/><circle cx="135" cy="175" r="6.5" fill="#fff"/><circle cx="239" cy="175" r="6.5" fill="#fff"/>
+  <path fill="#0b0714" d="M180 216c-10-15-34-13-44 4-6 9-15 12-26 7 8 22 42 26 58 9 5-5 9-8 12-8s7 3 12 8c16 17 50 13 58-9-11 5-20 2-26-7-10-17-34-19-44-4z"/>
+  </symbol>
+  <symbol id="lf-scene" viewBox="0 0 640 270" preserveAspectRatio="xMidYMax slice">
+  <path fill="#ffb98a" d="M0 0h640v270H0z"/><circle cx="450" cy="120" r="54" fill="#fff0c9"/><path fill="#e58ab0" d="M0 150c80-60 130-50 200 0s140 10 220-20 150 0 220 30v110H0z"/><path fill="#8a4aa8" d="M0 200c90-50 180-30 270 0s210 20 370-30v100H0z"/><path fill="#3d1f6b" d="M0 236c140-34 260-6 380-4s180-10 260-22v60H0z"/>
+  <path fill="#1b0d38" d="M96 236V130l22-24 22 24v106zM150 238v-70l16-16 16 16v72z"/><path fill="#ffd978" d="M110 142h16v18h-16zM159 180h12v14h-12z"/>
+  </symbol>
+  </defs>
+  </svg>
 
-    <nav class="lf-nav__links" [attr.aria-label]="t('common.sliceAccessibility.primaryNav')">
-      <button type="button" data-lf="scroll:features" (click)="scrollTo('features')">{{ t('landing.nav.features') }}</button>
-      <button type="button" data-lf="scroll:pricing" (click)="scrollTo('pricing')">{{ t('landing.nav.pricing') }}</button>
-      <button type="button" data-lf="scroll:live" (click)="scrollTo('live')">{{ t('landing.nav.live') }}</button>
-      <a [href]="docsUrl('/')">{{ t('landing.nav.docs') }}</a>
-      <a routerLink="/download">{{ t('landing.nav.desktopApp') }}</a>
-    </nav>
-
-    <div class="lf-nav__actions">
-      <!-- A real link, so crawlers find the other language's landing page. -->
-      <a
-        class="lf-btn lf-btn--ghost lf-btn--tool"
-        data-lf="language"
-        [attr.href]="otherLanguagePath()"
-        [attr.hreflang]="otherLanguage()"
-        (click)="switchLanguage($event)"
-        [attr.aria-label]="languageLabel() + ': ' + t('commands.public.languageToggle')"
-        [title]="t('commands.public.languageToggle')"
-      >
-        {{ languageLabel() }}
+  <header class="lf-nav">
+    <div class="lf-in">
+      <a class="lf-brand" data-lf="scroll:home" [attr.href]="anchor('home')" [attr.aria-label]="t('common.sliceAccessibility.home')">
+        <app-brand-logo [pulse]="false" />
       </a>
+
+      <nav class="lf-nav__links" id="lf-menu" [attr.aria-label]="t('common.sliceAccessibility.primaryNav')">
+        <a data-lf="scroll:features" [attr.href]="anchor('features')">{{ t('landing.nav.features') }}</a>
+        <a data-lf="scroll:pricing" [attr.href]="anchor('pricing')">{{ t('landing.nav.pricing') }}</a>
+        <a data-lf="scroll:live" [attr.href]="anchor('live')">{{ t('landing.nav.live') }}</a>
+        <a [href]="docsUrl('/')">{{ t('landing.nav.docs') }}</a>
+        <a routerLink="/download">{{ t('landing.nav.desktopApp') }}</a>
+        <div class="lf-nav__set">
+          <!-- A real link, so crawlers find the other language's landing page. -->
+          <a
+            class="lf-tool"
+            data-lf="language"
+            [attr.href]="otherLanguagePath()"
+            [attr.hreflang]="otherLanguage()"
+            (click)="switchLanguage($event)"
+            [attr.aria-label]="language().toUpperCase() + ': ' + t('commands.public.languageToggle')"
+            [title]="t('commands.public.languageToggle')"
+          >{{ language().toUpperCase() }}</a>
+          <button
+            type="button"
+            class="lf-tool"
+            data-lf="theme"
+            (click)="toggleTheme()"
+            [attr.aria-label]="t(isDarkMode() ? 'landing.theme.darkActive' : 'landing.theme.lightActive')"
+            [title]="t(isDarkMode() ? 'landing.theme.darkActive' : 'landing.theme.lightActive')"
+          >
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="2" />
+              <path fill="currentColor" d="M10 2.5a7.5 7.5 0 0 1 0 15z" />
+            </svg>
+          </button>
+        </div>
+      </nav>
+
+      <button type="button" class="lf-cta lf-cta--nav" data-lf="login" (click)="loginWithTwitch()">{{ t('landing.nav.login') }}</button>
       <button
         type="button"
-        class="lf-btn lf-btn--ghost lf-btn--tool lf-btn--theme"
-        data-lf="theme"
-        (click)="toggleTheme()"
-        [attr.aria-label]="isDarkMode() ? t('landing.theme.darkActive') : t('landing.theme.lightActive')"
-        [title]="isDarkMode() ? t('landing.theme.darkActive') : t('landing.theme.lightActive')"
+        class="lf-tool lf-nav__menu"
+        data-lf="menu"
+        aria-expanded="false"
+        aria-controls="lf-menu"
+        [attr.aria-label]="t('landing.nav.menu')"
       >
-        <!-- Both icons render; CSS shows the one for html.dark (set before first paint). -->
-        <lucide-icon [name]="moonIcon" [size]="16" class="lf-theme-icon lf-theme-icon--dark" aria-hidden="true"></lucide-icon>
-        <lucide-icon [name]="sunIcon" [size]="16" class="lf-theme-icon lf-theme-icon--light" aria-hidden="true"></lucide-icon>
-        <span class="lf-btn__label">{{ isDarkMode() ? t('landing.theme.dark') : t('landing.theme.light') }}</span>
-      </button>
-      <button type="button" class="lf-btn lf-btn--primary" data-lf="login" (click)="loginWithTwitch()">
-        {{ t('landing.hero.loginWith') }}
+        <svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true">
+          <path d="M1 2h18M1 8h18M1 14h18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+        </svg>
       </button>
     </div>
   </header>
 
   <!-- The skip link's and the brand link's target (#home, /es#home): focusable, no ring (styles.css). -->
-  <main id="home" class="lf-main" tabindex="-1" data-skip-target>
-    <section class="lf-bento lf-bento--hero" [attr.aria-label]="t('common.sliceAccessibility.hero')">
-      <article class="lf-tile lf-tile--intro">
-        <p class="lf-kicker">{{ t('landing.hero.kicker') }}</p>
-        <h1 class="lf-title">
-          {{ t('landing.hero.title') }}
-          <span>{{ t('landing.hero.titleAccent') }}</span>
-        </h1>
-        <p class="lf-copy">{{ t('landing.hero.description') }}</p>
-        <div class="lf-actions">
-          <button type="button" class="lf-btn lf-btn--primary" data-lf="login" (click)="loginWithTwitch()">
-            {{ t('landing.hero.loginWith') }}
-          </button>
-          <button type="button" class="lf-btn" data-lf="discord" (click)="openDiscord()">
-            {{ t('landing.hero.join') }}
-          </button>
+  <main id="home" tabindex="-1" data-skip-target>
+    <section class="lf-hero" data-lf-stage aria-labelledby="lf-title">
+      <div class="lf-in">
+        <div class="lf-hero__top">
+          <div class="lf-hero__talk">
+            <h1 id="lf-title">{{ t('landing.intro.title') }}</h1>
+            <p class="lf-hero__sub">{{ t('landing.intro.text') }}</p>
+            <div class="lf-actions">
+              <button type="button" class="lf-cta" data-lf="login" (click)="loginWithTwitch()">{{ t('landing.hero.loginWith') }}</button>
+              <button type="button" class="lf-cta lf-cta--line" data-lf="discord" (click)="openDiscord()">{{ t('landing.hero.join') }}</button>
+            </div>
+            <p class="lf-hero__fine">{{ t('landing.intro.fine') }}</p>
+          </div>
+          <div class="lf-host">
+            <i class="lf-host__ping"></i>
+            <svg class="lf-dima" viewBox="0 0 360 330" role="img" [attr.aria-label]="t('landing.stage.dimaAlt')">
+            <g fill="none" stroke="#0b0714" stroke-width="9" stroke-linecap="round"><path d="M92 92 82 46M268 92l10-46"/><path d="M158 56a32 32 0 0 1 44 0M142 36a56 56 0 0 1 76 0"/></g>
+            <g stroke="#0b0714" stroke-width="8"><circle cx="82" cy="32" r="17" fill="#d98df6"/><circle cx="278" cy="32" r="17" fill="#d98df6"/><circle cx="180" cy="84" r="15" fill="#d98df6"/><rect x="14" y="150" width="50" height="88" rx="22" fill="#b98cff"/><rect x="296" y="150" width="50" height="88" rx="22" fill="#b98cff"/></g>
+            <circle cx="76" cy="26" r="5" fill="#fbe3ff"/><circle cx="272" cy="26" r="5" fill="#fbe3ff"/>
+            <path d="M28 172v34M310 172v34" stroke="#dcc4ff" stroke-width="7" stroke-linecap="round"/>
+            <g clip-path="url(#lf-dima-head)"><path fill="#5f39bb" d="M40 80h280v230H40z"/><path fill="#4a2a9a" d="M320 110v200H60c150 4 240-40 260-200z"/><path fill="#8259e0" d="M40 84h280v14C200 92 80 100 58 180H40z"/></g>
+            <rect x="44" y="84" width="272" height="220" rx="56" fill="none" stroke="#0b0714" stroke-width="9"/>
+            <rect x="78" y="126" width="204" height="146" rx="40" fill="#fff" stroke="#0b0714" stroke-width="8"/>
+            <path d="M92 236c10 26 30 30 60 30h64c30 0 50-6 58-30-6 14-24 20-52 20h-76c-28 0-46-6-54-20z" fill="#dfd3f7"/>
+            <g class="lf-dima__eyes"><circle cx="128" cy="182" r="19" fill="#0b0714"/><circle cx="232" cy="182" r="19" fill="#0b0714"/><circle cx="135" cy="175" r="6.5" fill="#fff"/><circle cx="239" cy="175" r="6.5" fill="#fff"/></g>
+            <path class="lf-dima__brows" d="M104 150l44 12M256 150l-44 12" stroke="#0b0714" stroke-width="11" stroke-linecap="round"/>
+            <path class="lf-dima__moustache" fill="#0b0714" d="M180 216c-10-15-34-13-44 4-6 9-15 12-26 7 8 22 42 26 58 9 5-5 9-8 12-8s7 3 12 8c16 17 50 13 58-9-11 5-20 2-26-7-10-17-34-19-44-4z"/>
+            </svg>
+          </div>
         </div>
-        <a class="lf-app-link" routerLink="/download">{{ t('landing.nav.desktopApp') }} <span aria-hidden="true">↗</span></a>
-        <p class="lf-feed" [attr.data-lf-status]="analyticsConnectionStatus()">
-          {{ getAnalyticsConnectionText() }}
-        </p>
-      </article>
 
-      <article class="lf-tile lf-tile--spotlight" id="live">
-        <div class="lf-spotlight__head">
-          <span class="lf-chip lf-chip--live">{{ t('landing.liveNow.chip') }}</span>
-          <span class="lf-spotlight__count">
-            <span data-lf-live-count>{{ liveChannels().length }}</span> {{ t('landing.liveNow.channels') }}
-          </span>
-        </div>
-
-        @if (featuredChannel(); as channel) {
-          <div class="lf-spotlight__main">
-            <!-- Decorative: the channel name follows. -->
-            <img [src]="channel.profileImageUrl" alt="" loading="lazy" decoding="async" width="72" height="72" />
-            <div>
-              <p class="lf-spotlight__name">{{ channel.channel }}</p>
-              <p class="lf-spotlight__meta">
-                {{ formatViewers(channel.viewers) }} {{ t('landing.liveNow.viewers') }}
-              </p>
-              <div class="lf-tags">
-                @for (tag of channel.tags; track tag) {
-                  <span [class.lf-tag--premium]="tag === 'premium'" [class.lf-tag--pro]="tag === 'pro'">{{ t(liveTagKeys[tag]) }}</span>
-                }
-              </div>
+        <!-- The demo: buttons add lines from the hidden list to the chat and change the screen. -->
+        <div class="lf-stage">
+          <i class="lf-hand lf-hand--a"></i><i class="lf-hand lf-hand--b"></i>
+          <div class="lf-screen">
+            <svg class="lf-scene" aria-hidden="true"><use href="#lf-scene" /></svg>
+            <p class="lf-onair"><i class="lf-dot"></i>{{ t('landing.stage.stream') }}</p>
+            <div class="lf-alert" data-lf-alert hidden>
+              <svg aria-hidden="true"><use href="#lf-dima" /></svg>
+              <div><b>new_viewer</b><span>{{ t('landing.stage.followed') }}</span></div>
+            </div>
+            <div class="lf-said" data-lf-said>
+              <div class="lf-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <p><small data-lf-who>moth_lamp {{ t('landing.stage.says') }}</small><span data-lf-what>{{ t('landing.stage.firstSaid') }}</span></p>
             </div>
           </div>
-        } @else {
-          <p class="lf-empty-inline">{{ t('landing.liveNow.emptyHero') }}</p>
-        }
+          <div class="lf-chat">
+            <h2>{{ t('landing.stage.chat') }}</h2>
+            <ul class="lf-log" data-lf-log>
+              <li class="lf-log__bad"><b>cheap_views_4u:</b> <s>{{ t('landing.stage.scam') }}</s><em>{{ t('landing.stage.banned') }}</em></li>
+              <li><b class="lf-log__blue">moth_lamp:</b> !discord</li>
+              <li class="lf-log__bot"><b>DomDimaBot:</b> {{ t('landing.stage.discordReply') }}</li>
+              <li><b class="lf-log__blue">moth_lamp:</b> !s {{ t('landing.stage.firstSaid') }}</li>
+            </ul>
+            <ul hidden data-lf-lines>
+              <li data-lf-line="voice"><b class="lf-log__gold">new_viewer:</b> !s {{ t('landing.stage.hello') }}</li>
+              <li data-lf-line="command"><b class="lf-log__gold">new_viewer:</b> !discord</li>
+              <li data-lf-line="command" class="lf-log__bot"><b>DomDimaBot:</b> {{ t('landing.stage.discordReply') }}</li>
+              <li data-lf-line="ban" class="lf-log__bad"><b>cheap_views_4u:</b> <s>{{ t('landing.stage.scam') }}</s><em>{{ t('landing.stage.banned') }}</em></li>
+            </ul>
+            <div class="lf-try" role="group" [attr.aria-label]="t('landing.stage.tryGroup')">
+              <button
+                type="button"
+                data-lf="try:voice"
+                aria-pressed="false"
+                [attr.data-who]="'new_viewer ' + t('landing.stage.says')"
+                [attr.data-what]="t('landing.stage.hello')"
+                [attr.data-told]="t('landing.stage.toldVoice')"
+              >!s {{ t('landing.stage.hello') }}</button>
+              <button type="button" data-lf="try:command" aria-pressed="false" [attr.data-told]="t('landing.stage.toldCommand')">!discord</button>
+              <button type="button" data-lf="try:follow" aria-pressed="false" [attr.data-told]="t('landing.stage.toldFollow')">{{ t('landing.stage.tryFollow') }}</button>
+              <button type="button" data-lf="try:ban" aria-pressed="false" [attr.data-told]="t('landing.stage.toldBan')">{{ t('landing.stage.tryBan') }}</button>
+            </div>
+          </div>
+        </div>
+        <p class="lf-hero__note">{{ t('landing.stage.note') }}</p>
+        <p class="lf-sr" role="status" data-lf-told></p>
+      </div>
+    </section>
 
-        @if (otherChannels().length > 0) {
-          <div class="lf-spotlight__list">
-            @for (channel of otherChannels(); track channel.channelID) {
-              <div class="lf-spotlight__row">
-                <img [src]="channel.profileImageUrl" alt="" loading="lazy" decoding="async" width="32" height="32" />
-                <span class="lf-spotlight__row-name">{{ channel.channel }}</span>
-                <div class="lf-tags lf-tags--sm">
-                  @for (tag of channel.tags; track tag) {
-                    <span [class.lf-tag--premium]="tag === 'premium'" [class.lf-tag--pro]="tag === 'pro'">{{ t(liveTagKeys[tag]) }}</span>
-                  }
+    <section id="live" tabindex="-1" aria-labelledby="lf-live-title">
+      <div class="lf-in lf-air">
+        <div>
+          <h2 id="lf-live-title">{{ t('landing.onAir.title') }}</h2>
+          <dl class="lf-count">
+            <dt>{{ t('landing.onAir.messages') }}</dt>
+            <dd data-lf-stat="messagesReceived">{{ messagesTotal() }}</dd>
+          </dl>
+          <dl class="lf-totals">
+            <div><dt>{{ t('landing.onAir.channels') }}</dt><dd data-lf-stat="botActiveAccounts">{{ channelsTotal() }}</dd></div>
+            <div><dt>{{ t('landing.onAir.commands') }}</dt><dd data-lf-stat="totalCommands">{{ commandsTotal() }}</dd></div>
+          </dl>
+        </div>
+        <div>
+          <h3 class="lf-air__head"><i class="lf-dot"></i><span data-lf-live>{{ liveHeadline() }}</span></h3>
+          <!-- landing-runtime.ts builds the same rows; the last one stays. -->
+          <ul data-lf-rows>
+            @for (channel of liveRows(); track channel.channelID || channel.channel) {
+              <li class="lf-row">
+                <!-- Decorative: the channel name follows. -->
+                <img [src]="channel.profileImageUrl" alt="" loading="lazy" decoding="async" [attr.width]="avatarPx" [attr.height]="avatarPx" />
+                <div class="lf-row__who">
+                  <b>{{ channel.channel }}</b>
+                  <span class="lf-tags">
+                    @for (tag of channel.tags; track tag) {
+                      <span [class.lf-tag--paid]="tag === 'premium' || tag === 'pro'">{{ t(liveTagKeys[tag]) }}</span>
+                    }
+                  </span>
                 </div>
-                <span class="lf-spotlight__row-viewers">{{ formatViewers(channel.viewers) }}</span>
-              </div>
+                <span class="lf-row__viewers">{{ formatViewers(channel.viewers) }} {{ t('landing.liveNow.viewers') }}</span>
+              </li>
             }
+            <li>
+              <button type="button" class="lf-row lf-row--yours" data-lf="login" (click)="loginWithTwitch()">
+                <span class="lf-row__dima"><svg aria-hidden="true"><use href="#lf-dima" /></svg></span>
+                <b>{{ t('landing.onAir.yours') }}</b>
+              </button>
+            </li>
+          </ul>
+          <p class="lf-feed" [attr.data-lf-status]="connectionStatus()">{{ connectionText() }}</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="lf-features" tabindex="-1" aria-labelledby="lf-features-title">
+      <div class="lf-in">
+        <h2 id="lf-features-title">{{ t('landing.do.title') }}</h2>
+
+        <article class="lf-bench">
+          <div class="lf-bench__top">
+            <div>
+              <h3>{{ t('landing.bench.title') }}</h3>
+              <p>{{ t('landing.bench.text') }}</p>
+            </div>
+            <div class="lf-switches">
+              <button type="button" class="lf-switch" role="switch" aria-checked="true" data-lf="option:cooldown"><i></i>{{ t('landing.bench.cooldownSwitch') }}</button>
+              <button type="button" class="lf-switch" role="switch" aria-checked="true" data-lf="option:access"><i></i>{{ t('landing.bench.accessSwitch') }}</button>
+            </div>
           </div>
-        }
-      </article>
+          <div class="lf-cmd">
+            <div><b>!cc</b><span>{{ t('landing.bench.create') }}</span></div>
+            <div data-lf-option="cooldown"><b>-cd=300</b><span>{{ t('landing.bench.cooldown') }}</span></div>
+            <div data-lf-option="access"><b>-ul=tier1</b><span>{{ t('landing.bench.access') }}</span></div>
+            <div><b>discord</b><span>{{ t('landing.bench.name') }}</span></div>
+            <div><b>{{ t('landing.stage.discordReply') }}</b><span>{{ t('landing.bench.reply') }}</span></div>
+          </div>
+          <div class="lf-bench__answer">
+            <p><b>DomDimaBot:</b> Command discord created</p>
+            <a class="lf-guide" [href]="docsUrl('/commands/')">{{ t('landing.bench.guide') }}</a>
+          </div>
+        </article>
 
-      <article class="lf-tile lf-metric">
-        <lucide-icon [name]="usersIcon" class="lf-icon"></lucide-icon>
-        <p class="lf-label">{{ t('landing.analytics.registeredUsers') }}</p>
-        <p class="lf-value" data-lf-stat="registeredUsers" [countUp]="siteStats().registeredUsers">0</p>
-      </article>
-      <article class="lf-tile lf-metric">
-        <lucide-icon [name]="tvIcon" class="lf-icon"></lucide-icon>
-        <p class="lf-label">{{ t('landing.analytics.liveUsers') }}</p>
-        <p class="lf-value" data-lf-stat="liveUsers" [countUp]="siteStats().liveUsers" [staggerDelay]="80">0</p>
-      </article>
-      <article class="lf-tile lf-metric">
-        <lucide-icon [name]="activityIcon" class="lf-icon"></lucide-icon>
-        <p class="lf-label">{{ t('landing.analytics.botActiveAccounts') }}</p>
-        <p class="lf-value" data-lf-stat="botActiveAccounts" [countUp]="siteStats().botActiveAccounts" [staggerDelay]="160">0</p>
-      </article>
-      <article class="lf-tile lf-metric lf-metric--accent">
-        <lucide-icon [name]="messageCircleIcon" class="lf-icon"></lucide-icon>
-        <p class="lf-label">{{ t('landing.analytics.messagesReceived') }}</p>
-        <p class="lf-value" data-lf-stat="messagesReceived" [countUp]="siteStats().messagesReceived" [staggerDelay]="240">0</p>
-      </article>
-      <article class="lf-tile lf-metric">
-        <lucide-icon [name]="zapIcon" class="lf-icon"></lucide-icon>
-        <p class="lf-label">{{ t('landing.analytics.totalCommands') }}</p>
-        <p class="lf-value" data-lf-stat="totalCommands" [countUp]="siteStats().totalCommands" [staggerDelay]="320">0</p>
-      </article>
-      <article class="lf-tile lf-metric">
-        <lucide-icon [name]="tvIcon" class="lf-icon"></lucide-icon>
-        <p class="lf-label">{{ t('landing.analytics.totalLiveViewer') }}</p>
-        <p class="lf-value" data-lf-stat="totalLiveViewer" [countUp]="siteStats().totalLiveViewer" [staggerDelay]="400">0</p>
-      </article>
-    </section>
-
-    <section id="features" class="lf-section">
-      <div class="lf-section__head">
-        <p class="lf-kicker">{{ t('landing.features.title') }}</p>
-        <h2 class="lf-h2">{{ t('landing.features.subtitle') }}</h2>
-      </div>
-      <div class="lf-bento lf-bento--features">
-        @for (feature of featureGuides(); track feature.path) {
-          <a class="lf-tile lf-feature" [href]="feature.href">
-            <span class="lf-chip">{{ feature.chip }}</span>
-            <h3>{{ t(feature.titleKey) }}</h3>
-            <p>{{ t(feature.descriptionKey) }}</p>
-            <span class="lf-text-link">{{ t(feature.ctaKey) }}</span>
-          </a>
-        }
-      </div>
-    </section>
-
-    <!-- data-lf-tier: the active plan (card ring, active tab, the column phones show). -->
-    <section id="pricing" class="lf-section" [attr.data-lf-tier]="activePricingTier()">
-      <div class="lf-section__head">
-        <p class="lf-kicker">{{ t('landing.pricing.title') }}</p>
-        <h2 class="lf-h2">{{ t('landing.pricing.subtitle') }}</h2>
-      </div>
-
-      <div class="lf-bento lf-bento--pricing">
-        @for (tier of pricingTiers(); track tier.key) {
-          <article class="lf-tile lf-plan" [attr.data-lf-plan]="tier.key" [class.lf-plan--hot]="tier.key === 'premium'">
-            @if (tier.key === 'premium') {
-              <span class="lf-chip lf-chip--gold">{{ t('landing.pricing.mostPopular') }}</span>
-            }
-            <p class="lf-plan__name">{{ tier.label }}</p>
-            <p class="lf-plan__price">
-              {{ tier.monthlyPriceLabel }}<span>{{ t('landing.pricing.perMonth') }}</span>
-            </p>
-            <p class="lf-plan__desc">{{ tier.description }}</p>
-            <button
-              type="button"
-              class="lf-btn"
-              [attr.data-lf]="'plan:' + tier.key"
-              [class.lf-btn--primary]="tier.key === 'premium'"
-              (click)="choosePlan(tier.key)"
-            >
-              {{ tier.ctaLabel }}
-            </button>
+        <div class="lf-duo">
+          <article class="lf-voice">
+            <h3>{{ t('landing.voice.title') }}</h3>
+            <p>{{ t('landing.voice.text') }}</p>
+            <p class="lf-voice__quote">!s <mark>[whisper]</mark> <mark>[pause]</mark> {{ t('landing.voice.quote') }}</p>
+            <ul>
+              @for (voice of voices; track voice) {
+                <li><b>{{ t('landing.voice.' + voice) }}</b><span>{{ t('landing.voice.' + voice + 'Text') }}</span></li>
+              }
+            </ul>
+            <a class="lf-guide" [href]="docsUrl('/tts/')">{{ t('landing.voice.guide') }}</a>
           </article>
-        }
+
+          <article class="lf-guard">
+            <h3>{{ t('landing.guard.title') }}</h3>
+            <p>{{ t('landing.guard.text') }}</p>
+            <div class="lf-spike" role="img" [attr.aria-label]="t('landing.guard.chart')">
+              @for (bar of spike; track $index) {
+                <i [class.lf-spike__hot]="bar > 30" [style.height.%]="bar"></i>
+              }
+            </div>
+            <p class="lf-spike__caption"><span>{{ t('landing.guard.caption') }}</span><b>{{ t('landing.guard.paused') }}</b></p>
+            <a class="lf-guide" [href]="docsUrl('/follow-defense/')">{{ t('landing.guard.guide') }}</a>
+          </article>
+        </div>
+
+        <article class="lf-studio">
+          <div>
+            <h3>{{ t('landing.studio.title') }} <span class="lf-alpha">Alpha</span></h3>
+            <p>{{ t('landing.studio.text') }}</p>
+            <a class="lf-guide" [href]="docsUrl('/overlay-studio/')">{{ t('landing.studio.guide') }}</a>
+          </div>
+          <div class="lf-canvas">
+            <svg class="lf-scene" aria-hidden="true"><use href="#lf-scene" /></svg>
+            <div class="lf-alert">
+              <svg aria-hidden="true"><use href="#lf-dima" /></svg>
+              <div><b>new_viewer</b><span>{{ t('landing.stage.followed') }}</span></div>
+            </div>
+            <div class="lf-poll"><span>{{ t('landing.studio.poll') }}</span><i>Horror 64%</i><i>Kart 36%</i></div>
+          </div>
+        </article>
+
+        <ul class="lf-more">
+          @for (feature of moreFeatures; track feature) {
+            <li>
+              @if (feature === 'app') {
+                <a routerLink="/download">{{ t('landing.more.app.title') }}</a>
+              } @else {
+                <b>{{ t('landing.more.' + feature + '.title') }}</b>
+              }
+              <span>{{ t('landing.more.' + feature + '.text') }}</span>
+            </li>
+          }
+        </ul>
       </div>
+    </section>
 
-      <!-- lf-matrix--all shows the rows after the preview (CSS). -->
-      <div class="lf-tile lf-matrix lf-matrix--defer" [class.lf-matrix--all]="showAllPricingRows()">
-        <!-- Roving tabindex: Tab reaches the selected plan; arrows, Home and End move and select. -->
-        <div
-          class="lf-matrix__tabs"
-          role="tablist"
-          [attr.aria-label]="t('common.sliceAccessibility.pricingTiers')"
-          (keydown)="onPricingTabKeydown($event)"
-        >
-          @for (tier of pricingTiers(); track tier.key) {
-            <button
-              type="button"
-              role="tab"
-              class="lf-matrix__tab"
-              [attr.data-lf]="'tier:' + tier.key"
-              [attr.aria-selected]="activePricingTier() === tier.key"
-              [attr.tabindex]="activePricingTier() === tier.key ? 0 : -1"
-              (click)="setActivePricingTier(tier.key)"
-            >
-              {{ tier.label }}
-            </button>
+    <section class="lf-setup" aria-labelledby="lf-setup-title">
+      <div class="lf-in">
+        <h2 id="lf-setup-title">{{ t('landing.setup.title') }}</h2>
+        <ol>
+          @for (step of setupSteps; track step) {
+            <li>
+              <span class="lf-setup__num" aria-hidden="true">{{ $index + 1 }}</span>
+              <h3>{{ t('landing.setup.' + step + '.title') }}</h3>
+              <p>{{ t('landing.setup.' + step + '.text') }}</p>
+            </li>
           }
+        </ol>
+        <p class="lf-setup__access">{{ t('landing.setup.access') }}</p>
+      </div>
+    </section>
+
+    <section id="pricing" tabindex="-1" aria-labelledby="lf-pricing-title">
+      <div class="lf-in">
+        <h2 id="lf-pricing-title">{{ t('landing.finder.title') }}</h2>
+        <p class="lf-lead">{{ t('landing.finder.text') }}</p>
+
+        <div class="lf-finder">
+          <div>
+            <label for="lf-messages">{{ t('landing.finder.slider') }}</label>
+            <p class="lf-finder__value"><output for="lf-messages" aria-live="off" data-lf-messages>{{ finder().messages }}</output><span>{{ t('landing.finder.messages') }}</span></p>
+            <input
+              id="lf-messages"
+              type="range"
+              min="0"
+              max="100"
+              autocomplete="off"
+              data-lf-slider
+              [attr.value]="finderStart.slider"
+              [style.--at]="finderStart.slider + '%'"
+              [attr.aria-valuetext]="finder().valueText"
+            />
+          </div>
+          <div>
+            <p class="lf-finder__label" id="lf-voice">{{ t('landing.finder.voice') }}</p>
+            <div class="lf-pick" role="group" aria-labelledby="lf-voice">
+              @for (voice of voices; track voice) {
+                <button type="button" [attr.data-lf]="'voice:' + voice" [attr.aria-pressed]="voice === finderStart.voice">{{ t('landing.voice.' + voice) }}</button>
+              }
+            </div>
+            <p class="lf-verdict" role="status" data-lf-verdict>{{ finder().verdict }}</p>
+            <p class="lf-note">{{ t('landing.finder.basis') }}</p>
+          </div>
         </div>
 
-        <div class="lf-matrix__row lf-matrix__row--head">
-          <span>{{ t('landing.pricing.capability') }}</span>
-          @for (tier of pricingTiers(); track tier.key) {
-            <span>{{ tier.label }}</span>
-          }
-        </div>
-
-        <p class="lf-matrix__section">{{ t('landing.pricing.capabilities') }}</p>
-        @for (row of pricingCapabilities(); track row.label) {
-          <div class="lf-matrix__row" [class.lf-matrix__extra]="$index >= pricingPreviewRows.capabilities">
-            <span>{{ row.label }}</span>
-            @for (tier of pricingTiers(); track tier.key) {
-              <span>
-                @if (isCheckValue(pricingValue(row, tier.key))) {
-                  <lucide-icon [name]="checkIcon" class="lf-icon-sm" aria-hidden="true"></lucide-icon>
-                  <span class="sr-only">Yes</span>
-                } @else {
-                  {{ pricingValue(row, tier.key) }}
+        <!-- landing-interactions.ts keeps the credit bars and the highlighted plan up to date. -->
+        <div class="lf-plans">
+          @for (plan of plans; track plan.key) {
+            @let view = finder().plans[plan.key];
+            <article class="lf-plan" [attr.data-lf-plan]="plan.key" [class.lf-plan--fits]="view.fits" [class.lf-plan--over]="view.over">
+              <div class="lf-plan__head">
+                <h3>{{ t('landing.plans.' + plan.key + '.name') }}</h3>
+                <span class="lf-plan__tag" [hidden]="!view.fits">{{ t('landing.finder.tag') }}</span>
+              </div>
+              <p class="lf-plan__price">${{ plan.price }}<small>{{ t('landing.plans.month') }}</small></p>
+              <div class="lf-plan__bar" aria-hidden="true"><i [style.width.%]="view.percent"></i></div>
+              <p class="lf-plan__use" data-lf-use>{{ view.use }}</p>
+              <ul>
+                @for (point of plan.points; track point) {
+                  <li>{{ t('landing.plans.' + plan.key + '.' + point) }}</li>
                 }
-              </span>
-            }
-          </div>
-          @if (row.note) {
-            <p class="lf-matrix__note" [class.lf-matrix__extra]="$index >= pricingPreviewRows.capabilities">{{ row.note }}</p>
+              </ul>
+              <button type="button" class="lf-cta lf-cta--line" [attr.data-lf]="'plan:' + plan.key" (click)="choosePlan(plan.key)">{{ t('landing.plans.' + plan.key + '.cta') }}</button>
+            </article>
           }
-        }
+        </div>
 
-        <p class="lf-matrix__section">{{ t('landing.pricing.limits') }}</p>
-        @for (row of pricingLimits(); track row.label) {
-          <div class="lf-matrix__row" [class.lf-matrix__extra]="$index >= pricingPreviewRows.limits">
-            <span>{{ row.label }}</span>
-            @for (tier of pricingTiers(); track tier.key) {
-              <span>
-                {{ pricingValue(row, tier.key) }}
-              </span>
-            }
-          </div>
-          @if (row.note) {
-            <p class="lf-matrix__note" [class.lf-matrix__extra]="$index >= pricingPreviewRows.limits">{{ row.note }}</p>
+        <details class="lf-compare">
+          <summary>{{ t('landing.compare.title') }}</summary>
+          <!-- Roles are explicit: on phones the rows are a grid, which would drop them. -->
+          <table role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <td></td>
+                @for (plan of plans; track plan.key) {
+                  <th scope="col" role="columnheader">{{ t('landing.plans.' + plan.key + '.name') }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              @for (row of compareRows; track row.key) {
+                <tr role="row">
+                  <th scope="row" role="rowheader">{{ t('landing.compare.rows.' + row.key) }}</th>
+                  @for (plan of plans; track plan.key) {
+                    <td role="cell" [attr.data-plan]="t('landing.plans.' + plan.key + '.name')">{{ compareCell(row.cells[$index]) }}</td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+          <p class="lf-note">{{ t('landing.compare.note') }}</p>
+        </details>
+      </div>
+    </section>
+
+    <section id="faq" class="lf-faq" aria-labelledby="lf-faq-title">
+      <div class="lf-in">
+        <h2 id="lf-faq-title">{{ t('landing.faq.title') }}</h2>
+        <div>
+          @for (item of faqItems; track item.id) {
+            <details [attr.open]="$first ? '' : null">
+              <summary class="lf-faq__q">{{ t(item.questionKey) }}</summary>
+              <p class="lf-faq__a">{{ t(item.answerKey) }}</p>
+              <a class="lf-guide" [href]="docsUrl(item.docsPath)" [attr.aria-label]="t('landing.faq.readMore') + ': ' + t(item.questionKey)">{{ t('landing.faq.readMore') }}</a>
+            </details>
           }
-        }
-
-        <div class="lf-matrix__toggle">
-          <button
-            type="button"
-            class="lf-btn"
-            data-lf="rows"
-            [attr.aria-expanded]="showAllPricingRows()"
-            (click)="togglePricingRows()"
-          >
-            {{ showAllPricingRows() ? t('landing.pricing.showLessFeatures') : t('landing.pricing.showMoreFeatures') }}
-          </button>
         </div>
       </div>
     </section>
 
-    <section id="faq" class="lf-section" aria-labelledby="lf-faq-title">
-      <div class="lf-section__head">
-        <p class="lf-kicker">{{ t('landing.faq.kicker') }}</p>
-        <h2 class="lf-h2" id="lf-faq-title">{{ t('landing.faq.title') }}</h2>
+    <section class="lf-end" aria-labelledby="lf-end-title">
+      <div class="lf-in">
+        <div>
+          <h2 id="lf-end-title">{{ t('landing.closing.title') }}</h2>
+          <p>{{ t('landing.callToAction.description') }}</p>
+          <div class="lf-actions">
+            <button type="button" class="lf-cta" data-lf="login" (click)="loginWithTwitch()">{{ t('landing.callToAction.button') }}</button>
+          </div>
+        </div>
+        <div class="lf-host"><svg class="lf-dima" viewBox="0 0 360 330" aria-hidden="true"><use href="#lf-dima" /></svg></div>
       </div>
-      <div class="lf-faq">
-        @for (item of faqItems(); track item.id) {
-          <details class="lf-tile lf-faq__item">
-            <summary class="lf-faq__q">{{ t(item.questionKey) }}</summary>
-            <p class="lf-faq__a">{{ t(item.answerKey) }}</p>
-            <a class="lf-text-link lf-faq__link" [href]="item.href" [attr.aria-label]="t('landing.faq.readMore') + ': ' + t(item.questionKey)">{{ t('landing.faq.readMore') }}</a>
-          </details>
-        }
-      </div>
-    </section>
-
-    <section class="lf-tile lf-cta" [attr.aria-label]="t('common.sliceAccessibility.callToAction')">
-      <div>
-        <h2 class="lf-h2">{{ t('landing.callToAction.title') }}</h2>
-        <p class="lf-copy">{{ t('landing.callToAction.description') }}</p>
-      </div>
-      <button type="button" class="lf-btn lf-btn--primary" data-lf="login" (click)="loginWithTwitch()">
-        {{ t('landing.callToAction.button') }}
-      </button>
     </section>
   </main>
 
   <footer class="lf-footer">
-    <span>{{ t('landing.footer.copyright') }}</span>
-    <a class="lf-footer__a11y" routerLink="/accessibility">{{ t('landing.footer.accessibility') }}</a>
-    <a class="lf-footer__a11y" [routerLink]="comparePath()">{{ t('landing.footer.compare') }}</a>
-    <nav class="lf-footer__links" [attr.aria-label]="t('landing.footer.documentation')">
-      <a [href]="docsUrl('/')">{{ t('landing.footer.docs') }}</a>
-      <a [href]="docsUrl('/getting-started/')">{{ t('landing.footer.gettingStarted') }}</a>
-      <a [href]="docsUrl('/commands/')">{{ t('landing.footer.commands') }}</a>
-      <a [href]="docsUrl('/commands/advanced/')">{{ t('landing.footer.advancedCommands') }}</a>
-      <a [href]="docsUrl('/tts/')">{{ t('landing.footer.tts') }}</a>
-    </nav>
+    <div class="lf-in">
+      <nav [attr.aria-label]="t('landing.footer.documentation')">
+        <b>{{ t('landing.footer.learn') }}</b>
+        @for (link of learnLinks; track link.label) {
+          <a [href]="docsUrl(link.path)">{{ t('landing.footer.' + link.label) }}</a>
+        }
+      </nav>
+      <nav [attr.aria-label]="t('landing.footer.compare')">
+        <b>{{ t('landing.footer.compare') }}</b>
+        @for (bot of comparedBots; track bot.path) {
+          <a [routerLink]="comparePath() + '/' + bot.path">{{ bot.name }}</a>
+        }
+        <a [routerLink]="comparePath()">{{ t('landing.footer.compareAll') }}</a>
+      </nav>
+      <div>
+        <b>{{ t('landing.footer.product') }}</b>
+        <a data-lf="scroll:pricing" [attr.href]="anchor('pricing')">{{ t('landing.nav.pricing') }}</a>
+        <a routerLink="/download">{{ t('landing.nav.desktopApp') }}</a>
+        <a [href]="docsUrl('/plans/')">{{ t('landing.footer.plans') }}</a>
+      </div>
+      <div>
+        <b>DomDimaBot</b>
+        <a routerLink="/accessibility">{{ t('landing.footer.accessibility') }}</a>
+        <button type="button" data-lf="discord" (click)="openDiscord()">{{ t('landing.hero.join') }}</button>
+      </div>
+      <p class="lf-note">© DomDimaBot</p>
+    </div>
   </footer>
 </div>
+}

@@ -5633,7 +5633,9 @@
       "item50": "Conservación de la memoria del chat"
     },
     "nav": {
-      "features": "Características",
+      "menu": "Menú",
+      "login": "Iniciar sesión",
+      "features": "Funciones",
       "pricing": "Precios",
       "contact": "Contacto",
       "live": "En vivo",
@@ -5745,6 +5747,10 @@
       "terms": "Al registrarte, aceptas nuestros terminos y condiciones."
     },
     "footer": {
+      "learn": "Aprende",
+      "compareAll": "Todas las comparaciones",
+      "product": "Producto",
+      "plans": "Planes y créditos",
       "copyright": "© DomDimaBot · Live First",
       "terms": "Terminos de servicio",
       "privacy": "Privacidad",
@@ -5762,6 +5768,215 @@
       "light": "Claro",
       "darkActive": "Modo oscuro activo",
       "lightActive": "Modo claro activo"
+    },
+    "intro": {
+      "title": "DomDimaBot cuida tu chat de Twitch mientras haces stream",
+      "text": "Responde comandos, lee mensajes en voz alta, muestra tus alertas en OBS y banea cuentas de estafa desde su primer mensaje. En español y en inglés.",
+      "fine": "El plan Gratis cuesta $0. La configuración toma unos 10 minutos."
+    },
+    "stage": {
+      "dimaAlt": "Dima, el robot con bigote de DomDimaBot",
+      "stream": "Tu stream",
+      "chat": "Tu chat",
+      "says": "dice",
+      "firstSaid": "gg qué limpio estuvo eso",
+      "hello": "hola chat",
+      "followed": "te acaba de seguir",
+      "discordReply": "¡Entra a mi Discord! discord.gg/example",
+      "scam": "Compra espectadores y seguidores, mejor precio, escríbeme",
+      "banned": "Baneado en su primer mensaje",
+      "tryGroup": "Pruébalo",
+      "tryFollow": "Alguien te sigue",
+      "tryBan": "Un mensaje de estafa",
+      "toldVoice": "En el stream, en voz alta: hola chat",
+      "toldCommand": "El bot respondió en el chat",
+      "toldFollow": "En el stream: new_viewer te acaba de seguir",
+      "toldBan": "Cuenta de estafa baneada en su primer mensaje",
+      "note": "Demo con mensajes de ejemplo. Presiona un botón del chat y mira qué pasa en el stream."
+    },
+    "onAir": {
+      "title": "Ya está al aire",
+      "messages": "mensajes de chat recibidos",
+      "channels": "canales con el bot activo",
+      "commands": "comandos en total",
+      "liveNow": "En vivo ahora",
+      "liveNone": "Nadie está en vivo en este momento",
+      "liveOne": "1 canal en vivo",
+      "liveMany": "{n} canales en vivo",
+      "botOff": "Bot apagado",
+      "yours": "Tu canal aquí",
+      "connected": "Se actualiza cada 10 segundos"
+    },
+    "do": {
+      "title": "Lo que hace en tu canal"
+    },
+    "bench": {
+      "title": "Crea un comando sin salir del chat",
+      "text": "Comandos ilimitados en todos los planes, más temporizadores, palabras clave y variables para contadores.",
+      "cooldownSwitch": "Una vez cada 5 minutos",
+      "accessSwitch": "Solo suscriptores",
+      "create": "crear un comando",
+      "cooldown": "esperar 5 minutos",
+      "access": "solo suscriptores",
+      "name": "su nombre",
+      "reply": "lo que responde el bot",
+      "guide": "Guía de comandos"
+    },
+    "voice": {
+      "title": "El chat se oye en tu stream",
+      "text": "Tus espectadores escriben !s y suena por OBS. Todas las voces están en todos los planes.",
+      "quote": "¿Guardas un secreto?",
+      "standard": "Estándar",
+      "standardText": "Sigue hablando aunque se acaben los créditos",
+      "quality": "Calidad",
+      "qualityText": "Voces de MiniMax",
+      "ai": "Voces IA",
+      "aiText": "Voces clonadas con etiquetas de emoción",
+      "guide": "Guía de texto a voz"
+    },
+    "guard": {
+      "title": "Detecta ataques de follows por ti",
+      "text": "La Defensa contra follows detiene los mensajes de follows en tu chat cuando se disparan, y banea solo si la ola llega a ser un ataque. En todos los planes.",
+      "chart": "Gráfica de ejemplo: los follows por minuto se mantienen bajos y luego se disparan",
+      "caption": "Follows por minuto, ejemplo",
+      "paused": "Mensajes de follows en pausa",
+      "guide": "Guía de Defensa contra follows"
+    },
+    "studio": {
+      "title": "Arma tus overlays en el navegador",
+      "text": "Overlay Studio junta alertas, voz, clips, encuestas y predicciones en un solo lienzo para OBS. Es gratis.",
+      "poll": "¿Siguiente juego?",
+      "guide": "Guía de Overlay Studio"
+    },
+    "more": {
+      "rewards": {
+        "title": "Recompensas del canal",
+        "text": "Convierte puntos del canal en acciones"
+      },
+      "summaries": {
+        "title": "Resúmenes de stream",
+        "text": "Un repaso de cada stream"
+      },
+      "clipIdeas": {
+        "title": "Clips sugeridos",
+        "text": "Momentos que valen un clip. Alpha"
+      },
+      "roulette": {
+        "title": "Ruleta",
+        "text": "Sorteos que se ven en OBS. Alpha"
+      },
+      "personality": {
+        "title": "Personalidad de IA",
+        "text": "Elige cómo habla Dima en el chat"
+      },
+      "ledger": {
+        "title": "Registro de follows",
+        "text": "Lista de seguidores con búsqueda. Premium"
+      },
+      "clips": {
+        "title": "Clips",
+        "text": "Pon clips en tu stream"
+      },
+      "app": {
+        "title": "Dima App",
+        "text": "Conecta tu mascota Live2D con VTube Studio, en Windows y Linux. La mascota es Premium, Alpha"
+      }
+    },
+    "setup": {
+      "title": "Tres pasos, unos 10 minutos",
+      "signIn": {
+        "title": "Inicia sesión",
+        "text": "Usa la cuenta de Twitch dueña del canal."
+      },
+      "turnOn": {
+        "title": "Enciende el bot",
+        "text": "Un botón en tu panel y entra a tu chat al instante."
+      },
+      "command": {
+        "title": "Crea tu primer comando",
+        "text": "Ponle nombre, escribe la respuesta y pruébalo en el chat."
+      },
+      "access": "Los comandos y la voz funcionan desde el inicio. Las alertas, las recompensas y la moderación necesitan acceso completo, y tú decides cuándo darlo con «Activar bot»."
+    },
+    "finder": {
+      "title": "¿Qué plan necesitas?",
+      "text": "Los comandos son ilimitados en todos los planes. Lo que cambia es cuántos créditos de IA tienes al mes, así que empieza por cuánto habla tu chat en voz alta.",
+      "slider": "Mensajes leídos en voz alta por stream",
+      "messages": "mensajes",
+      "perStream": "{n} mensajes por stream",
+      "voice": "Voz",
+      "basis": "Con 12 streams al mes, 90 caracteres por mensaje y los créditos solo para voz.",
+      "tag": "Va con tu chat",
+      "enough": "Con Gratis te alcanza. La voz Estándar sigue hablando aunque se acaben los créditos.",
+      "fits": "{plan} te alcanza. Usarías {percent}% de sus créditos del mes.",
+      "beyond": "Es más de lo que incluye Pro. Agrega un paquete de créditos, o el resto se lee con la voz Estándar.",
+      "used": "{used} de {total} créditos",
+      "covers": "Créditos para {n} de {total} mensajes por stream",
+      "noLimit": "Sigue hablando sin créditos"
+    },
+    "plans": {
+      "month": "USD al mes",
+      "free": {
+        "name": "Gratis",
+        "cta": "Comenzar",
+        "modules": "Comandos, voz, moderación y casi todos los módulos",
+        "checks": "La IA revisa el primer mensaje de cada persona nueva",
+        "limits": "5 temporizadores activos, tiempo de espera de 5 segundos",
+        "personality": "1 personalidad de IA"
+      },
+      "premium": {
+        "name": "Premium",
+        "cta": "Elegir Premium",
+        "before": "Todo lo de Gratis",
+        "checks": "La IA revisa los 2 primeros mensajes, o todos usando créditos",
+        "analytics": "Registro de follows y analíticas avanzadas",
+        "limits": "15 temporizadores, tiempo de espera de 3 segundos, 250 MB privados"
+      },
+      "pro": {
+        "name": "Pro",
+        "cta": "Elegir Pro",
+        "before": "Todo lo de Premium",
+        "checks": "La IA revisa los 3 primeros mensajes, o todos usando créditos",
+        "personality": "3 personalidades de IA",
+        "limits": "50 temporizadores, tiempo de espera de 1 segundo, 1 GB privado"
+      }
+    },
+    "compare": {
+      "title": "Comparar todo lo que incluye cada plan",
+      "rows": {
+        "commands": "Comandos personalizados",
+        "cooldown": "Tiempo de espera mínimo de comandos",
+        "timers": "Temporizadores activos",
+        "firstChecks": "Primeros mensajes que revisa la IA",
+        "laterChecks": "Revisión con IA de todos los demás mensajes",
+        "variables": "Variables guardadas",
+        "voices": "Voces",
+        "personalities": "Personalidades de IA",
+        "memories": "Memorias que recuerda de una persona",
+        "clipDesigns": "Diseños del overlay de clips",
+        "temporaryRoles": "VIP y mod temporales",
+        "analytics": "Analíticas",
+        "upload": "Archivo más grande",
+        "storage": "Almacenamiento privado",
+        "support": "Soporte"
+      },
+      "unlimited": "Sin límite",
+      "yes": "Sí",
+      "no": "No",
+      "none": "Ninguno",
+      "all": "Todas",
+      "usesCredits": "Usa créditos",
+      "variablesFree": "3 del canal, 1 por espectador",
+      "basic": "Básicas",
+      "advanced": "Avanzadas",
+      "advancedPro": "Avanzadas, con detalle por comando y emote",
+      "normal": "Normal",
+      "priority": "Prioritario",
+      "priorityPlus": "Prioritario+",
+      "note": "Los créditos del plan no se acumulan."
+    },
+    "closing": {
+      "title": "Sé el próximo canal en vivo"
     }
   },
   "landingMocks": {

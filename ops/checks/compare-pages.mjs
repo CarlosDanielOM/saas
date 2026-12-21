@@ -212,7 +212,7 @@ await withBrowser(async (browser) => {
     // The landing footer leads to the hub in the reader's language.
     const landing = await open(browser, { ...layout, lang: 'en', path: '/es' });
     await landing.page.waitForTimeout(800);
-    await landing.page.locator('footer').getByRole('link', { name: 'Comparar bots' }).click();
+    await landing.page.locator('footer').getByRole('link', { name: 'Todas las comparaciones' }).click();
     await landing.page.waitForURL((url) => url.pathname.replace(/\/$/, '') === '/es/vs', { timeout: 5000 });
     await settle(landing.page);
     state = await headState(landing.page);

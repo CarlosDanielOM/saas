@@ -15,10 +15,10 @@ DOC_LINKS = {
 }
 
 FEATURE_LINKS = {
-    "https://docs.domdimabot.com/follow-defense/": "Follow Defense guide →",
-    "https://docs.domdimabot.com/commands/": "Commands guide →",
-    "https://docs.domdimabot.com/dashboard/": "Dashboard guide →",
-    "https://docs.domdimabot.com/tts/": "TTS guide →",
+    "https://docs.domdimabot.com/follow-defense/": "Follow Defense guide",
+    "https://docs.domdimabot.com/commands/": "Commands guide",
+    "https://docs.domdimabot.com/overlay-studio/": "Overlay Studio guide",
+    "https://docs.domdimabot.com/tts/": "Text to speech guide",
 }
 
 
@@ -67,7 +67,7 @@ for href, label in FEATURE_LINKS.items():
         f"Missing feature docs link: {label} -> {href}"
     )
 
-assert "Twitch chatbot." in landing_html, "Expected prerendered H1 to name the product type"
+assert "runs your Twitch chat" in landing_html, "Expected prerendered H1 to name the product type"
 assert "Proof first." not in landing_html, "Old brand-only H1 leaked into prerendered HTML"
 
 assert anchors.links.count(("https://docs.domdimabot.com/", "Docs")) >= 2, (

@@ -201,12 +201,11 @@ try {
   {
     const { context, page, state } = await open({ width: 1280 });
     await page.getByRole('link', { name: T.toggleEn }).waitFor();
-    await page.locator('#live .lf-spotlight__main img').waitFor();
+    await page.locator('#live .lf-row img').first().waitFor();
     const brand = [...new Set(state.requests.map((r) => r.url).filter((u) => u.includes('/assets/brand/')).map((u) => u.split('/').pop()))].sort();
     assert.deepEqual(brand, ['mark.svg', 'wordmark-on-dark.svg'], `dark desktop must fetch only the dark logo, got ${brand}`);
     const avatars = await page.locator('#live img').evaluateAll((imgs) => imgs.map((img) => img.getAttribute('src')));
-    assert.ok(avatars.some((src) => src === TWITCH_300('aaa').replace('300x300', '150x150')), `72 px avatar must use 150x150: ${avatars}`);
-    assert.ok(avatars.some((src) => src === TWITCH_300('bbb').replace('300x300', '70x70')), `32 px avatar must use 70x70: ${avatars}`);
+    assert.deepEqual(avatars, ['aaa', 'bbb'].map((id) => TWITCH_300(id).replace('300x300', '150x150')), '56 px avatars must use 150x150');
     assert.ok(!state.requests.some((r) => r.url.includes('300x300')), 'no 300x300 avatar may be requested');
 
     assert.deepEqual(state.retiredRequests, []);
@@ -245,7 +244,7 @@ try {
   // Light theme, phone: only the shared mark (wordmark hidden under 560 px).
   {
     const { context, page, state } = await open({ width: 390, theme: 'light' });
-    await page.getByRole('link', { name: T.toggleEn }).waitFor();
+    await page.getByRole('heading', { level: 1 }).waitFor();
     await page.waitForTimeout(500);
     const brand = [...new Set(state.requests.map((r) => r.url).filter((u) => u.includes('/assets/brand/')).map((u) => u.split('/').pop()))].sort();
     assert.deepEqual(brand, ['mark.svg'], `light phone must fetch only the shared mark, got ${brand}`);
@@ -262,6 +261,8 @@ try {
   };
   {
     const { context, page, state } = await open({ path: '/' });
+    // On phones the language link is in the menu.
+    await page.locator('[data-lf="menu"]').click();
     await page.getByRole('link', { name: T.toggleEn }).waitFor();
     await page.waitForTimeout(800);
     assert.equal(await spanishChunk(state), null, 'English reader must not download Spanish before toggling');

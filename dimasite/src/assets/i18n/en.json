@@ -5633,6 +5633,8 @@
       "item50": "Chat memory retention"
     },
     "nav": {
+      "menu": "Menu",
+      "login": "Login with Twitch",
       "features": "Features",
       "pricing": "Pricing",
       "contact": "Contact",
@@ -5745,6 +5747,10 @@
       "terms": "By signing up, you agree to our Terms & Conditions."
     },
     "footer": {
+      "learn": "Learn",
+      "compareAll": "All comparisons",
+      "product": "Product",
+      "plans": "Plans and credits",
       "copyright": "© DomDimaBot · Live First",
       "terms": "Terms of Service",
       "privacy": "Privacy",
@@ -5762,6 +5768,215 @@
       "light": "Light",
       "darkActive": "Dark mode active",
       "lightActive": "Light mode active"
+    },
+    "intro": {
+      "title": "DomDimaBot runs your Twitch chat while you stream",
+      "text": "It answers commands, reads messages out loud, plays your OBS alerts and bans scam accounts on their first message. In English and Spanish.",
+      "fine": "The Free plan costs $0. Setup takes about 10 minutes."
+    },
+    "stage": {
+      "dimaAlt": "Dima, the DomDimaBot robot with a moustache",
+      "stream": "Your stream",
+      "chat": "Your chat",
+      "says": "says",
+      "firstSaid": "gg that was clean",
+      "hello": "hello chat",
+      "followed": "just followed",
+      "discordReply": "Join my Discord! discord.gg/example",
+      "scam": "Buy viewers and followers, best price, DM me",
+      "banned": "Banned on their first message",
+      "tryGroup": "Try it",
+      "tryFollow": "Someone follows",
+      "tryBan": "A scam message",
+      "toldVoice": "On stream, read aloud: hello chat",
+      "toldCommand": "The bot replied in chat",
+      "toldFollow": "On stream: new_viewer just followed",
+      "toldBan": "Scam account banned on its first message",
+      "note": "Demo with sample messages. Press a button in the chat and watch what happens on stream."
+    },
+    "onAir": {
+      "title": "Already on air",
+      "messages": "chat messages received",
+      "channels": "channels with the bot active",
+      "commands": "commands in total",
+      "liveNow": "Live right now",
+      "liveNone": "Nobody is live right now",
+      "liveOne": "1 channel live",
+      "liveMany": "{n} channels live",
+      "botOff": "Bot off",
+      "yours": "Your channel here",
+      "connected": "Updates every 10 seconds"
+    },
+    "do": {
+      "title": "What it does in your channel"
+    },
+    "bench": {
+      "title": "Make a command without leaving chat",
+      "text": "Unlimited commands on every plan, plus timers, keywords and variables for counters.",
+      "cooldownSwitch": "Once every 5 minutes",
+      "accessSwitch": "Subscribers only",
+      "create": "create a command",
+      "cooldown": "wait 5 minutes",
+      "access": "subscribers only",
+      "name": "its name",
+      "reply": "what the bot replies",
+      "guide": "Commands guide"
+    },
+    "voice": {
+      "title": "Chat you can hear on stream",
+      "text": "Viewers type !s and it plays through OBS. Every voice is on every plan.",
+      "quote": "Can you keep a secret?",
+      "standard": "Standard",
+      "standardText": "Keeps talking when credits run out",
+      "quality": "Quality",
+      "qualityText": "Voices by MiniMax",
+      "ai": "AI Voices",
+      "aiText": "Cloned voices with emotion tags",
+      "guide": "Text to speech guide"
+    },
+    "guard": {
+      "title": "Spots follow attacks for you",
+      "text": "Follow Defense holds the follow messages in your chat when follows spike, and bans only if the wave turns into an attack. On every plan.",
+      "chart": "Sample chart: follows per minute stay low, then spike",
+      "caption": "Follows per minute, sample",
+      "paused": "Follow messages paused",
+      "guide": "Follow Defense guide"
+    },
+    "studio": {
+      "title": "Build your overlays in the browser",
+      "text": "Overlay Studio puts alerts, voice, clips, polls and predictions on one canvas for OBS. It's free.",
+      "poll": "Next game?",
+      "guide": "Overlay Studio guide"
+    },
+    "more": {
+      "rewards": {
+        "title": "Channel rewards",
+        "text": "Turn channel points into actions"
+      },
+      "summaries": {
+        "title": "Stream summaries",
+        "text": "A recap of each stream"
+      },
+      "clipIdeas": {
+        "title": "Clip recommendations",
+        "text": "Moments worth clipping. Alpha"
+      },
+      "roulette": {
+        "title": "Roulette",
+        "text": "Prize draws shown in OBS. Alpha"
+      },
+      "personality": {
+        "title": "AI personality",
+        "text": "Choose how Dima talks in chat"
+      },
+      "ledger": {
+        "title": "Follow Ledger",
+        "text": "A searchable list of followers. Premium"
+      },
+      "clips": {
+        "title": "Clips",
+        "text": "Play clips on your stream"
+      },
+      "app": {
+        "title": "Dima App",
+        "text": "Links your Live2D pet to VTube Studio, on Windows and Linux. The pet is Premium, Alpha"
+      }
+    },
+    "setup": {
+      "title": "Three steps, about 10 minutes",
+      "signIn": {
+        "title": "Sign in",
+        "text": "Use the Twitch account that owns the channel."
+      },
+      "turnOn": {
+        "title": "Turn the bot on",
+        "text": "One button in your dashboard and it joins your chat right away."
+      },
+      "command": {
+        "title": "Make your first command",
+        "text": "Name it, write the reply and test it in chat."
+      },
+      "access": "Commands and voice work from the start. Alerts, rewards and moderation need full access, and you choose when to give it with “Activate Bot”."
+    },
+    "finder": {
+      "title": "Which plan do you need?",
+      "text": "Commands are unlimited on every plan. What changes is how many AI credits you get each month, so start with how much your chat talks out loud.",
+      "slider": "Messages read aloud per stream",
+      "messages": "messages",
+      "perStream": "{n} messages per stream",
+      "voice": "Voice",
+      "basis": "Based on 12 streams a month, 90 characters per message, and credits spent only on voice.",
+      "tag": "Fits your chat",
+      "enough": "Free is enough. The Standard voice keeps talking even when credits run out.",
+      "fits": "{plan} covers it. You'd use {percent}% of its monthly credits.",
+      "beyond": "More than Pro includes. Add a credit pack, or the rest is read with the Standard voice.",
+      "used": "{used} of {total} credits",
+      "covers": "Credits for {n} of {total} messages per stream",
+      "noLimit": "Keeps talking after the credits"
+    },
+    "plans": {
+      "month": "a month",
+      "free": {
+        "name": "Free",
+        "cta": "Get started",
+        "modules": "Commands, voice, moderation and most modules",
+        "checks": "AI checks each new chatter's first message",
+        "limits": "5 active timers, 5-second cooldowns",
+        "personality": "1 AI personality"
+      },
+      "premium": {
+        "name": "Premium",
+        "cta": "Choose Premium",
+        "before": "Everything in Free",
+        "checks": "AI checks the first 2 messages, or every message with credits",
+        "analytics": "Follow Ledger and advanced analytics",
+        "limits": "15 timers, 3-second cooldowns, 250 MB private storage"
+      },
+      "pro": {
+        "name": "Pro",
+        "cta": "Choose Pro",
+        "before": "Everything in Premium",
+        "checks": "AI checks the first 3 messages, or every message with credits",
+        "personality": "3 AI personalities",
+        "limits": "50 timers, 1-second cooldowns, 1 GB private storage"
+      }
+    },
+    "compare": {
+      "title": "Compare everything in each plan",
+      "rows": {
+        "commands": "Custom commands",
+        "cooldown": "Shortest command cooldown",
+        "timers": "Active timers",
+        "firstChecks": "First messages checked by AI",
+        "laterChecks": "AI review of every later message",
+        "variables": "Saved variables",
+        "voices": "Voices",
+        "personalities": "AI personalities",
+        "memories": "Memories it recalls about a person",
+        "clipDesigns": "Clip overlay designs",
+        "temporaryRoles": "Temporary VIP and mod",
+        "analytics": "Analytics",
+        "upload": "Largest upload",
+        "storage": "Private storage",
+        "support": "Support"
+      },
+      "unlimited": "Unlimited",
+      "yes": "Yes",
+      "no": "No",
+      "none": "None",
+      "all": "All",
+      "usesCredits": "Uses credits",
+      "variablesFree": "3 for the channel, 1 per viewer",
+      "basic": "Basic",
+      "advanced": "Advanced",
+      "advancedPro": "Advanced, with command and emote detail",
+      "normal": "Normal",
+      "priority": "Priority",
+      "priorityPlus": "Priority+",
+      "note": "Plan credits don't roll over."
+    },
+    "closing": {
+      "title": "Be the next channel on air"
     }
   },
   "landingMocks": {

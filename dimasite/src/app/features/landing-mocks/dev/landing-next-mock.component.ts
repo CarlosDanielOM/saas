@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { LucideAngularModule } from 'lucide-angular';
 
-import { LandingPageComponent } from '../../landing/landing-page.component';
+import { LandingClassic } from './landing-classic';
 import { BrandLogoComponent } from '../../../shared/brand-logo/brand-logo.component';
 import { CountUpDirective } from '../../../shared/directives/count-up.directive';
 import type { LiveChannelBoardEntry } from '../../../services/site-analytics.service';
@@ -39,19 +39,19 @@ const DEMO_CHANNELS: LiveChannelBoardEntry[] = [
 ] as LiveChannelBoardEntry[];
 
 /**
- * Landing proposal: same page, data and actions as production (it extends the
- * production component), with an honest empty live tile, a chat demo, more
+ * Landing proposal on top of the landing that was live until 2026-12-21 (same data and
+ * actions, LandingClassic), with an honest empty live tile, a chat demo, more
  * features, a three-step start and value cues computed from the plans.
  */
 @Component({
   selector: 'app-landing-next-mock',
   imports: [LucideAngularModule, CountUpDirective, BrandLogoComponent],
   templateUrl: './landing-next-mock.component.html',
-  styleUrls: ['../../landing/landing-page.component.css', './landing-next-mock.component.css'],
+  styleUrls: ['./landing-classic.css', './landing-next-mock.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(window:scroll)': 'onWindowScroll()' }
 })
-export class LandingNextMockComponent extends LandingPageComponent {
+export class LandingNextMockComponent extends LandingClassic {
   private readonly lang = inject(LanguageService);
   readonly simulate = signal<'real' | 'live'>('real');
 

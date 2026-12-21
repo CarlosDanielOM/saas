@@ -293,7 +293,8 @@ await withBrowser(async (browser) => {
   if (!ONLY.length || ONLY.some((part) => '/accessibility'.includes(part))) {
     const view = await open(browser, { width: 390, height: 844, lang: 'es', path: '/' });
     const { page } = view;
-    const link = page.locator('footer a[href="/accessibility"]');
+    // Click once the landing itself is in Spanish; before that the link is a plain page load that starts in English.
+    const link = page.locator('footer a[href="/accessibility"]').filter({ hasText: 'Accesibilidad' });
     await link.waitFor({ timeout: 15_000 });
     await link.click();
     await page.waitForURL('**/accessibility');

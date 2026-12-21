@@ -190,11 +190,11 @@ try {
     await ready(page);
     await page.getByRole('link', { name: 'Back to DomDimaBot', exact: true }).first().click();
     await page.waitForURL(`${base.replace(/\/$/, '')}/`);
-    await page.locator('.lf-app-link').waitFor();
+    await page.locator('main a[href="/download"]').waitFor();
     for (const width of [320, 960, 1280]) {
       await page.setViewportSize({ width, height: 960 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `landing overflow at ${width}`);
-      await page.locator('.lf-app-link').click();
+      await page.locator('main a[href="/download"]').click();
       await page.waitForURL('**/download');
       await ready(page);
       await page.getByRole('link', { name: 'Back to DomDimaBot', exact: true }).first().click();

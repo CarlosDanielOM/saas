@@ -54,7 +54,7 @@ await withBrowser(async browser => {
         expected, label + ' responsive logo');
       if (layout.width === 400 || layout.width === 560) {
         const mark = await images.first().boundingBox();
-        const actions = await page.locator('.lf-nav__actions').boundingBox();
+        const actions = await page.locator('.lf-nav [data-lf="login"]').boundingBox();
         assert.ok(mark.y + mark.height > actions.y && actions.y + actions.height > mark.y,
           label + ' brand and controls share a row');
       }

@@ -117,14 +117,16 @@ try {
     await context.close();
   }
 
-  // 5) Public landing in Spanish: pricing table "AI" cell is "IA", no Spain words.
+  // 5) Public landing in Spanish: plan table says "IA", never "AI", no Spain words.
   for (const width of [390, 1280]) {
     const { context, page } = await open('/', { width, loggedIn: false });
-    await page.locator('.lf-matrix').first().waitFor();
+    await page.locator('.lf-compare').waitFor();
     await until(async () => (await page.evaluate(() => document.documentElement.lang)) === 'es-MX', 'landing lang');
-    const matrix = await page.locator('.lf-matrix').first().innerText();
-    assert.match(matrix, /(?<!\p{L})IA(?!\p{L})/u, 'pricing matrix shows IA');
-    assert.doesNotMatch(matrix, /(?<!\p{L})AI(?!\p{L})/u, 'pricing matrix has no English AI');
+    // The page keeps its English text until the Spanish copy replaces it, a moment after the lang attribute.
+    await page.locator('.lf-compare summary').filter({ hasText: 'Comparar' }).click();
+    const matrix = await page.locator('.lf-compare').innerText();
+    assert.match(matrix, /(?<!\p{L})IA(?!\p{L})/u, 'plan table shows IA');
+    assert.doesNotMatch(matrix, /(?<!\p{L})AI(?!\p{L})/u, 'plan table has no English AI');
     await noLeftovers(page, `landing ${width}`);
     await shot(page, `landing-es-dark-${width}`);
     await context.close();
