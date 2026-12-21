@@ -272,3 +272,23 @@ func TestPolarErrorHidesProviderDetails(t *testing.T) {
 		t.Fatal("transport errors must not carry URLs")
 	}
 }
+
+func TestNormalizeUsageEventBrandBannerDiscount(t *testing.T) {
+	tx, ok := NormalizeUsageEvent(map[string]any{"id": "e", "name": "ai_usage", "source": "user", "timestamp": "2026-12-01T00:00:00Z",
+		"metadata": map[string]any{"credits": 27.0, "discount": "brand_banner", "discount_bps": 1000.0, "credits_list": 30.0}})
+	if !ok || tx.Discount == nil || *tx.Discount != "brand_banner" || *tx.ListCredits != 30 || tx.Credits != 27 {
+		t.Fatalf("discounted %+v", tx)
+	}
+	for _, metadata := range []map[string]any{
+		{"credits": 30.0},
+		{"credits": 27.0, "discount": "brand_banner"},
+		{"credits": 27.0, "discount": "brand_banner", "credits_list": 27.0},
+		{"credits": 27.0, "discount": "brand_banner", "credits_list": "30"},
+		{"credits": 27.0, "discount": "promo", "credits_list": 30.0},
+	} {
+		tx, ok = NormalizeUsageEvent(usageEvent("e", "2026-12-01T00:00:00Z", metadata).(map[string]any))
+		if !ok || tx.Discount != nil || tx.ListCredits != nil {
+			t.Fatalf("%v => %+v", metadata, tx)
+		}
+	}
+}

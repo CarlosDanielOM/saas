@@ -45,6 +45,22 @@ type DashboardGroup struct {
 	Debited     float64 `bson:"debited"`
 	Count       float64 `bson:"count"`
 	Adjustments float64 `bson:"adjustments"`
+	// Saved is what the logo banner discount saved: list price minus credits.
+	Saved float64 `bson:"saved"`
+}
+
+// savedSum sums list price minus credits on usage that carries a real
+// brand_banner discount, as ai_usage_dashboard.ts does.
+func savedSum() bson.D {
+	return bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{
+		bson.D{{Key: "$and", Value: bson.A{
+			bson.D{{Key: "$gt", Value: bson.A{"$credits", int32(0)}}},
+			bson.D{{Key: "$ne", Value: bson.A{"$entryKind", "adjustment"}}},
+			bson.D{{Key: "$eq", Value: bson.A{"$discount", "brand_banner"}}},
+			bson.D{{Key: "$isNumber", Value: "$listCredits"}},
+			bson.D{{Key: "$gt", Value: bson.A{"$listCredits", "$credits"}}},
+		}}},
+		bson.D{{Key: "$subtract", Value: bson.A{"$listCredits", "$credits"}}}, int32(0)}}}}}
 }
 
 func dashboardPipeline(channelID, customerID string, start, end time.Time, timeZone string, now time.Time) bson.A {
@@ -70,6 +86,7 @@ func dashboardPipeline(channelID, customerID string, start, end time.Time, timeZ
 					bson.D{{Key: "$lt", Value: bson.A{"$credits", int32(0)}}},
 				}}},
 				int32(1), int32(0)}}}}}},
+			{Key: "saved", Value: savedSum()},
 		}}},
 	}
 }
@@ -116,12 +133,13 @@ func BuildDashboardSummary(window DashboardWindow, rows []DashboardGroup) Object
 	categoryIndex := map[string]int{}
 	adjustments := []*adjustmentTotal{}
 	adjustmentIndex := map[string]int{}
-	var spent, granted, debited, count float64
+	var spent, granted, debited, count, saved float64
 	for _, row := range rows {
 		spent += row.Spent
 		granted += row.Granted
 		debited += row.Debited
 		count += row.Count
+		saved += row.Saved
 		if day := daily[row.ID.Date]; day != nil {
 			day.credits += row.Spent
 			day.transactions += row.Count
@@ -189,7 +207,7 @@ func BuildDashboardSummary(window DashboardWindow, rows []DashboardGroup) Object
 		{"totalSpentCredits", spent},
 		{"averageDailySpentCredits", jsRound(spent/math.Max(1, dayCount)*100) / 100},
 		{"grantedCredits", granted}, {"adjustmentDebitedCredits", debited},
-		{"netConsumedCredits", spent + debited - granted}, {"transactionCount", count},
+		{"netConsumedCredits", spent + debited - granted}, {"transactionCount", count}, {"savedCredits", saved},
 		{"daily", dayRows}, {"categories", categoryRows}, {"adjustments", adjustmentRows},
 	}
 }

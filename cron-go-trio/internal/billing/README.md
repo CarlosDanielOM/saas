@@ -43,9 +43,15 @@ type Usage struct {
     Characters *int
     LLM *LLM
     NoCharge bool // keep provider cost and report zero credits
+    Discount Discount // logo banner discount; the zero value never discounts
     Usage map[string]any // AiUsageContextInput, including receipt
     OnProjected func()
 }
+func ApplyDiscount(eligible bool) Discount // billing discounts the credits it computes
+func PreappliedDiscount(listCredits float64) Discount // Credits are already discounted: label only
+func (c *Client) BrandBannerEligible(ctx context.Context, channelID string) bool // one GET, fails closed
+func BrandBannerEligible(ctx context.Context, cache redis.Cmdable, channelID string) bool
+func DiscountCanSave(credits float64) bool // false below 10 credits
 type Result struct { Queued bool } // true on flush error after durable enqueue
 func (c *Client) Ingest(ctx context.Context, usage Usage) (Result,error)
 func (c *Client) Flush(ctx context.Context, channelID string) error
@@ -74,6 +80,12 @@ Mode defaults to batch. Cache queues without flushing. Both project the debit an
 receipt after durable append. Immediate projects only after Polar confirms.
 On flush failure retry Flush for a queued event. Ingest and GrantCredits already
 enqueue receipts. Provider cost is stored as USD in cost and cents in _cost.amount.
+
+The logo banner discount (`dimabot/LOGO_BANNER_DISCOUNT.md`) is ceil(credits * 9 / 10)
+and applies only when it saves a credit. Read eligibility when the work happens, store it
+with a charge that is sent later, and pass list prices with ApplyDiscount. Never change
+_cost, LLM cost or voice cost; the fixed-price branch's cost follows the credits. Both
+languages run `dimabot/src/utils/brand_banner_discount.vectors.json`.
 
 The TypeScript lock-busy path also applies to pending speech. When the channel
 lock stays busy, Ingest appends and projects the event and returns success.

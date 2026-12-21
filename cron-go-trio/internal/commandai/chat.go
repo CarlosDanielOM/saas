@@ -52,6 +52,9 @@ type turn struct {
 	personality               bson.M
 	tally                     growth.AITally
 	calls, attempts           int
+	// brandBanner is the logo banner discount, read once when the turn
+	// starts and carried to every billed round.
+	brandBanner bool
 }
 
 const connectionError = "[AI: Connection error]"
@@ -82,6 +85,7 @@ func (r Request) Execute(ctx context.Context) string {
 		return connectionError
 	}
 	t := &turn{Request: r, ctx: ctx, id: r.Account.ID, cache: cache, model: defaultModel}
+	t.brandBanner = billing.BrandBannerEligible(ctx, cache, t.id)
 	exhausted, err := r.Billing.Exhausted(ctx, t.id)
 	if err != nil {
 		return connectionError
@@ -204,8 +208,9 @@ func (t *turn) track(usage bson.M, tools bool) {
 	}
 	_, err := t.Billing.Ingest(t.ctx, billing.Usage{
 		CustomerID: customer, ChannelID: t.id, Reason: reason, Mode: "batch", Cost: cost,
-		LLM:   &billing.LLM{Model: t.model, TotalTokens: int(doc.Int(usage, "total_tokens")), PromptTokens: int(doc.Int(usage, "prompt_tokens")), CompletionTokens: int(doc.Int(usage, "completion_tokens"))},
-		Usage: map[string]any{"requestId": t.trace, "parentRequestId": t.session, "source": "chat", "provider": "openrouter", "resourceType": "llm_generation", "receipt": receipt},
+		Discount: billing.ApplyDiscount(t.brandBanner),
+		LLM:      &billing.LLM{Model: t.model, TotalTokens: int(doc.Int(usage, "total_tokens")), PromptTokens: int(doc.Int(usage, "prompt_tokens")), CompletionTokens: int(doc.Int(usage, "completion_tokens"))},
+		Usage:    map[string]any{"requestId": t.trace, "parentRequestId": t.session, "source": "chat", "provider": "openrouter", "resourceType": "llm_generation", "receipt": receipt},
 	})
 	if err != nil && t.Env.Log != nil {
 		t.Env.Log.Warn("AI usage recording unavailable", nil)

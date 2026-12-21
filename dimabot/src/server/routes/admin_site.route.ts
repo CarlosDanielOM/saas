@@ -820,6 +820,8 @@ router.get('/users/:channelID/ai-usage/summary', authMiddleware as any, async (r
             error: false, message: 'AI usage summary fetched successfully', status: 200,
             data: {
                 planTier, credits, billingPeriod: period.billingPeriod, ledger, pacing,
+                // Credits the logo banner discount saved in the selected window.
+                savedCredits: typeof summary.savedCredits === 'number' ? summary.savedCredits : 0,
                 analytics: { ...summary, billingPeriod: period.billingPeriod, pacing }
             }
         });

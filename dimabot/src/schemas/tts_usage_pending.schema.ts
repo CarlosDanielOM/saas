@@ -19,8 +19,10 @@ export interface ITtsUsagePending {
     /** UTF-8 bytes the provider billed, for the list-price fallback. */
     bytes: number;
     characters: number;
-    /** Our fixed price, already debited locally. */
+    /** Our fixed price, already debited locally (after the logo banner discount when it applied). */
     credits: number;
+    /** The price before the logo banner discount; only on lines it lowered. */
+    listCredits?: number;
     usage: AiUsageContextInput;
     occurredAt: Date;
     nextAttemptAt: Date;
@@ -42,6 +44,7 @@ const ttsUsagePendingSchema = new Schema<ITtsUsagePending>({
     bytes: { type: Number, required: true },
     characters: { type: Number, required: true },
     credits: { type: Number, required: true },
+    listCredits: { type: Number },
     usage: { type: Schema.Types.Mixed, default: {} },
     occurredAt: { type: Date, required: true },
     nextAttemptAt: { type: Date, required: true },

@@ -22,6 +22,10 @@ async function aggregateRows(request: DashboardRequest, start: Date, end: Date, 
             granted: { $sum: { $cond: [{ $lt: ['$credits', 0] }, { $multiply: ['$credits', -1] }, 0] } },
             debited: { $sum: { $cond: [{ $and: [{ $gt: ['$credits', 0] }, { $eq: ['$entryKind', 'adjustment'] }] }, '$credits', 0] } },
             count: { $sum: { $cond: [{ $and: [{ $gt: ['$credits', 0] }, { $ne: ['$entryKind', 'adjustment'] }] }, 1, 0] } },
+            // The logo banner discount: list price minus what was paid, on usage that carries one.
+            saved: { $sum: { $cond: [{ $and: [{ $gt: ['$credits', 0] }, { $ne: ['$entryKind', 'adjustment'] },
+                { $eq: ['$discount', 'brand_banner'] }, { $isNumber: '$listCredits' }, { $gt: ['$listCredits', '$credits'] }] },
+                { $subtract: ['$listCredits', '$credits'] }, 0] } },
             adjustments: { $sum: { $cond: [{ $or: [{ $eq: ['$entryKind', 'adjustment'] }, { $lt: ['$credits', 0] }] }, 1, 0] } }
         } }
     ] as PipelineStage[]).exec();
@@ -32,9 +36,9 @@ export async function computeDashboard(request: DashboardRequest, now = new Date
     const daily = new Map(window.days.map(date => [date, { date, credits: 0, transactionCount: 0 }]));
     const categories = new Map<string, { category: string; credits: number; transactionCount: number }>();
     const adjustments = new Map<string, { type: string; grantedCredits: number; debitedCredits: number; transactionCount: number }>();
-    let spent = 0, granted = 0, debited = 0, count = 0;
+    let spent = 0, granted = 0, debited = 0, count = 0, saved = 0;
     for (const row of rows) {
-        spent += row.spent; granted += row.granted; debited += row.debited; count += row.count;
+        spent += row.spent; granted += row.granted; debited += row.debited; count += row.count; saved += row.saved || 0;
         const day = daily.get(row._id.date);
         if (day) { day.credits += row.spent; day.transactionCount += row.count; }
         if (row.count) {
@@ -54,7 +58,7 @@ export async function computeDashboard(request: DashboardRequest, now = new Date
         period: { from: window.from, to: window.to, timeZone: window.timeZone, dayCount: window.days.length },
         totalSpentCredits: spent, averageDailySpentCredits: Math.round(spent / Math.max(1, window.days.length) * 100) / 100,
         grantedCredits: granted, adjustmentDebitedCredits: debited,
-        netConsumedCredits: spent + debited - granted, transactionCount: count,
+        netConsumedCredits: spent + debited - granted, transactionCount: count, savedCredits: saved,
         daily: [...daily.values()],
         categories: [...categories.values()].sort((a, b) => b.credits - a.credits || a.category.localeCompare(b.category))
             .map(row => ({ ...row, percentage: spent ? Math.round(row.credits / spent * 10000) / 100 : 0 })),
@@ -94,7 +98,9 @@ export async function getAiUsageDashboard(input: {
     const key = createHash('sha256').update(JSON.stringify(request)).digest('hex');
     const now = new Date();
     const existing = await Dashboards.findOne({ key }).lean().exec();
-    if (existing && !existing.dirty && now.getTime() - existing.refreshedAt.getTime() < 60_000) {
+    // A dashboard cached before the logo banner discount has no `savedCredits`: recompute it rather than show 0.
+    if (existing && !existing.dirty && now.getTime() - existing.refreshedAt.getTime() < 60_000
+        && typeof existing.data?.summary?.savedCredits === 'number') {
         return { ...existing.data, refreshedAt: existing.refreshedAt.toISOString(), cached: true };
     }
     return withAiUsageLock(input.channelID, input.customerId, async () => {

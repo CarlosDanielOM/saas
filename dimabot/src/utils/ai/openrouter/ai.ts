@@ -23,6 +23,7 @@ import { formatBadges, type IBadge } from "../../badges.js";
 import { getDragonflyClient } from "../../databases/dragonfly.database.js";
 import { getAiCredits, isAiCreditsExhausted } from "../../billing.js";
 import { ingestPolarSHEvent, providerReportedCostUsd } from "../../polarsh.js";
+import { readBrandBannerEligible } from "../../brand_banner_discount.js";
 import { usageActorFromChatTags, type AiUsageActor } from "../../ai_usage_event.js";
 import { newAiGrowthTally, recordAiRequested, recordAiAnswered, tallyAiUsage, type AiGrowthTally } from "../../growth_producers.js";
 import { constructChatSystemMessages } from "../prompts.ai.js";
@@ -676,7 +677,11 @@ async function trackUsage(
   reason: string,
   requestId: string,
   parentRequestId: string,
-  policy: { source?: string; awaitIngest?: boolean; actor?: AiUsageActor; growth?: AiGrowthTally } = {},
+  policy: {
+    source?: string; awaitIngest?: boolean; actor?: AiUsageActor; growth?: AiGrowthTally;
+    /** The logo banner discount, read once when the turn started and shared by every round (never rejects). */
+    brandBanner?: Promise<boolean>;
+  } = {},
 ): Promise<void> {
   if (!usageData || !channelID) return;
   // Growth only counts what this call bills below (credits only when there is a Polar customer to charge).
@@ -731,6 +736,7 @@ async function trackUsage(
         usage: usageData,
       },
       mode: "batch",
+      discount: { mode: "apply", eligible: policy.brandBanner ? await policy.brandBanner : false },
       usage: {
         requestId,
         parentRequestId,
@@ -761,6 +767,8 @@ export async function generateStandaloneText(
 
   try {
     const cache = await getDragonflyClient('StandaloneAI');
+    // The logo banner discount is decided when the work starts (never rejects; false on any error).
+    const brandBanner = readBrandBannerEligible(channelID, cache);
     options.signal?.throwIfAborted();
     const isExhausted = await isAiCreditsExhausted(channelID, cache) ||
       (options.verifyCredits === true && (await getAiCredits({ plan_tier: streamer.plan_tier ?? 'free', polar_sh_customer_id: streamer.polar_sh_customer_id ?? '' }, channelID, { requireVerified: true, signal: options.signal })).status !== 'available');
@@ -777,7 +785,7 @@ export async function generateStandaloneText(
       return { error: true, message: extracted.message, status: extracted.status, type: extracted.type };
     }
 
-    await trackUsage(channelID, streamer, data.usage, model, reason, traceID, sessionID, { source: options.usageSource, awaitIngest: !!options.usageRequestId });
+    await trackUsage(channelID, streamer, data.usage, model, reason, traceID, sessionID, { source: options.usageSource, awaitIngest: !!options.usageRequestId, brandBanner });
     // Ignore unsolicited tool calls; only return text, stripping any DSML tool markup.
     const content = data.choices?.[0]?.message?.content;
     return { error: false, message: typeof content === 'string' ? stripDsmlMarkup(content) : '' };
@@ -817,6 +825,8 @@ export async function chat(
     desktop ? desktop.runOperation(id, kind, task) : task();
 
   const cacheClient = await getDragonflyClient("Messages");
+  // The logo banner discount is decided once, when the turn starts, and carried to every billed round.
+  const brandBanner = readBrandBannerEligible(channelID, cacheClient);
 
   // Check if user has exhausted AI credits
   signal?.throwIfAborted();
@@ -1116,7 +1126,7 @@ export async function chat(
         // Account the known provider result before completing its receipt. This
         // survives turn cancellation or owner-fence loss after the paid result.
         await operation(`billing:${roundId}`, 'billing', () => trackUsage(channelID, streamer, response.usage!, selectedModel,
-          reason, roundId, usageId ?? sessionId, { source: 'oauth_desktop', awaitIngest: true, actor: usageActor, growth: growthTally }));
+          reason, roundId, usageId ?? sessionId, { source: 'oauth_desktop', awaitIngest: true, actor: usageActor, growth: growthTally, brandBanner }));
       }
       return response;
     });
@@ -1193,7 +1203,7 @@ export async function chat(
     // Track usage with appropriate reason based on whether AI called tools
     if (data.usage && !desktop) {
       const reason = hasToolCalls ? "harness_tools" : "harness_end";
-      await operation(`billing:${roundId}`, 'billing', () => trackUsage(channelID, streamer, data.usage!, selectedModel, reason, roundId, usageId ?? sessionId, { ...(usageId ? { source: desktop ? "oauth_desktop" : "pet", awaitIngest: true } : {}), actor: usageActor, growth: growthTally }));
+      await operation(`billing:${roundId}`, 'billing', () => trackUsage(channelID, streamer, data.usage!, selectedModel, reason, roundId, usageId ?? sessionId, { ...(usageId ? { source: desktop ? "oauth_desktop" : "pet", awaitIngest: true } : {}), actor: usageActor, growth: growthTally, brandBanner }));
     }
 
     // No tool calls - return the response
@@ -1367,7 +1377,7 @@ export async function chat(
     );
     if (desktop && response.usage) await operation(`billing:${finalRoundId}`, 'billing', () => trackUsage(
       channelID, streamer, response.usage!, selectedModel, 'harness_end', finalRoundId, usageId ?? sessionId,
-      { source: 'oauth_desktop', awaitIngest: true, actor: usageActor, growth: growthTally }));
+      { source: 'oauth_desktop', awaitIngest: true, actor: usageActor, growth: growthTally, brandBanner }));
     return response;
   });
 
@@ -1408,7 +1418,7 @@ export async function chat(
       "harness_end",
       finalRoundId,
       usageId ?? sessionId,
-      { ...(usageId ? { source: desktop ? "oauth_desktop" : "pet", awaitIngest: true } : {}), actor: usageActor, growth: growthTally },
+      { ...(usageId ? { source: desktop ? "oauth_desktop" : "pet", awaitIngest: true } : {}), actor: usageActor, growth: growthTally, brandBanner },
     ));
   }
 

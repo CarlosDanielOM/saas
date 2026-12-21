@@ -192,7 +192,9 @@ func (s *stream) charge(source, model string, u map[string]any) (billing.Usage, 
 	if v := billing.ProviderReportedCostUSD(u); v != nil {
 		reported = *v
 	}
-	return billing.Usage{CustomerID: s.customerID, ChannelID: s.channelID, Cost: cost, Reason: reason, Mode: "batch",
+	// Stream, weekly and monthly summaries run after the stream: never
+	// discounted (owner rule).
+	return billing.Usage{CustomerID: s.customerID, ChannelID: s.channelID, Cost: cost, Reason: reason, Mode: "batch", Discount: billing.ApplyDiscount(false),
 		LLM: &billing.LLM{
 			Model:            model,
 			PromptTokens:     int(doc.Int(u, "prompt_tokens")),

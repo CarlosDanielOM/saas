@@ -3,6 +3,7 @@ import { formatBadges, type IBadge } from '../../badges.js';
 import { getDragonflyClient } from '../../databases/dragonfly.database.js';
 import { isAiCreditsExhausted } from '../../billing.js';
 import { ingestPolarSHEvent, providerReportedCostUsd } from '../../polarsh.js';
+import { readBrandBannerEligible } from '../../brand_banner_discount.js';
 import { usageActorFromChatTags } from '../../ai_usage_event.js';
 import { constructChatSystemMessages } from '../prompts.ai.js';
 import { MODELS, TOKEN_LIMITS, selectChatModel } from '../constants.js';
@@ -115,6 +116,8 @@ export async function AiResponse(
 ): Promise<string | IAIResponse> {
     const usageRequestId = randomUUID();
     const cacheClient = await getDragonflyClient('Messages');
+    // The logo banner discount is decided once, when the turn starts (never rejects; false on any error).
+    const brandBanner = readBrandBannerEligible(channelID, cacheClient);
 
     // Get streamer and personality data
     const streamer = await TwitchStreamers.getTwitchAccountById(channelID);
@@ -272,7 +275,7 @@ export async function AiResponse(
                          (usageData?.cost_details?.upstream_inference_completions_cost || 0);
 
         if ((streamer as any)?.polar_sh_customer_id) {
-            ingestPolarSHEvent({
+            void brandBanner.then((eligible) => ingestPolarSHEvent({
                 customerId: (streamer as any).polar_sh_customer_id,
                 channelID,
                 cost: actualCost,
@@ -282,6 +285,7 @@ export async function AiResponse(
                     usage: usageData as any
                 },
                 mode: 'batch',
+                discount: { mode: 'apply', eligible },
                 usage: {
                     requestId: usageRequestId,
                     source: 'chat',
@@ -289,7 +293,7 @@ export async function AiResponse(
                     resourceType: 'llm_generation',
                     receipt: { actor: usageActorFromChatTags(tags), costUsd: providerReportedCostUsd(usageData) }
                 }
-            });
+            }));
         }
 
         return messageData?.content || '';

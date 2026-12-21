@@ -22,6 +22,8 @@ export interface EnqueueClipRecommendationJobInput {
     requestedBy?: string;
     vodDurationMinutes?: number;
     notBeforeUnix?: number;
+    /** The logo banner discount, read when the streamer queued it. Ignored (false) for stream_offline jobs. */
+    brandBannerEligible?: boolean;
 }
 
 export interface EnqueueClipRecommendationJobResult {
@@ -90,7 +92,8 @@ export async function enqueueClipRecommendationJob(
             vodUrl,
             source: input.source,
             vodDurationMinutes: Number(input.vodDurationMinutes || 0),
-            notBeforeUnix: Number(input.notBeforeUnix || 0)
+            notBeforeUnix: Number(input.notBeforeUnix || 0),
+            brandBannerEligible: input.source === 'manual' && input.brandBannerEligible === true
         }
     });
 

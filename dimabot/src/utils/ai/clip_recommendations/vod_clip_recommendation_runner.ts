@@ -9,6 +9,7 @@ import { ClipRecommendationSchema, type IClipRecommendation } from '../../../sch
 import { ClipRecommendationConfigSchema } from '../../../schemas/clip_recommendation_config.schema.js';
 import { getAiCredits } from '../../billing.js';
 import { ingestPolarSHEvent } from '../../polarsh.js';
+import { brandBannerDiscountedCredits } from '../../brand_banner_discount.js';
 import { getTwitchHelixUrl } from '../../links.js';
 import { error as logError, info as logInfo, warn as logWarn } from '../../logger.js';
 import { sendClipCompletionNotification } from './clip_recommendation_notifications.js';
@@ -72,6 +73,11 @@ export interface RunVodClipRecommendationInput {
     requestedBy?: string;
     queueJobID?: string;
     vodDurationMinutes?: number;
+    /**
+     * The logo banner discount, snapshotted when the streamer queued the analysis (`POST
+     * /clip-recommendations/:channelID/queue`); never for analyses queued when a stream ended.
+     */
+    brandBannerEligible?: boolean;
     recoveryOnly?: boolean;
     cleanupOnly?: boolean;
     assertActive?: () => Promise<void>;
@@ -213,22 +219,34 @@ async function ensureCreditsAvailable(user: IUsers, channelID: string, credits: 
     }
 }
 
+/** What an analysis will charge: the list price, or the logo banner price when it was queued with the banner live. */
+export function clipRecommendationChargeCredits(recommendation: Pick<IClipRecommendation, 'costCredits' | 'brandBannerEligible'>): number {
+    return recommendation.brandBannerEligible === true
+        ? brandBannerDiscountedCredits(recommendation.costCredits)
+        : recommendation.costCredits;
+}
+
 async function chargeCredits(
     user: IUsers,
     channelID: string,
     credits: number,
+    brandBannerEligible: boolean,
     reason: string,
     externalId: string,
     verifyBalance = true
 ): Promise<void> {
-    if (verifyBalance) await ensureCreditsAvailable(user, channelID, credits);
+    if (verifyBalance) {
+        await ensureCreditsAvailable(user, channelID, clipRecommendationChargeCredits({ costCredits: credits, brandBannerEligible }));
+    }
     const ingestResult = await ingestPolarSHEvent({
         customerId: user.polar_sh_customer_id,
         channelID,
         externalId,
+        // The list price in cents; billing applies the discount the snapshot decided.
         cost: credits / 1000,
         reason,
         mode: 'immediate',
+        discount: { mode: 'apply', eligible: brandBannerEligible },
         usage: {
             requestId: externalId,
             category: 'clip_recommendation',
@@ -258,6 +276,7 @@ async function chargeCompletedRecommendation(
             user,
             channelID,
             recommendation.costCredits,
+            recommendation.brandBannerEligible === true,
             'vod_clip_recommendation',
             `clip-recommendation-charge:${recommendation.queueJobID || recommendation._id}`,
             verifyBalance
@@ -539,6 +558,7 @@ export async function runVodClipRecommendationWorkflow(input: RunVodClipRecommen
 
         const durationMinutes = Math.max(1, Math.ceil(Number(input.vodDurationMinutes || 0)));
         const costCredits = calculateClipRecommendationCredits(durationMinutes);
+        const brandBannerEligible = input.brandBannerEligible === true && input.source === 'manual';
         await input.assertActive?.();
         if (!recommendation) {
             recommendation = await ClipRecommendationSchema.create({
@@ -555,6 +575,7 @@ export async function runVodClipRecommendationWorkflow(input: RunVodClipRecommen
                 modelID,
                 vodDurationMinutes: durationMinutes,
                 costCredits,
+                brandBannerEligible,
                 billingStatus: 'pending',
                 notificationStatus: 'pending',
                 candidates: []
@@ -571,6 +592,7 @@ export async function runVodClipRecommendationWorkflow(input: RunVodClipRecommen
             recommendation.modelID = modelID;
             recommendation.vodDurationMinutes = durationMinutes;
             recommendation.costCredits = costCredits;
+            recommendation.brandBannerEligible = brandBannerEligible;
             await recommendation.save();
         }
 
@@ -581,7 +603,8 @@ export async function runVodClipRecommendationWorkflow(input: RunVodClipRecommen
 
         const outputLanguage = normalizeClipRecommendationLanguage(user.language);
 
-        await ensureCreditsAvailable(user, channelID, costCredits);
+        // The balance must cover what the analysis will really charge.
+        await ensureCreditsAvailable(user, channelID, clipRecommendationChargeCredits({ costCredits, brandBannerEligible }));
         await input.assertActive?.();
         recommendation.status = 'processing';
         recommendation.startedAt = new Date();

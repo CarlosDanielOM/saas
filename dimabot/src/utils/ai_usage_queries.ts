@@ -5,6 +5,7 @@ import { AiUsageReceiptValidationError, type AiUsageWindow } from './ai_usage_re
 import { getAiUsageLedgerStatus } from './ai_usage_ledger.js';
 import { enqueueAiUsageBackfill } from './ai_usage_backfill_queue.js';
 import { getDragonflyClient } from './databases/dragonfly.database.js';
+import { receiptBrandBannerDiscount } from './brand_banner_discount.js';
 
 export async function usageLedgerStatus(input: { channelID: string; customerId: string; planTier: string; window: AiUsageWindow }) {
     const ledger = await getAiUsageLedgerStatus({ ...input, startsAt: input.window.startTimestamp });
@@ -65,6 +66,7 @@ export async function queryAiUsageTransactions(input: TransactionFilters & {
         resourceType: doc.resourceType, resourceId: doc.resourceId, itemized: doc.itemized,
         actorId: doc.actorId ?? null, actorLogin: doc.actorLogin ?? null, actorName: doc.actorName ?? null,
         voice: doc.voice ?? null,
+        ...receiptBrandBannerDiscount(doc.discount, doc.listCredits, doc.credits),
         ...(input.includeCostUsd ? { costUsd: doc.costUsd ?? null } : {})
     }));
     const last = items.at(-1);

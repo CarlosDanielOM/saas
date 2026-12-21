@@ -48,7 +48,7 @@ func (l *Ledger) markDashboardsDirty(ctx context.Context, channelID, customerID 
 }
 
 // enrichmentFields are filled only where a stored receipt still lacks them.
-var enrichmentFields = []string{"actorId", "actorLogin", "actorName", "voice", "model", "costUsd"}
+var enrichmentFields = []string{"actorId", "actorLogin", "actorName", "voice", "model", "costUsd", "discount", "listCredits"}
 
 // enrichmentPipeline is fillReceiptEnrichment's update; nil when empty. Every
 // value is wrapped in $literal so it is data, never an expression.
@@ -476,6 +476,8 @@ type receiptRecord struct {
 	ActorName      *string   `bson:"actorName"`
 	Voice          *string   `bson:"voice"`
 	CostUSD        *float64  `bson:"costUsd"`
+	Discount       any       `bson:"discount"`
+	ListCredits    any       `bson:"listCredits"`
 }
 
 func (r receiptRecord) transaction(includeCost bool) Transaction {
@@ -494,6 +496,7 @@ func (r receiptRecord) transaction(includeCost bool) Transaction {
 		ResourceType: r.ResourceType, ResourceID: r.ResourceID, Itemized: r.Itemized,
 		ActorID: r.ActorID, ActorLogin: r.ActorLogin, ActorName: r.ActorName, Voice: r.Voice,
 	}
+	t.Discount, t.ListCredits = receiptDiscount(r.Discount, r.ListCredits, r.Credits)
 	if includeCost {
 		t.CostUSD = r.CostUSD
 	}

@@ -105,8 +105,38 @@ func billingSpeech(ctx context.Context, s *lab.Suite) error {
 	receipt := func(id string, cost float64) map[string]any {
 		return map[string]any{"id": id, "channelID": "901", "customerId": billingCustomer, "credits": 6.0, "costUsd": cost, "quantity": 4.0, "model": model, "voice": "海🐈", "requestId": "req-" + id, "source": "chat", "resourceType": "speech", "resourceId": "speech-" + id}
 	}
-	return errors.Join(b.count(pending, bson.M{}, 3), b.count(pending, bson.M{"entryId": bson.M{"$in": bson.A{"old", "outage"}}}, 0), b.absent(lock, queue),
+	if err := errors.Join(b.count(pending, bson.M{}, 3), b.count(pending, bson.M{"entryId": bson.M{"$in": bson.A{"old", "outage"}}}, 0), b.absent(lock, queue),
 		b.jsonList(billingReceiptQ, receipt("old", 0.0001), receipt("outage", 0.0000234567)),
 		billingFields(balance, map[string]any{"balance": 988.0, "used": 12.0, "version": 3.0, "status": "available"}),
-		b.value(marker("outage"), "1"), b.value(marker("old"), "1"), b.ttl(marker("old"), 31*billingDay), b.ttl(credits, 31*billingDay))
+		b.value(marker("outage"), "1"), b.value(marker("old"), "1"), b.ttl(marker("old"), 31*billingDay), b.ttl(credits, 31*billingDay)); err != nil {
+		return err
+	}
+
+	// A line spoken with the logo banner live was parked at the discounted
+	// price (48 -> 44). The key is live again here on purpose: the late event
+	// must keep 44, labelled with the list price, never discount it to 40.
+	if err := s.Redis.Set(ctx, "twitch:901:brand-banner:verified", `{"since":1,"sceneId":"s","design":"01"}`, time.Minute).Err(); err != nil {
+		return err
+	}
+	banner := row("banner", now)
+	banner["credits"], banner["listCredits"] = 44, 48
+	if _, err := rows.InsertOne(ctx, banner); err != nil {
+		return err
+	}
+	discounted := meta("banner", 0.0000234567, 0.00234567)
+	discounted["credits"], discounted["credits_list"], discounted["discount"], discounted["discount_bps"] = 44.0, 48.0, "brand_banner", 1000.0
+	if err := b.inject(now, false, lookup("banner", 200), billingIngest(billingCustomer, "banner", discounted, 1, 0)); err != nil {
+		return fmt.Errorf("speech logo banner: %w", err)
+	}
+	if raw, err = s.Redis.Get(ctx, credits).Result(); err != nil {
+		return err
+	}
+	if err := json.Unmarshal([]byte(raw), &balance); err != nil {
+		return err
+	}
+	saved := receipt("banner", 0.0000234567)
+	saved["credits"], saved["listCredits"], saved["discount"] = 44.0, 48.0, "brand_banner"
+	return errors.Join(b.count(pending, bson.M{"entryId": "banner"}, 0),
+		b.jsonList(billingReceiptQ, receipt("old", 0.0001), receipt("outage", 0.0000234567), saved),
+		billingFields(balance, map[string]any{"balance": 944.0, "used": 56.0}))
 }

@@ -44,7 +44,7 @@ func (f *flow) checkCredits(ctx context.Context) error {
 	if err != nil {
 		return errors.New("Unable to check AI credits")
 	}
-	required := doc.Float(f.rec, "costCredits")
+	required := f.chargeCredits()
 	if credits.Balance < required {
 		return fmt.Errorf("Not enough AI credits. Required %s, available %s.", doc.FormatNumber(required), doc.FormatNumber(credits.Balance))
 	}
@@ -53,6 +53,18 @@ func (f *flow) checkCredits(ctx context.Context) error {
 	}
 	return nil
 }
+
+// chargeCredits is what the analysis will charge: the list price, or the logo
+// banner price when it was queued with the banner live.
+func (f *flow) chargeCredits() float64 {
+	list := doc.Float(f.rec, "costCredits")
+	if f.brandBannerEligible() {
+		return billing.DiscountedCredits(list)
+	}
+	return list
+}
+
+func (f *flow) brandBannerEligible() bool { return doc.Bool(f.rec, "brandBannerEligible") }
 
 func (f *flow) charge(ctx context.Context, verify bool) error {
 	attempted := f.now()
@@ -74,7 +86,8 @@ func (f *flow) charge(ctx context.Context, verify bool) error {
 		_, err = f.billing.Ingest(chargeCtx, billing.Usage{
 			CustomerID: doc.String(f.user, "polar_sh_customer_id"), ChannelID: f.channel, ExternalID: id,
 			Cost: doc.Float(f.rec, "costCredits") / 1000, Reason: "vod_clip_recommendation", Mode: "immediate",
-			Usage: map[string]any{"requestId": id, "category": "clip_recommendation", "operation": "analyze_vod", "source": "clip_recommendation", "provider": "openrouter", "resourceType": "vod_analysis", "resourceId": id},
+			Discount: billing.ApplyDiscount(f.brandBannerEligible()),
+			Usage:    map[string]any{"requestId": id, "category": "clip_recommendation", "operation": "analyze_vod", "source": "clip_recommendation", "provider": "openrouter", "resourceType": "vod_analysis", "resourceId": id},
 		})
 		if err != nil {
 			err = errors.New("Failed to charge AI credits")

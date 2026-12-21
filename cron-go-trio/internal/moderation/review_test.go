@@ -110,6 +110,52 @@ func TestReviewRoutingAndCharges(t *testing.T) {
 	}
 }
 
+type bannerLedger struct {
+	testLedger
+	banner   bool
+	channels []string
+}
+
+func (l *bannerLedger) BrandBannerEligible(_ context.Context, channel string) bool {
+	l.channels = append(l.channels, channel)
+	return l.banner
+}
+
+func TestBrandBannerDecidedAtReview(t *testing.T) {
+	for _, tc := range []struct {
+		tokens         string
+		banner         bool
+		credits, reads int
+		eligible       bool
+	}{
+		{"1500", true, 7, 0, false},
+		{"3000", true, 13, 1, true},
+		{"3000", false, 13, 1, false},
+	} {
+		l := &bannerLedger{banner: tc.banner}
+		c := testClient(l, func(*http.Request) (*http.Response, error) {
+			return response(200, strings.Replace(validReply, "1500", tc.tokens, 1)), nil
+		})
+		d := decision("spam_continuous")
+		result, price := c.review(t.Context(), d, testOwner, testSettings)
+		if doc.Int(price, "credits") != int64(tc.credits) || len(l.channels) != tc.reads || price["brandBannerEligible"] != tc.eligible {
+			t.Fatalf("%+v => %v reads=%v", tc, price, l.channels)
+		}
+		if tc.reads > 0 && l.channels[0] != "ch" {
+			t.Fatal(l.channels)
+		}
+		d["charge"], d["cost"], d["inputTokens"], d["model"] = price, result.Cost, result.InputTokens, result.Model
+		if event := usage(d); event.Discount != billing.ApplyDiscount(tc.eligible) || math.Abs(event.Cost-doc.Float(price, "billableCostUSD")) > 1e-15 {
+			t.Fatalf("%+v event %+v", tc, event)
+		}
+	}
+	// An included review never carries the discount, whatever was stored.
+	d := bson.M{"_id": "d", "channelID": "ch", "cost": .0001, "charge": bson.M{"credits": 0, "brandBannerEligible": true, "externalID": "moderation:d"}}
+	if event := usage(d); !event.NoCharge || event.Discount != billing.ApplyDiscount(false) {
+		t.Fatalf("included %+v", event)
+	}
+}
+
 func TestFailedReviewsNeverCharge(t *testing.T) {
 	for _, tc := range []struct {
 		status int

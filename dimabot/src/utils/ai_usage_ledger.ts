@@ -9,6 +9,7 @@ import AiUsageLedgerStateSchema from '../schemas/ai_usage_ledger_state.schema.js
 import AiUsageReceiptSchema, { type AiUsageRetentionTier } from '../schemas/ai_usage_receipt.schema.js';
 import type { AiUsageActor, AiUsageContext } from './ai_usage_event.js';
 import type { AiUsageTransaction, AiUsageWindow } from './ai_usage_receipts.js';
+import { receiptBrandBannerDiscount } from './brand_banner_discount.js';
 
 export const AI_USAGE_RECEIPT_QUEUE_KEY = 'cron:ai-usage-receipts:queue';
 export const AI_USAGE_RECEIPT_PROCESSING_KEY = 'cron:ai-usage-receipts:processing';
@@ -100,10 +101,11 @@ function costUsd(value: unknown): number | null {
  * The receipt fields that are new since the owner console. Queue entries keep them only when set, so
  * system work queues exactly what it did before, and an older reader ignores them.
  */
-function receiptExtras(receipt: Pick<QueuedAiUsageReceipt, 'actorId' | 'actorLogin' | 'actorName' | 'voice' | 'costUsd' | 'receiptSource'>) {
+function receiptExtras(receipt: Pick<QueuedAiUsageReceipt, 'actorId' | 'actorLogin' | 'actorName' | 'voice' | 'costUsd' | 'receiptSource' | 'discount' | 'listCredits'>) {
     return Object.fromEntries(Object.entries({
         actorId: receipt.actorId ?? null, actorLogin: receipt.actorLogin ?? null, actorName: receipt.actorName ?? null,
-        voice: receipt.voice ?? null, costUsd: receipt.costUsd ?? null, receiptSource: receipt.receiptSource ?? null
+        voice: receipt.voice ?? null, costUsd: receipt.costUsd ?? null, receiptSource: receipt.receiptSource ?? null,
+        discount: receipt.discount ?? null, listCredits: receipt.listCredits ?? null
     }).filter(([, value]) => value !== null)) as Partial<QueuedAiUsageReceipt>;
 }
 
@@ -119,6 +121,9 @@ export function buildQueuedAiUsageReceipt(input: {
     credits: number;
     /** USD the provider charged, already normalized (see `receiptCostUsd` in polarsh.ts). */
     costUsd?: number | null;
+    /** The logo banner discount on this charge (the Polar event's `discount` and `credits_list`). */
+    discount?: string | null;
+    listCredits?: number | null;
 }): QueuedAiUsageReceipt | null {
     const occurredAt = input.occurredAt || new Date();
     if (!input.channelID || !input.customerId || Number.isNaN(occurredAt.getTime())) return null;
@@ -149,7 +154,8 @@ export function buildQueuedAiUsageReceipt(input: {
             ...receiptActor(input.context.receipt?.actor),
             voice: nullableString(input.context.receipt?.voice),
             costUsd: costUsd(input.costUsd),
-            receiptSource: nullableString(input.context.receipt?.source)
+            receiptSource: nullableString(input.context.receipt?.source),
+            ...receiptBrandBannerDiscount(input.discount, input.listCredits, credits)
         })
     };
 }
@@ -196,7 +202,8 @@ export function parseQueuedAiUsageReceipt(raw: string): QueuedAiUsageReceipt | n
             ...receiptActor({ id: parsed.actorId, login: parsed.actorLogin, name: parsed.actorName }),
             voice: nullableString(parsed.voice),
             costUsd: costUsd(parsed.costUsd),
-            receiptSource: nullableString(parsed.receiptSource)
+            receiptSource: nullableString(parsed.receiptSource),
+            ...receiptBrandBannerDiscount(parsed.discount, parsed.listCredits, credits)
         };
     } catch {
         return null;
@@ -228,13 +235,14 @@ function receiptDocument(receipt: QueuedAiUsageReceipt, planTier: AiUsageRetenti
         actorName: receipt.actorName ?? null,
         costUsd: receipt.costUsd ?? null,
         voice: receipt.voice ?? null,
+        ...receiptBrandBannerDiscount(receipt.discount, receipt.listCredits, receipt.credits),
         itemized: receipt.itemized,
         retentionTier: planTier,
         expiresAt: expiryFor(occurredAt, planTier)
     };
 }
 
-const ENRICHMENT_FIELDS = ['actorId', 'actorLogin', 'actorName', 'voice', 'model', 'costUsd'] as const;
+const ENRICHMENT_FIELDS = ['actorId', 'actorLogin', 'actorName', 'voice', 'model', 'costUsd', 'discount', 'listCredits'] as const;
 
 /**
  * The Polar backfill can store a receipt before the receipts worker reaches the live entry for it, and
@@ -519,6 +527,7 @@ export async function loadAiUsageLedgerTransactions(input: {
         actorLogin: doc.actorLogin ?? null,
         actorName: doc.actorName ?? null,
         voice: doc.voice ?? null,
+        ...receiptBrandBannerDiscount(doc.discount, doc.listCredits, doc.credits),
         ...(input.includeCostUsd ? { costUsd: doc.costUsd ?? null } : {})
     }));
 }

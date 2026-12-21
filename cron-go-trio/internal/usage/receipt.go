@@ -8,6 +8,7 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
+	"dimacron/internal/billing"
 	"dimacron/internal/doc"
 )
 
@@ -125,6 +126,19 @@ type Transaction struct {
 	ActorName      *string
 	Voice          *string
 	CostUSD        *float64
+	// Discount is "brand_banner" when the logo banner discount saved credits on
+	// this charge; ListCredits is the price before it. Both or neither.
+	Discount    *string
+	ListCredits *float64
+}
+
+// receiptDiscount keeps only a real brand_banner saving (both fields or none).
+func receiptDiscount(discount, listCredits any, credits float64) (*string, *float64) {
+	list, ok := billing.ReceiptDiscount(discount, listCredits, credits)
+	if !ok {
+		return nil, nil
+	}
+	return strPtr(billing.BrandBannerDiscount), &list
 }
 
 // QueuedReceipt is QueuedAiUsageReceipt.
@@ -258,6 +272,7 @@ func ParseQueuedReceipt(raw string) (QueuedReceipt, bool) {
 		},
 		ReceiptSource: nullableString(parsed["receiptSource"]),
 	}
+	receipt.Discount, receipt.ListCredits = receiptDiscount(parsed["discount"], parsed["listCredits"], *credits)
 	return receipt, true
 }
 
@@ -268,6 +283,8 @@ type ReceiptInput struct {
 	Context               Context
 	Credits               float64
 	CostUSD               *float64 // USD the provider charged, already normalized
+	Discount              string   // the Polar event's discount ("brand_banner" or empty)
+	ListCredits           *float64 // the Polar event's credits_list
 }
 
 // BuildQueuedReceipt is buildQueuedAiUsageReceipt; ok is false when the
@@ -304,6 +321,11 @@ func BuildQueuedReceipt(in ReceiptInput, now time.Time) (QueuedReceipt, bool) {
 	if in.CostUSD != nil {
 		cost = costUSD(*in.CostUSD)
 	}
+	var list any
+	if in.ListCredits != nil {
+		list = *in.ListCredits
+	}
+	discount, listCredits := receiptDiscount(in.Discount, list, in.Credits)
 	return QueuedReceipt{
 		ChannelID:  in.ChannelID,
 		CustomerID: in.CustomerID,
@@ -331,6 +353,8 @@ func BuildQueuedReceipt(in ReceiptInput, now time.Time) (QueuedReceipt, bool) {
 			ActorName:    actorName,
 			Voice:        nullableString(details.Voice),
 			CostUSD:      cost,
+			Discount:     discount,
+			ListCredits:  listCredits,
 		},
 		ReceiptSource: nullableString(details.Source),
 	}, true
@@ -362,6 +386,7 @@ func (r QueuedReceipt) QueueJSON(enqueuedAt time.Time) string {
 		{"actorId", r.ActorID != nil, r.ActorID}, {"actorLogin", r.ActorLogin != nil, r.ActorLogin},
 		{"actorName", r.ActorName != nil, r.ActorName}, {"voice", r.Voice != nil, r.Voice},
 		{"costUsd", r.CostUSD != nil, r.CostUSD}, {"receiptSource", r.ReceiptSource != nil, r.ReceiptSource},
+		{"discount", r.Discount != nil, r.Discount}, {"listCredits", r.ListCredits != nil, r.ListCredits},
 	} {
 		if extra.set {
 			o = append(o, Field{extra.key, extra.v})
@@ -408,7 +433,7 @@ func receiptDocument(r QueuedReceipt, planTier string) (bson.D, any, time.Time, 
 		requestID = *r.RequestID
 	}
 	// Leave room for the pending token, day and two write timestamps.
-	document := append(make(bson.D, 0, 29), bson.D{
+	document := append(make(bson.D, 0, 31), bson.D{
 		{Key: "channelID", Value: r.ChannelID},
 		{Key: "customerId", Value: r.CustomerID},
 		{Key: "entryId", Value: r.ID},
@@ -431,6 +456,8 @@ func receiptDocument(r QueuedReceipt, planTier string) (bson.D, any, time.Time, 
 		{Key: "actorName", Value: ptrValue(r.ActorName)},
 		{Key: "costUsd", Value: nullableNumber(r.CostUSD)},
 		{Key: "voice", Value: ptrValue(r.Voice)},
+		{Key: "discount", Value: ptrValue(r.Discount)},
+		{Key: "listCredits", Value: nullableNumber(r.ListCredits)},
 		{Key: "itemized", Value: r.Itemized},
 		{Key: "retentionTier", Value: planTier},
 		{Key: "expiresAt", Value: expiresAt},

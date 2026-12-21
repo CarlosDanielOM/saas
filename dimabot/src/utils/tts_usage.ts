@@ -3,6 +3,7 @@ import { getDragonflyClient } from "./databases/dragonfly.database.js";
 import { ingestPolarSHEvent } from "./polarsh.js";
 import { error } from "./logger.js";
 import { recordAiCreditUsage } from "./billing.js";
+import { brandBannerDiscountCanSave, readBrandBannerEligible, resolveBrandBannerDiscount } from "./brand_banner_discount.js";
 import { listPriceCostUsd, parkTtsUsage, polarEventCostUsd } from "./tts/tts_provider_cost.js";
 import TtsUsagePending from "../schemas/tts_usage_pending.schema.js";
 import type { AiUsageContextInput, AiUsageReceiptDetails, AiUsageResourceType } from "./ai_usage_event.js";
@@ -180,12 +181,19 @@ export async function trackTtsUsage(
     // One id for the local debit, the Polar event and the receipt, also when the line waits for its cost.
     const entryId = usageContext?.entryId || `aiu_${randomUUID()}`;
     const cost = options.providerCost ?? { backend: provider, bytes: Buffer.byteLength(options.text, "utf8") };
+    // The logo banner discount is decided now, when the line was spoken, on what the streamer pays after any
+    // DimaFX coverage. The discounted credits are debited (now or when parked) and sent as preapplied, so the
+    // worker that sends a parked line later never discounts it again. Growth keeps the list price
+    // (`usage.creditsConsumed`). A price the rounded-up discount cannot lower needs no lookup.
+    const eligible = brandBannerDiscountCanSave(usage.creditsConsumed) && await readBrandBannerEligible(channelID, cacheClient);
+    const charge = resolveBrandBannerDiscount(usage.creditsConsumed, { mode: "apply", eligible });
     const event: TtsUsageEvent = {
       customerId,
       channelID,
       entryId,
       provider,
-      credits: usage.creditsConsumed,
+      credits: charge.credits,
+      ...(charge.listCredits !== undefined ? { listCredits: charge.listCredits } : {}),
       characters,
       usage: {
         requestId: usageContext?.requestId,
@@ -210,7 +218,8 @@ export async function trackTtsUsage(
           debit: (id, credits, externalId) => credits > 0 ? recordAiCreditUsage(id, credits, externalId) : Promise.resolve(false),
         }, {
           entryId, channelID, customerId, provider, backend: cost.backend, generationId: cost.generationId,
-          bytes: cost.bytes, characters, credits: usage.creditsConsumed, usage: event.usage,
+          bytes: cost.bytes, characters, credits: event.credits, usage: event.usage,
+          ...(event.listCredits !== undefined ? { listCredits: event.listCredits } : {}),
         });
         return usage;
       } catch (err) {
@@ -236,8 +245,10 @@ export interface TtsUsageEvent {
   channelID: string;
   entryId: string;
   provider: TtsUsageTrackOptions["provider"];
-  /** Our fixed price per character. */
+  /** What the streamer pays: our fixed price per character, after the logo banner discount when it applied. */
   credits: number;
+  /** The price before the logo banner discount; only on lines it lowered. */
+  listCredits?: number;
   characters: number;
   usage: AiUsageContextInput;
 }
@@ -264,6 +275,8 @@ export function sendTtsUsageEvent(
     // The durable path projects the idempotent debit locally before trying
     // Polar and retains the exact event for replay when Polar is unavailable.
     mode: "batch",
+    // `credits` already carry any logo banner discount; billing only labels it, never discounts it again.
+    discount: { mode: "preapplied", listCredits: event.listCredits ?? event.credits },
     externalId: event.entryId,
     usage: { ...event.usage, receipt: { ...event.usage.receipt, costUsd: providerCostUsd } },
   });

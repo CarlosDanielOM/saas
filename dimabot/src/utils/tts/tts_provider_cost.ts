@@ -115,7 +115,7 @@ export async function lookupOpenRouterGeneration(
 }
 
 export type PendingTtsUsage = Pick<ITtsUsagePending, 'entryId' | 'channelID' | 'customerId' | 'provider' | 'backend'
-    | 'generationId' | 'bytes' | 'characters' | 'credits' | 'usage' | 'occurredAt' | 'attempts' | 'queued'> & { id: string };
+    | 'generationId' | 'bytes' | 'characters' | 'credits' | 'listCredits' | 'usage' | 'occurredAt' | 'attempts' | 'queued'> & { id: string };
 
 export interface ParkTtsUsageDependencies {
     /** Inserts the row; throws a duplicate-key error (code 11000) when the entry is already parked. */

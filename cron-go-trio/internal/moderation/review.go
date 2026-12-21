@@ -95,7 +95,25 @@ func (c *Client) review(ctx context.Context, d, owner, settings any) (Result, bs
 	} else if !tracked {
 		customer = ""
 	}
-	return result, charge(doc.String(d, "_id"), customer, tokens, tracked)
+	price := charge(doc.String(d, "_id"), customer, tokens, tracked)
+	// The logo banner discount is decided now, when the review ran; the charge
+	// is sent later at list price with this flag.
+	price["brandBannerEligible"] = c.brandBanner(ctx, channel, doc.Float(price, "credits"))
+	return result, price
+}
+
+// brandBanner reads the logo banner discount only for a price the rounded-up
+// discount can lower.
+func (c *Client) brandBanner(ctx context.Context, channel string, credits float64) bool {
+	if credits <= 0 || !billing.DiscountCanSave(credits) {
+		return false
+	}
+	if reader, ok := c.billing.(interface {
+		BrandBannerEligible(context.Context, string) bool
+	}); ok {
+		return reader.BrandBannerEligible(ctx, channel)
+	}
+	return false
 }
 
 func audit(result Result, latency int64) bson.M {

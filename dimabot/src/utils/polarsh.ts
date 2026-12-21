@@ -11,6 +11,11 @@ import {
   type PolarUsageMetadataShape,
 } from "./ai_usage_event.js";
 import { buildQueuedAiUsageReceipt, enqueueAiUsageReceipt } from "./ai_usage_ledger.js";
+import {
+  brandBannerDiscountMetadata,
+  resolveBrandBannerDiscount,
+  type BrandBannerDiscountInput,
+} from "./brand_banner_discount.js";
 
 const INGEST_LOCK_PREFIX = "locks:polar-ingest:";
 const INGEST_LOCK_TTL_MS = 8000;
@@ -87,6 +92,14 @@ interface IngestPolarSHEventOptions {
    * local balance are untouched, while the USD cost stays on the event for tracking. Default true.
    */
   chargeCredits?: boolean;
+  /**
+   * The logo banner discount (`utils/brand_banner_discount.ts`). Required so every caller decides:
+   * `{ mode: 'apply', eligible }` when billing computes the credits here (eligibility read when the work
+   * happened), `{ mode: 'preapplied', listCredits }` when `credits` is already discounted (parked voice lines),
+   * `NO_BRAND_BANNER_DISCOUNT` for charges that never get it. `_cost`, LLM and voice `cost` never change; on the
+   * generic branch `cost` is our price, so it follows the discounted credits.
+   */
+  discount: BrandBannerDiscountInput;
   /** Descriptive receipt metadata. It does not affect pricing or credits. */
   usage?: AiUsageContextInput;
   /**
@@ -144,6 +157,11 @@ interface AccountingMetadata extends Record<string, any> {
     outputTokens: number;
     totalTokens: number;
   };
+  /** Present only when the logo banner discount saved at least one credit. */
+  discount?: "brand_banner";
+  discount_bps?: number;
+  /** The credits before the discount. */
+  credits_list?: number;
 }
 
 interface EventData {
@@ -198,6 +216,7 @@ async function projectAcceptedUsage(
         customerId: eventData.customerId,
         context,
         credits: eventData.metadata.credits,
+        ...(eventData.metadata.discount ? { discount: eventData.metadata.discount, listCredits: eventData.metadata.credits_list } : {}),
         costUsd: receiptCostUsd(eventData.metadata, context.receipt?.costUsd),
       }));
     } catch (err) {
@@ -373,6 +392,7 @@ export async function ingestPolarSHEvent(
     characters,
     mode = "batch",
     chargeCredits = true,
+    discount,
     usage,
     onProjected,
   } = options;
@@ -479,6 +499,14 @@ export async function ingestPolarSHEvent(
     }
 
     if (!chargeCredits) accountingMetadata.credits = 0;
+    // One place decides the discount; the Polar event, the local debit and the receipt all read these credits.
+    const discounted = resolveBrandBannerDiscount(accountingMetadata.credits, discount);
+    if (discounted.listCredits !== undefined) {
+      accountingMetadata.credits = discounted.credits;
+      // Generic branch: `cost` is our price (USD), so it follows the discounted credits (1 credit = $0.00001).
+      if (!llm && fixedCredits === undefined) accountingMetadata.cost = centsToUsd(discounted.credits / 1000);
+      Object.assign(accountingMetadata, brandBannerDiscountMetadata(discounted));
+    }
     eventData.metadata = enrichPolarUsageMetadata(accountingMetadata, usageContext);
 
     if (mode === "immediate") {

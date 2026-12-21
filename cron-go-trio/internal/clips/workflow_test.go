@@ -214,15 +214,57 @@ func TestReconciliationPolarRejectionAndFrozenResendReplay(t *testing.T) {
 	}
 }
 
-type testBilling struct{ checks, charges int }
+type testBilling struct {
+	checks, charges int
+	balance         float64
+	usages          []billing.Usage
+}
 
 func (b *testBilling) GetCredits(context.Context, billing.User, string, bool) (billing.Credits, error) {
 	b.checks++
+	if b.balance > 0 {
+		return billing.Credits{Available: true, Balance: b.balance}, nil
+	}
 	return billing.Credits{Available: true, Balance: 9000}, nil
 }
-func (b *testBilling) Ingest(context.Context, billing.Usage) (billing.Result, error) {
+func (b *testBilling) Ingest(_ context.Context, u billing.Usage) (billing.Result, error) {
 	b.charges++
+	b.usages = append(b.usages, u)
 	return billing.Result{}, nil
+}
+
+func TestBrandBannerSnapshotAndBalance(t *testing.T) {
+	s, _, j := fixture(t)
+	for _, tc := range []struct {
+		source   string
+		flag     any
+		eligible bool
+	}{
+		{"", true, true}, {"manual", true, true}, {"stream_offline", true, false}, {"", false, false}, {"", "true", false}, {"", nil, false},
+	} {
+		job := j.WithData("source", tc.source)
+		if tc.flag != nil {
+			job = job.WithData("brandBannerEligible", tc.flag)
+		}
+		f := &flow{Service: s, job: job, channel: "42", minutes: 60}
+		if got := f.initial()["brandBannerEligible"]; got != tc.eligible {
+			t.Fatalf("%+v => %v", tc, got)
+		}
+	}
+	// 2750 list, 2475 with the banner: a 2500 balance only covers the
+	// discounted analysis.
+	for _, eligible := range []bool{true, false} {
+		bill := &testBilling{balance: 2500}
+		s.billing = bill
+		f := &flow{Service: s, channel: "42", user: bson.M{"polar_sh_customer_id": "customer"}, rec: bson.M{"costCredits": int32(2750), "brandBannerEligible": eligible}}
+		err := f.checkCredits(t.Context())
+		if eligible && (err != nil || f.chargeCredits() != 2475) {
+			t.Fatal("discounted balance check", err, f.chargeCredits())
+		}
+		if !eligible && (err == nil || err.Error() != "Not enough AI credits. Required 2750, available 2500.") {
+			t.Fatal("list balance check", err)
+		}
+	}
 }
 
 type files struct {
@@ -357,6 +399,9 @@ func TestDiscoveryAndReviewChargeBoundaries(t *testing.T) {
 			if tc.name == "invalid_source" {
 				j = j.WithData("vodUrl", "https://www.twitch.tv.invalid/videos/123")
 			}
+			if tc.name == "all_rejected" {
+				j = j.WithData("brandBannerEligible", true)
+			}
 			requests := 0
 			s.env.HTTP = transport(func(req *http.Request) (*http.Response, error) {
 				requests++
@@ -389,6 +434,9 @@ func TestDiscoveryAndReviewChargeBoundaries(t *testing.T) {
 			}
 			if tc.name == "all_rejected" && (doc.String(r.rec, "candidates.0.status") != "rejected" || doc.Int(r.rec, "approvedCount") != 0 || r.rec["billingStatus"] != "charged") {
 				t.Fatal(r.rec)
+			}
+			if tc.name == "all_rejected" && (r.rec["brandBannerEligible"] != true || bill.usages[0].Discount != billing.ApplyDiscount(true) || bill.usages[0].Cost != 2.8) {
+				t.Fatal("logo banner charge", r.rec, bill.usages)
 			}
 		})
 	}

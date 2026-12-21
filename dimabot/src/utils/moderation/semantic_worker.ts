@@ -3,6 +3,7 @@ import { ModerationDecision } from '../../schemas/moderation_decision.schema.js'
 import { ChannelModerationSettingsSchema } from '../../schemas/channel_moderation_settings.schema.js';
 import { getAiCredits, isAiCreditsExhausted } from '../billing.js';
 import { ingestPolarSHEvent } from '../polarsh.js';
+import { brandBannerDiscountCanSave, readBrandBannerEligible } from '../brand_banner_discount.js';
 import { paidModeration, SEMANTIC_MODEL } from './advanced.js';
 import { SPAM_CLASSIFIER_MODEL } from './spam_categories.js';
 import { evaluateSemanticDecision, fallbackResult, semanticPrice, moderationModelForReview } from './semantic.js';
@@ -57,9 +58,12 @@ export async function processNextSemanticDecision(): Promise<boolean> {
         // What an included review cost us is still reported to Polar, with zero credits, so spend stays visible per customer.
         const tracked = included && reviewed && result.cost > 0 && !!owner?.polar_sh_customer_id;
         customerID = billable || tracked ? owner?.polar_sh_customer_id || '' : '';
+        // The logo banner discount is decided now, when the review ran; the charge is sent later. `credits` and
+        // `billableCostUSD` stay at list price. Only a price the rounded-up discount can lower needs the lookup.
+        const brandBannerEligible = credits > 0 && brandBannerDiscountCanSave(credits) && await readBrandBannerEligible(decision.channelID);
         const update = await ModerationDecision.updateOne({ _id: decision._id, state: 'processing', deadline: { $gt: new Date() } }, { $set: {
             ...result, state: 'completed', latencyMs: Date.now() - started,
-            charge: { ...price, status: credits > 0 || tracked ? 'pending' : 'none', credits, externalID: `moderation:${decision._id}`, customerID }
+            charge: { ...price, status: credits > 0 || tracked ? 'pending' : 'none', credits, externalID: `moderation:${decision._id}`, customerID, brandBannerEligible }
         } });
         if (!update.modifiedCount) {
             // Retain late teacher scores for audit, but never change the effective
@@ -92,6 +96,7 @@ export async function maintainSemanticDecisions(): Promise<void> {
         const result = await ingestPolarSHEvent({
             customerId: decision.charge.customerID, channelID: decision.channelID,
             externalId: decision.charge.externalID, cost: charged ? decision.charge.billableCostUSD ?? 0 : decision.cost, chargeCredits: charged, reason: 'contextual_moderation', mode: 'cache',
+            discount: { mode: 'apply', eligible: charged && decision.charge.brandBannerEligible === true },
             llm: { model: decision.model, usage: { prompt_tokens: decision.inputTokens, completion_tokens: 0, total_tokens: decision.inputTokens } },
             usage: { requestId: decision._id, operation: 'contextual_moderation', category: 'other', source: 'moderation', provider: 'openrouter', resourceType: 'llm_generation', resourceId: decision.messageID,
                 // A charged review bills a price per token; the receipt keeps what the provider really charged.

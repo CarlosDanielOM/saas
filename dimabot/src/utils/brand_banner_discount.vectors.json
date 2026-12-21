@@ -1,0 +1,24 @@
+{
+  "comment": "Shared test vectors for the logo banner discount: dimabot/src/utils/brand_banner_discount.test.ts and cron-go-trio/internal/billing/discount_test.go both run every row. credits = what billing computed; listCredits = null means the charge carries no discount label.",
+  "discounted": [
+    [1, 1], [2, 2], [5, 5], [7, 7], [9, 9], [10, 9], [11, 10], [12, 11], [19, 18], [20, 18], [21, 19], [29, 27],
+    [30, 27], [31, 28], [48, 44], [99, 90], [100, 90], [101, 91], [124, 112], [999, 900], [1000, 900], [1001, 901],
+    [2750, 2475], [2751, 2476], [25000, 22500], [123456789, 111111111]
+  ],
+  "resolve": [
+    { "name": "eligible 30", "credits": 30, "discount": { "mode": "apply", "eligible": true }, "credits_after": 27, "list": 30 },
+    { "name": "eligible 7 saves nothing", "credits": 7, "discount": { "mode": "apply", "eligible": true }, "credits_after": 7, "list": null },
+    { "name": "eligible 9 saves nothing", "credits": 9, "discount": { "mode": "apply", "eligible": true }, "credits_after": 9, "list": null },
+    { "name": "eligible 10", "credits": 10, "discount": { "mode": "apply", "eligible": true }, "credits_after": 9, "list": 10 },
+    { "name": "eligible 1", "credits": 1, "discount": { "mode": "apply", "eligible": true }, "credits_after": 1, "list": null },
+    { "name": "not eligible", "credits": 30, "discount": { "mode": "apply", "eligible": false }, "credits_after": 30, "list": null },
+    { "name": "eligible zero", "credits": 0, "discount": { "mode": "apply", "eligible": true }, "credits_after": 0, "list": null },
+    { "name": "eligible grant", "credits": -25000, "discount": { "mode": "apply", "eligible": true }, "credits_after": -25000, "list": null },
+    { "name": "preapplied", "credits": 44, "discount": { "mode": "preapplied", "listCredits": 48 }, "credits_after": 44, "list": 48 },
+    { "name": "preapplied without saving", "credits": 7, "discount": { "mode": "preapplied", "listCredits": 7 }, "credits_after": 7, "list": null },
+    { "name": "preapplied list does not match", "credits": 40, "discount": { "mode": "preapplied", "listCredits": 48 }, "credits_after": 40, "list": null },
+    { "name": "preapplied never discounts again", "credits": 48, "discount": { "mode": "preapplied", "listCredits": 48 }, "credits_after": 48, "list": null },
+    { "name": "preapplied list below credits", "credits": 48, "discount": { "mode": "preapplied", "listCredits": 44 }, "credits_after": 48, "list": null },
+    { "name": "preapplied zero", "credits": 0, "discount": { "mode": "preapplied", "listCredits": 10 }, "credits_after": 0, "list": null }
+  ]
+}

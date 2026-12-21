@@ -119,6 +119,7 @@ func NormalizeUsageEvent(event map[string]any) (Transaction, bool) {
 		entryKind = "adjustment"
 	}
 	quantityRaw, hasQuantity := metadata["quantity"]
+	discount, listCredits := receiptDiscount(metadata["discount"], metadata["credits_list"], *credits)
 	return Transaction{
 		ID:         *entryID,
 		RequestID:  optionalSafeText(metadata["request_id"]),
@@ -138,6 +139,8 @@ func NormalizeUsageEvent(event map[string]any) (Transaction, bool) {
 		ResourceType: oneOf(metadata["resource_type"], "speech", "voice_preview", "llm_generation", "vod_analysis"),
 		ResourceID:   optionalSafeText(metadata["resource_id"]),
 		Itemized:     schema != nil && *schema == 1,
+		Discount:     discount,
+		ListCredits:  listCredits,
 	}, true
 }
 

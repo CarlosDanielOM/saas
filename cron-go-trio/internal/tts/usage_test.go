@@ -152,3 +152,55 @@ func TestPendingBSON(t *testing.T) {
 		t.Fatalf("%+v %+v", row, u)
 	}
 }
+
+func TestBrandBannerParkedLines(t *testing.T) {
+	// A 48-credit Fish line spoken with the logo banner live is parked at 44
+	// and only labelled, never discounted again, when the cost is known.
+	o := TrackOptions{ChannelID: "42", CustomerID: "c", EntryID: "e", Provider: "fish", Text: strings.Repeat("x", 32)}
+	o.ProviderCost = &ProviderCost{Backend: "fish-audio/drama-3", GenerationID: "g", Bytes: 41}
+	line, p := o.line(time.Now())
+	if line.Credits != 48 || p.CreditsConsumed != 48 {
+		t.Fatal(line.Credits, p.CreditsConsumed)
+	}
+	unchanged := line
+	unchanged.applyBrandBanner(false)
+	if unchanged.Credits != 48 || unchanged.ListCredits != nil || unchanged.Event(.00041).Discount != billing.PreappliedDiscount(48) {
+		t.Fatalf("not eligible %+v", unchanged)
+	}
+	small := Pending{Credits: 7}
+	small.applyBrandBanner(true)
+	if small.Credits != 7 || small.ListCredits != nil {
+		t.Fatalf("7 credits saved nothing %+v", small)
+	}
+	line.applyBrandBanner(true)
+	if line.Credits != 44 || line.ListCredits == nil || *line.ListCredits != 48 {
+		t.Fatalf("eligible %+v", line)
+	}
+	u := line.Event(.00041)
+	if *u.Credits != 44 || u.Discount != billing.PreappliedDiscount(48) || u.Cost != .00041 {
+		t.Fatalf("event %+v", u)
+	}
+	var parked []Pending
+	r := new(recording)
+	if err := deliver(t.Context(), line, r, func(row Pending) error { parked = append(parked, row); return nil }, true); err != nil ||
+		len(parked) != 1 || parked[0].Credits != 44 || *parked[0].ListCredits != 48 || len(r.events) != 0 {
+		t.Fatal("park", err, parked)
+	}
+	r = new(recording)
+	if err := deliver(t.Context(), line, r, func(Pending) error { return errors.New("offline") }, true); err != nil || len(r.events) != 1 ||
+		*r.events[0].Credits != 44 || r.events[0].Discount != billing.PreappliedDiscount(48) || r.events[0].Cost != .00041 {
+		t.Fatal("park fallback", err, r.events)
+	}
+	data, err := bson.Marshal(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row Pending
+	if err = bson.Unmarshal(data, &row); err != nil || row.Credits != 44 || row.ListCredits == nil || *row.ListCredits != 48 {
+		t.Fatal("round trip", err, row)
+	}
+	data, _ = bson.Marshal(unchanged)
+	if bson.Raw(data).Lookup("listCredits").Type != 0 {
+		t.Fatal("listCredits stored on a line the discount did not lower")
+	}
+}

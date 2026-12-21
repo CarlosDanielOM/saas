@@ -28,6 +28,7 @@ await runWorker<{ events: number; failed: boolean; more: boolean }>({
                 return row ? {
                     id: String(row._id), entryId: row.entryId, channelID: row.channelID, customerId: row.customerId, provider: row.provider,
                     backend: row.backend, generationId: row.generationId, bytes: row.bytes, characters: row.characters, credits: row.credits,
+                    ...(typeof row.listCredits === 'number' ? { listCredits: row.listCredits } : {}),
                     usage: row.usage ?? {}, occurredAt: new Date(row.occurredAt), attempts: row.attempts, queued: row.queued === true
                 } : null;
             },
@@ -42,8 +43,10 @@ await runWorker<{ events: number; failed: boolean; more: boolean }>({
             },
             lookupGeneration: generationId => usage.lookupOpenRouterGeneration(generationId),
             async send(row, costUsd) {
+                // The parked credits already carry any logo banner discount; listCredits only labels it.
                 const result = await sendTtsUsageEvent({ customerId: row.customerId, channelID: row.channelID, entryId: row.entryId,
-                    provider: row.provider, credits: row.credits, characters: row.characters, usage: row.usage }, costUsd);
+                    provider: row.provider, credits: row.credits, ...(row.listCredits !== undefined ? { listCredits: row.listCredits } : {}),
+                    characters: row.characters, usage: row.usage }, costUsd);
                 return { recorded: !result.error, queued: result.error && result.queued === true, message: result.message };
             },
             async flush(row) {

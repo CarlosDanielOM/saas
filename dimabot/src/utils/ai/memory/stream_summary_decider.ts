@@ -3,6 +3,7 @@ import { ChannelAIPersonalitySchema } from '../../../schemas/channel_ai_personal
 import { BACKGROUND_MODEL_FALLBACK, getBackgroundSummaryModel, getProviderRestriction } from '../constants.js';
 import { createFetchWithRetry, type RetryOptions } from '../fetch.utils.js';
 import { ingestPolarSHEvent, providerReportedCostUsd } from '../../polarsh.js';
+import { NO_BRAND_BANNER_DISCOUNT } from '../../brand_banner_discount.js';
 import { warn as logWarn, error as logError, debug as logDebug } from '../../logger.js';
 import {
     STREAM_SUMMARY_JSON_SCHEMA,
@@ -588,6 +589,8 @@ export async function generateStreamSummaryDecision(
                             usage: usageData as any
                         },
                         mode: 'batch',
+                        // Stream, weekly and monthly summaries run after the stream: never discounted (owner rule).
+                        discount: NO_BRAND_BANNER_DISCOUNT,
                         usage: {
                             requestId: context.session.id,
                             source: mode,

@@ -18,6 +18,7 @@ import { AI_CREDITS_CACHE_SCHEMA_VERSION, getAiCredits } from '../utils/billing.
 import { getDragonflyClient } from '../utils/databases/dragonfly.database.js';
 import { error, warn } from '../utils/logger.js';
 import { ingestPolarSHEvent } from '../utils/polarsh.js';
+import { brandBannerDiscountCanSave, readBrandBannerEligible } from '../utils/brand_banner_discount.js';
 import type { ToolKind } from './types.js';
 
 export type ToolSurface = 'site' | 'mcp';
@@ -223,6 +224,9 @@ export async function settleToolCredits(reservation: CreditReservation, meta: { 
         // `batch`: queued durably and projected locally before Polar is called, then flushed now. The local
         // projection (recordAiCreditUsage) runs inside this path; it must not be debited a second time here.
         const projected = { holdDropped: false };
+        // The logo banner discount, read right after the tool ran. Tool prices are 0–1 credit today, which the
+        // rounded-up discount never lowers, so the lookup only happens for a price it could change.
+        const eligible = brandBannerDiscountCanSave(credits) && await readBrandBannerEligible(channelId);
         const result = await ingestPolarSHEvent({
             onProjected: async () => { projected.holdDropped = true; await dropHold(reservation, 'settle'); },
             customerId,
@@ -231,6 +235,7 @@ export async function settleToolCredits(reservation: CreditReservation, meta: { 
             cost: polarCentsForCredits(credits),
             reason: 'mcp_tool',
             mode: 'batch',
+            discount: { mode: 'apply', eligible },
             usage: {
                 requestId: operationId,
                 category: 'ai_agent',

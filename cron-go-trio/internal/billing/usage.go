@@ -27,8 +27,12 @@ type Usage struct {
 	Characters                                      *int
 	LLM                                             *LLM
 	NoCharge                                        bool
-	Usage                                           map[string]any
-	OnProjected                                     func()
+	// Discount is the logo banner discount input; the zero value never
+	// discounts. _cost, LLM and voice cost never change; on the fixed-price
+	// branch cost is our price, so it follows the discounted credits.
+	Discount    Discount
+	Usage       map[string]any
+	OnProjected func()
 }
 type Result struct{ Queued bool }
 
@@ -203,6 +207,15 @@ func (u Usage) event() (Event, error) {
 	}
 	if u.NoCharge {
 		credits = 0
+	}
+	// One place decides the discount; the Polar event, the local debit and the
+	// receipt all read these credits.
+	if discounted, list, ok := ResolveDiscount(credits, u.Discount); ok {
+		credits = discounted
+		if u.LLM == nil && u.Credits == nil {
+			cost = math.Floor(discounted/1000*1e8+0.5) / 1e10
+		}
+		m["discount"], m["discount_bps"], m["credits_list"] = BrandBannerDiscount, BrandBannerDiscountBPS, list
 	}
 	m["cost"], m["credits"] = cost, credits
 	return Event{Name: "ai_usage", CustomerID: u.CustomerID, ExternalID: m["entry_id"].(string), Metadata: m}, nil

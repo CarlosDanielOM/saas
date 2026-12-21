@@ -8,6 +8,7 @@ import { AdminSchema } from '../../schemas/admin.schema.js';
 import { ClipRecommendationConfigSchema } from '../../schemas/clip_recommendation_config.schema.js';
 import { ClipRecommendationSchema } from '../../schemas/clip_recommendation.schema.js';
 import { enqueueClipRecommendationJob } from '../../utils/ai/clip_recommendations/clip_recommendations_queue.js';
+import { brandBannerDiscountedCredits, readBrandBannerEligible } from '../../utils/brand_banner_discount.js';
 import {
     calculateClipRecommendationCredits,
     fetchLatestVodForChannel,
@@ -165,7 +166,10 @@ router.post('/:channelID/queue', authMiddleware as any, async (req: AuthRequest,
         if (!vod) return res.status(404).json({ error: true, message: 'No recent VOD was found for this channel', status: 404 });
 
         const durationMinutes = vod.durationMinutes || Number(req.body?.vodDurationMinutes || 0) || 60;
-        const estimatedCostCredits = calculateClipRecommendationCredits(durationMinutes);
+        // The logo banner discount is decided now, when the streamer asks for the analysis.
+        const brandBannerEligible = await readBrandBannerEligible(channelID);
+        const listCostCredits = calculateClipRecommendationCredits(durationMinutes);
+        const estimatedCostCredits = brandBannerEligible ? brandBannerDiscountedCredits(listCostCredits) : listCostCredits;
         const account = user.accounts.find((item) => item.type === 'twitch' && item.id === channelID);
         const result = await enqueueClipRecommendationJob({
             channelID,
@@ -177,7 +181,8 @@ router.post('/:channelID/queue', authMiddleware as any, async (req: AuthRequest,
             source: 'manual',
             requestedBy: requesterID,
             vodDurationMinutes: durationMinutes,
-            notBeforeUnix: Math.floor(Date.now() / 1000) + 15
+            notBeforeUnix: Math.floor(Date.now() / 1000) + 15,
+            brandBannerEligible
         });
 
         return res.status(result.enqueued ? 202 : 409).json({
@@ -187,7 +192,8 @@ router.post('/:channelID/queue', authMiddleware as any, async (req: AuthRequest,
             data: {
                 ...result,
                 vod,
-                estimatedCostCredits
+                estimatedCostCredits,
+                ...(estimatedCostCredits < listCostCredits ? { listCostCredits, discount: 'brand_banner' } : {})
             }
         });
     } catch (error) {

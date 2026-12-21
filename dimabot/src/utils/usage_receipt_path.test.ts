@@ -7,8 +7,9 @@ const polarEvents: Array<Record<string, any>> = [];
 class MockPolar { events = { ingest: async ({ events }: { events: Array<Record<string, any>> }) => {
   polarEvents.push(...structuredClone(events)); return { inserted: events.length, duplicates: 0 }; } }; }
 const lists = new Map<string, string[]>();
+let banner: string | null = null;
 const cache = {
-  hIncrBy: async () => 1, expire: async () => true, set: async () => 'OK', get: async () => null, del: async () => 1,
+  hIncrBy: async () => 1, expire: async () => true, set: async () => 'OK', get: async (key: string) => key === 'twitch:42:brand-banner:verified' ? banner : null, del: async () => 1,
   type: async () => 'list',
   rPush: async (key: string, value: string | string[]) => { lists.set(key, [...(lists.get(key) ?? []), ...[value].flat()]); return 1; },
   lRange: async (key: string) => [...(lists.get(key) ?? [])],
@@ -53,4 +54,15 @@ test('a reward voice request keeps the Polar event unchanged and labels only its
   assert.equal(reward.receipt.credits, before.receipt.credits);
   // No synthesis report here: 10 bytes at Fish's list price, in USD.
   assert.equal(reward.receipt.costUsd, 0.00015);
+});
+
+test('a voice line spoken with the logo banner live: Polar and the receipt agree on the discount', async () => {
+  const before = await speak();
+  banner = '{"since":1,"sceneId":"s","design":"01"}';
+  try {
+    const { polar, receipt } = await speak();
+    // 15 → 14; what Fish charged stays.
+    assert.deepEqual(polar[0].metadata, { ...before.polar[0].metadata, credits: 14, discount: 'brand_banner', discount_bps: 1000, credits_list: 15 });
+    assert.deepEqual({ ...receipt, occurredAt: '' }, { ...before.receipt, occurredAt: '', credits: 14, discount: 'brand_banner', listCredits: 15 });
+  } finally { banner = null; }
 });

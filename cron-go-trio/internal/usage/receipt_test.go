@@ -181,3 +181,55 @@ func TestContextPolarMetadataOrder(t *testing.T) {
 		t.Fatalf("actor = %+v", actor)
 	}
 }
+
+func TestBrandBannerDiscountReceiptFields(t *testing.T) {
+	ctx := NewContext("command_ai", ContextInput{EntryID: "aiu_d"})
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	list := 48.0
+	built, ok := BuildQueuedReceipt(ReceiptInput{ChannelID: "1", CustomerID: "c", Context: ctx, Credits: 44, Discount: "brand_banner", ListCredits: &list}, now)
+	if !ok || built.Discount == nil || *built.Discount != "brand_banner" || *built.ListCredits != 48 {
+		t.Fatalf("built %+v", built)
+	}
+	raw := built.QueueJSON(now)
+	if !strings.Contains(raw, `"discount":"brand_banner","listCredits":48,"enqueuedAt"`) {
+		t.Fatal(raw)
+	}
+	parsed, ok := ParseQueuedReceipt(raw)
+	if !ok || *parsed.Discount != "brand_banner" || *parsed.ListCredits != 48 || parsed.Credits != 44 {
+		t.Fatalf("parsed %+v", parsed)
+	}
+	document, _, _, err := receiptDocument(parsed, TierPro)
+	if err != nil || doc.Get(document, "discount") != "brand_banner" || doc.Get(document, "listCredits") != int32(48) {
+		t.Fatal(err, document)
+	}
+	// Anything but a real saving is dropped: both fields or neither.
+	for _, tc := range []struct {
+		discount string
+		list     any
+	}{
+		{"brand_banner", 44.0}, {"brand_banner", 40.0}, {"other", 48.0}, {"", 48.0}, {"brand_banner", nil},
+	} {
+		var ptr *float64
+		if v, ok := tc.list.(float64); ok {
+			ptr = &v
+		}
+		r, _ := BuildQueuedReceipt(ReceiptInput{ChannelID: "1", CustomerID: "c", Context: ctx, Credits: 44, Discount: tc.discount, ListCredits: ptr}, now)
+		if r.Discount != nil || r.ListCredits != nil || strings.Contains(r.QueueJSON(now), "discount") {
+			t.Fatalf("%+v kept %+v", tc, r)
+		}
+		document, _, _, _ = receiptDocument(r, TierPro)
+		if doc.Get(document, "discount") != nil || doc.Get(document, "listCredits") != nil {
+			t.Fatal("document fields", document)
+		}
+	}
+	for _, raw := range []string{
+		`{"channelID":"1","customerId":"c","id":"e","occurredAt":"2026-12-01T10:00:00.000Z","credits":44,"discount":"brand_banner","listCredits":"48"}`,
+		`{"channelID":"1","customerId":"c","id":"e","occurredAt":"2026-12-01T10:00:00.000Z","credits":44,"discount":"brand_banner"}`,
+		`{"channelID":"1","customerId":"c","id":"e","occurredAt":"2026-12-01T10:00:00.000Z","credits":44,"listCredits":48}`,
+		`{"channelID":"1","customerId":"c","id":"e","occurredAt":"2026-12-01T10:00:00.000Z","credits":-44,"discount":"brand_banner","listCredits":48}`,
+	} {
+		if r, ok := ParseQueuedReceipt(raw); !ok || r.Discount != nil || r.ListCredits != nil {
+			t.Fatalf("%s => %+v", raw, r)
+		}
+	}
+}

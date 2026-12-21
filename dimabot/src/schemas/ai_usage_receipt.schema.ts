@@ -28,6 +28,10 @@ export interface IAiUsageReceipt {
     costUsd?: number | null;
     /** Voice requests: the voice that spoke (id or name). */
     voice?: string | null;
+    /** `brand_banner` when the logo banner discount saved credits on this charge; null otherwise. */
+    discount?: 'brand_banner' | null;
+    /** The credits before the discount, with `discount`; null otherwise. */
+    listCredits?: number | null;
     itemized: boolean;
     retentionTier: AiUsageRetentionTier;
     expiresAt: Date;
@@ -58,6 +62,8 @@ const aiUsageReceiptSchema = new Schema<IAiUsageReceipt>({
     actorName: { type: String, default: null },
     costUsd: { type: Number, default: null },
     voice: { type: String, default: null },
+    discount: { type: String, enum: ['brand_banner', null], default: null },
+    listCredits: { type: Number, default: null },
     itemized: { type: Boolean, required: true },
     retentionTier: { type: String, enum: ['free', 'premium', 'pro'], required: true },
     expiresAt: { type: Date, required: true }

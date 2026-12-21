@@ -13,6 +13,7 @@ import { classifyPolarCreditSources, CREDIT_SOURCE_MATCH_MS, type CreditSourceRe
 import { enqueueAiUsageBackfill } from './ai_usage_backfill_queue.js';
 import type { AiUsageCategory, AiUsageEntryKind, AiUsageResourceType, AiUsageUnit } from './ai_usage_event.js';
 import { AI_CREDITS_METER_ID, type AiCreditsData } from './billing.js';
+import { receiptBrandBannerDiscount } from './brand_banner_discount.js';
 
 export const AI_USAGE_RECEIPT_SCHEMA_VERSION = 1 as const;
 export const AI_USAGE_ITEMIZATION_STARTED_AT = '2026-09-18T19:30:00.000Z';
@@ -113,6 +114,9 @@ export interface AiUsageTransaction {
   voice?: string | null;
   /** What the provider charged us, in USD. Owner-only: never part of a streamer-facing response. */
   costUsd?: number | null;
+  /** `brand_banner` when the logo banner discount saved credits on this charge; `listCredits` is the price before it. */
+  discount?: 'brand_banner' | null;
+  listCredits?: number | null;
 }
 
 export interface AiUsageSummary {
@@ -129,6 +133,8 @@ export interface AiUsageSummary {
   grantedCredits: number;
   netConsumedCredits: number;
   transactionCount: number;
+  /** Credits the logo banner discount saved in the window (list price minus what was paid). */
+  savedCredits: number;
   daily: Array<{ date: string; credits: number; transactionCount: number }>;
   categories: Array<{
     category: AiUsageReceiptCategory;
@@ -639,7 +645,14 @@ export function normalizePolarUsageEvent(event: PolarUsageEventLike): AiUsageTra
     resourceType,
     resourceId: optionalSafeText(metadata.resource_id),
     itemized,
+    ...discountFields(metadata.discount, metadata.credits_list, credits),
   };
+}
+
+/** Only charges that really carry a saving keep the fields, so older receipts stay byte for byte as they were. */
+function discountFields(discount: unknown, listCredits: unknown, credits: number): Pick<AiUsageTransaction, 'discount' | 'listCredits'> {
+  const parsed = receiptBrandBannerDiscount(discount, listCredits, credits);
+  return parsed.discount ? parsed : {};
 }
 
 function transactionOrder(left: AiUsageTransaction, right: AiUsageTransaction): number {
@@ -736,6 +749,7 @@ export function buildAiUsageSummary(
   let totalSpentCredits = 0;
   let grantedCredits = 0;
   let transactionCount = 0;
+  let savedCredits = 0;
 
   for (const transaction of transactions) {
     if (transaction.credits <= 0 || transaction.entryKind === 'adjustment') {
@@ -744,6 +758,8 @@ export function buildAiUsageSummary(
     }
     totalSpentCredits += transaction.credits;
     transactionCount += 1;
+    const discount = receiptBrandBannerDiscount(transaction.discount, transaction.listCredits, transaction.credits);
+    if (discount.discount) savedCredits += discount.listCredits - transaction.credits;
     const date = formatLocalDate(new Date(transaction.occurredAt), window.timeZone);
     const day = daily.get(date);
     if (day) {
@@ -783,6 +799,7 @@ export function buildAiUsageSummary(
     grantedCredits,
     netConsumedCredits: totalSpentCredits - grantedCredits,
     transactionCount,
+    savedCredits,
     daily: [...daily.values()],
     categories: categoryRows,
   };

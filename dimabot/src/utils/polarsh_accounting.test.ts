@@ -15,8 +15,9 @@ mock.module('@polar-sh/sdk', { namedExports: { Polar: MockPolar } });
 mock.module('./databases/dragonfly.database.js', {
   namedExports: { getDragonflyClient: async () => ({}) },
 });
+const debits: Array<[number, string]> = [];
 mock.module('./billing.js', {
-  namedExports: { recordAiCreditUsage: async () => {} },
+  namedExports: { recordAiCreditUsage: async (_channelID: string, credits: number, externalId: string) => { debits.push([credits, externalId]); } },
 });
 mock.module('./logger.js', {
   namedExports: { error: async () => {}, info: () => {} },
@@ -31,17 +32,18 @@ mock.module('./ai_usage_ledger.js', {
 
 process.env.POLARSH_OAT = 'test';
 const { grantPolarAiCredits, ingestPolarSHEvent, receiptCostUsd, providerReportedCostUsd } = await import('./polarsh.js');
+const { NO_BRAND_BANNER_DISCOUNT: none } = await import('./brand_banner_discount.js');
 
 test('receipt metadata leaves generic, LLM, and TTS Polar accounting values unchanged', async () => {
   ingestedEvents.length = 0;
 
   await ingestPolarSHEvent({
     customerId: 'customer', channelID: 'channel', externalId: 'generic',
-    cost: 0.123, reason: 'custom_usage', mode: 'immediate',
+    cost: 0.123, reason: 'custom_usage', mode: 'immediate', discount: none,
   });
   await ingestPolarSHEvent({
     customerId: 'customer', channelID: 'channel', externalId: 'llm',
-    cost: 0.001234, reason: 'messages', mode: 'immediate',
+    cost: 0.001234, reason: 'messages', mode: 'immediate', discount: none,
     llm: {
       model: 'openai/test:model',
       usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
@@ -51,7 +53,7 @@ test('receipt metadata leaves generic, LLM, and TTS Polar accounting values unch
   await ingestPolarSHEvent({
     customerId: 'customer', channelID: 'channel', externalId: 'tts',
     cost: 0.00041, credits: 48, characters: 32,
-    reason: 'tts_fish', mode: 'immediate',
+    reason: 'tts_fish', mode: 'immediate', discount: none,
   });
 
   assert.equal(ingestedEvents.length, 3);
@@ -85,11 +87,11 @@ test('receipt metadata leaves generic, LLM, and TTS Polar accounting values unch
 test('cost keeps every digit the provider reported; generic prices and grants convert from cents', async () => {
   ingestedEvents.length = 0;
   const llm = { model: 'openai/test', usage: { prompt_tokens: 1, completion_tokens: 0, total_tokens: 1 } };
-  await ingestPolarSHEvent({ customerId: 'customer', externalId: 'precise', cost: 0.000000123456, reason: 'messages', mode: 'immediate', llm });
-  await ingestPolarSHEvent({ customerId: 'customer', externalId: 'tiny', cost: 4e-11, reason: 'messages', mode: 'immediate', llm });
-  await ingestPolarSHEvent({ customerId: 'customer', externalId: 'tts-precise', cost: 0.0004123456789, credits: 48, characters: 32, reason: 'tts_fish', mode: 'immediate' });
-  await ingestPolarSHEvent({ customerId: 'customer', externalId: 'tts-minimax', cost: 0.00156, providerCost: 0, credits: 6, characters: 26, reason: 'tts_minimax', mode: 'immediate' });
-  await ingestPolarSHEvent({ customerId: 'customer', externalId: 'grant', cost: -25, reason: 'Free benefits', mode: 'immediate' });
+  await ingestPolarSHEvent({ customerId: 'customer', externalId: 'precise', cost: 0.000000123456, reason: 'messages', mode: 'immediate', discount: none, llm });
+  await ingestPolarSHEvent({ customerId: 'customer', externalId: 'tiny', cost: 4e-11, reason: 'messages', mode: 'immediate', discount: none, llm });
+  await ingestPolarSHEvent({ customerId: 'customer', externalId: 'tts-precise', cost: 0.0004123456789, credits: 48, characters: 32, reason: 'tts_fish', mode: 'immediate', discount: none });
+  await ingestPolarSHEvent({ customerId: 'customer', externalId: 'tts-minimax', cost: 0.00156, providerCost: 0, credits: 6, characters: 26, reason: 'tts_minimax', mode: 'immediate', discount: none });
+  await ingestPolarSHEvent({ customerId: 'customer', externalId: 'grant', cost: -25, reason: 'Free benefits', mode: 'immediate', discount: none });
   const [precise, tiny, tts, minimax, grant] = ingestedEvents.map(event => event.metadata);
   assert.equal(precise.cost, 0.000000123456);
   assert.equal(precise._cost.amount, 0.0000123456);
@@ -146,7 +148,7 @@ test('receipt cost is USD: LLM events carry it in `cost`, other events need the 
 
 test('receipt details reach the receipt and leave the Polar event byte for byte unchanged', async () => {
   const llm = { model: 'openai/test:model', usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } };
-  const base = { customerId: 'customer', channelID: 'channel', mode: 'immediate' as const };
+  const base = { customerId: 'customer', channelID: 'channel', mode: 'immediate' as const, discount: none };
   const receipt = { actor: { id: '42', login: 'viewer', name: 'Viewer' }, voice: 'voice-1', model: 'voice-model' };
   for (const [plain, detailed] of [
     [{ ...base, externalId: 'llm-a', cost: 0.001234, reason: 'messages', llm },
@@ -200,7 +202,7 @@ test('the receipt cost is what the provider reported, and unknown when it report
 test('a reported cost the split misses reaches the receipt while credits and the Polar event stay as they were', async () => {
   // OpenRouter reported only the single upstream figure: callers bill 0 from the split fields, as before.
   const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, cost_details: { upstream_inference_cost: 0.003 } };
-  const call = { customerId: 'customer', channelID: 'channel', externalId: 'single', cost: 0, reason: 'messages', mode: 'immediate' as const,
+  const call = { customerId: 'customer', channelID: 'channel', externalId: 'single', cost: 0, reason: 'messages', mode: 'immediate' as const, discount: none,
     llm: { model: 'openai/test', usage } };
   ingestedEvents.length = 0;
   receiptInputs.length = 0;
@@ -209,6 +211,82 @@ test('a reported cost the split misses reaches the receipt while credits and the
   assert.equal(JSON.stringify(ingestedEvents[1]), JSON.stringify(ingestedEvents[0]));
   assert.equal(ingestedEvents[1].metadata.credits, 0);
   assert.deepEqual(receiptInputs.map(input => input.costUsd), [null, 0.003]);
+});
+
+test('the logo banner discount lowers only the credits (and our own fixed price), with its label, on every branch', async () => {
+  const base = { customerId: 'customer', channelID: 'channel', mode: 'immediate' as const };
+  const eligible = { mode: 'apply', eligible: true } as const;
+  const llm = { model: 'openai/test:model', usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } };
+  const label = (list: number) => ({ discount: 'brand_banner', discount_bps: 1000, credits_list: list });
+  const rows: Array<{ call: Record<string, any>; list: Record<string, any>; paid: Record<string, any>; receipt: [number, number | undefined] }> = [
+    // Chat: 124 credits → 112. What OpenRouter charged stays in `_cost` and `cost`.
+    { call: { externalId: 'llm', cost: 0.001234, reason: 'messages', llm }, list: { cost: 0.001234, credits: 124 },
+      paid: { cost: 0.001234, credits: 112, ...label(124) }, receipt: [112, 124] },
+    // Voice sent by a caller that lets billing decide: only the credits move.
+    { call: { externalId: 'tts', cost: 0.00041, credits: 48, characters: 32, reason: 'tts_fish' }, list: { cost: 0.00041, credits: 48 },
+      paid: { cost: 0.00041, credits: 44, ...label(48) }, receipt: [44, 48] },
+    // A clip analysis has no provider cost: `cost` is our price in USD, so it follows the credits.
+    { call: { externalId: 'clip', cost: 2.75, reason: 'vod_clip_recommendation' }, list: { cost: 0.0275, credits: 2750 },
+      paid: { cost: 0.02475, credits: 2475, ...label(2750) }, receipt: [2475, 2750] },
+    // The owner's example: 30 → 27.
+    { call: { externalId: 'thirty', cost: 0.03, reason: 'mcp_tool' }, list: { cost: 0.0003, credits: 30 },
+      paid: { cost: 0.00027, credits: 27, ...label(30) }, receipt: [27, 30] },
+  ];
+  for (const { call, list, paid, receipt } of rows) {
+    ingestedEvents.length = 0; receiptInputs.length = 0; debits.length = 0;
+    await ingestPolarSHEvent({ ...base, ...call, discount: none } as any);
+    await ingestPolarSHEvent({ ...base, ...call, discount: eligible } as any);
+    const [before, after] = ingestedEvents.map(event => event.metadata);
+    for (const [key, value] of Object.entries(list)) assert.equal(before[key], value, `${call.externalId} list ${key}`);
+    // Nothing else in the event moves: `_cost`, `_llm`, quantity, ids.
+    assert.deepEqual(after, { ...before, ...paid }, call.externalId);
+    assert.ok(!('discount' in before) && !('credits_list' in before) && !('discount_bps' in before));
+    // The local debit and the receipt read the same final credits.
+    assert.deepEqual(debits, [[list.credits, call.externalId], [paid.credits, call.externalId]]);
+    assert.deepEqual([receiptInputs[1].credits, receiptInputs[1].listCredits, receiptInputs[1].discount], [...receipt, 'brand_banner']);
+    assert.ok(!('discount' in receiptInputs[0]) && !('listCredits' in receiptInputs[0]));
+  }
+});
+
+test('an eligible charge the rounding gives back, a free review and a grant stay byte for byte as they were', async () => {
+  const base = { customerId: 'customer', channelID: 'channel', mode: 'immediate' as const };
+  const eligible = { mode: 'apply', eligible: true } as const;
+  const llm = { model: 'openai/test', usage: { prompt_tokens: 1, completion_tokens: 0, total_tokens: 1 } };
+  const calls = [
+    ...Array.from({ length: 9 }, (_, at) => ({ externalId: `small-${at + 1}`, cost: (at + 1) / 1000, reason: 'mcp_tool' })),
+    { externalId: 'chat-small', cost: 0.00007, reason: 'messages', llm },
+    { externalId: 'free-review', cost: 0.002, reason: 'contextual_moderation', chargeCredits: false, llm },
+    { externalId: 'free-voice', cost: 0.006, credits: 0, characters: 200, reason: 'tts_fish' },
+    { externalId: 'grant', cost: -25, reason: 'Free benefits' },
+  ];
+  for (const call of calls) {
+    ingestedEvents.length = 0; receiptInputs.length = 0;
+    await ingestPolarSHEvent({ ...base, ...call, discount: none });
+    await ingestPolarSHEvent({ ...base, ...call, discount: eligible });
+    assert.equal(JSON.stringify(ingestedEvents[1]), JSON.stringify(ingestedEvents[0]), call.externalId);
+    assert.ok(!('discount' in ingestedEvents[1].metadata), call.externalId);
+    assert.ok(!('discount' in receiptInputs[1]), call.externalId);
+  }
+});
+
+test('preapplied credits are labelled once and never discounted again', async () => {
+  const line = { customerId: 'customer', channelID: 'channel', mode: 'immediate' as const, externalId: 'parked',
+    cost: 0.00041, characters: 32, reason: 'tts_fish' };
+  const send = async (credits: number, listCredits: number) => {
+    ingestedEvents.length = 0;
+    await ingestPolarSHEvent({ ...line, credits, discount: { mode: 'preapplied', listCredits } });
+    const { credits: paid, discount, discount_bps, credits_list, cost, _cost } = ingestedEvents[0].metadata;
+    return { paid, discount, discount_bps, credits_list, cost, cents: _cost.amount };
+  };
+  const plain = { discount: undefined, discount_bps: undefined, credits_list: undefined, cost: 0.00041, cents: 0.041 };
+  // 48 → 44 was debited when the line was spoken: the late event keeps 44, not 40.
+  assert.deepEqual(await send(44, 48), { ...plain, paid: 44, discount: 'brand_banner', discount_bps: 1000, credits_list: 48 });
+  // Not discounted when it was spoken: list price, no label.
+  assert.deepEqual(await send(48, 48), { ...plain, paid: 48 });
+  assert.deepEqual(await send(7, 7), { ...plain, paid: 7 });
+  // A list price that is not what the discount gives is billed as it is, without a label.
+  assert.deepEqual(await send(40, 48), { ...plain, paid: 40 });
+  assert.deepEqual(await send(48, 44), { ...plain, paid: 48 });
 });
 
 function pickAccounting(metadata: Record<string, unknown>): Record<string, unknown> {

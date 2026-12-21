@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"dimacron/internal/billing"
 	"dimacron/internal/doc"
 	"github.com/redis/go-redis/v9"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -49,7 +50,7 @@ func TestCommandContextWithDisabledChatAndExhaustedCredits(t *testing.T) {
 	cache := redis.NewClient(&redis.Options{Addr: "offline.invalid:1", MaxRetries: -1})
 	t.Cleanup(func() { _ = cache.Close() })
 	var stored bool
-	var counters int
+	var counters, bannerReads int
 	cache.AddHook(cacheHook(func(cmd redis.Cmder) {
 		key := cmd.Args()[1].(string)
 		switch cmd.Name() {
@@ -59,6 +60,10 @@ func TestCommandContextWithDisabledChatAndExhaustedCredits(t *testing.T) {
 				cmd.(*redis.StringCmd).SetVal(`{"enabled":false,"personality":"Friendly 猫","rules":["<play>"],"knownUsers":[{"username":"guest","description":"hi"}]}`)
 			case "site:analytics:live:channels":
 				cmd.(*redis.StringCmd).SetVal("[]")
+			case "twitch:owner:brand-banner:verified":
+				// The logo banner is verified: read once when the turn starts.
+				bannerReads++
+				cmd.(*redis.StringCmd).SetVal(`{"since":1,"sceneId":"s","design":"01"}`)
 			default:
 				t.Fatalf("unexpected key %s", key)
 			}
@@ -88,12 +93,17 @@ func TestCommandContextWithDisabledChatAndExhaustedCredits(t *testing.T) {
 		return response(200, `{"choices":[{"message":{"content":"hi 🎲"}}],"usage":{"total_tokens":12,"cost_details":{"upstream_inference_prompt_cost":0.0001}}}`)
 	})
 	tr.Env.Redis = offlineCache{cache}
-	tr.Billing = &exhausted{}
+	ledger := &exhausted{}
+	tr.Billing = ledger
 	tr.Growth = g
 	tr.Prompt = "roll 🎲"
 	tr.Emotes = func() []string { return []string{"Kappa"} }
 	got := tr.Request.Execute(context.Background())
 	if got != "hi 🎲" || !stored || counters != 3 || g.requested != g.answered || g.tokens != 12 || g.credits != 10 {
 		t.Fatal(got, stored, counters, g)
+	}
+	// Growth keeps the list price; the charge carries the turn's eligibility.
+	if bannerReads != 1 || len(ledger.charges) != 1 || ledger.charges[0].Discount != billing.ApplyDiscount(true) {
+		t.Fatal("logo banner discount", bannerReads, ledger.charges)
 	}
 }

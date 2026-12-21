@@ -365,6 +365,27 @@ test('summary separates spend from grants and groups legacy usage as uncategoriz
     { category: 'ai_chat', credits: 50, transactionCount: 1, percentage: 22.22 },
     { category: 'uncategorized', credits: 25, transactionCount: 1, percentage: 11.11 },
   ]);
+  assert.equal(summary.savedCredits, 0);
+});
+
+test('the logo banner discount survives normalization and adds up in the summary', () => {
+  const window = resolveAiUsageWindow({
+    from: '2026-12-21', to: '2026-12-21', timeZone: 'UTC', now: new Date('2026-12-21T20:00:00Z'),
+  });
+  const line = (id: string, metadata: Record<string, unknown>) => normalizePolarUsageEvent({
+    id, name: 'ai_usage', source: 'user', timestamp: new Date('2026-12-21T12:00:00Z'), metadata: { schema_version: 1, entry_id: id, ...metadata },
+  })!;
+  const discounted = line('a', { credits: 27, discount: 'brand_banner', discount_bps: 1000, credits_list: 30 });
+  assert.deepEqual([discounted.credits, discounted.discount, discounted.listCredits], [27, 'brand_banner', 30]);
+  const plain = [
+    line('b', { credits: 30 }), line('c', { credits: 27, discount: 'brand_banner' }), line('d', { credits: 27, discount: 'other', credits_list: 30 }),
+    line('e', { credits: 27, discount: 'brand_banner', credits_list: '30' }), line('f', { credits: -100, discount: 'brand_banner', credits_list: 30 }),
+  ];
+  for (const transaction of plain) assert.ok(!('discount' in transaction) && !('listCredits' in transaction), transaction.id);
+  const summary = buildAiUsageSummary([discounted, line('g', { credits: 2475, discount: 'brand_banner', credits_list: 2750 }), ...plain], window);
+  assert.equal(summary.savedCredits, 278);
+  // Spend is what was paid, not the list price.
+  assert.equal(summary.totalSpentCredits, 27 + 2475 + 30 + 27 * 3);
 });
 
 test('Polar event fetching follows pagination and deduplicates stable entry IDs', async () => {

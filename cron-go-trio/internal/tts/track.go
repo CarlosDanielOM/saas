@@ -82,15 +82,20 @@ func countLine(ctx context.Context, env *core.Env, line Pending) error {
 	}
 	key := line.ChannelID + ":tts:usage"
 	now := line.OccurredAt
+	// The counters keep the list price, as the TypeScript producer does.
+	credits := line.Credits
+	if line.ListCredits != nil {
+		credits = *line.ListCredits
+	}
 	// Preserve the production counter's day-30 cutoff and operation order.
 	seconds := (30-now.Day())*86400 - now.Hour()*3600 - now.Minute()*60 - now.Second()
 	pipe := cache.Pipeline()
 	pipe.HIncrBy(ctx, key, line.Provider+"_characters", int64(line.Characters))
-	pipe.HIncrBy(ctx, key, line.Provider+"_credits", int64(line.Credits))
-	pipe.HIncrBy(ctx, key, line.Provider+"_cost", int64(line.Credits))
+	pipe.HIncrBy(ctx, key, line.Provider+"_credits", int64(credits))
+	pipe.HIncrBy(ctx, key, line.Provider+"_cost", int64(credits))
 	pipe.Expire(ctx, key, time.Duration(seconds)*time.Second)
 	pipe.HIncrBy(ctx, key, "total_characters", int64(line.Characters))
-	pipe.HIncrBy(ctx, key, "total_credits", int64(line.Credits))
+	pipe.HIncrBy(ctx, key, "total_credits", int64(credits))
 	_, err = pipe.Exec(ctx)
 	return err
 }
@@ -119,9 +124,16 @@ func deliver(ctx context.Context, line Pending, client recorder, park func(Pendi
 	return nil
 }
 
-// TrackUsage is the producer path. Pending delivery never re-enters it.
+// TrackUsage is the producer path. Pending delivery never re-enters it. The
+// returned Price stays the list price (growth); the line carries the logo
+// banner discount read now, when it was spoken.
 func TrackUsage(ctx context.Context, env *core.Env, o TrackOptions) (Price, error) {
 	line, p := o.line(env.Clock.Now())
+	if line.CustomerID != "" && billing.DiscountCanSave(line.Credits) {
+		if cache, err := env.Redis.Client(ctx, "Messages"); err == nil {
+			line.applyBrandBanner(billing.BrandBannerEligible(ctx, cache, line.ChannelID))
+		}
+	}
 	if err := countLine(ctx, env, line); err != nil {
 		env.Log.Error("Failed to count voice usage", core.Fields{"channelID": line.ChannelID, "provider": line.Provider})
 	}

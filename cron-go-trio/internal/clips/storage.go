@@ -77,11 +77,14 @@ func (f *flow) initial() bson.M {
 	if source != "stream_offline" {
 		source = "manual"
 	}
+	// The logo banner discount was snapshotted when the streamer queued it;
+	// never for analyses queued when a stream ended.
+	eligible := source == "manual" && doc.Bool(data, "brandBannerEligible")
 	minutes := max(1, ceilMinutes(f.minutes))
 	return bson.M{
 		"channel": doc.Trimmed(data, "channel"), "channelID": f.channel, "sessionID": doc.Trimmed(data, "sessionID"), "streamID": doc.Trimmed(data, "streamID"),
 		"vodID": f.vodID, "vodUrl": f.vodURL, "source": source, "requestedBy": doc.TrimSpace(f.job.RequestedBy), "modelID": modelID,
-		"vodDurationMinutes": doc.NumberValue(minutes), "costCredits": doc.NumberValue(2750 + max(0, minutes-60)*50),
+		"vodDurationMinutes": doc.NumberValue(minutes), "costCredits": doc.NumberValue(2750 + max(0, minutes-60)*50), "brandBannerEligible": eligible,
 		"status": "pending", "errorMessage": "", "billingStatus": "pending", "chargeError": "", "chargedAt": nil, "analysisCompletedAt": nil,
 		"billingAttemptCount": 0, "billingLastAttemptAt": nil, "billingNextRetryAt": nil, "startedAt": nil, "completedAt": nil,
 		"candidates": bson.A{}, "candidateCount": 0, "approvedCount": 0, "notificationStatus": "pending", "notificationError": "",

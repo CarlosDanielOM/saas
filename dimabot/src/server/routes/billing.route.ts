@@ -597,6 +597,8 @@ router.get('/ai-usage/summary', authMiddleware as any, async (req: Request, res:
                 creditDisplay,
                 billingPeriod: period.billingPeriod,
                 ledger,
+                // Every plan sees what the logo banner discount saved in the window (the plan's own detail aside).
+                savedCredits: typeof summary.savedCredits === 'number' ? summary.savedCredits : 0,
                 summaryUpdatedAt: dashboard?.refreshedAt || null,
                 pacingPeriod: cycle.billingPeriod,
                 pacing,

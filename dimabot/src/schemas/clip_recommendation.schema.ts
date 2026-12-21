@@ -36,7 +36,10 @@ export interface IClipRecommendation {
     queueJobID?: string;
     modelID: string;
     vodDurationMinutes: number;
+    /** The list price of the analysis. */
     costCredits: number;
+    /** The logo banner discount applies to the charge (snapshot from when the streamer queued it). */
+    brandBannerEligible?: boolean;
     billingStatus: ClipRecommendationBillingStatus;
     chargeError: string;
     chargedAt: Date | null;
@@ -96,6 +99,7 @@ const clipRecommendationSchema = new Schema<IClipRecommendation>({
     modelID: { type: String, default: 'meta/muse-spark-1.2-contributor' },
     vodDurationMinutes: { type: Number, default: 0 },
     costCredits: { type: Number, default: 0 },
+    brandBannerEligible: { type: Boolean, default: false },
     billingStatus: { type: String, enum: ['pending', 'charged', 'failed'], default: 'pending', index: true },
     chargeError: { type: String, default: '' },
     chargedAt: { type: Date, default: null },

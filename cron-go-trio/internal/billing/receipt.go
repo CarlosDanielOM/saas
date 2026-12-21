@@ -111,6 +111,9 @@ func buildReceipt(e Event, channelID string, details map[string]any, at time.Tim
 	if cost := receiptCost(m, details); cost != nil {
 		receipt["costUsd"] = *cost
 	}
+	if list, ok := ReceiptDiscount(m["discount"], m["credits_list"], m["credits"]); ok {
+		receipt["discount"], receipt["listCredits"] = BrandBannerDiscount, list
+	}
 	if source := limitText(text(details["source"]), 128); source != "" {
 		receipt["source"] = source
 		receipt["receiptSource"] = source

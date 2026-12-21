@@ -44,7 +44,9 @@ func usage(d any) billing.Usage {
 	return billing.Usage{
 		CustomerID: doc.String(d, "charge.customerID"), ChannelID: doc.String(d, "channelID"), ExternalID: doc.String(d, "charge.externalID"),
 		Cost: cost, NoCharge: !charged, Reason: "contextual_moderation", Mode: "cache",
-		LLM: &billing.LLM{Model: doc.String(d, "model"), PromptTokens: tokens, TotalTokens: tokens},
+		// Decided when the review ran; credits and billableCostUSD stay at list.
+		Discount: billing.ApplyDiscount(charged && doc.Bool(d, "charge.brandBannerEligible")),
+		LLM:      &billing.LLM{Model: doc.String(d, "model"), PromptTokens: tokens, TotalTokens: tokens},
 		Usage: map[string]any{"requestId": doc.String(d, "_id"), "operation": "contextual_moderation", "category": "other", "source": "moderation", "provider": "openrouter",
 			"resourceType": "llm_generation", "resourceId": doc.String(d, "messageID"), "receipt": map[string]any{"actor": actor, "costUsd": actual}},
 	}

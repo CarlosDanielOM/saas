@@ -33,7 +33,8 @@ export interface IModerationDecision {
     inputTokens: number;
     cost: number;
     latencyMs: number;
-    charge: { status: 'none' | 'pending' | 'recorded'; credits: number; billableCostUSD?: number; pricingVersion?: string; usdPerMillionInputTokens?: number; externalID: string; customerID: string };
+    /** `brandBannerEligible`: the logo banner discount applied when the review ran (credits stay at list price here). */
+    charge: { status: 'none' | 'pending' | 'recorded'; credits: number; billableCostUSD?: number; pricingVersion?: string; usdPerMillionInputTokens?: number; externalID: string; customerID: string; brandBannerEligible?: boolean };
     consequence: { status: string; action?: string; offenseNumber?: number; success?: boolean; errorMessage?: string | null };
     feedback: { label: 'allow' | 'violation' | 'uncertain'; note?: string | null; reviewerID: string; reviewedAt: Date } | null;
     deadline: Date;

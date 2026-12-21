@@ -10,6 +10,7 @@ import { encrypt } from "../../utils/crypto.js";
 import { SUBSCRIPTION_TYPES, migrateLegacyBitsEventsubs, subscribeTwitchEvent, unsubscribeTwitchEvent } from "../../utils/eventsub.js";
 import { incrementSiteAnalytics } from "../../utils/siteanalytics.js";
 import { ingestPolarSHEvent, getPolarShClient } from "../../utils/polarsh.js";
+import { NO_BRAND_BANNER_DISCOUNT } from "../../utils/brand_banner_discount.js";
 import { applyReferralCode } from "../../utils/referral.js";
 import { sendEmail, DASHBOARD_URL, DEFAULT_DISCOUNT_CODE } from "../../utils/email/email.service.js";
 import { WelcomeEmail, getWelcomeEmailSubject } from "../../utils/email/templates/welcome.js";
@@ -538,7 +539,9 @@ async function activateFromOAuth(
             customerId: (updatedUser as IUsers).polar_sh_customer_id,
             cost: -25,
             reason: 'Free benefits',
-            mode: 'immediate'
+            mode: 'immediate',
+            // Activation credits are a grant: never discounted.
+            discount: NO_BRAND_BANNER_DISCOUNT
         });
 
         if (ingestResult.error) {
@@ -1424,7 +1427,8 @@ router.get('/mock-register', async (req: Request<{}, {}, {}, OAuthCallbackReques
                     customerId: user.polar_sh_customer_id,
                     cost: -25,
                     reason: 'Free benefits',
-                    mode: 'immediate'
+                    mode: 'immediate',
+                    discount: NO_BRAND_BANNER_DISCOUNT
                 });
 
                 if (ingestResult.error) {

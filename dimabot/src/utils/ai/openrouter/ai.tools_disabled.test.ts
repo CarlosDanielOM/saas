@@ -3,8 +3,10 @@ import test, { mock } from 'node:test';
 
 // Run the real harness while mocking all external I/O and tool execution.
 const personality = { enabled: true, learningConfig: { semanticChatHistoryEnabled: false }, memoryPolicy: { allowUserPreferenceMemories: false } };
+const BANNER_KEY = 'twitch:test-channel:brand-banner:verified';
+let banner: string | null = null;
 const cache = {
-    get: mock.fn(async () => JSON.stringify(personality)), set: async () => {},
+    get: mock.fn(async (key: string) => key === BANNER_KEY ? banner : JSON.stringify(personality)), set: async () => {},
     hIncrBy: mock.fn(async (..._args: unknown[]) => 0), expire: mock.fn(async (..._args: unknown[]) => true)
 };
 const getTwitchAccountById = mock.fn(async () => ({ id: 'test-channel', name: 'miyu', plan_tier: 'pro' }));
@@ -46,8 +48,13 @@ const { miyulootCommand } = await import('../../../commands/miyuloot.command.js'
 const { MODELS } = await import('../constants.js');
 const options = { channelID: 'test-channel', streamer: { user_id: 'test-channel', name: 'miyu', plan_tier: 'pro' as const }, message: 'Roast my bad luck' };
 
+/** Everything read from the cache except the logo banner key, which standalone generation reads once. */
+const otherReads = () => cache.get.mock.calls.filter(call => call.arguments[0] !== BANNER_KEY).length;
+const bannerReads = () => cache.get.mock.calls.filter(call => call.arguments[0] === BANNER_KEY).length;
+
 test.beforeEach(() => {
     personality.enabled = true;
+    banner = null;
     usage = undefined;
     getAiCredits.mock.mockImplementation(async () => ({ status: 'available' }));
     ingestPolarSHEvent.mock.mockImplementation(async () => ({ error: false }));
@@ -121,7 +128,7 @@ test('standalone generation ignores disabled personality and ambient chat contex
     assert.deepEqual(await generateStandaloneText(options.streamer, roastMessages, 'miyuloot_insult'), {
         error: false, message: 'A fresh roast'
     });
-    assert.equal(cache.get.mock.callCount(), 0);
+    assert.equal(otherReads(), 0);
     assert.equal(getTwitchAccountById.mock.callCount(), 0);
     assert.equal(constructChatSystemMessages.mock.callCount(), 0);
     assert.deepEqual(isAiCreditsExhausted.mock.calls[0].arguments, ['test-channel', cache]);
@@ -184,7 +191,7 @@ test('real Miyuloot command generates through the real dedicated path with chann
         username: 'testviewer', 'display-name': 'TestViewer', 'user-id': 'test-user'
     }), { error: false, message: assistantMessage.content, status: 200, type: 'Miyu' });
     assert.equal(provider.mock.callCount(), 1);
-    assert.equal(cache.get.mock.callCount(), 0);
+    assert.equal(otherReads(), 0);
     assert.equal(constructChatSystemMessages.mock.callCount(), 0);
     assert.equal(executeTool.mock.callCount(), 0);
     const request = JSON.parse(String(provider.mock.calls[0].arguments[1].body));
@@ -372,4 +379,32 @@ for (const [prompt, raw, permitted] of [
         : { role: 'assistant', content: 'Done' } }] }), { status: 200 }));
     await chat({ ...options, message: prompt, invocation: 'pet', pet: { name: 'Pip', language: 'en', maxReplyLength: 100, persona: { prompt: 'Hi', rules: [] }, signal: new AbortController().signal, usageRequestId: 'r', allowActions: true, trustedChatMessage: raw } });
     assert.equal(executeTool.mock.callCount(), permitted ? 1 : 0);
+});
+
+const VERIFIED = '{"since":1,"sceneId":"s","design":"01"}';
+const discounts = () => ingestPolarSHEvent.mock.calls.map(call => (call.arguments[0] as { discount: unknown }).discount);
+test('a chat turn reads the logo banner once, when it starts, and every billed round carries that answer', async () => {
+    const streamer = { ...options.streamer, polar_sh_customer_id: 'customer' };
+    usage = { total_tokens: 2, cost_details: { upstream_inference_prompt_cost: 0.01 } };
+    assistantMessage = { role: 'assistant', content: null, tool_calls: structuredCalls };
+    for (const [atStart, eligible] of [[VERIFIED, true], [null, false]] as const) {
+        banner = atStart;
+        // The banner changes while the model works: the turn keeps what it started with.
+        provider.mock.mockImplementation(async (url: string, init: RequestInit) => { banner = atStart ? null : VERIFIED; return providerResponse(url, init); });
+        assert.equal((await chat({ ...options, streamer })).message, 'Final reply');
+        assert.deepEqual(discounts(), [{ mode: 'apply', eligible }, { mode: 'apply', eligible }]);
+        assert.equal(bannerReads(), 1);
+        ingestPolarSHEvent.mock.resetCalls(); cache.get.mock.resetCalls(); provider.mock.resetCalls();
+    }
+});
+test('a standalone reply carries the logo banner answer from when it started, and an unreadable key is not eligible', async () => {
+    const account = { ...options.streamer, polar_sh_customer_id: 'customer' };
+    usage = { total_tokens: 1 };
+    assistantMessage = { role: 'assistant', content: 'A reply' };
+    banner = VERIFIED;
+    provider.mock.mockImplementation(async (url: string, init: RequestInit) => { banner = null; return providerResponse(url, init); });
+    await generateStandaloneText(account, roastMessages, 'miyuloot_insult');
+    cache.get.mock.mockImplementationOnce(async () => { throw new Error('valkey down'); });
+    assert.equal((await generateStandaloneText(account, roastMessages, 'miyuloot_insult')).error, false);
+    assert.deepEqual(discounts(), [{ mode: 'apply', eligible: true }, { mode: 'apply', eligible: false }]);
 });

@@ -4,19 +4,24 @@ import { mock, test } from 'node:test';
 const ingest = mock.fn(async (_options: unknown) => ({ error: false } as { error: boolean; queued?: boolean }));
 const debit = mock.fn(async (_channelID: string, _credits: number, _entryId?: string) => true);
 const create = mock.fn(async (_row: Record<string, unknown>) => ({}));
+const counted: Array<[string, number]> = [];
+let banner: string | null | Error = null;
+const bannerReads: string[] = [];
 const cache = {
-  hIncrBy: async () => 1,
+  hIncrBy: async (_key: string, field: string, by: number) => { counted.push([field, by]); return 1; },
   expire: async () => true,
+  get: async (key: string) => { bannerReads.push(key); if (banner instanceof Error) throw banner; return banner; },
 };
 mock.module('./databases/dragonfly.database.js', { namedExports: { getDragonflyClient: async () => cache } });
 mock.module('./polarsh.js', { namedExports: { ingestPolarSHEvent: ingest } });
 mock.module('./billing.js', { namedExports: { recordAiCreditUsage: debit } });
 mock.module('../schemas/tts_usage_pending.schema.js', { defaultExport: { create } });
 mock.module('./logger.js', { namedExports: { error: async () => {} } });
-const { trackTtsUsage, calculateTtsUsage } = await import('./tts_usage.js');
+const { trackTtsUsage, calculateTtsUsage, sendTtsUsageEvent } = await import('./tts_usage.js');
 
-const reset = () => { ingest.mock.resetCalls(); debit.mock.resetCalls(); create.mock.resetCalls(); };
+const reset = (key: string | null | Error = null) => { ingest.mock.resetCalls(); debit.mock.resetCalls(); create.mock.resetCalls(); banner = key; bannerReads.length = 0; counted.length = 0; };
 type Sent = { cost: number; providerCost?: number; credits: number; reason: string; mode: string; externalId: string; characters: number;
+  discount: { mode: string; listCredits?: number };
   usage: { receipt?: Record<string, unknown>; provider?: string; quantity?: number } };
 const sent = (index = 0) => ingest.mock.calls[index].arguments[0] as Sent;
 const streamer = { polar_sh_customer_id: 'customer' };
@@ -103,6 +108,8 @@ test('Fish speech keeps its credit rate and, without an OpenRouter generation, s
       resourceId: 'speech-1',
       receipt: { model: 's2.1-pro', costUsd: 0.000075 },
     },
+    // Voice credits are always final when they reach billing; here they are the list price.
+    discount: { mode: 'preapplied', listCredits: 150 },
   });
 });
 
@@ -227,4 +234,87 @@ test('each complete group of five Bits covers at most 800 credits on this line',
   assert.equal(dimafxFishCoverage(600,5).netCredits,100);
   assert.equal(dimafxFishCoverage(600,10).netCredits,0);
   for (const invalid of [0,4,-5,Infinity,NaN,5.5]) assert.equal(dimafxFishCoverage(200, invalid).netCredits,300);
+});
+
+const VERIFIED = '{"since":1766300000000,"sceneId":"scene","design":"01"}';
+
+test('a line spoken with the logo banner live is parked and debited at the discounted price, with its list price', async () => {
+  reset(VERIFIED);
+  const line = { channelID: 'test', streamer, provider: 'fish' as const, characters: 32, text: 'a'.repeat(32),
+    providerCost: { backend: 'fish-audio/drama-3', bytes: 41, generationId: 'gen-banner' }, usage: { entryId: 'banner-1' } };
+  const usage = await trackTtsUsage(line);
+  assert.deepEqual(bannerReads, ['twitch:test:brand-banner:verified'], 'one read, when the line is spoken');
+  // Growth and the voice counters keep the list price.
+  assert.equal(usage.creditsConsumed, 48);
+  assert.ok(counted.some(([field, by]) => field === 'fish_credits' && by === 48));
+  const row = create.mock.calls[0].arguments[0];
+  assert.equal(row.credits, 44);
+  assert.equal(row.listCredits, 48);
+  assert.deepEqual(debit.mock.calls[0].arguments, ['test', 44, 'banner-1']);
+  assert.equal(ingest.mock.callCount(), 0);
+
+  // Not eligible, an unreadable key: list price and no listCredits on the row.
+  for (const key of [null, '', new Error('valkey down')]) {
+    reset(key);
+    await trackTtsUsage(line);
+    assert.equal(create.mock.calls[0].arguments[0].credits, 48);
+    assert.ok(!('listCredits' in create.mock.calls[0].arguments[0]));
+    assert.deepEqual(debit.mock.calls[0].arguments, ['test', 48, 'banner-1']);
+  }
+});
+
+test('when parking fails the discounted line is sent at once, preapplied', async () => {
+  reset(VERIFIED);
+  create.mock.mockImplementationOnce(async () => { throw new Error('mongo down'); });
+  await trackTtsUsage({ channelID: 'test', streamer, provider: 'fish', characters: 32, text: 'a'.repeat(32), requireDurableUsage: true,
+    providerCost: { backend: 'fish-audio/drama-3', bytes: 41, generationId: 'gen-banner-2' }, usage: { entryId: 'banner-2' } });
+  assert.equal(debit.mock.callCount(), 0);
+  assert.equal(sent().credits, 44);
+  assert.deepEqual(sent().discount, { mode: 'preapplied', listCredits: 48 });
+  assert.equal(sent().cost, 0.00041);
+});
+
+test('voices sent at once carry the discount too; the provider cost never moves', async () => {
+  for (const [provider, backend, characters, list, paid] of [
+    ['fish', 's2.1-pro', 100, 150, 135], ['kokoro', 'kokoro-82m/self-hosted', 300, 20, 18], ['minimax', 'minimax/speech-2.8-turbo', 250, 50, 45],
+  ] as const) {
+    const line = { channelID: 'test', streamer, provider, characters, text: 'Hello', providerCost: { backend, bytes: 5 } };
+    reset();
+    await trackTtsUsage(line);
+    const before = sent();
+    assert.equal(before.credits, list);
+    reset(VERIFIED);
+    await trackTtsUsage(line);
+    assert.equal(sent().credits, paid);
+    assert.deepEqual(sent().discount, { mode: 'preapplied', listCredits: list });
+    assert.deepEqual([sent().cost, sent().providerCost, sent().usage.receipt?.costUsd], [before.cost, before.providerCost, before.usage.receipt?.costUsd]);
+  }
+});
+
+test('a line too small to save a credit, or covered by Bits, is not looked up and carries no discount', async () => {
+  reset(VERIFIED);
+  await trackTtsUsage({ channelID: 'test', streamer, provider: 'kokoro', characters: 100, text: 'Hello', providerCost: { backend: 'kokoro-82m/self-hosted', bytes: 5 } });
+  assert.equal(sent().credits, 7);
+  assert.deepEqual(sent().discount, { mode: 'preapplied', listCredits: 7 });
+  reset(VERIFIED);
+  const fx = { channelID: 'test', streamer, provider: 'fish' as const, dimafxBits: 5, usage: { source: 'dimafx' }, providerCost: { backend: 's2.1-pro', bytes: 5 } };
+  await trackTtsUsage({ ...fx, characters: 200, text: 'Hello' });
+  assert.equal(sent().credits, 0);
+  assert.deepEqual(bannerReads, []);
+  // Only what the Bits did not cover is discounted: 900 list − 800 covered = 100 → 90.
+  reset(VERIFIED);
+  await trackTtsUsage({ ...fx, characters: 600, text: 'Hello' });
+  assert.equal(sent().credits, 90);
+  assert.deepEqual(sent().discount, { mode: 'preapplied', listCredits: 100 });
+});
+
+test('the worker sends a parked line with the price that was debited', async () => {
+  reset(VERIFIED);
+  const row = { customerId: 'customer', channelID: 'test', entryId: 'parked', provider: 'fish' as const, characters: 32, usage: {} };
+  await sendTtsUsageEvent({ ...row, credits: 44, listCredits: 48 }, 0.00041);
+  // A line parked before the discount existed, or without it.
+  await sendTtsUsageEvent({ ...row, credits: 48 }, 0.00041);
+  assert.deepEqual([sent(0).credits, sent(0).discount], [44, { mode: 'preapplied', listCredits: 48 }]);
+  assert.deepEqual([sent(1).credits, sent(1).discount], [48, { mode: 'preapplied', listCredits: 48 }]);
+  assert.deepEqual(bannerReads, [], 'eligibility is never read again');
 });

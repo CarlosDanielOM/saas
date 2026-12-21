@@ -254,7 +254,9 @@ async function main(): Promise<void> {
             recoveryOnly: Boolean(normalizeValue(job.data?.recommendationQueueJobID)),
             cleanupOnly: job.data?.recoveryMode === 'cleanup',
             assertActive,
-            vodDurationMinutes
+            vodDurationMinutes,
+            // Snapshotted when the streamer queued it; recovery jobs use what the recommendation stored.
+            brandBannerEligible: job.data?.brandBannerEligible === true
         });
 
         if (!result.error) {

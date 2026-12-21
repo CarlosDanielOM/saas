@@ -51,18 +51,20 @@ func dashboardGroup(date, category, kind, adjustment string, spent, granted, deb
 	return g
 }
 
+func withSaved(g DashboardGroup, saved float64) DashboardGroup { g.Saved = saved; return g }
+
 func TestBuildDashboardSummary(t *testing.T) {
 	window := DashboardWindow{From: "2026-12-01", To: "2026-12-02", TimeZone: "America/Mexico_City", Days: []string{"2026-12-01", "2026-12-02"}}
 	summary := BuildDashboardSummary(window, []DashboardGroup{
-		dashboardGroup("2026-12-01", "tts", "usage", "other", 30, 0, 0, 3, 0),
-		dashboardGroup("2026-12-02", "ai_chat", "usage", "other", 30, 0, 0, 1, 0),
+		withSaved(dashboardGroup("2026-12-01", "tts", "usage", "other", 30, 0, 0, 3, 0), 3),
+		withSaved(dashboardGroup("2026-12-02", "ai_chat", "usage", "other", 30, 0, 0, 1, 0), 4),
 		dashboardGroup("2026-12-02", "", "usage", "other", 7, 0, 0, 1, 0),
 		dashboardGroup("2026-12-02", "credit_adjustment", "adjustment", "monthly_reset", 0, 25000, 0, 0, 1),
 		dashboardGroup("2026-11-30", "credit_adjustment", "adjustment", "correction", 0, 0, 5, 0, 1),
 	})
 	got := StringifyJSON(summary)
 	want := `{"schemaVersion":1,"itemizationStartedAt":"2026-09-18T19:30:00.000Z","period":{"from":"2026-12-01","to":"2026-12-02","timeZone":"America/Mexico_City","dayCount":2},` +
-		`"totalSpentCredits":67,"averageDailySpentCredits":33.5,"grantedCredits":25000,"adjustmentDebitedCredits":5,"netConsumedCredits":-24928,"transactionCount":5,` +
+		`"totalSpentCredits":67,"averageDailySpentCredits":33.5,"grantedCredits":25000,"adjustmentDebitedCredits":5,"netConsumedCredits":-24928,"transactionCount":5,"savedCredits":7,` +
 		`"daily":[{"date":"2026-12-01","credits":30,"transactionCount":3},{"date":"2026-12-02","credits":37,"transactionCount":2}],` +
 		`"categories":[{"category":"ai_chat","credits":30,"transactionCount":1,"percentage":44.78},{"category":"tts","credits":30,"transactionCount":3,"percentage":44.78},` +
 		`{"category":"uncategorized","credits":7,"transactionCount":1,"percentage":10.45}],` +
