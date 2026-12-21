@@ -29,6 +29,7 @@ import { ModerationDecision } from '../schemas/moderation_decision.schema.js';
 import { InteractionDisposition } from '../schemas/interaction_disposition.schema.js';
 import { purgeChannelActivity } from './activity_log.js';
 import { ChatSoundChannel } from '../chat_sound/service.js';
+import { BrandBannerSessions } from '../overlays/live/brand_banner.live.js';
 
 export interface IDeleteAccountOptions {
     channelID: string;
@@ -167,7 +168,8 @@ export async function deleteAccountPermanently(options: IDeleteAccountOptions): 
         siteAgentDelete,
         moderationDecisionsDelete,
         activityLogsDelete,
-        chatSoundDelete
+        chatSoundDelete,
+        bannerSessionsDelete
     ] = await Promise.all([
         cleanupChannelMediaOwnership({ channelID, userID }),
         TriggerFileSchema.deleteMany({ channelID }),
@@ -191,7 +193,9 @@ export async function deleteAccountPermanently(options: IDeleteAccountOptions): 
         // Which finished polls and predictions were already announced or canceled.
         InteractionDisposition.deleteMany({ channelID }),
         // Chat sound settings and the channel's private OBS link.
-        ChatSoundChannel.deleteOne({ _id: channelID })
+        ChatSoundChannel.deleteOne({ _id: channelID }),
+        // When the logo banner was verified on this channel.
+        BrandBannerSessions.deleteMany({ channelId: channelID })
     ]);
 
     console.log('[ACCOUNT_DELETION] Phase 2 complete - additional deletions', {
@@ -203,6 +207,7 @@ export async function deleteAccountPermanently(options: IDeleteAccountOptions): 
         moderationDecisionsDeleted: moderationDecisionsDelete.deletedCount ?? 0,
         activityLogsDeleted: activityLogsDelete,
         chatSoundDeleted: chatSoundDelete.deletedCount ?? 0,
+        bannerSessionsDeleted: bannerSessionsDelete.deletedCount ?? 0,
         ...dimafxDelete
     });
 

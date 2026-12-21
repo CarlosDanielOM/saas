@@ -3,6 +3,8 @@
 //     period, and it is absent when nothing was saved or an older API does not send `savedCredits`.
 //   - A discounted charge shows the full price struck through, the charged price and "10% logo discount"; other charges,
 //     grants and debits are unchanged.
+//   - The Logo banner panel says whether the discount applies now (or the first thing missing) and lists the latest times
+//     on stream; a channel that never used it gets one line; a failed load can be retried.
 //   - WCAG 2.2 AA (browser-kit axe default) and no horizontal overflow at 320, 390 and 1280 px in dark and light.
 // All APIs are answered here; nothing reaches production and no write is sent.
 // verify: scripts/saas-ops verify admin-<run> --check ops/checks/admin-logo-discount-browser.mjs
@@ -36,6 +38,13 @@ const ITEMS = [
   row('e', 'correction', { entryKind: 'adjustment', category: 'credit_adjustment', adjustmentType: 'correction', credits: 1200 }),
 ];
 
+const session = (design, minutesAgo, minutes, endReason) => ({ design, startedAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+  endedAt: endReason ? new Date(Date.now() - (minutesAgo - minutes) * 60_000).toISOString() : null, endReason });
+const SHOWING = { verified: true, since: Date.now() - 125 * 60_000, design: '03', reason: null, live: true,
+  sessions: [session('03', 125, 0, null), session('08', 3000, 40, 'source-hidden'), session('10', 6000, 0, 'restart')] };
+const STOPPED = { ...SHOWING, verified: false, since: null, design: null, reason: 'stream-offline', live: false };
+const NEVER = { verified: false, since: null, design: null, reason: 'no-banner', live: false, sessions: [] };
+
 const clean = (text) => text.replace(/\s+/g, ' ').trim();
 const text = async (locator) => clean(await locator.textContent());
 async function until(read, expected, label) {
@@ -51,7 +60,7 @@ async function until(read, expected, label) {
 
 await withBrowser(async (browser) => {
   for (const layout of layouts({ widths: [320, 390, 1280] })) {
-    let current = 4_190;
+    let current = 4_190, banner = SHOWING;
     const view = await open(browser, { ...layout, storage: adminSession(), apiHosts: ['api.domdimabot.com', 'localhost', '127.0.0.1'],
       path: `/channels/${ID}/usage`,
       api: ({ method, path, query }) => {
@@ -60,6 +69,7 @@ await withBrowser(async (browser) => {
         if (path === '/admin-site/feed/summary') return { from: '2026-10-01T00:00:00Z', to: '2026-10-02T00:00:00Z', kinds: [], partial: [] };
         if (path === `/admin-site/users/${ID}/ai-usage/summary`) return summary(query.get('from') ? 312 : current);
         if (path === `/admin-site/users/${ID}/ai-usage/transactions`) return { items: structuredClone(ITEMS), nextCursor: null };
+        if (path === `/admin-site/users/${ID}/brand-banner`) return banner;
         return {};
       } });
     const { page } = view;
@@ -81,6 +91,13 @@ await withBrowser(async (browser) => {
         assert.equal(await rowOf(operation).locator('s, [data-usage-discount]').count(), 0, `${layout.label}: ${operation} has no discount`);
         assert.equal(await text(rowOf(operation).locator('.us-amount')), amount, `${layout.label}: ${operation} amount`);
       }
+      const panel = page.locator('[data-logo-banner]'), state = panel.locator('[data-logo-banner-state]'), now = panel.locator('[data-logo-banner-now]');
+      await now.waitFor({ timeout: 5000 });
+      assert.equal(await text(state), '10% off now', `${layout.label}: the discount applies`);
+      assert.match(await text(now), /^Showing "Signal pill" on the live stream since .+\.$/, `${layout.label}: what shows since when`);
+      await panel.locator('summary').click();
+      const times = (await panel.locator('.lf-row').allTextContents()).map(clean);
+      assert.equal(times.length, 3); assert.match(times[0], /^Signal pill.* · Showing now ?2 h 5 min$/); assert.match(times[1], /^Mascot on duty.* · OBS switched scene ?40 min$/); assert.match(times[2], /^Circuit flow.* · Our server restarted ?<1 min$/);
       await noOverflow(page, layout.label);
       await axe(page, { label: layout.label });
       await shot(page, `admin-logo-discount-${layout.theme}-${layout.width}`, { fullPage: true });
@@ -99,6 +116,13 @@ await withBrowser(async (browser) => {
         await ((await back.count()) ? back : page.getByRole('button', { name: 'Refresh' })).click();
         await until(async () => loads() > before && (await page.locator('.usage-transactions > li').count()) === ITEMS.length, true, `${layout.label}: reloaded`);
         assert.equal(await savedText(), null, `${layout.label}: saved ${nothing} is not shown`);
+      }
+      for (const [report, said] of [[STOPPED, 'OBS shows the banner, but the channel is offline.'], [NEVER, 'No overlay open in OBS has the banner.']]) {
+        banner = report;
+        await page.getByRole('button', { name: 'Refresh' }).click();
+        await until(async () => ((await now.count()) ? text(now) : null), said, `${layout.label}: ${said}`);
+        assert.equal(await text(state), 'No discount now');
+        assert.equal(await panel.locator('details').count(), report.sessions.length ? 1 : 0, `${layout.label}: no empty list`);
       }
       assert.deepEqual(view.writes, [], `${layout.label}: no writes`);
       view.assertClean({ label: layout.label });

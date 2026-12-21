@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 const { getMongoDBConnection } = await import('/app/dist/utils/databases/mongodb.database.js');
 const { getDragonflyClient } = await import('/app/dist/utils/databases/dragonfly.database.js');
-await getMongoDBConnection('brand-banner-check'); const redis = await getDragonflyClient('brand-banner-check');
+const mongo = await getMongoDBConnection('brand-banner-check'); const redis = await getDragonflyClient('brand-banner-check');
 const { default: Users } = await import('/app/dist/schemas/users.schema.js');
 const { BrandBannerSessions, bannerKey, createBrandBannerVerifier, liveBannerStore } = await import('/app/dist/overlays/live/brand_banner.live.js');
 const { OVERLAY_PROTOCOL } = await import('/app/dist/overlays/protocol.js');
@@ -76,9 +76,19 @@ assert(Math.abs(Date.now() - value.since) < 20_000); assert(ttl > 25 && ttl <= 4
 const on = await status(); assert.deepEqual([on.verified, on.reason, on.since], [true, null, value.since]); assert(!JSON.stringify(on).includes(publicId));
 const session = await until(() => BrandBannerSessions.findOne({ channelId: channel, endedAt: null }).lean(), 'the session', 3);
 assert(!JSON.stringify(session).includes(publicId), 'no overlay link in the session');
+// The owner's admin panel: the same status, the open session, no overlay link; owner only.
+await redis.hSet('token:banner-admin', { id: '533538623', login: 'cdom201', display_name: 'CDOM201' });
+const admin = async (token, id = channel) => { const res = await fetch(`${base}/admin-site/users/${id}/brand-banner`, { headers: token ? { Authorization: `Bearer ${token}` } : {} }); return { status: res.status, text: await res.text() }; };
+assert.deepEqual([(await admin()).status, (await admin('banner-owner')).status, (await admin('banner-admin', 'x')).status], [401, 403, 400]);
+let panel = await admin('banner-admin'); assert.equal(panel.status, 200, panel.text); assert(!panel.text.includes(publicId), 'no overlay link in the admin');
+panel = JSON.parse(panel.text).data;
+assert.deepEqual([panel.verified, panel.reason, panel.live, panel.design, panel.since, panel.sessions.length, panel.sessions[0].design, panel.sessions[0].endedAt], [true, null, true, '03', value.since, 1, '03', null]);
+panel = JSON.parse((await admin('banner-admin', '700000302')).text).data; assert.deepEqual([panel.verified, panel.reason, panel.sessions], [false, 'no-banner', []]);
+assert.equal(await mongo.connection.db.collection('overlay_studios').countDocuments({ _id: '700000302' }), 0, 'reading the panel creates no Studio');
 // OBS leaves the scene: gone at the next check, and the session says why.
 await until(async () => { await live(true); obs.report({ ...good, active: false }); return !(await redis.exists(key)); }, 'the key goes');
 const ended = await until(() => BrandBannerSessions.findOne({ _id: session._id, endedAt: { $ne: null } }).lean(), 'the session ends', 3); assert.equal(ended.endReason, 'source-hidden');
+panel = JSON.parse((await admin('banner-admin')).text).data; assert.deepEqual([panel.verified, panel.reason, panel.sessions[0].endReason], [false, 'source-hidden', 'source-hidden']);
 // Back on, then the stream ends.
 await until(async () => { await live(true); obs.report(good); return redis.exists(key); }, 'back on');
 await until(async () => { await live(false); obs.report(good); return !(await redis.exists(key)); }, 'offline');

@@ -82,6 +82,7 @@ All paths below have the `/admin-site` prefix and use GET unless stated otherwis
 | Path | Purpose |
 | --- | --- |
 | `/overview` | Cross-channel overview; `gifts_need_support` counts paid gifts only and `compat_removable` counts removable compatibility entries. |
+| `/users/:channelID/brand-banner` | The channel's logo banner now (verified, or the first thing missing in its OBS pages) and its last 10 verified sessions. |
 | `/client-versions` | Owner-only page versions and compatibility report for System → Versions. |
 | `/gifts` | Gift list and counts by `needs_support`, `in_progress`, `awaiting_payment`, `delivered`, `expired` or `all`; filter by channel ID or login, with cursor and limit up to 50. Unpaid legacy `needs_support` rows count as awaiting payment. |
 | `/gifts/:id` | One gift and its delivery details. |

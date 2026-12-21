@@ -10,6 +10,7 @@ import {
 } from '../../services/ai-usage-api.service';
 import { IconComponent } from '../../shared/icon/icon.component';
 import { SkeletonComponent } from '../../shared/skeleton/skeleton.component';
+import { ChannelLogoBannerComponent } from './channel-logo-banner.component';
 import { buildUsageDisplay } from './usage-display';
 
 const CATEGORIES: UsageCategory[] = [
@@ -41,7 +42,7 @@ const ADJUSTMENTS: Record<string, { group: string; row: string }> = {
 
 @Component({
   selector: 'app-channel-usage',
-  imports: [RouterLink, IconComponent, SkeletonComponent],
+  imports: [RouterLink, IconComponent, SkeletonComponent, ChannelLogoBannerComponent],
   templateUrl: './channel-usage.component.html',
   styleUrl: './channel-usage.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
