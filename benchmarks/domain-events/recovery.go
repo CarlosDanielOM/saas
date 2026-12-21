@@ -10,6 +10,7 @@ import (
 
 	"dimacron/internal/core"
 	"dimacron/internal/domain"
+	"github.com/redis/go-redis/v9"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
@@ -24,7 +25,7 @@ func (crashAfterClaim) Report(kind string, _ *domain.Lease) {
 	}
 }
 
-func recoverClaim(mode string, db *mongo.Database, store *domain.Store, journal *mongo.Collection) {
+func recoverClaim(mode string, db *mongo.Database, store *domain.Store, journal *mongo.Collection, vk *redis.Client) {
 	var def domain.Definition
 	for _, d := range registry() {
 		if d.ID == "goal-custom-contributions-v1" {
@@ -68,15 +69,21 @@ func recoverClaim(mode string, db *mongo.Database, store *domain.Store, journal 
 		panic("crash point missed")
 	}
 	deliveries := db.Collection("domain_event_deliveries")
-	count, err := deliveries.CountDocuments(ctx, bson.M{})
-	check(err)
-	assert(count == 2, "wrong recovery delivery count")
 	var d struct {
 		Until time.Time     `bson:"lockedUntil"`
 		First time.Time     `bson:"firstAttemptAt"`
 		ID    bson.ObjectID `bson:"_id"`
 	}
-	check(deliveries.FindOne(ctx, bson.M{"status": "processing", "attempts": 1}).Decode(&d))
+	if vk != nil {
+		_, r := recoveryRows(vk)
+		assert(r.Attempts == 1 && r.Status == "processing", "no interrupted claim")
+		d.ID, d.First, d.Until = oid(r.ID), time.UnixMilli(r.FirstAttemptAt), time.UnixMilli(r.LockedUntil)
+	} else {
+		count, err := deliveries.CountDocuments(ctx, bson.M{})
+		check(err)
+		assert(count == 2, "wrong recovery delivery count")
+		check(deliveries.FindOne(ctx, bson.M{"status": "processing", "attempts": 1}).Decode(&d))
+	}
 	assert(time.Now().Before(d.Until), "restart missed lease")
 	dr, err := store.Drain(ctx, def, observer{})
 	check(err)
@@ -103,7 +110,16 @@ func recoverClaim(mode string, db *mongo.Database, store *domain.Store, journal 
 	measuring.Store(false)
 	idleCommands := map[string]int64{}
 	commands.Range(func(k, v any) bool { idleCommands[k.(string)] = v.(*atomic.Int64).Load(); return true })
-	check(deliveries.FindOne(ctx, bson.M{"_id": d.ID, "status": "succeeded", "attempts": 2}).Err())
-	check(deliveries.FindOne(ctx, bson.M{"_id": bson.M{"$ne": d.ID}, "status": "succeeded", "attempts": 1}).Err())
+	if vk != nil {
+		_, r := recoveryRows(vk)
+		assert(r.ID == d.ID.Hex() && r.Status == "succeeded" && r.Attempts == 2 && r.LeaseToken == "" && r.LockedUntil == 0, "failed to resume")
+		checkMongoQueuesEmpty(db)
+		n, err := vk.ZCard(ctx, "due:"+def.ID).Result()
+		check(err)
+		assert(n == 0, "recovery left queued work")
+	} else {
+		check(deliveries.FindOne(ctx, bson.M{"_id": d.ID, "status": "succeeded", "attempts": 2}).Err())
+		check(deliveries.FindOne(ctx, bson.M{"_id": bson.M{"$ne": d.ID}, "status": "succeeded", "attempts": 1}).Err())
+	}
 	check(json.NewEncoder(os.Stdout).Encode(map[string]any{"claimToDrainMs": end.Sub(d.First).Milliseconds(), "afterExpiryMs": end.Sub(d.Until).Milliseconds(), "recovered": calls, "siblingAttempts": 1, "recoveredAttempts": 2, "idlePassCommands": idleCommands}))
 }

@@ -16,6 +16,7 @@ import (
 
 	"dimacron/internal/core"
 	"dimacron/internal/domain"
+	"github.com/redis/go-redis/v9"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/event"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -154,6 +155,8 @@ func usage() (int64, int64) {
 }
 
 type totals struct {
+	ValkeyBytes                               int64 `json:",omitempty"`
+	ValkeyAOFBytes                            int64 `json:",omitempty"`
 	Events, Deliveries, AlreadyComplete       int
 	JournalSec, DispatchSec, DrainSec, CPUSec float64
 	PeakAnonBytes, StorageBytes, IndexBytes   int64
@@ -169,10 +172,15 @@ func main() {
 	db := client.Database("synthetic_domain")
 	env := core.NewEnv(nil)
 	store := domain.Open(db, env, 100, 5, 60*time.Second)
+	var vk *redis.Client
+	if os.Getenv("QUEUE_BACKEND") == "valkey" {
+		vk = install(db, store, len(os.Args) == 2 && os.Args[1] == "resume")
+		defer vk.Close()
+	}
 	durable := true
 	journal := db.Collection("domain_events", options.Collection().SetWriteConcern(&writeconcern.WriteConcern{W: 1, Journal: &durable}))
 	if len(os.Args) == 2 && (os.Args[1] == "crash" || os.Args[1] == "resume") {
-		recoverClaim(os.Args[1], db, store, journal)
+		recoverClaim(os.Args[1], db, store, journal, vk)
 		return
 	}
 	names, err := db.ListCollectionNames(ctx, bson.M{})
@@ -263,7 +271,7 @@ func main() {
 				t.Deliveries += r.Succeeded
 				t.AlreadyComplete += r.AlreadyComplete
 			}
-			if t.Events%10000 == 0 {
+			if t.Events%10000 == 0 || vk != nil {
 				fmt.Fprintln(os.Stderr, time.Now().UTC(), "processed", t.Events)
 			}
 		}
@@ -276,9 +284,16 @@ func main() {
 			{"domain_event_deliveries", bson.M{}, t.Deliveries}, {"domain_event_deliveries", bson.M{"status": "succeeded"}, t.Deliveries},
 			{"domain_event_checkpoints", bson.M{}, len(defs)},
 		} {
+			if vk != nil && q.name != "domain_events" {
+				continue
+			}
 			got, err := db.Collection(q.name).CountDocuments(ctx, q.filter)
 			check(err)
 			assert(int(got) == q.n, q.name, got, q.n)
+		}
+		if vk != nil {
+			checkMongoQueuesEmpty(db)
+			verifyQueues(vk, t.Deliveries, defs, &t)
 		}
 		assert(t.Deliveries == limit*52/20 && len(latencies) == t.Deliveries, "wrong fanout")
 		slices.Sort(latencies)

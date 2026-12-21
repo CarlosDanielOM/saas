@@ -12,8 +12,19 @@ src=$(mktemp -d "$lab/source.XXXXXXXX")
 trap 'find "$src" -delete' EXIT
 mkdir "$src/bench"
 cp cron-go-trio/go.{mod,sum} "$src/"
-ln -sfn "$root/cron-go-trio/internal" "$src/internal"
-cp benchmarks/domain-events/{main,recovery}.go "$src/bench/"
+# Expose the private collection seam in the disposable module only.
+mkdir "$src/internal"
+for package in "$root"/cron-go-trio/internal/*; do
+  if [[ ${package##*/} != domain ]]; then ln -s "$package" "$src/internal/"; fi
+done
+cp -R "$root/cron-go-trio/internal/domain" "$src/internal/"
+cat > "$src/internal/domain/benchmark.go" <<'GO'
+package domain
+func (s *Store) BenchmarkQueues(deliveries, checkpoints collection) {
+  s.deliveries, s.checkpoints = deliveries, checkpoints
+}
+GO
+cp benchmarks/domain-events/{main,recovery,valkey}.go "$src/bench/"
 sed 's/^package domainevents$/package main/' cron-go-trio/internal/jobs/domainevents/registry.go > "$src/bench/registry.go"
 cd "$src"
 export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local CGO_ENABLED=0 GOTMPDIR="$lab/cache"

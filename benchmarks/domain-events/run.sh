@@ -27,18 +27,49 @@ guard_host
 awk '{exit ($1>8)}' /proc/loadavg
 awk '/MemAvailable:/{exit ($2<9437184)}' /proc/meminfo
 docker image inspect "$image" --format '{{.Id}}' >&2
+backend=${QUEUE_BACKEND:-mongo}
+watcher=
+source_id=
+vk_dir=
 function cleanup {
   if [[ -n ${watcher:-} ]]; then kill -TERM "$watcher" 2>/dev/null || true; wait "$watcher" || true; fi
   docker stop -t 5 "$name" >/dev/null 2>&1 || true
+  if [[ -n ${source_id:-} ]]; then docker rm -v "$source_id" >/dev/null 2>&1 || true; fi
+  if [[ -n ${vk_dir:-} ]]; then find "$vk_dir" -delete; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+mounts=()
+case "$backend" in
+  mongo) ;;
+  valkey)
+    vk=valkey/valkey@sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056
+    # Extract the pinned executable without starting a second container.
+    docker image inspect "$vk" --format '{{.Id}}' >&2
+    vk_dir=$(mktemp -d "$lab/valkey.XXXXXXXX")
+    source_id=$(docker create --network none --pull=never "$vk")
+    docker cp "$source_id:/usr/local/bin/valkey-server" "$vk_dir/valkey-server"
+    docker rm -v "$source_id" >/dev/null
+    source_id=
+    mounts=(-v "$vk_dir/valkey-server:/valkey-server:ro")
+    ;;
+  *) exit 2 ;;
+esac
 docker run --name "$name" --rm --pull=never --network none --cpus=4 --memory 6g --memory-swap 6g --pids-limit 256 \
  --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt=no-new-privileges \
- -v "$lab/bench:/bench:ro" -e SYNTHETIC_ISOLATED=yes -e GOMAXPROCS=4 -e BENCH_SECONDS="$limit" \
+ "${mounts[@]}" -e QUEUE_BACKEND="$backend" -v "$lab/bench:/bench:ro" -e SYNTHETIC_ISOLATED=yes -e GOMAXPROCS=4 -e BENCH_SECONDS="$limit" \
  --entrypoint bash "$image" -ec '
  mkdir /tmp/db
  mongod --dbpath /tmp/db --bind_ip 127.0.0.1 --wiredTigerCacheSizeGB 2 --logpath /tmp/mongo.log --fork >&2 || { tail -30 /tmp/mongo.log >&2; exit 1; }
+ if [[ "$QUEUE_BACKEND" == valkey ]]; then
+   mkdir /tmp/vk
+   /valkey-server --bind 127.0.0.1 --dir /tmp/vk --maxmemory 2gb --maxmemory-policy noeviction --save "" --appendonly yes --appendfsync always --auto-aof-rewrite-percentage 0 --daemonize yes --logfile /tmp/valkey.log --pidfile /tmp/vk.pid
+   for i in {1..100}; do
+     if grep -q "Ready to accept connections" /tmp/valkey.log 2>/dev/null; then break; fi
+     sleep 0.05
+   done
+   grep -q "Ready to accept connections" /tmp/valkey.log || { tail /tmp/valkey.log >&2; exit 1; }
+ fi
  if [[ "$1" == recovery ]]; then
    function recovery {
      if /bench crash; then exit 1; else rc=$?; fi
