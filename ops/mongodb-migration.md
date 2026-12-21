@@ -1,6 +1,6 @@
 # Offline MongoDB migration handoff
 
-**Runbook · updated 21 December 2026.** The owner authorized an immediate move on December 21 if checks passed. The application remains local. The private execution sheet records the exact-version rehearsal, scoped logins and outstanding readiness checks. No replacement window is scheduled. Reading this file grants no production permissions.
+**Completed 21 December 2026 at 12:48 UTC.** Remote MongoDB is authoritative for the API, bot, cron and analytics. The private execution sheet records the verified copy, restored routes and monitoring checks. Keep the old application database isolated and the immutable backup for at least seven days. The local server still hosts other databases. Recover on the remote server and reconcile all subsequent writes before considering a switch back. The steps below document the completed move. Reading this file grants no production permissions.
 
 **Proposed window · 05:00–05:30 America/Phoenix (12:00–12:30 UTC).** Budget 30 minutes including recovery. Under 15 minutes is an unmeasured goal. This slot looked quiet over six days of bot telemetry. Recheck recent half-hour EventSub counts alongside bot uptime, active channels, scheduled jobs and payments. Missing telemetry is unknown activity. Defer if busy.
 
