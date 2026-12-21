@@ -1,6 +1,6 @@
 # Live First v2 (draft, not in force)
 
-**Status:** a proposal from 2026-12-21, waiting for the owner's decision. `SKILL.md` beside this file is still the rule for every page. Do not restyle anything to v2 until the owner adopts it.
+**Status (2026-12-21):** only the landing page (`/`, `/es`) uses v2, live by the owner's decision. For every other page `SKILL.md` beside this file is still the rule: do not restyle anything else to v2 until the owner adopts it. The owner dislikes both v2 dashboard mocks and is asking users about the second one; the real dashboard stays as it is.
 
 ## Why a v2
 
@@ -150,7 +150,9 @@ These sections of `SKILL.md` still apply in full: "The two non-negotiables", "Bu
 
 1. Put the tokens in one shared file per app, with v1's names kept as aliases (`--bg`, `--tile`, `--accent`) so old pages keep working.
 2. Split the skill: a short core `SKILL.md`, plus `app-pages.md`, `storefronts.md` (with the extension) and `admin.md`, read only when needed. Update the OpenCode copy.
-3. Ship the landing page.
+3. Ship the landing page. **Done 2026-12-21** (`dimasite/src/app/features/landing/`, check `ops/checks/landing-v2.mjs`).
 4. Move the app shell and dashboard, then the other pages as they are touched. No big-bang restyle.
+
+Learned while building the landing: put `animation:` rules outside `@media` in component CSS and switch them off under `prefers-reduced-motion: reduce`. In minified builds Angular renames the keyframes but not their uses inside a `@media` block, so nothing moves.
 
 Reference mocks (private to the owner): the landing, "Live First v2" tab of <https://claude.ai/artifact/MKiGtqytiRLiuvZpCvm7qt>; the dashboard, "v2" in <https://claude.ai/artifact/8hYJzyESedH5Hed6Qp63ps>.
