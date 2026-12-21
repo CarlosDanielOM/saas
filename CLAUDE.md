@@ -6,6 +6,6 @@
 
 ## Claude-only notes
 
-- **Subagent tools.** The native `Agent` tool is only for short Claude work you wait on (`run_in_background: false`). Background work, workers that need exact settings, and every non-Claude model go through T3 `delegate_task`. The native `opus`/`haiku` aliases can resolve to older versions: when the version matters, use provider `claudeAgent` with the exact ID (`claude-opus-5-5`, `claude-haiku-5-5`).
+- **Subagent tools.** The native `Agent` tool is only for short Claude work you wait on (`run_in_background: false`). Background work, workers that need exact settings, and every non-Claude model go through T3 `delegate_task`. The native `opus`/`haiku` aliases can resolve to older versions: when the version matters, use provider `claudeAgent` with the exact ID (`claude-opus-5-6`, `claude-haiku-5-5`).
 - **Other sessions.** To coordinate with another session on this checkout, find it with `ListAgents` and message it with `SendMessage`: say which commit is live and agree who releases first.
 - **Commits.** Put the harness's `Co-Authored-By` line after the `Agent:` lines.

@@ -18,7 +18,7 @@ A small change is a diff a person reads in under a minute, with an obvious effec
 3. `saas-ops build`, then `verify` with the feature's existing check, then `deploy` and `cleanup`. If the change makes that check fail, update its expected value; if the feature has no check, use the target's baseline smoke check.
 4. Look at the live result once and commit.
 
-On this path there are no reviewers, no subagents, no new check script and no suites: one check, run once. GPT-6.3 Astra can make small UI changes directly, such as adjusting a table column. All other GPT orchestrators must still delegate UI edits to Claude Opus 5.5. `dimafx` client files have no build and are live the moment they change: check the edit in an isolated copy, then apply it. Host resource safety, the `saas-ops` commands and the commit policy still apply.
+On this path there are no reviewers, no subagents, no new check script and no suites: one check, run once. GPT-6.3 Astra can make small UI changes directly, such as adjusting a table column. All other GPT orchestrators must still delegate UI edits to Claude Opus 5.6. `dimafx` client files have no build and are live the moment they change: check the edit in an isolated copy, then apply it. Host resource safety, the `saas-ops` commands and the commit policy still apply.
 
 Never small, however short the diff: what a streamer pays (credit prices, plan grants), the fields or units of Polar events, login and permissions, database schemas and migrations, deleting or rewriting stored data, Compose, environment and nginx configuration. A new paid model still counts as small when its provider price goes into the cost table in the same change. If a change grows past this while you work, switch to the full workflow and say so.
 
@@ -98,8 +98,8 @@ These rules apply to every orchestrator. Model names are fixed here; provider an
 
 | Role | Model | Settings (T3 provider / model on this host) |
 |---|---|---|
-| Orchestrator | Whoever the owner talks to: Claude Opus 5.5, Claude Fable 5.2, Claude Mythos 5.2 or GPT-6.3 Astra | Set by the owner's session |
-| Worker | Claude Opus 5.5 | effort `high` or `xhigh` (`claudeAgent` / `claude-opus-5-5`) |
+| Orchestrator | Whoever the owner talks to: Claude Opus 5.6, Claude Fable 5.2, Claude Mythos 5.2 or GPT-6.3 Astra | Set by the owner's session |
+| Worker | Claude Opus 5.6 | effort `high` or `xhigh` (`claudeAgent` / `claude-opus-5-6`) |
 | Worker | GPT-6.3 Astra | `reasoningEffort` `high` or `xhigh` (`codex` / `gpt-6.3-astra`) |
 | Main reviewer | Gemini 4 Neon | `thought_level: high` (`antigravity` / `gemini-4-neon`) |
 | Performance experiments (optional) | Gemini 4 Neon | `thought_level: high` (`antigravity` / `gemini-4-neon`) |
@@ -107,8 +107,8 @@ These rules apply to every orchestrator. Model names are fixed here; provider an
 | Accessibility reviewer | GPT-6.1 Terra | `reasoningEffort: high`, always `serviceTier: priority` (fast mode) |
 | Research (read-only) | GPT-6 Luna, Claude Haiku 5.5 or a native Claude explorer for routine exploration; GPT-6.1 Terra for source-backed research | Terra on `high`, others to fit the job |
 
-- Claude Fable 5.2 and Claude Mythos 5.2 (Fable with cyber capability) serve only as orchestrators unless the owner asks for one as a subagent. Orchestrators handle small jobs themselves and give bigger jobs to Opus 5.5 or Astra workers.
-- **UI and UX** belong to Claude Opus 5.5, or to Claude Fable 5.2 or Claude Mythos 5.2 when the owner talks to it directly. GPT-6.3 Astra alone among GPT models may edit UI, and only for small changes under the fast lane. For larger UI work, including a small change that grows beyond the fast lane, GPT orchestrators delegate to Opus 5.5. Other models may read, test, review and report on UI code. Design decisions stay with Claude unless the owner says otherwise.
+- Claude Fable 5.2 and Claude Mythos 5.2 (Fable with cyber capability) serve only as orchestrators unless the owner asks for one as a subagent. Orchestrators handle small jobs themselves and give bigger jobs to Opus 5.6 or Astra workers.
+- **UI and UX** belong to Claude Opus 5.6, or to Claude Fable 5.2 or Claude Mythos 5.2 when the owner talks to it directly. GPT-6.3 Astra alone among GPT models may edit UI, and only for small changes under the fast lane. For larger UI work, including a small change that grows beyond the fast lane, GPT orchestrators delegate to Opus 5.6. Other models may read, test, review and report on UI code. Design decisions stay with Claude unless the owner says otherwise.
 - Use exactly the model and settings the owner names for a task. If a model is missing, call `orchestrator_capabilities` again, then tell the owner. Never swap in another model quietly.
 - When the catalog offers a newer version of a model named here, use it and update every guide that names it (this file, `CLAUDE.md`, `orchestrator-notes/README.md`); keep dated evidence as recorded.
 - Any subagent, including a reviewer or documentation agent, may use `medium` effort when the catalog supports it and the task fits. The listed effort levels remain available. Keep the assigned model and service tier, and honor any effort the owner specifies.
@@ -129,7 +129,7 @@ These rules apply to every orchestrator. Model names are fixed here; provider an
 - The original implementer owns performance from the start. Build each feature efficiently and check it under representative use before release, whether or not Neon runs an experiment.
 - Give Neon a separate background task in an isolated worktree. Main implementation and publishing never wait for it. Defer benchmarks whenever they would compete with delivery or exceed host limits. Neon's required read-only review stays separate.
 - Give Neon a measurable goal and define what quality must hold. For promising findings, Neon builds a working prototype in its worktree and hands over the code, reproduction steps, before/after measurements on the same inputs, quality checks and trade-offs. If it cannot prove an improvement, it reports what remains unverified.
-- **Treat Neon's prototype as the result to beat.** In a separate follow-up, Opus 5.5 or GPT-6.3 Astra reproduces the gain, independently profiles what still costs the most and tests ways to push the improvement further while preserving quality.
+- **Treat Neon's prototype as the result to beat.** In a separate follow-up, Opus 5.6 or GPT-6.3 Astra reproduces the gain, independently profiles what still costs the most and tests ways to push the improvement further while preserving quality.
 - **Neon's verified performance is the minimum for the follow-up.** Keep the prototype out of production. Compare the original, prototype and maintainable production candidate on the same workload under the same conditions. Ship the follow-up only when it matches or beats Neon on the agreed metrics and preserves quality. If it falls short or the comparison is inconclusive, keep the current release and continue optimizing separately. Report measurements, quality checks, trade-offs and what was tried. Follow the usual UI, review and release rules.
 
 ### Reviews

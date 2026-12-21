@@ -2,11 +2,11 @@
 
 Read this before choosing between models for a job. The team and every rule live in [`AGENTS.md` → Subagents and Reviews](../AGENTS.md#subagents-and-reviews); this page only records which model fits which job and why. Provider and model IDs come from the live `orchestrator_capabilities` catalog, not from here. Keep this page to about one page: details go in dated files in this folder.
 
-## Choosing a worker (Claude Opus 5.5 or GPT-6.3 Astra)
+## Choosing a worker (Claude Opus 5.6 or GPT-6.3 Astra)
 
 | Job | First choice | Why, confidence |
 |---|---|---|
-| UI or UX | Claude Opus 5.5 | Fable 5.2 and Mythos 5.2 can handle UI directly as orchestrators. GPT-6.3 Astra is the only GPT model allowed to edit UI, limited to fast-lane changes (owner, 2026-12-12). |
+| UI or UX | Claude Opus 5.6 | Fable 5.2 and Mythos 5.2 can handle UI directly as orchestrators. GPT-6.3 Astra is the only GPT model allowed to edit UI, limited to fast-lane changes (owner, 2026-12-12). |
 | Server logic with tricky state or concurrency | GPT-6.3 Astra | Owner choice. The [earlier comparison](2026-12-11-astra.md) covered the previous worker. |
 | Multi-file backend integration | GPT-6.3 Astra | Owner choice. The [integration history](2026-11-21-routing-history.md) predates this model. |
 
@@ -18,7 +18,7 @@ Read this before choosing between models for a job. The team and every rule live
 
 ## Performance experiments
 
-The original implementer delivers an efficient feature. Neon can then prototype further gains without delaying publication. Opus 5.5 or GPT-6.3 Astra independently looks for ways to beat Neon. The [follow-up must at least match Neon's verified performance](../AGENTS.md#performance-experiments) while preserving quality (owner, 2026-12-12). In the 2026-11-20 comparison Neon's build was correct but about 60% larger, added state that one code path forgot to update, and had a loop that could run forever.
+The original implementer delivers an efficient feature. Neon can then prototype further gains without delaying publication. Opus 5.6 or GPT-6.3 Astra independently looks for ways to beat Neon. The [follow-up must at least match Neon's verified performance](../AGENTS.md#performance-experiments) while preserving quality (owner, 2026-12-12). In the 2026-11-20 comparison Neon's build was correct but about 60% larger, added state that one code path forgot to update, and had a loop that could run forever.
 
 ## Open: where DeepSeek V4.1 Flash fits
 
