@@ -49,8 +49,12 @@
   place-items: center;
   width: 2.1rem;
   height: 2.1rem;
-  border-radius: 0.7rem;
-  background: #14151a;
+}
+/* The colour robot reads on light and dark, so it sits on the page without a backing tile. */
+.brand__mark img {
+  width: 2rem;
+  height: auto;
+  aspect-ratio: 685 / 602;
 }
 .brand__mark::after {
   content: '';
