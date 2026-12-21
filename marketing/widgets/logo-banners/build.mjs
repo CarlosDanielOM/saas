@@ -97,7 +97,7 @@ body[data-bg="busy"] .preview{background:repeating-conic-gradient(from 10deg at 
 <body data-bg="game">
 <main class="wrap">
   <h1>Logo banner proposals</h1>
-  <p class="lead">Ten animated DomDimaBot banners for the "show our logo, get 10% off credits" offer. Each one is a transparent page that scales to any Overlay Studio box. The logo never fades out or leaves its spot, so it stays visible the whole time. Pick 2 to 5.</p>
+  <p class="lead">The shortlist: eight animated DomDimaBot banners for the "show our logo, get 10% off credits" offer. Each one is a transparent page that scales to any Overlay Studio box. The logo never fades out or leaves its spot, so it stays visible the whole time. Numbers match the first round of ten (7 and 9 were dropped).</p>
   <div class="controls">
     <fieldset><legend>Background</legend><div class="seg">
       <label><input type="radio" name="bg" value="game" checked><span>Game</span></label>
@@ -137,7 +137,7 @@ const picks=new Set();const out=document.getElementById('picks');const copy=docu
 const text=()=>picks.size?'I pick banners '+[...picks].sort((a,b)=>a-b).join(', '):'';
 document.addEventListener('click',(e)=>{const b=e.target.closest('.pick');if(!b)return;const n=+b.dataset.num;
   picks.has(n)?picks.delete(n):picks.add(n);b.setAttribute('aria-pressed',picks.has(n));
-  out.textContent=picks.size?text()+(picks.size>5?' (more than 5)':''):'No picks yet';copy.disabled=!picks.size;});
+  out.textContent=picks.size?text()+'':'No picks yet';copy.disabled=!picks.size;});
 copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(text());copy.textContent='Copied';}catch{copy.textContent='Copy failed';}setTimeout(()=>copy.textContent='Copy picks',1500);});
 })();
 </script>
