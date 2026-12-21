@@ -33,8 +33,10 @@ func (r crashAfterClaim) Report(kind string, _ *domain.Lease) {
 
 func recoverClaim(mode string, db *mongo.Database, store pipeline, journal *mongo.Collection, vk *redis.Client) {
 	var sched *scheduler
+	var split *completionLog
 	if q, ok := store.(*nativeQueue); ok {
 		sched = q.scheduler
+		split = q.split
 	}
 	var def domain.Definition
 	for _, d := range registry() {
@@ -86,7 +88,10 @@ func recoverClaim(mode string, db *mongo.Database, store pipeline, journal *mong
 		EventID bson.ObjectID `bson:"eventID"`
 		Token   string        `bson:"leaseToken"`
 	}
-	if vk != nil {
+	if split != nil {
+		r := split.interrupted(def)
+		d.ID, d.First, d.Until, d.Token, d.EventID = oid(r.ID), time.UnixMilli(r.FirstAttemptAt), time.UnixMilli(r.LockedUntil), r.LeaseToken, oid(r.EventID)
+	} else if vk != nil {
 		// Check before the Mongo history fallback can repair a missing queue.
 		_, r := checkRestoredQueue(vk, def)
 		d.ID, d.First, d.Until = oid(r.ID), time.UnixMilli(r.FirstAttemptAt), time.UnixMilli(r.LockedUntil)
@@ -112,7 +117,10 @@ func recoverClaim(mode string, db *mongo.Database, store pipeline, journal *mong
 	assert(time.Now().Before(d.Until), "restart missed lease")
 	dr, err := store.Drain(ctx, def, observer{})
 	check(err)
-	if _, native := store.(*nativeQueue); native && vk != nil {
+	if split != nil {
+		r := split.interrupted(def)
+		assert(r.LeaseToken == d.Token && r.ID == d.ID.Hex() && r.LockedUntil == d.Until.UnixMilli(), "live lease changed")
+	} else if _, native := store.(*nativeQueue); native && vk != nil {
 		_, r := recoveryRows(vk)
 		assert(r.Status == "processing" && oid(r.ID) == d.ID && r.Attempts == 1 && r.LockedUntil == d.Until.UnixMilli(), "live lease changed")
 	}
@@ -142,7 +150,15 @@ func recoverClaim(mode string, db *mongo.Database, store pipeline, journal *mong
 	measuring.Store(false)
 	idleCommands := map[string]int64{}
 	commands.Range(func(k, v any) bool { idleCommands[k.(string)] = v.(*atomic.Int64).Load(); return true })
-	if vk != nil {
+	if split != nil {
+		check(deliveries.FindOne(ctx, bson.M{"_id": d.ID, "eventID": d.EventID, "status": "succeeded", "attempts": 2, "firstAttemptAt": d.First}).Err())
+		check(deliveries.FindOne(ctx, bson.M{"_id": bson.M{"$ne": d.ID}, "status": "succeeded", "attempts": 1}).Err())
+		last, err := vk.HGet(ctx, "checkpoints", def.ID+":"+def.Topic).Result()
+		check(err)
+		keys, err := vk.DBSize(ctx).Result()
+		check(err)
+		assert(last == d.EventID.Hex() && keys == 1 && split.failedACK.Load() == 0, "failed split recovery")
+	} else if vk != nil {
 		_, r := recoveryRows(vk)
 		assert(r.ID == d.ID.Hex() && r.Status == "succeeded" && r.Attempts == 2 && r.LeaseToken == "" && r.LockedUntil == 0, "failed to resume")
 		checkMongoQueuesEmpty(db)

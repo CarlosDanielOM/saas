@@ -43,11 +43,28 @@ func journalOffline(journal *mongo.Collection) {
 func catchUp(store pipeline, journal *mongo.Collection, vk *redis.Client) {
 	done, leased := checkRestoredQueue(vk, domain.Definition{ID: "goal-custom-contributions-v1", Topic: "domain"})
 	assert(leased.Status == "processing" && leased.Attempts == 1 && leased.LockedUntil <= time.Now().UnixMilli(), "lost or unexpired claim")
+	defs := registry()
+	tails, elapsed, stale := drainOutage(store, journal, defs)
+	verifyQueues(vk, 3122, defs, tails, &totals{}, leased.ID)
+	checkMongoQueuesEmpty(journal.Database())
+	for _, row := range []receipt{done, leased} {
+		r, err := vk.HGet(ctx, "rows", row.ID).Result()
+		check(err)
+		assert(decode(r).EventID == row.EventID, "lost original receipt")
+	}
+	offlineMs, err := strconv.Atoi(os.Getenv("OUTAGE_MS"))
+	check(err)
+	assert(offlineMs >= 60000, "outage too short")
+	check(json.NewEncoder(os.Stdout).Encode(map[string]any{"valkeyOfflineMs": offlineMs, "journaledDuringOutage": 1200, "deliveriesDuringOutageCaughtUp": 3120, "previouslyClaimedResumed": 1, "previouslyCompletedRepeated": 0, "catchUpMs": elapsed.Milliseconds(), "followsAtLeast60sOld": stale, "totalFollows": 120}))
+}
+
+// Both probes leave the same 1,200 events and previously dispatched item
+// (fixture 10) to run. Fixture 9 must never run a second time.
+func drainOutage(store pipeline, journal *mongo.Collection, defs []domain.Definition) (map[string]bson.ObjectID, time.Duration, int64) {
 	pending := bson.M{"dispatchPending": true}
 	n, err := journal.CountDocuments(ctx, pending)
 	check(err)
 	assert(n == 1200, "missing journal rows", n)
-	defs := registry()
 	expected := map[string]map[string]bool{}
 	for _, d := range defs {
 		expected[d.ID] = map[string]bool{}
@@ -105,15 +122,5 @@ func catchUp(store pipeline, journal *mongo.Collection, vk *redis.Client) {
 	for i, d := range defs {
 		tails[d.ID] = last[i]
 	}
-	verifyQueues(vk, 3122, defs, tails, &totals{}, leased.ID)
-	checkMongoQueuesEmpty(journal.Database())
-	for _, row := range []receipt{done, leased} {
-		r, err := vk.HGet(ctx, "rows", row.ID).Result()
-		check(err)
-		assert(decode(r).EventID == row.EventID, "lost original receipt")
-	}
-	offlineMs, err := strconv.Atoi(os.Getenv("OUTAGE_MS"))
-	check(err)
-	assert(offlineMs >= 60000, "outage too short")
-	check(json.NewEncoder(os.Stdout).Encode(map[string]any{"valkeyOfflineMs": offlineMs, "journaledDuringOutage": 1200, "deliveriesDuringOutageCaughtUp": 3120, "previouslyClaimedResumed": 1, "previouslyCompletedRepeated": 0, "catchUpMs": elapsed.Milliseconds(), "followsAtLeast60sOld": stale.Load(), "totalFollows": 120}))
+	return tails, elapsed, stale.Load()
 }

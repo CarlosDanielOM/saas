@@ -46,7 +46,7 @@ func (s *Store) BenchmarkProcess(ctx context.Context,d Definition,r Runtime,e Ev
   return s.process(ctx,d,r,e)
 }
 GO
-cp benchmarks/domain-events/{main,recovery,valkey,native,mongo,outage,hybrid,failover}.go "$src/bench/"
+cp benchmarks/domain-events/{main,recovery,valkey,native,mongo,outage,hybrid,failover,split}.go "$src/bench/"
 sed 's/^package domainevents$/package main/' cron-go-trio/internal/jobs/domainevents/registry.go > "$src/bench/registry.go"
 cd "$src"
 export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local CGO_ENABLED=0 GOTMPDIR="$lab/cache"

@@ -26,6 +26,7 @@ type nativeQueue struct {
 	client     *redis.Client
 	deliveries *mongo.Collection
 	scheduler  *scheduler
+	split      *completionLog
 }
 
 // Preserve insert-only semantics if a dispatcher crashes before clearing
@@ -137,6 +138,10 @@ func (q *nativeQueue) Drain(ctx context.Context, d domain.Definition, rt domain.
 	var deliveries []receipt
 	var err error
 	var hints []string
+	var missedBefore int64
+	if q.split != nil {
+		missedBefore = q.split.failedACK.Load()
+	}
 	if q.scheduler != nil {
 		deliveries, hints, err = q.scheduler.ready(ctx, q, d)
 	} else if q.deliveries != nil {
@@ -153,13 +158,22 @@ func (q *nativeQueue) Drain(ctx context.Context, d domain.Definition, rt domain.
 	if err != nil {
 		return result, err
 	}
+	// Include retired entries in batch accounting. A full batch that
+	// contains stale items may still have more work queued behind it.
+	result.Ready = len(deliveries)
+	if q.split != nil {
+		deliveries = q.split.pending(ctx, d, deliveries)
+		assert(q.split.failedACK.Load() == missedBefore, "failed to remove replayed work")
+		if result.Ready > 0 && len(deliveries) == 0 {
+			return result, nil
+		}
+	}
 	if len(deliveries) == 0 {
 		if q.scheduler != nil {
 			q.scheduler.ack(ctx, d, hints)
 		}
 		return q.Store.Drain(ctx, d, rt)
 	}
-	result.Ready = len(deliveries)
 	ids := make([]bson.ObjectID, len(deliveries))
 	for i, r := range deliveries {
 		ids[i] = oid(r.EventID)
@@ -190,6 +204,11 @@ func (q *nativeQueue) Drain(ctx context.Context, d domain.Definition, rt domain.
 		}
 		assert(status == "succeeded", "unexpected outcome ", status)
 		result.Succeeded++
+		if q.split != nil && q.split.failedACK.Load() > missedBefore {
+			// Leave the queue alone until a subsequent pass after connectivity returns.
+			result.Ready = i + 1
+			return result, nil
+		}
 	}
 	if q.deliveries != nil {
 		if err = q.checkpointIfEmpty(ctx, d, ids[len(ids)-1]); err != nil {

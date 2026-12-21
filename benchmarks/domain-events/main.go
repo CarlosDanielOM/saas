@@ -186,13 +186,18 @@ func main() {
 		return
 	}
 	catchup := len(os.Args) == 2 && os.Args[1] == "catchup"
-	optimized := backend == "native" || backend == "native-sync"
+	var split *completionLog
+	if backend == "split" {
+		opts := options.Collection().SetWriteConcern(&writeconcern.WriteConcern{W: 1, Journal: &durable})
+		split = &completionLog{Collection: db.Collection("domain_event_deliveries", opts)}
+	}
+	optimized := backend == "native" || backend == "native-sync" || split != nil
 	if backend == "valkey" || backend == "everysec" || optimized {
-		vk = install(db, base, optimized, catchup || len(os.Args) == 2 && os.Args[1] == "resume")
+		vk = install(db, base, optimized, catchup || len(os.Args) == 2 && os.Args[1] == "resume", split)
 		defer vk.Close()
 	}
 	if optimized {
-		store = &nativeQueue{Store: base, journal: journal, client: vk}
+		store = &nativeQueue{Store: base, journal: journal, client: vk, split: split}
 	} else if backend == "mongo-native" || backend == "hybrid" {
 		opts := options.Collection().SetWriteConcern(&writeconcern.WriteConcern{W: 1, Journal: &durable})
 		deliveries := db.Collection("domain_event_deliveries", opts)
@@ -217,8 +222,12 @@ func main() {
 	check(err)
 	assert(len(names) == 0, "requires empty lab")
 	check(store.EnsureIndexes(ctx))
-	if backend == "hybrid" && len(os.Args) == 2 && os.Args[1] == "failover" {
-		failover(store.(*nativeQueue))
+	if len(os.Args) == 2 && os.Args[1] == "failover" {
+		if split != nil {
+			splitFailover(store.(*nativeQueue))
+		} else {
+			failover(store.(*nativeQueue))
+		}
 		return
 	}
 	defs := registry()
@@ -330,7 +339,9 @@ func main() {
 			check(err)
 			assert(int(got) == q.n, q.name, got, q.n)
 		}
-		if vk != nil {
+		if split != nil {
+			split.verify(&t, defs, tails)
+		} else if vk != nil {
 			checkMongoQueuesEmpty(db)
 			verifyQueues(vk, t.Deliveries, defs, tails, &t, "")
 		} else if backend == "mongo-native" || sched != nil {

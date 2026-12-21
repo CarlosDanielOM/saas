@@ -12,7 +12,7 @@ test -x "$lab/bench"
 limit=${BENCH_SECONDS:-600}
 [[ $limit =~ ^[1-9][0-9]{0,2}$ && $limit -le 600 ]] || exit 2
 if [[ ${1:-} == failover ]]; then
-  [[ ${QUEUE_BACKEND:-mongo} == hybrid && $# == 1 && $limit -gt 65 ]] || exit 2
+  [[ ( ${QUEUE_BACKEND:-mongo} == hybrid || ${QUEUE_BACKEND:-mongo} == split ) && $# == 1 && $limit -gt 65 ]] || exit 2
 fi
 if [[ ${1:-} == outage && ${QUEUE_BACKEND:-mongo} != native ]]; then
   echo "Planned restart test requires QUEUE_BACKEND=native" >&2
@@ -53,7 +53,7 @@ trap 'exit 130' INT TERM
 mounts=()
 case "$backend" in
   mongo|mongo-native) ;;
-  valkey|everysec|native|native-sync|hybrid)
+  valkey|everysec|native|native-sync|hybrid|split)
     vk=valkey/valkey@sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056
     # Extract the pinned executable without starting a second container.
     docker image inspect "$vk" --format '{{.Id}}' >&2

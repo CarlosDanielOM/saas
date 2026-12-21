@@ -214,6 +214,47 @@ systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 e
 systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=hybrid benchmarks/domain-events/run.sh recovery > tmp/domain-events-hybrid-recovery.json
 ```
 
+## Valkey claims and MongoDB completions
+
+### Results from 2026-12-21
+
+The split reached 383,000 events in complete windows in 600 seconds. The last fully verified milestone was 250,000 events with 650,000 successful deliveries. At that point Valkey held only the checkpoints and reported 1.8 MiB used, compared with 504.8 MiB in the earlier native Valkey run that retained completed receipts. These are measurements after draining. Queued work still needs memory.
+
+| At 100,000 verified events | Optimized MongoDB | Valkey claims, MongoDB results | Valkey claims and results |
+| --- | ---: | ---: | ---: |
+| Processing time | 268.87 s | 155.90 s | 81.72 s |
+| Events per second | 371.9 | 641.5 | 1,223.7 |
+| Combined CPU time | 595.71 s | 383.67 s | 215.40 s |
+| 95th percentile wait | 2,392 ms | 1,368 ms | 765 ms |
+| MongoDB commands | 653,900 | 384,900 | 121,700 |
+| Valkey commands | 0 | 527,500 | 527,500 |
+
+These are single runs on loopback with verification excluded from processing time. The split removes the 260,000 MongoDB claim writes and the pending delivery upserts. It inserts one journaled success per delivery with the existing indexes and expiry. It omits three unused fields (`createdAt`, `replayCount`, `lastReplayedAt`). Each ready batch checks MongoDB for completions by consumer and event key before handling work. The timed binary predates the separate failure probes, stricter timestamp verification and accounting for stale entries. The sweep had no stale entries or missed acknowledgements. The final binary matched the 1,000-event command and delivery counts.
+
+### Failure checks
+
+The isolated Valkey process was down for 60.088 s. Before the active handler wrote its result, both the running and pending jobs appeared in MongoDB as dispatched events without receipts. The worker saved its synthetic action and completion in MongoDB within 19 ms of the runner confirming the stop. Queue cleanup failed and the next attempt to fetch work was blocked.
+
+MongoDB journaled 1,200 new events at 20 per second during the outage. After restart the test verified the stale claim and the pending job in Valkey. The worker skipped the completed job, handled its pending sibling and drained the 3,120 new deliveries in 1.805 s excluding reconnect and verification. Two of 120 synthetic follows were at least 60 seconds old at handler entry. Forced redispatch of the original event under a new delivery ID also skipped the handler. All 3,122 completions were present.
+
+In the separate [worker crash check](split-recovery.json), the replacement worker respected the 60-second lease and finished the interrupted delivery 14 ms after expiry. Its first-attempt timestamp survived. The completed sibling stayed at one attempt. A full idle pass issued 16 MongoDB reads and 45 Valkey commands.
+
+The test deliberately pauses new claims until Valkey returns. Losing the queue entirely would require rebuilding missing work from MongoDB history and receipts, including events with the dispatch marker already cleared. Saving only successful completions also leaves retry budgets, scheduled retries and other outcomes unresolved. A unique receipt cannot prevent a repeated external action if the worker fails between that action and its write.
+
+### Protocol
+
+The benchmark-only `split` backend keeps delivery claims and checkpoints in Valkey and writes completed receipts to MongoDB. Events remain in MongoDB. Valkey uses AOF with `appendfsync everysec`. The prototype assumes one writer per consumer, a fixed registry and phased windows with synthetic handlers. It does not guarantee exactly-once effects or renew leases for long-running work. It has no automatic fallback when Valkey is unavailable.
+
+Use the same revision, images, workload, milestones, budget and resource caps for the sweep. The failover probe kills the isolated Valkey process after a claim. The active worker writes a synthetic effect and completion to MongoDB before its Valkey acknowledgement fails. No new claims are made during the outage. After at least one minute, the probe restarts Valkey, suppresses the restored completed claim using MongoDB and drains the pending and newly journaled work. This scenario does not establish behavior for real external effects or server and power loss. Retain exit statuses and image IDs with [measurements](split.jsonl), [run conditions](split-run.json) and [failover](split-failover.json).
+
+After the build and host checks below, run each command separately.
+
+```bash
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=split benchmarks/domain-events/run.sh 1000 10000 50000 100000 250000 500000 750000 1000000 > tmp/domain-events-split.jsonl
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=split benchmarks/domain-events/run.sh failover > tmp/domain-events-split-failover.json
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=split benchmarks/domain-events/run.sh recovery > tmp/domain-events-split-recovery.json
+```
+
 ## Reproduce
 
 Before each heavy command, check `uptime`, `free -m` and `ps -eo pid,etime,pcpu,rss,args --sort=-pcpu | head`. Run one heavy job at a time. Follow the root [host safety rules](../../AGENTS.md#host-resource-safety), including load at most 8, enough available memory for the job plus 3 GB, and stopping at overload. The runner also requires at least 9 GB available and more than 15 GB free disk, monitors host safety and cleans up its disposable container. It uses the locally available `mongo:8.2.6` image, no external network, four CPUs, 6 GB memory and a 2 GB WiredTiger cache. The build requires the local Go toolchain at `tmp/cron-go-lab/go/bin/go` or a Go 1.25 toolchain selected with GO_BIN, plus cached dependencies.

@@ -24,6 +24,7 @@ type queues struct {
 	c                 *redis.Client
 	checkpoints       bool
 	finish            *redis.Script
+	split             *completionLog
 }
 
 // Count commands sent by the client, not inner script operations.
@@ -45,7 +46,7 @@ func (meter) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 
 func openValkey(resume bool) *redis.Client {
 	opts := &redis.Options{Addr: "127.0.0.1:6379", MaxRetries: -1, Protocol: 2, ReadTimeout: 30 * time.Second}
-	if os.Getenv("QUEUE_BACKEND") == "hybrid" {
+	if os.Getenv("QUEUE_BACKEND") == "hybrid" || os.Getenv("QUEUE_BACKEND") == "split" {
 		opts.ReadTimeout, opts.WriteTimeout, opts.DialTimeout = 250*time.Millisecond, 250*time.Millisecond, 250*time.Millisecond
 	}
 	c := redis.NewClient(opts)
@@ -73,7 +74,7 @@ func openValkey(resume bool) *redis.Client {
 	}
 	return c
 }
-func install(db *mongo.Database, s *domain.Store, optimized, resume bool) *redis.Client {
+func install(db *mongo.Database, s *domain.Store, optimized, resume bool, split *completionLog) *redis.Client {
 	c := openValkey(resume)
 	for _, script := range []*redis.Script{ensureDelivery, claimDelivery, completeDelivery, readyDeliveries, advanceCheckpoint} {
 		check(script.Load(ctx, c).Err())
@@ -84,7 +85,11 @@ func install(db *mongo.Database, s *domain.Store, optimized, resume bool) *redis
 		check(enqueueBatch.Load(ctx, c).Err())
 		check(finish.Load(ctx, c).Err())
 	}
-	s.BenchmarkQueues(&queues{db.Collection("domain_event_deliveries"), c, false, finish}, &queues{db.Collection("domain_event_checkpoints"), c, true, nil})
+	if split != nil {
+		split.client = c
+		check(retire.Load(ctx, c).Err())
+	}
+	s.BenchmarkQueues(&queues{Collection: db.Collection("domain_event_deliveries"), c: c, finish: finish, split: split}, &queues{Collection: db.Collection("domain_event_checkpoints"), c: c, checkpoints: true})
 	return c
 }
 
@@ -136,6 +141,7 @@ type receipt struct {
 	mongoRow                                               bson.M
 	ID                                                     string `json:"_id"`
 	EventID, EventKey, Status, Consumer, Topic, LeaseToken string
+	ExpiresAt                                              int64
 	Attempts                                               int
 	FirstAttemptAt, LockedUntil                            int64
 }
@@ -214,6 +220,17 @@ func (q *queues) FindOneAndUpdate(c context.Context, filter, update any, _ ...op
 			assert(f["consumer"] == r.Consumer && f["eventKey"] == r.EventKey && init["eventID"] == oid(r.EventID), "wrong receipt")
 			return mongo.NewSingleResultFromDocument(r.doc(), nil, nil)
 		}
+		if q.split != nil {
+			// History and tail scans may bypass the ready batch.
+			var saved bson.M
+			err := q.split.FindOne(c, f).Decode(&saved)
+			if err == nil {
+				return mongo.NewSingleResultFromDocument(saved, nil, nil)
+			}
+			if err != mongo.ErrNoDocuments {
+				return mongo.NewSingleResultFromDocument(bson.M{}, err, nil)
+			}
+		}
 		id := bson.NewObjectID()
 		init["_id"] = id
 		consumer := f["consumer"].(string)
@@ -228,7 +245,11 @@ func (q *queues) FindOneAndUpdate(c context.Context, filter, update any, _ ...op
 		return mongo.NewSingleResultFromDocument(bson.M{}, mongo.ErrNoDocuments, nil)
 	}
 	check(err)
-	return mongo.NewSingleResultFromDocument(decode(raw).doc(), nil, nil)
+	r := decode(raw)
+	if q.split != nil && r.Status == "processing" && u["$setOnInsert"] == nil {
+		q.split.active.Store(r.LeaseToken, r)
+	}
+	return mongo.NewSingleResultFromDocument(r.doc(), nil, nil)
 }
 
 func (q *queues) UpdateOne(c context.Context, filter, update any, _ ...options.Lister[options.UpdateOneOptions]) (*mongo.UpdateResult, error) {
@@ -239,6 +260,9 @@ func (q *queues) UpdateOne(c context.Context, filter, update any, _ ...options.L
 	} else {
 		set := u["$set"].(bson.M)
 		assert(set["status"] == "succeeded" && f["status"] == "processing", "unsupported synthetic outcome ", set["status"])
+		if q.split != nil {
+			return q.split.finish(c, f, set)
+		}
 		cmd = q.finish.Run(c, q.c, nil, f["_id"].(bson.ObjectID).Hex(), f["leaseToken"], f["lockedUntil"].(bson.M)["$gt"].(time.Time).UnixMilli(), encode(set))
 	}
 	n, err := cmd.Int64()

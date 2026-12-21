@@ -1,0 +1,83 @@
+{
+  "baselineRevision": "e3188ece2e41549005019fe924ad335ec9f83340",
+  "goVersion": "1.25.14 linux/amd64",
+  "cpuLimit": 4,
+  "memoryLimitGiB": 6,
+  "wiredTigerCacheGiB": 2,
+  "valkeyVersion": "9.2.0",
+  "valkeyOptions": {
+    "maxmemory": "2gb",
+    "maxmemory-policy": "noeviction",
+    "appendonly": "yes",
+    "appendfsync": "everysec",
+    "save": "3600 1 300 100 60 10000",
+    "auto-aof-rewrite-percentage": 100,
+    "auto-aof-rewrite-min-size": 67108864,
+    "aof-use-rdb-preamble": "yes",
+    "no-appendfsync-on-rewrite": "no"
+  },
+  "budgetSecondsPerRun": 600,
+  "windowSize": 1000,
+  "milestones": [
+    1000,
+    10000,
+    50000,
+    100000,
+    250000,
+    500000,
+    750000,
+    1000000
+  ],
+  "runs": {
+    "split": {
+      "binarySHA256": "c567a15988a028d6947009c5d1933ab9a21f3e63c20582f79d1a87e5e478974b",
+      "mongoImageId": "sha256:9690b268c50317b2988a7f84f514a2cdcf4de6836e12c295b48f3a203731fce1",
+      "valkeyImageId": "sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056",
+      "runnerStartUTC": "2026-12-21T17:46:19.767935150Z",
+      "runnerEndUTC": "2026-12-21T17:56:21.137041128Z",
+      "exitCode": 124,
+      "verifiedEvents": [
+        1000,
+        10000,
+        50000,
+        100000,
+        250000
+      ],
+      "lastCompletedWindow": 383000,
+      "lastProgressUTC": "17:56:19.954374124Z",
+      "progressUTCByEventCount": {
+        "1000": "17:46:22.520730654Z",
+        "10000": "17:46:36.701920388Z",
+        "50000": "17:47:40.022531866Z",
+        "100000": "17:48:57.587704939Z",
+        "150000": "17:50:16.31435155Z",
+        "200000": "17:51:34.627277916Z",
+        "250000": "17:52:52.056265197Z",
+        "300000": "17:54:10.68212585Z",
+        "350000": "17:55:28.508091143Z"
+      }
+    },
+    "split-failover": {
+      "binarySHA256": "5ae2646b62e4a4917b7539c40ad32cbe1e32c39d1fc5118156047a8b49ad4021",
+      "mongoImageId": "sha256:9690b268c50317b2988a7f84f514a2cdcf4de6836e12c295b48f3a203731fce1",
+      "valkeyImageId": "sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056",
+      "runnerStartUTC": "2026-12-21T17:56:28.590084616Z",
+      "runnerEndUTC": "2026-12-21T17:57:31.987318553Z",
+      "exitCode": 0
+    },
+    "split-recovery": {
+      "binarySHA256": "5ae2646b62e4a4917b7539c40ad32cbe1e32c39d1fc5118156047a8b49ad4021",
+      "mongoImageId": "sha256:9690b268c50317b2988a7f84f514a2cdcf4de6836e12c295b48f3a203731fce1",
+      "valkeyImageId": "sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056",
+      "runnerStartUTC": "2026-12-21T17:57:35.254511073Z",
+      "runnerEndUTC": "2026-12-21T17:58:36.737459150Z",
+      "exitCode": 0
+    }
+  },
+  "writeConcern": {
+    "w": 1,
+    "j": true
+  },
+  "mongoImage": "mongo:8.2.6",
+  "measurementNote": "The throughput binary predates the separate outage and worker probes, stricter timestamp checks and accounting for batches containing stale claims. Timed windows had no stale deliveries. The final probe binary passed the same 1,000-event command and delivery count checks."
+}
