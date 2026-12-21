@@ -104,7 +104,7 @@ try {
   await sourcePage.goto(base + '/overlays/' + publicId); await sourcePage.locator('.canvas').waitFor();
   const waitHealth = async predicate => { for (let i = 0; i < 160; i++) { if (health.some(predicate)) return; await new Promise(r => setTimeout(r, 50)); } throw new Error('Missing health report ' + JSON.stringify(health)); };
   await waitHealth(h => h.revision === 1 && h.issue === null);
-  assert.equal(handshakes[0]?.protocol, 2, 'the OBS page reports its protocol (2 since watch streak and mod anniversary alerts)');
+  assert.equal(handshakes[0]?.protocol, 3, 'the OBS page reports its protocol (3 since the logo banner)');
   assert.match(handshakes[0]?.build ?? '', /^main-[A-Za-z0-9]{6,32}$/, 'the OBS page reports its build (main bundle hash)');
   assert.match(handshakes[0]?.clientId ?? '', /^[a-f0-9-]{36}$/);
   await sourcePage.clock.runFor(16000); await waitHealth(() => health.length >= 2); await sourcePage.clock.resume();

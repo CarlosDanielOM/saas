@@ -32,6 +32,7 @@ SUITE=(
   "default-alerts-api|overlay-fixtures/test-env.json|$HERE/overlay-fixtures"
   "alert-kinds-api|overlay-fixtures/test-env.json|$HERE/overlay-fixtures"
   "client-versions-api|overlay-fixtures/test-env.json|$HERE/overlay-fixtures"
+  "overlay-brand-banner-api|overlay-fixtures/test-env.json|$HERE/overlay-fixtures"
   "overlay-clip-volume-api|overlay-fixtures/test-env.json|$HERE/overlay-fixtures"
   "overlay-widget-modules-api|overlay-interactions-fixtures/api-env.json|$STAGE/widget-modules"
   "custom-widgets-engine-api|custom-widget-fixtures/test-env.json|$STAGE/custom-widget"
