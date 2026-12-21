@@ -30,8 +30,8 @@ func (s signal) wait(ctx context.Context, clock core.Clock, d time.Duration) {
 const wakeChannel = "domain-events:wakeup:v1"
 const hintTimeout = 500 * time.Millisecond
 
-// Wakeups use their own connection. A cache outage cannot gate the dispatcher
-// or block a consumer's independent polling loop.
+// Wakeups use their own connection. Lost hints never block polling.
+// Delivery claims still require the separate Valkey queue connection.
 func listen(ctx context.Context, env *core.Env, wake signal) {
 	for ctx.Err() == nil {
 		subscribe(ctx, env.Vars, wake)

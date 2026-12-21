@@ -1,6 +1,6 @@
 # Domain Event Pipeline
 
-Operational reference for backend module consumers, not browser WebSocket clients. MongoDB owns the journal, dispatch intent, deliveries, checkpoints, retries, and dead letters. Valkey PUB/SUB is the preferred low-latency wakeup path, **not Streams and not the durable event queue**. Delivery and external effects remain at-least-once, never a general exact-once guarantee.
+This guide covers backend module consumers. MongoDB owns the producer journal and dispatch intent. Valkey owns the active delivery queue and syncs its append-only file every second. Optional Valkey PUB/SUB hints provide low-latency wakeups. Delivery and external effects remain at-least-once, with no general exactly-once guarantee.
 
 Configurable channel goals use the separate `channel-goals-v1` Twitch consumer and `goal-custom-contributions-v1` consumer for scoped custom item receipts. A custom goal contribution is not a verified sale, payout adapter, FX conversion, or charge. No extensible timer, PayPal, Kick, TikTok, or public subscription API is implemented here. SaaS billing is not viewer donations. Navigation remains in [AGENTS.md](./AGENTS.md).
 
@@ -32,19 +32,21 @@ Source: [identity resolver](src/domain_events/domain_event_identity.ts) and [env
 
 ## 2. Wakeups And Dispatch
 
-Sources: [wakeup client](src/utils/domain_event_wakeups.ts), [dispatch/drain engine](src/utils/domain_event_consumer.ts), [worker](src/workers/domain_events.worker.ts).
+Sources include the [wakeup client](src/utils/domain_event_wakeups.ts), the live [Go worker](../cron-go-trio/internal/jobs/domainevents) and its [domain runtime](../cron-go-trio/internal/domain). The TypeScript [dispatch engine](src/utils/domain_event_consumer.ts) and [worker](src/workers/domain_events.worker.ts) are legacy rollback code.
 
-- After Mongo acceptance, a scheduled, asynchronous publisher coalesces hints into one pending bit on `domain-events:wakeup:v1`. Connection creation and publication are outside the producer acknowledgement path; event payloads are not queued in Redis.
-- Dedicated hint connections have 500 ms connection/command deadlines, disabled offline queues and no client auto-reconnect. Failure/timeout destroys the connection, flushing pending commands rather than merely racing a promise. Failed hints are dropped; subscriber retries are independent of Mongo.
-- Set `DOMAIN_EVENTS_WAKEUPS_ENABLED=false` for polling-only operation. Parent Mongo dispatch polling and each child's Mongo delivery/checkpoint polling remain independent of hints and of each other. Disabling hints must not prevent processing; business handlers that need cache can still retry during a cache outage.
-- Dispatch scans `dispatchPending` independently of checkpoints, idempotently creates all matching deliveries, then clears the marker with journaled acknowledgement. Partial fanout leaves it set for recovery.
-- A lower ObjectId inserted after checkpoint advancement remains discoverable through dispatch intent/deliveries. ObjectId order is not provider occurrence order; projections need explicit late-event rules. Checkpoint scans also cover older retained rows.
+- After Mongo acceptance, the existing asynchronous publisher coalesces optional hints on `domain-events:wakeup:v1`. Hints remain outside producer acknowledgement, carry no event payload and may be dropped. `DOMAIN_EVENTS_WAKEUPS_ENABLED=false` leaves polling available. Dedicated hint connections use 500 ms connection and command deadlines, disabled offline queues and no client auto-reconnect. Failure or timeout destroys the connection and subscriber retries are independent.
+- The dispatcher scans `dispatchPending` and creates matching per-consumer state in Valkey. Mongo dispatch intent remains until that state is recoverable. Partial fanout can be resumed. Per-consumer checkpoints and retained Mongo history support recovery, including a lower ObjectId inserted after checkpoint advancement. ObjectId order does not establish provider occurrence order.
+- Valkey controls claims, leases and renewal, due lists, retries, completions and checkpoints. The active queue uses persistent keys under `domain-events:v1:<database>:` so the production `volatile-lru` policy leaves them in place. The queue holds up to 10,000 scheduled deliveries per consumer and 50,000 active or unarchived deliveries in total. Overflow waits in MongoDB. Existing deliveries can still finish. AOF configured for every-second persistence leaves a possible loss window around a failure.
+- Batched snapshots project Valkey delivery and checkpoint state to the existing Mongo collections. Admin views, migration, rollback and replay use those projections and can lag. Claims and completions do not synchronously write Mongo in the handler path. Valkey removes terminal rows after the dispatcher confirms that MongoDB has the matching snapshot. A newer delivery state stays queued for the next batch.
+- At startup and five seconds after each recovery sweep, the dispatcher checks MongoDB for missing pending, retry and processing deliveries and newer admin replays. It checks retained history every 15 seconds. During a Valkey outage new claims pause while publishers can continue to journal in Mongo. Accepted external effects may repeat after recovery, and event deadlines may expire.
+
+For a rollback to the MongoDB worker, check the `dirty` sorted set under the queue prefix and confirm that the dispatcher is archiving updates. The dispatcher flushes outstanding snapshots after its children stop. If Valkey is unavailable or shutdown times out, MongoDB may still show completed work as unfinished. Check the handler's business receipts before replaying affected deliveries. Never run both dispatchers at once.
 
 ## 3. Isolated Execution
 
-Sources: [execution supervisor](src/utils/domain_event_execution.ts), [worker configuration](src/workers/domain_events.worker.ts), [lease handling](src/utils/domain_event_consumer.ts).
+Sources include the [Go supervisor](../cron-go-trio/internal/jobs/domainevents/supervisor.go), [configuration](../cron-go-trio/internal/jobs/domainevents/config.go) and [lease handling](../cron-go-trio/internal/domain/lease.go). The TypeScript execution and queue implementation is retained for rollback.
 
-The domain worker remains under the cron host, but runs **one persistent child process per consumer**, currently fifteen in the [consumer registry](src/domain_events/domain_event_consumers.ts). A stalled/CPU-bound consumer does not share the event loop of another consumer or the dispatcher. This costs separate Node heaps, imports, Mongo pools and handler-dependent cache connections, not fifteen free logical tasks.
+The domain worker runs under the cron host with **one persistent child process per consumer**, currently fifteen in the [consumer registry](src/domain_events/domain_event_consumers.ts). A stalled/CPU-bound consumer does not share the event loop of another consumer or the dispatcher. Each child has its own process resources and handler-dependent connections.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -52,7 +54,7 @@ The domain worker remains under the cron host, but runs **one persistent child p
 | `DOMAIN_EVENTS_BATCH_SIZE` | 100 | Bounded scans/drains, maximum 500 |
 | `DOMAIN_EVENTS_MAX_ATTEMPTS` | 5 | Ordinary failed/interrupted attempt budget |
 | `DOMAIN_EVENTS_EXECUTION_TIMEOUT_MS` | 120,000 ms | Parent's absolute claimed-handler deadline, not extended by renewal |
-| `DOMAIN_EVENTS_LEASE_MS` | 60,000 ms | Mongo claim lease, renewed about every third of its duration |
+| `DOMAIN_EVENTS_LEASE_MS` | 60,000 ms | Valkey claim lease, renewed about every third of its duration |
 | Derived lease safety | 10,000 ms | Parent kills before known lease expiry; `max(500, floor(leaseMs / 6))` |
 | `DOMAIN_EVENTS_OPERATION_TIMEOUT_MS` | 60,000 ms | Child startup/non-handler progress watchdog |
 | `DOMAIN_EVENTS_SHUTDOWN_GRACE_MS` | 5,000 ms | Graceful child shutdown before hard kill |
@@ -62,7 +64,7 @@ Lease-token and unexpired-lease predicates fence completion/failure writes. Rene
 
 ## 4. Recovery And Receipts
 
-Sources: [retry engine](src/utils/domain_event_consumer.ts), [session projection](src/utils/stream_session_event_projection.ts), [offline analytics](src/utils/stream_analytics.ts), [cron queue](src/utils/cron_jobs_queue.ts).
+Sources include the [Go outcome handling](../cron-go-trio/internal/domain/outcome.go), [session projection](src/utils/stream_session_event_projection.ts), [offline analytics](src/utils/stream_analytics.ts), [cron queue](src/utils/cron_jobs_queue.ts).
 
 - Ready work includes pending deliveries, due retries and expired processing leases. Ordinary errors use 5 s, 30 s, 5 min and 30 min retry delays before the default fifth-attempt dead letter; interrupted final attempts are explicitly retired.
 - `DomainEventPrerequisiteMissingError` retries without spending the ordinary attempt budget. Missing lifecycle sessions and unresolved/deleted Polar owners retry every 30 s for **24 hours after `journaledAt`, capped by `expiresAt`**. Still missing becomes explicitly `dead`; replay does not reset that horizon. Ephemeral age policy can end eligibility earlier.
@@ -170,7 +172,7 @@ Validation: `ops/checks/follow-defense.mjs` with `ops/checks/follow-defense-fixt
 
 ## Health Endpoint
 
-Source of truth: [health aggregation](src/utils/domain_event_health.ts), exposed by the authenticated super-admin [route](src/server/routes/admin_site.route.ts).
+The [health aggregation](src/utils/domain_event_health.ts) reads Mongo projections and is exposed by the authenticated super-admin [route](src/server/routes/admin_site.route.ts). Delivery and checkpoint snapshots may lag active Valkey state.
 
 `GET /admin-site/domain-events/health` optionally accepts `?consumer=stream-analytics-v1`. Consumer must be one string matching `[a-zA-Z0-9_-]{1,100}`; invalid input returns 400. Success is `{ error: false, message, status: 200, data }`, with `Cache-Control: no-store`; query failure returns generic 503, not zero/healthy metrics.
 
@@ -200,9 +202,9 @@ Do not replace the allowlist with a repository-wide test glob. The reported serv
 
 ### Production Checklist
 
-1. Deploy a matching producer/cron registry before enabling new event types. Avoid overlapping divergent dispatcher registries. Verify the current fourteen consumer children plus dispatcher, crash restart and shutdown behavior; measure aggregate RSS/CPU, Mongo pool/socket limits and cache connections under backlog, not just idle cost.
+1. Deploy a matching producer/cron registry before enabling new event types. Avoid overlapping divergent dispatcher registries. Verify the current fifteen consumer children plus dispatcher, crash restart and shutdown behavior; measure aggregate RSS/CPU, Mongo pool/socket limits and cache connections under backlog, not just idle cost.
 2. Verify [journal indexes](src/schemas/domain_event.schema.ts), [delivery uniqueness/ready-work/health/TTL indexes](src/schemas/domain_event_delivery.schema.ts), checkpoint indexes and unique paid-order reservation index. Check actual query plans and health query timeout behavior; definitions in source are not proof indexes exist on the host.
-3. Disable wakeups with `DOMAIN_EVENTS_WAKEUPS_ENABLED=false`, then simulate unavailable/hung hint connections. Confirm Mongo acceptance, dispatch and independent child polling still process work, bounded hint destruction, and cache-dependent handler retries without blocking other consumers.
+3. Disable wakeups with `DOMAIN_EVENTS_WAKEUPS_ENABLED=false`, then simulate unavailable/hung hint connections. Confirm Mongo acceptance, Valkey dispatch and independent child polling still process work, bounded hint destruction, and cache-dependent handler retries without blocking other consumers. Separately test a Valkey outage and recovery, including paused claims, continued journaling and snapshot catchup.
 4. Exercise duplicate acceptance, crash/response loss after journal insert, partial fanout, checkpoint races, expired leases, blocked/CPU-bound children, renewal loss and shutdown. Confirm no replacement before exit, no local continuation after lease loss, and explicit final-attempt dead letters; external duplicate risk remains.
 5. Test missing stream sessions and Polar mappings appearing during prerequisite retry, plus unresolved/deleted pinned owners reaching the capped horizon without fallback transfer. Verify permitted retained replay and rejection of malformed, expired, filtered-out or ephemeral replay.
 6. Inject response loss after offline session mutation, each queue acceptance and each Mongo step receipt, including worker removal of ordinary dedupe keys. Verify recovery without repeated automatic acceptance or authoritative increments. Separately test/document queue-loss recovery limitations; never claim Mongo receipts restore a lost Redis list.

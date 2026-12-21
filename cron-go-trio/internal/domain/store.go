@@ -26,6 +26,9 @@ type collection interface {
 }
 
 type Store struct {
+	queue                            *valkeyQueue
+	mirror                           *mongo.Collection
+	dispatch                         dispatchState
 	journal, deliveries, checkpoints collection
 	env                              *core.Env
 	Batch, MaxAttempts               int
@@ -61,6 +64,9 @@ func initial(consumer string, e Event, now time.Time) bson.M {
 		"createdAt": now, "updatedAt": now}
 }
 func (s *Store) ensure(ctx context.Context, id string, e Event) (delivery, error) {
+	if s.queue != nil {
+		return queuedDelivery(ctx, id, e)
+	}
 	var d delivery
 	key := bson.M{"consumer": id, "eventKey": e.EventKey}
 	err := s.deliveries.FindOneAndUpdate(ctx, key, bson.M{"$setOnInsert": initial(id, e, s.env.Clock.Now())},
@@ -99,6 +105,10 @@ func (s *Store) ids(ctx context.Context, filter bson.M) ([]eventRef, error) {
 // Dispatch deliberately does not consult checkpoints. A late insert with a lower
 // ObjectID must still fan out, and any partial failure must leave intent intact.
 func (s *Store) Dispatch(ctx context.Context, defs []Definition) (int, error) {
+	if s.queue != nil {
+		pass, err := s.DispatchPass(ctx, defs)
+		return pass.Acknowledged, err
+	}
 	cur, err := s.journal.Find(ctx, bson.M{"dispatchPending": true}, options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}).SetLimit(int64(s.Batch)).
 		SetProjection(bson.M{"eventKey": 1, "topic": 1, "schemaVersion": 1, "occurredAt": 1, "journaledAt": 1, "expiresAt": 1}))
 	if err != nil {
@@ -202,6 +212,9 @@ func (r *DrainResult) add(result string) {
 // Drain finishes an active attempt on shutdown. Fetch history by ID so an entire
 // batch of large provider documents isn't held across a slow handler.
 func (s *Store) Drain(stop context.Context, def Definition, rt Runtime) (DrainResult, error) {
+	if s.queue != nil {
+		return s.drainQueued(stop, def, rt)
+	}
 	var r DrainResult
 	rows, err := s.ready(stop, def)
 	if err != nil {

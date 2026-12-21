@@ -23,7 +23,7 @@ func TestRunUntilScope(t *testing.T) {
 	for _, name := range append(workers[:], "", "stream-memory --once") {
 		s := &Suite{Name: name}
 		err := s.RunUntil(t.Context(), nil, never)
-		if name == "stream-memory" || name == "follow-ledger" {
+		if name == "stream-memory" || name == "follow-ledger" || name == "domain-events" {
 			if err == nil || !strings.Contains(err.Error(), "outside disposable lab") {
 				t.Fatalf("%s bypassed guard: %v", name, err)
 			}

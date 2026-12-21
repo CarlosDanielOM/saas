@@ -77,7 +77,7 @@ func TestConsumerDeliveryTelemetrySuccessAndRetry(t *testing.T) {
 		t.Fatalf("follow session check = %q %v", status, err)
 	}
 	due = e.JournaledAt.Add(15 * time.Minute)
-	clock.now = due.Add(time.Second)
+	clock.set(due.Add(time.Second))
 	if status, err := s.process(t.Context(), waitDef, rt, e); err != nil || status != "skipped" {
 		t.Fatalf("offline follow = %q %v", status, err)
 	}

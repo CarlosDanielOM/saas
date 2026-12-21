@@ -73,16 +73,16 @@ func (c config) describe(w io.Writer) error {
 	if c.consumer != "" {
 		consumer = c.consumer
 	}
-	mode := "mongo-polling-only"
+	mode := "polling-only"
 	if c.wakeups {
-		mode = "redis-hints-with-mongo-polling-fallback"
+		mode = "valkey-hints-with-polling"
 	}
 	var consumers []core.Fields
 	for _, d := range definitions {
 		consumers = append(consumers, core.Fields{"consumer": d.ID, "topics": []string{d.Topic}, "schemaVersions": []int{1}})
 	}
 	return json.NewEncoder(w).Encode(core.Fields{"worker": "domain_events", "message": "Dry run mode - resolved configuration",
-		"config": core.Fields{"pollIntervalMs": c.poll.Milliseconds(), "batchSize": c.batch, "maxAttempts": c.attempts, "leaseMs": c.lease.Milliseconds(),
+		"config": core.Fields{"queueBackend": "valkey", "pollIntervalMs": c.poll.Milliseconds(), "batchSize": c.batch, "maxAttempts": c.attempts, "leaseMs": c.lease.Milliseconds(),
 			"executionTimeoutMs": c.execution.Milliseconds(), "operationTimeoutMs": c.operation.Milliseconds(), "leaseSafetyMs": c.safety.Milliseconds(),
 			"shutdownGraceMs": c.grace.Milliseconds(), "restartDelayMs": c.restart.Milliseconds(), "isolation": "persistent-child-per-consumer",
 			"maxChildren": len(consumers), "wakeups": mode, "consumer": consumer, "runOnce": c.once, "consumers": consumers}})

@@ -49,18 +49,36 @@ func Run(ctx context.Context, env *core.Env) error {
 	if err = store.EnsureIndexes(ctx); err != nil {
 		return errors.New("domain event index initialization failed")
 	}
-	return dispatch(ctx, env, c, store, wake)
+	env.Log.Info("Domain event queue ready", core.Fields{"backend": "valkey", "consumers": len(definitions)})
+	err = dispatch(ctx, env, c, store, wake)
+	if c.once && err != nil {
+		return err
+	}
+	// dispatch waits for all supervised children before this final projection.
+	flush, cancel := context.WithTimeout(context.WithoutCancel(ctx), core.CloseTimeout)
+	defer cancel()
+	if flushErr := store.FlushQueued(flush, definitions); flushErr != nil {
+		if ctx.Err() == nil {
+			return errors.New("domain event archive flush failed")
+		}
+		env.Log.Warn("Domain event archive deferred until restart", nil)
+	}
+	return err
 }
 func open(ctx context.Context, env *core.Env, c config, id string) (*domain.Store, error) {
 	db, err := env.Mongo.Database(ctx, "DomainEventsWorker:"+id)
 	if err != nil {
 		return nil, errors.New("domain event database unavailable")
 	}
-	return domain.Open(db, env, c.batch, c.attempts, c.lease), nil
+	client, err := env.Redis.Client(ctx, "DomainEventsQueue:"+id)
+	if err != nil {
+		return nil, errors.New("domain event queue unavailable")
+	}
+	return domain.OpenQueued(db, client, env, c.batch, c.attempts, c.lease), nil
 }
 
 type dispatcher interface {
-	Dispatch(context.Context, []domain.Definition) (int, error)
+	DispatchPass(context.Context, []domain.Definition) (domain.DispatchResult, error)
 }
 
 func dispatch(ctx context.Context, env *core.Env, c config, store dispatcher, wake signal) error {
@@ -78,11 +96,11 @@ func dispatch(ctx context.Context, env *core.Env, c config, store dispatcher, wa
 	env.Log.Info("Domain event dispatcher ready", core.Fields{"consumers": len(definitions), "runOnce": c.once})
 	for ctx.Err() == nil {
 		endPass := core.BeginWorkerPass(env)
-		n, err := store.Dispatch(ctx, definitions)
+		pass, err := store.DispatchPass(ctx, definitions)
 		if err != nil {
 			endPass(0, err)
 		} else {
-			endPass(n, nil)
+			endPass(pass.Acknowledged, nil)
 		}
 		if ctx.Err() != nil {
 			break
@@ -92,16 +110,16 @@ func dispatch(ctx context.Context, env *core.Env, c config, store dispatcher, wa
 				return errors.New("domain event dispatch failed")
 			}
 			env.Log.Warn("Domain event dispatch failed", nil)
-			n = 0
+			pass = domain.DispatchResult{}
 		}
 		if c.once {
-			// Once mode starts readers only after this dispatch batch is acknowledged.
+			// Once mode starts readers only after admission to Valkey.
 			return supervise(ctx, env, c).wait()
 		}
-		if n > 0 && c.wakeups {
+		if pass.Wake && c.wakeups {
 			sup.wake()
 		}
-		if n < c.batch {
+		if !pass.More {
 			wake.wait(ctx, env.Clock, c.poll)
 		}
 	}

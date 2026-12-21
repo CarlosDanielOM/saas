@@ -45,6 +45,7 @@ func TestDryRunConfiguration(t *testing.T) {
 		}
 		var result struct {
 			Config struct {
+				QueueBackend  string
 				MaxChildren   int
 				Consumers     []struct{ Consumer string }
 				Consumer      *string
@@ -57,13 +58,13 @@ func TestDryRunConfiguration(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg := result.Config
-		if cfg.MaxChildren != 15 || len(cfg.Consumers) != 15 || cfg.LeaseSafetyMs != 10000 {
+		if cfg.QueueBackend != "valkey" || cfg.MaxChildren != 15 || len(cfg.Consumers) != 15 || cfg.LeaseSafetyMs != 10000 {
 			t.Fatal(out.String())
 		}
-		if c.once && (!cfg.RunOnce || cfg.Consumer == nil || *cfg.Consumer != "polar-plan-v1" || cfg.Wakeups != "mongo-polling-only") {
+		if c.once && (!cfg.RunOnce || cfg.Consumer == nil || *cfg.Consumer != "polar-plan-v1" || cfg.Wakeups != "polling-only") {
 			t.Fatal(out.String())
 		}
-		if !c.once && (cfg.Consumer != nil || cfg.Wakeups != "redis-hints-with-mongo-polling-fallback") {
+		if !c.once && (cfg.Consumer != nil || cfg.Wakeups != "valkey-hints-with-polling") {
 			t.Fatal(out.String())
 		}
 	}

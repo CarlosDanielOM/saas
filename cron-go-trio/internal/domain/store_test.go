@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,10 +55,12 @@ func (c scriptedCollection) UpdateMany(_ context.Context, f, u any, _ ...options
 
 type testClock struct {
 	core.Clock
+	mu  sync.Mutex
 	now time.Time
 }
 
-func (c *testClock) Now() time.Time                       { return c.now }
+func (c *testClock) Now() time.Time                       { c.mu.Lock(); defer c.mu.Unlock(); return c.now }
+func (c *testClock) set(at time.Time)                     { c.mu.Lock(); defer c.mu.Unlock(); c.now = at }
 func (c *testClock) After(time.Duration) <-chan time.Time { return nil }
 
 type observer struct {
@@ -175,7 +178,7 @@ func TestDrainClaimAndCheckpoint(t *testing.T) {
 						}
 						if mode == "busy" {
 							row["status"] = "processing"
-							row["lockedUntil"] = clock.now.Add(time.Second)
+							row["lockedUntil"] = clock.Now().Add(time.Second)
 						}
 						return row, nil
 					}
@@ -184,16 +187,16 @@ func TestDrainClaimAndCheckpoint(t *testing.T) {
 					}
 					lease = str(doc(u["$set"])["leaseToken"])
 					if mode == "late-claim" {
-						clock.now = clock.now.Add(5 * time.Minute)
+						clock.set(clock.Now().Add(5 * time.Minute))
 					}
-					return bson.M{"_id": id, "leaseToken": lease, "lockedUntil": clock.now.Add(time.Minute), "attempts": 1, "status": "processing"}, nil
+					return bson.M{"_id": id, "leaseToken": lease, "lockedUntil": clock.Now().Add(time.Minute), "attempts": 1, "status": "processing"}, nil
 				},
 				update: func(f, u bson.M) (int64, error) {
 					if mode == "interrupted" {
 						if doc(f["attempts"])["$gte"] != 5 {
 							t.Fatal("unfenced final attempt", f)
 						}
-					} else if lease == "" || !reflect.DeepEqual(f, fence(id, lease, clock.now)) {
+					} else if lease == "" || !reflect.DeepEqual(f, fence(id, lease, clock.Now())) {
 						t.Fatal("missing lease fence", f)
 					}
 					if mode == "lost-ownership" {
@@ -235,7 +238,7 @@ func TestDrainClaimAndCheckpoint(t *testing.T) {
 					t.Fatal(saved)
 				}
 			case "provider-error":
-				if !called || r.Retried != 1 || saved["nextAttemptAt"] != clock.now.Add(5*time.Second) {
+				if !called || r.Retried != 1 || saved["nextAttemptAt"] != clock.Now().Add(5*time.Second) {
 					t.Fatal(saved)
 				}
 			case "success":
@@ -262,20 +265,20 @@ func TestRenewalFence(t *testing.T) {
 			rt := &observer{}
 			env := &core.Env{Clock: clock, Metrics: rt}
 			id := bson.NewObjectID()
-			lease := Lease{EventKey: e.EventKey, Token: docutil.NewUUID(), Until: clock.now.Add(6 * time.Second).UnixMilli()}
+			lease := Lease{EventKey: e.EventKey, Token: docutil.NewUUID(), Until: clock.Now().Add(6 * time.Second).UnixMilli()}
 			finish := make(chan struct{})
 			done := make(chan struct{})
 			def := Definition{ID: "test", Handler: func(context.Context, *core.Env, Event) error {
 				defer close(done)
-				clock.now = clock.now.Add(2 * time.Second)
-				clock.ticks <- clock.now
+				clock.set(clock.Now().Add(2 * time.Second))
+				clock.ticks <- clock.Now()
 				<-finish
 				return nil
 			}}
 			s := Store{env: env, Lease: 6 * time.Second, deliveries: scriptedCollection{
 				update: func(f, u bson.M) (int64, error) {
 					defer close(finish)
-					if !reflect.DeepEqual(f, fence(id, lease.Token, clock.now)) || doc(u["$set"])["lockedUntil"] != clock.now.Add(6*time.Second) {
+					if !reflect.DeepEqual(f, fence(id, lease.Token, clock.Now())) || doc(u["$set"])["lockedUntil"] != clock.Now().Add(6*time.Second) {
 						t.Fatal("renewal fence", f, u)
 					}
 					switch mode {
@@ -284,7 +287,7 @@ func TestRenewalFence(t *testing.T) {
 					case "lost":
 						return 0, nil
 					case "late":
-						clock.now = clock.now.Add(5 * time.Second)
+						clock.set(clock.Now().Add(5 * time.Second))
 					}
 					return 1, nil
 				},
@@ -306,7 +309,7 @@ func TestMissingJournalRetirement(t *testing.T) {
 	e := followEvent()
 	clock := &testClock{now: e.JournaledAt}
 	old := docutil.NewUUID()
-	d := delivery{ID: bson.NewObjectID(), EventID: e.ID, Status: "processing", Token: &old, LockedUntil: clock.now.Add(-time.Second)}
+	d := delivery{ID: bson.NewObjectID(), EventID: e.ID, Status: "processing", Token: &old, LockedUntil: clock.Now().Add(-time.Second)}
 	s := Store{Batch: 1, env: &core.Env{Clock: clock}}
 	s.journal = scriptedCollection{one: func(bson.M) any { return nil }, find: func(bson.M) []any { return []any{} }}
 	s.checkpoints = scriptedCollection{one: func(bson.M) any { return nil }}

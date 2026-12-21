@@ -8,16 +8,16 @@ import (
 )
 
 var (
-	errConsumerScope = errors.New("normal mode is restricted to stream-memory and follow-ledger")
+	errConsumerScope = errors.New("normal mode is restricted to stream-memory, follow-ledger and domain-events")
 	errEarlyExit     = errors.New("consumer exited before requested shutdown")
 )
 
-// RunUntil exercises consumers whose --once pass only runs their scheduler.
+// RunUntil exercises scheduling and delivery during normal polling.
 // ready must use its context for all store calls. This never satisfies the
 // separate --once requirement and accepts no worker or argument overrides.
 func (s *Suite) RunUntil(ctx context.Context, vars map[string]string, ready func(context.Context) (bool, error)) error {
 	s.note("binary consumer")
-	if s.Name != "stream-memory" && s.Name != "follow-ledger" {
+	if s.Name != "stream-memory" && s.Name != "follow-ledger" && s.Name != "domain-events" {
 		return errConsumerScope
 	}
 	if ready == nil {
@@ -27,11 +27,18 @@ func (s *Suite) RunUntil(ctx context.Context, vars map[string]string, ready func
 	if err != nil {
 		return err
 	}
-	probe, stop := context.WithTimeout(ctx, 3*time.Second)
+	budget := 3 * time.Second
+	if s.Name == "domain-events" {
+		budget = 10 * time.Second
+	}
+	probe, stop := context.WithTimeout(ctx, budget)
 	defer stop()
 	cmd := workerCommand(probe, "/app/cron", []string{"--worker=" + s.Name}, env)
 	// Allow one full one-second Redis blocking read before escalation.
 	cmd.WaitDelay = 2 * time.Second
+	if s.Name == "domain-events" {
+		cmd.WaitDelay = 12 * time.Second
+	}
 	return runCommand(ctx, cmd, func() error { return waitUntil(probe, stop, cmd, ready) })
 }
 

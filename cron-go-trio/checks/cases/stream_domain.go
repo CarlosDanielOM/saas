@@ -9,6 +9,7 @@ import (
 
 	"dimacron/checks/lab"
 	"dimacron/internal/registry"
+	"github.com/redis/go-redis/v9"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
@@ -72,6 +73,21 @@ func streamDomain(ctx context.Context, s *lab.Suite) error {
 		"status": "processing", "leaseToken": "expired", "lockedUntil": now.Add(-time.Minute), "attempts": 1,
 		"expiresAt": now.Add(time.Hour),
 	}); err != nil {
+		return err
+	}
+	queuePrefix := "domain-events:v1:" + s.DB.Name() + ":"
+	// A failed Valkey read must leave the journal and prior attempts untouched.
+	// Inject a wrong type only in the lab's empty delivery namespace.
+	if err := s.Redis.Set(ctx, queuePrefix+"dirty", "unavailable", time.Minute).Err(); err != nil {
+		return err
+	}
+	if err := s.Once(ctx); err == nil {
+		return errors.New("dispatcher ignored unavailable queue")
+	}
+	if err := streamCount(ctx, journal, bson.M{"dispatchPending": true}, 5, "failed dispatch retained intent"); err != nil {
+		return err
+	}
+	if err := s.Redis.Del(ctx, queuePrefix+"dirty").Err(); err != nil {
 		return err
 	}
 	if err := s.Once(ctx); err != nil {
@@ -151,6 +167,46 @@ func streamDomain(ctx context.Context, s *lab.Suite) error {
 		return err
 	}
 
+	dueKey := queuePrefix + "due:" + streamConsumer
+	field := streamConsumer + ":" + missing["_id"].(bson.ObjectID).Hex()
+	deadline, err := s.Redis.ZScore(ctx, dueKey, field).Result()
+	if err != nil || int64(deadline) != now.Add(30*time.Second).UnixMilli() {
+		return errors.New("Valkey retry schedule missing")
+	}
+	raw, err := s.Redis.HGet(ctx, queuePrefix+"rows", field).Bytes()
+	var scheduled bson.M
+	if err != nil || bson.Unmarshal(raw, &scheduled) != nil || scheduled["status"] != "retry" || scheduled["eventKey"] != missing["eventKey"] {
+		return errors.New("missing Valkey retry snapshot")
+	}
+	if ttl, err := s.Redis.TTL(ctx, dueKey).Result(); err != nil || ttl != -1 {
+		return errors.New("evictable active schedule")
+	}
+	cursor, err := s.Redis.HGet(ctx, queuePrefix+"checkpoints", streamConsumer+":channel").Result()
+	if err != nil || cursor != bad["_id"].(bson.ObjectID).Hex() {
+		return errors.New("Valkey checkpoint missing")
+	}
+	if n, err := s.Redis.ZCard(ctx, queuePrefix+"dirty").Result(); err != nil || n != 0 {
+		return errors.New("unflushed snapshots")
+	}
+
+	// Simulate loss of the queue after an archived retry. Leave MongoDB
+	// running, then verify the candidate recovers both deadlines and cursor.
+	var keys []string
+	var scan uint64
+	for {
+		page, next, err := s.Redis.Scan(ctx, scan, queuePrefix+"*", 100).Result()
+		if err != nil {
+			return err
+		}
+		keys = append(keys, page...)
+		if next == 0 {
+			break
+		}
+		scan = next
+	}
+	if err := s.Redis.Del(ctx, keys...).Err(); err != nil {
+		return err
+	}
 	// Restore the missing session and make the retry eligible. A different,
 	// newly committed event sorts behind the checkpoint and needs dispatchPending.
 	id := bson.NewObjectID()
@@ -190,6 +246,35 @@ func streamDomain(ctx context.Context, s *lab.Suite) error {
 		return err
 	}
 
+	if n, err := s.Redis.ZCard(ctx, dueKey).Result(); err != nil || n != 0 {
+		return errors.New("completed queue rows retained")
+	}
+	if got, err := s.Redis.HGet(ctx, queuePrefix+"checkpoints", streamConsumer+":channel").Result(); err != nil || got != cursor {
+		return errors.New("checkpoint not restored")
+	}
+	// Restore an old active snapshot after its completion was archived.
+	// It must never undo a terminal receipt or call the handler again.
+	scheduled["nextAttemptAt"] = now
+	stale, err := bson.Marshal(scheduled)
+	if err != nil {
+		return err
+	}
+	if err = s.Redis.HSet(ctx, queuePrefix+"rows", field, stale).Err(); err != nil {
+		return err
+	}
+	if err = s.Redis.ZAdd(ctx, dueKey, redis.Z{Member: field, Score: float64(now.UnixMilli())}).Err(); err != nil {
+		return err
+	}
+	if err = s.Once(ctx); err != nil {
+		return err
+	}
+	if ok, err := s.Redis.HExists(ctx, queuePrefix+"rows", field).Result(); err != nil || ok {
+		return errors.New("stale Valkey delivery survived")
+	}
+	if err := streamCount(ctx, deliveries, success, 3, "stale schedule suppressed"); err != nil {
+		return err
+	}
+
 	// Simulate an interrupted acknowledgement after committing the metric.
 	// Redelivery must be fenced both by the durable receipt and delivery key.
 	if _, err := deliveries.UpdateOne(ctx, bson.M{
@@ -218,6 +303,72 @@ func streamDomain(ctx context.Context, s *lab.Suite) error {
 		"_id": id, "bits": 20, "follows": 1,
 		"applied_domain_event_keys": bson.M{"$size": 3, "$all": bson.A{late["eventKey"], missing["eventKey"], follow["eventKey"]}},
 	}, 1, "metric exactly once across retries and replay"); err != nil {
+		return err
+	}
+	// Normal mode must keep discovering admin replays, even when wakeups
+	// are disabled. Use one completed metric with an existing business receipt.
+	replayKey := bson.M{"consumer": streamConsumer, "eventID": late["_id"]}
+	if _, err = deliveries.UpdateOne(ctx, replayKey, bson.M{"$set": bson.M{"status": "dead"}}); err != nil {
+		return err
+	}
+	// A prior generation can still be present after AOF recovery. Its
+	// future schedule must give way to the manual replay, even on polling.
+	var oldAttempt bson.M
+	if err = deliveries.FindOne(ctx, replayKey).Decode(&oldAttempt); err != nil {
+		return err
+	}
+	futureRetry := time.Now().Add(time.Hour)
+	oldAttempt["status"], oldAttempt["nextAttemptAt"] = "retry", futureRetry
+	oldRaw, err := bson.Marshal(oldAttempt)
+	if err != nil {
+		return err
+	}
+	oldField := streamConsumer + ":" + late["_id"].(bson.ObjectID).Hex()
+	if err = s.Redis.HSet(ctx, queuePrefix+"rows", oldField, oldRaw).Err(); err != nil {
+		return err
+	}
+	if err = s.Redis.ZAdd(ctx, dueKey, redis.Z{Member: oldField, Score: float64(futureRetry.UnixMilli())}).Err(); err != nil {
+		return err
+	}
+	inserted := false
+	if err = s.RunUntil(ctx, map[string]string{"DOMAIN_EVENTS_POLL_INTERVAL_MS": "250", "DOMAIN_EVENTS_WAKEUPS_ENABLED": "false"}, func(probe context.Context) (bool, error) {
+		if !inserted {
+			if _, err := deliveries.UpdateOne(probe, replayKey, bson.M{"$inc": bson.M{"replayCount": 1}, "$set": bson.M{"status": "retry", "nextAttemptAt": now, "attempts": 0, "lastReplayedAt": now, "updatedAt": time.Now()}}); err != nil {
+				return false, err
+			}
+			inserted = true
+		}
+		n, err := deliveries.CountDocuments(probe, bson.M{"consumer": streamConsumer, "eventID": late["_id"], "replayCount": 1, "status": "succeeded", "attempts": 1})
+		return n == 1, err
+	}); err != nil {
+		return err
+	}
+	if err := streamCount(ctx, sessions, bson.M{"_id": id, "bits": 20, "follows": 1}, 1, "replay deduplication"); err != nil {
+		return err
+	}
+	if ok, err := s.Redis.HExists(ctx, queuePrefix+"rows", oldField).Result(); err != nil || ok {
+		return errors.New("manual replay left obsolete row")
+	}
+
+	// Simulate partial fanout at a crash boundary. Only one of the original
+	// four receipts is missing. Do not retry the three archived successes.
+	one := bson.M{"eventID": late["_id"], "consumer": "stream-timeline-v1"}
+	if del, err := deliveries.DeleteOne(ctx, one); err != nil || del.DeletedCount != 1 {
+		return errors.New("partial fanout fixture")
+	}
+	if _, err = journal.UpdateOne(ctx, bson.M{"_id": late["_id"]}, bson.M{"$set": bson.M{"dispatchPending": true}}); err != nil {
+		return err
+	}
+	if err = s.Once(ctx); err != nil {
+		return err
+	}
+	if err = streamCount(ctx, deliveries, bson.M{"eventID": late["_id"]}, 4, "restore one missing recipient"); err != nil {
+		return err
+	}
+	if err = streamCount(ctx, journal, bson.M{"_id": late["_id"], "dispatchPending": false}, 1, "partial fanout acknowledged"); err != nil {
+		return err
+	}
+	if err = streamCount(ctx, deliveries, bson.M{"consumer": streamConsumer, "eventID": late["_id"], "replayCount": 1, "attempts": 1, "status": "succeeded"}, 1, "replay receipt preserved"); err != nil {
 		return err
 	}
 	// Exercise the exact indexed Admin filter against real BSON. The same

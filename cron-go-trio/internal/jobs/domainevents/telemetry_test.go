@@ -21,18 +21,18 @@ type scriptedDispatcher struct {
 	calls  int
 }
 
-func (d *scriptedDispatcher) Dispatch(_ context.Context, _ []domain.Definition) (int, error) {
+func (d *scriptedDispatcher) DispatchPass(_ context.Context, _ []domain.Definition) (domain.DispatchResult, error) {
 	idx := d.calls
 	d.calls++
 	if idx >= len(d.results) {
 		d.cancel()
-		return 0, nil
+		return domain.DispatchResult{}, nil
 	}
 	res := d.results[idx]
 	if d.calls >= len(d.results) {
 		d.cancel()
 	}
-	return res.n, res.err
+	return domain.DispatchResult{Acknowledged: res.n}, res.err
 }
 
 func TestDispatchTelemetryPassIdleAndError(t *testing.T) {

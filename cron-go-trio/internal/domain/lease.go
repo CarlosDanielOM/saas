@@ -39,12 +39,23 @@ func fence(id bson.ObjectID, token string, now time.Time) bson.M {
 	return bson.M{"_id": id, "status": "processing", "leaseToken": token, "lockedUntil": bson.M{"$gt": now}}
 }
 func (s *Store) update(ctx context.Context, filter, set bson.M, refund bool) (bool, error) {
-	update := bson.M{"$set": set}
+	inc := 0
 	if refund {
-		update["$inc"] = bson.M{"attempts": -1}
+		inc = -1
 	}
-	result, err := s.deliveries.UpdateOne(ctx, filter, update)
-	ok := err == nil && result != nil && result.ModifiedCount > 0
+	var ok bool
+	var err error
+	if s.queue != nil {
+		_, ok, err = s.queue.mutate(ctx, filter, set, inc, s.env.Clock.Now())
+	} else {
+		update := bson.M{"$set": set}
+		if refund {
+			update["$inc"] = bson.M{"attempts": inc}
+		}
+		var result *mongo.UpdateResult
+		result, err = s.deliveries.UpdateOne(ctx, filter, update)
+		ok = err == nil && result != nil && result.ModifiedCount > 0
+	}
 	if ok && str(set["status"]) == "dead" {
 		core.WorkerDeadAdded(s.env, 1)
 	}
@@ -58,8 +69,16 @@ func (s *Store) claim(ctx context.Context, d delivery, now time.Time) (delivery,
 	}
 	filter := available(d.ID, now)
 	filter["attempts"] = bson.M{"$lt": s.MaxAttempts}
-	update := bson.M{"$set": bson.M{"status": "processing", "lockedUntil": now.Add(s.Lease), "leaseToken": docutil.NewUUID(),
-		"nextAttemptAt": nil, "firstAttemptAt": first, "updatedAt": now}, "$inc": bson.M{"attempts": 1}}
+	set := bson.M{"status": "processing", "lockedUntil": now.Add(s.Lease), "leaseToken": docutil.NewUUID(),
+		"nextAttemptAt": nil, "firstAttemptAt": first, "updatedAt": now}
+	if s.queue != nil {
+		claimed, ok, err := s.queue.mutate(ctx, filter, set, 1, now)
+		if err == nil && !ok {
+			err = mongo.ErrNoDocuments
+		}
+		return claimed, err
+	}
+	update := bson.M{"$set": set, "$inc": bson.M{"attempts": 1}}
 	var claimed delivery
 	err := s.deliveries.FindOneAndUpdate(ctx, filter, update, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&claimed)
 	return claimed, err
