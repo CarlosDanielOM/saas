@@ -277,11 +277,15 @@ func validTargets(authority string, targets []Endpoint) bool {
 	if len(targets) != 1 {
 		return false
 	}
+	return targets[0].Equal(intendedEndpoint(authority))
+}
+
+func intendedEndpoint(authority string) Endpoint {
 	want := Endpoint{Hosts: []string{"mongodb:27017"}, Database: "domdimabot"}
 	if authority == "remote" {
 		want = Endpoint{Hosts: []string{"10.10.0.21:27017"}, Database: "domdimabot", ReplicaSet: "rs0", TLS: true}
 	}
-	return targets[0].Equal(want)
+	return want
 }
 
 func decodeAuthority(data []byte) (Authority, error) {

@@ -3,6 +3,7 @@
 # Standard library only; no module downloads. Prints the binary's SHA-256 for the execution sheet.
 set -eu
 go="$PWD/tmp/cron-go-lab/go/bin/go"
+[ -x "$go" ] || go="$(command -v go)"
 out="${1:-$PWD/tmp/mongo-launcher/launcher}"
 mkdir -p "$(dirname "$out")"
 cd ops/mongo-launcher

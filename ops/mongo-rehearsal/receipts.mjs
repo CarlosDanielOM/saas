@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { networkInterfaces } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
-import { createAppConsumer, createRouteDispatcher, loadDimabotRuntime } from './maintenance/app-replay.mjs';
+import { claimReplayAuthority, createAppConsumer, createRouteDispatcher, loadDimabotRuntime } from './maintenance/app-replay.mjs';
 import { once } from 'node:events';
 import mongoose from 'mongoose';
 import { createHelixTransactionsProvider, reconcileExtensionTransactions } from './maintenance/extension-reconcile.mjs';
@@ -32,7 +32,7 @@ async function listen(server) {
 }
 const base = await listen(gateway);
 Object.assign(process.env, {
-  SECRET_KEY: secret(), DOMAIN_EVENTS_WAKEUPS_ENABLED: 'false',
+  SECRET_KEY: secret(), DOMAIN_EVENTS_WAKEUPS_ENABLED: 'true',
   DIMAFX_SERVICE_TOKEN: dimafxServiceToken, DIMABOT_INTERNAL_API_URL: base, DIMABOT_PUBLIC_API_URL: base,
 });
 const { dimabotClient } = await import('./dimabot-client.ts');
@@ -78,6 +78,13 @@ assert.equal((await post(base + '/polar/webhook', polar, {
   'webhook-id': 'lab-paid', 'webhook-timestamp': String(seconds),
   'webhook-signature': polarSignature(polarSecret, 'lab-paid', seconds, polar),
 })).status, 202);
+const revocation = JSON.stringify({ subscription: { id: 's1', type: 'channel.chat.message', version: '1',
+  status: 'authorization_revoked', condition: { broadcaster_user_id: '42' } } });
+assert.equal((await post(base + '/eventsub', revocation, {
+  'twitch-eventsub-message-id': 'lab-revoke', 'twitch-eventsub-message-timestamp': timestamp,
+  'twitch-eventsub-message-type': 'revocation',
+  'twitch-eventsub-message-signature': twitchSignature(twitchSecret, 'lab-revoke', timestamp, revocation),
+})).status, 204);
 assert(!latch.latched);
 await new Promise(resolve => gateway.close(resolve));
 await counters.close();
@@ -89,6 +96,7 @@ const chosen = { uri: 'mongodb://127.0.0.1:27017/saas_ops_receipts_test', author
   expectHost: '127.0.0.1:27017', dbName: 'saas_ops_receipts_test' };
 const { connect, dimafxApp, deps, mongoose: runtimeMongo } = await loadDimabotRuntime({ dimabotDir: '/app' });
 assert.equal(runtimeMongo, mongoose);
+assert.equal(process.env.DOMAIN_EVENTS_WAKEUPS_ENABLED, 'false');
 const { DomainEventSchema: Journal } = await import('./dist/schemas/domain_event.schema.js');
 const { UserExtensionInventorySchema: Wallet } = await import('./dist/schemas/user_extension_inventory.schema.js');
 const { ExtensionWalletTransactionSchema: Ledger, DimafxTransactionClaimSchema: Claim } =
@@ -97,33 +105,59 @@ const { ExtensionWalletTransactionSchema: Ledger, DimafxTransactionClaimSchema: 
 await assert.rejects(connect(chosen), /journal indexes/);
 assert.equal(mongoose.connection.readyState, 0);
 await mongoose.connect(chosen.uri);
-for (const model of [Journal, Wallet, Ledger, Claim]) await model.createIndexes();
+await Journal.createIndexes();
+await Wallet.createCollection();
 await mongoose.disconnect();
-await connect(chosen);
+await assert.rejects(connect(chosen), /unique wallet index/);
+await mongoose.connect(chosen.uri);
+for (const model of [Wallet, Ledger, Claim]) await model.createIndexes();
+await mongoose.disconnect();
+const target = await connect(chosen);
+await claimReplayAuthority({ dir, authority: chosen.authority, host: target.host, db: target.db });
+await assert.rejects(claimReplayAuthority({ dir, authority: 'remote', host: target.host, db: target.db }));
+const { ChannelExtensionItemSchema: Item } = await import('./dist/schemas/channel_extension_item.schema.js');
+const activeItem = new mongoose.Types.ObjectId();
+await Item.collection.insertOne({ _id: activeItem, channelID: '42', isEnabled: true, deletedAt: null,
+  category: 'tts', tts: { mode: 'fixed' }, bitsPrice: 5, sku: 'bits5' });
 const dispatcher = await createRouteDispatcher({ handler: dimafxApp, serviceToken: dimafxServiceToken });
+// A real enabled item with no connected player follows the route's normal
+// make-good path. This test never synthesizes speech or connects a player.
+for (const duplicate of [false, true]) {
+  const { status, body } = await dispatcher.postPurchase({ channelID: '42', itemID: String(activeItem),
+    body: Buffer.from(JSON.stringify({ action: 'save', identityShared: true,
+      bitsTransaction: { ...bitsTransaction, transactionID: 'lab-active', userID: '79' } })) });
+  assert.equal(status, 200);
+  assert.equal(Boolean(body.data.duplicate), duplicate);
+  assert.equal(body.data.madeGood.credits, 5);
+}
+assert.equal((await Wallet.findOne({ channelID: '42', userID: '79' })).balance, 5);
 const app = createAppConsumer({ ...deps, dimafx: dispatcher });
 const replay = await Spool.open({ ...config, role: 'replayer' });
 const committed = new Set();
 const consumer = {
   async apply(e) {
     const result = await app.apply(e);
+    if (e.kind === 'revocation') {
+      assert.deepEqual(result, { outcome: 'unresolved', reason: 'revocation' });
+      return result;
+    }
     assert(['applied', 'duplicate'].includes(result));
     if (!committed.has(e.seq)) {
       assert.equal(result, 'applied');
       committed.add(e.seq);
       throw new Error('simulated interruption after commit');
     }
-    if (e.source !== 'dimafx') assert.equal(result, 'duplicate');
+    assert.equal(result, 'duplicate');
     return result;
   },
 };
 for (let i = 0; i <= 3; i++) {
   const summary = await replaySpool({ spool: replay, consumer, verify: { twitchSecret, polarSecret } });
-  assert.equal(summary.remaining, 3 - i);
+  assert.equal(summary.remaining, 4 - i);
   assert.equal(summary.stopped?.reason, i < 3 ? 'consumer' : undefined);
   assert.equal(committed.size, Math.min(3, i + 1));
 }
-assert.equal((await replay.list()).length, 0);
+assert.deepEqual((await replay.list()).map(row => row.envelope.kind), ['revocation']);
 assert.equal(await Journal.countDocuments(), 2);
 assert.equal(await Claim.countDocuments({ _id: 'lab-tx' }), 1);
 assert.equal(await Ledger.countDocuments({ twitchTransactionID: 'lab-tx' }), 1);
@@ -150,9 +184,10 @@ for (const outcome of ['applied', 'duplicate']) {
 assert.equal(await Claim.countDocuments({ _id: 'lab-gap' }), 1);
 assert.equal(await Ledger.countDocuments({ twitchTransactionID: 'lab-gap' }), 1);
 assert.equal((await Wallet.findOne({ channelID: '42', userID: '78' })).balance, 5);
-assert.equal((await status()).clean, true);
+assert.equal((await status()).clean, false);
+assert((await status()).blockers.some(b => b.reason === 'revocation'));
 await replay.close();
 await dispatcher.close();
 await mongoose.disconnect();
-console.log('EBS fallback, panel exit before and after confirmation, two journal events, two single credits and duplicate replay passed');
+console.log('EBS fallback, panel exit before and after confirmation, two journal events, three single credits, held revocation and duplicate replay passed');
 process.exit(0);

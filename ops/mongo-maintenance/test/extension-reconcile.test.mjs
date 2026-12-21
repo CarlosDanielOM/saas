@@ -67,7 +67,7 @@ const replayAll = (spool) => replaySpool({ spool, consumer: createFakeConsumer()
 test('Helix transactions the spool never saw become exact credits through the route; dry run first, handoff only when clean and current', async (t) => {
     const { spool, send } = await spooled(t);
     const pages = {
-        first: { data: [tx('tx-gap'), tx('tx-spooled'), tx('tx-dev', {}, { inDevelopment: true, cost: { amount: 0, type: 'bits' } }), tx('tx-old', { timestamp: iso(now - 5 * 3600_000) }), tx('tx-bad', { product_type: 'OTHER' })], pagination: { cursor: 'c1' } },
+        first: { data: [tx('tx-gap'), tx('tx-spooled'), tx('tx-dev', {}, { inDevelopment: true, cost: { amount: 0, type: 'bits' } }), { id: 'legacy', timestamp: iso(now - 5 * 3600_000) }, tx('tx-bad', { product_type: 'OTHER' })], pagination: { cursor: 'c1' } },
         c1: { data: [tx('tx-live'), tx('tx-gap')], pagination: {} }
     };
     // Spool receipts must be replayed before Helix reconciliation.

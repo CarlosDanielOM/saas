@@ -58,7 +58,7 @@ async function spoolWith(t, requests) {
     return { fx, spool, port: receiver.address.port };
 }
 
-test('Twitch: anonymous null chatters journal through the real producer; revocation reviewed; unjournaled and invalid stay unresolved', { skip: !distReady && 'dimabot/dist not built' }, async (t) => {
+test('Twitch: anonymous null chatters journal through the real producer; revocation held; unjournaled and invalid stay unresolved', { skip: !distReady && 'dimabot/dist not built' }, async (t) => {
     const gift = real.generateTestPayload('channel.chat.notification', '533538623');
     Object.assign(gift.event, { notice_type: 'sub_gift', chatter_is_anonymous: true, chatter_user_id: null, chatter_user_login: null, chatter_user_name: null,
         resub: null, watch_streak: null, sub: null, shared_chat_sub: null, source_badges: null, is_source_only: null,
@@ -82,11 +82,11 @@ test('Twitch: anonymous null chatters journal through the real producer; revocat
 
     const run = await replaySpool({ spool, consumer, verify });
     assert.deepEqual({ applied: run.applied, duplicates: run.duplicates, reviews: run.reviews, unresolved: run.unresolved, remaining: run.remaining, stopped: run.stopped },
-        { applied: 2, duplicates: 1, reviews: 1, unresolved: 2, remaining: 2, stopped: null });
+        { applied: 2, duplicates: 1, reviews: 0, unresolved: 3, remaining: 3, stopped: null });
     const stored = journal.rows.get(`twitch:${req.gift.messageId}`);
     assert.deepEqual([stored.payload.event.chatter_user_id, stored.payload.event.chatter_user_login, stored.payload.event.chatter_user_name], ['', '', '']);
     assert.equal(stored.metadata.staleRetry, true);
-    assert.deepEqual(revocations, ['sub-9']);
+    assert.deepEqual(revocations, []);
     const reasons = openItems(await readLedger(spool.dir)).map((i) => i.reason).sort();
     assert.deepEqual(reasons, ['contract-error', 'no-journal-producer', 'revocation']);
 
@@ -97,7 +97,7 @@ test('Twitch: anonymous null chatters journal through the real producer; revocat
     const failing = createAppConsumer({ twitch: { ingest: async () => { throw new Error('mongodb://user:secret@host down'); }, isDurableType: () => true, revocationHandler: async () => ({ error: false }) } });
     const stopped = await replaySpool({ spool, consumer: failing, verify });
     assert.equal(stopped.stopped.reason, 'consumer');
-    assert.equal(stopped.remaining, 2);
+    assert.equal(stopped.remaining, 3);
 
     // Operator decisions: a pending item needs --settle; then handoff no longer lists them.
     const items = openItems(await readLedger(spool.dir));

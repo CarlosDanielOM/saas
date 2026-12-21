@@ -8,7 +8,7 @@ import tempfile
 from rehearse import HERE, docker, sandbox
 
 HOSTS = ["domdimabot.com", "api.domdimabot.com", "mcp.domdimabot.com",
-         "subscriptions.domdimabot.com", "dbs.domdimabot.com"]
+         "subscriptions.domdimabot.com", "dbs.domdimabot.com", "admin.domdimabot.com", "www.domdimabot.com"]
 
 
 def proxy_config(maintenance):

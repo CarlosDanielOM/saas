@@ -96,6 +96,7 @@ func parseRest(rest string, needDatabase bool) (Endpoint, error) {
 	var tls, ssl, rs *string
 	insecure := false
 	if query != "" {
+		names := map[string]bool{}
 		if strings.Contains(query, ";") {
 			return e, errors.New("URI options must be separated by &")
 		}
@@ -109,7 +110,18 @@ func parseRest(rest string, needDatabase bool) (Endpoint, error) {
 			if err1 != nil || err2 != nil {
 				return e, errors.New("URI options are malformed")
 			}
-			switch strings.ToLower(key) {
+			name := strings.ToLower(key)
+			if names[name] || val == "" {
+				return e, errors.New("repeated or empty URI option")
+			}
+			names[name] = true
+			switch name {
+			case "authsource", "tlscafile":
+				if needDatabase {
+					return e, errors.New("unexpected target option")
+				}
+			default:
+				return e, errors.New("unsupported URI option")
 			case "replicaset":
 				if rs != nil && *rs != val {
 					return e, errors.New("URI repeats replicaSet")

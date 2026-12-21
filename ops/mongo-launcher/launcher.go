@@ -112,6 +112,18 @@ type launcher struct {
 
 func (l *launcher) mongoCheck() (string, func(Authority) (string, bool)) {
 	if l.cfg.prof.optional {
+		dir := l.getenv("DATA_DIR")
+		if dir == "" {
+			dir = "/data"
+		}
+		if !filepath.IsAbs(dir) {
+			return "invalid console data directory", nil
+		}
+		// No saved connections existed at inventory. Even a new empty registry
+		// requires a fresh operator check before releasing the console.
+		if _, err := os.Lstat(filepath.Join(dir, "connections.json")); !errors.Is(err, os.ErrNotExist) {
+			return "console connection registry requires inspection", nil
+		}
 		for _, kv := range l.environ() {
 			k, v, _ := strings.Cut(kv, "=")
 			if strings.HasPrefix(k, "DIMADB_MONGO_") && k != l.cfg.prof.mongoEnv && v != "" {
@@ -327,6 +339,30 @@ func run(argv []string, pollEvery time.Duration, execFn func(string, []string, [
 	}
 }
 
+// A fresh acknowledgement is meaningful only while the launcher is still PID 1.
+func (l *launcher) freshPause(e evaluation) bool {
+	if !e.ConfigOK || e.State != "paused" || e.Open || e.Authority == "" {
+		return false
+	}
+	why, match := l.mongoCheck()
+	if why != "" || match == nil {
+		return false
+	}
+	// Validate the replacement against the intended endpoint, even while
+	// the recorded decision still says local.
+	intended := intendedEndpoint(l.cfg.expect)
+	if _, ok := match(Authority{Authority: l.cfg.expect, Targets: []Endpoint{intended}}); !ok {
+		return false
+	}
+	b, err := os.ReadFile(l.ackFile())
+	var ack struct{ At time.Time }
+	if err != nil || json.Unmarshal(b, &ack) != nil {
+		return false
+	}
+	age := l.now().Sub(ack.At)
+	return age >= -time.Second && age <= 5*time.Second && string(b) == string(ackJSON(l.cfg.instance, e.Epoch, e.State, ack.At))
+}
+
 // status is a read-only probe for checks (docker exec): one evaluation with this container's environment.
 // Exit 0 when the expectation holds, 3 when it does not, 2 on usage errors. It writes nothing.
 func status(args []string) int {
@@ -349,16 +385,17 @@ func status(args []string) int {
 	case "closed":
 		ok = e.ConfigOK && !e.Open
 	case "paused":
-		ok = e.ConfigOK && e.State == "paused" && !e.Open && e.Authority != ""
+		ok = l.freshPause(e)
 	case "match":
-		ok = e.ConfigOK && e.AuthorityOK
+		ok = l.freshPause(e) && e.AuthorityOK
 	case "start":
 		ok = e.ConfigOK && e.Open
 	default:
 		fmt.Fprintln(os.Stderr, "--expect must be closed, match or start")
 		return 2
 	}
-	if ok {
+	cmdline, err := os.ReadFile("/proc/1/cmdline")
+	if ok && err == nil && strings.HasPrefix(string(cmdline), "/opt/dima-launcher/launcher\x00") {
 		return 0
 	}
 	return 3

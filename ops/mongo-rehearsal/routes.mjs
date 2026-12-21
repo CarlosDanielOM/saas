@@ -59,6 +59,16 @@ if (mode === 'serve') {
       'twitch-eventsub-message-timestamp': ts, 'twitch-eventsub-message-signature': twitchSignature(key, 'test', ts, challenge),
     }, challenge);
     assert.deepEqual(twitch, { status: 200, data: 'exact-challenge' });
+    for (const [type, status] of [['channel.follow', 200], ['channel.cheer', 204], ['invalid', 403]]) {
+      const body = JSON.stringify({ subscription: { type, version: '1' }, event: { broadcaster_user_id: '42' } });
+      const response = await request(hosts[3], '/eventsub', { ...json,
+        'twitch-eventsub-message-id': type, 'twitch-eventsub-message-type': 'notification',
+        'twitch-eventsub-message-timestamp': ts,
+        'twitch-eventsub-message-signature': twitchSignature(type === 'invalid' ? 'wrong' : key, type, ts, body),
+      }, body);
+      assert.equal(response.status, status);
+    }
+    assert.equal((await request(hosts[1], '/socket.io/', { connection: 'Upgrade', upgrade: 'websocket' })).status, 503);
     const event = JSON.stringify({ type: 'order.paid', data: {} }, null, 2);
     assert.equal((await request(hosts[1], '/polar/webhook', { ...json, 'webhook-id': 'test',
       'webhook-timestamp': String(seconds), 'webhook-signature': polarSignature(key, 'test', seconds, event) }, event)).status, 202);
@@ -67,6 +77,18 @@ if (mode === 'serve') {
       const r = await request(hosts[1], '/extensions/dimafx/internal/channels/42/overlay-status',
         { 'x-dimafx-service-token': key }, undefined, port);
       assert.equal(JSON.parse(r.data).data.connected, false);
+      const headers = { ...json, 'x-dimafx-service-token': key };
+      const path = '/extensions/dimafx/internal/channels/42';
+      const poll = await request(hosts[1], path + '/overlay-status', headers, '{}', port);
+      assert.equal(poll.status, 200);
+      assert.equal(JSON.parse(poll.data).data.connected, false);
+      const purchase = await request(hosts[1], path + '/items/item/purchase', headers, JSON.stringify({
+        bitsTransaction: { transactionID: 'lab', userID: '7', verifiedChannelID: '42', amount: 5, sku: 'bits5' },
+      }), port);
+      assert.equal(purchase.status, 503);
+      const kept = JSON.parse(purchase.data);
+      assert.equal(kept.code, 'MAINTENANCE_RECEIPT_KEPT');
+      assert.equal(kept.retryable, true);
       assert.equal((await request(hosts[1], '/checkout', json, '{}', port)).status, 503);
     }
   }

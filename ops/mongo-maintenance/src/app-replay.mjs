@@ -3,7 +3,7 @@
 //
 // Twitch   rebuild the bot's producer input (same anonymous-chatter null → '' rule as eventsub.twitch.ts) and
 //          ingestDomainEvent(twitch). Inline live reactions (eventsubHandler: alerts, chat replies) are NOT
-//          re-run late; journal consumers get staleRetry: true. Revocations → revocationHandler, then review.
+//          re-run late; journal consumers get staleRetry: true. Revocations remain pending for separate reconciliation.
 // Polar    deserialize the already verified bytes with the SDK's own inbound schema for that type (what
 //          validateEvent does after its signature check; its timestamp check would reject a late replay),
 //          then ingestDomainEvent(polar, { webhookId, event }).
@@ -89,7 +89,7 @@ export function classifyPurchaseResponse({ status, body }) {
 // ---- Consumer --------------------------------------------------------------------------------------------
 
 /**
- * deps.twitch  { ingest(input) → { inserted } | null, revocationHandler(subscription) → { error }, isDurableType(type) }
+ * deps.twitch  { ingest(input) → { inserted } | null, isDurableType(type) }
  * deps.polar   { parse(parsedJson) → event, ingest({ webhookId, event }) → { inserted } | null }
  * deps.dimafx  { postPurchase({ channelID, itemID, body: Buffer }) → { status, body } }
  */
@@ -101,11 +101,11 @@ export function createAppConsumer(deps) {
         const payload = json(envelope.rawBody);
         if (!payload || typeof payload !== 'object') return unresolved('malformed');
         if (meta.messageType === 'revocation') {
-            if (!payload.subscription || typeof payload.subscription !== 'object') return unresolved('malformed');
-            const result = await deps.twitch.revocationHandler(payload.subscription);
-            if (!result || result.error) throw new ReplayRetry('revocation-handler');
-            // Applied like the live path; someone must still decide whether the subscription comes back.
-            return { outcome: 'review', reason: 'revocation' };
+            const sub = payload.subscription;
+            if (![sub?.id, sub?.type, sub?.version].every(v => typeof v === 'string' && v.trim())) return unresolved('malformed');
+            // The live handler also changes Valkey and emits activity records. Never
+            // run it as part of Mongo-only replay or mark the delivery settled.
+            return unresolved('revocation');
         }
         if (meta.messageType !== 'notification') return unresolved('unknown-message-type');
         if (!payload.subscription || !payload.event || typeof payload.event !== 'object') return unresolved('malformed');
@@ -267,11 +267,22 @@ export const REQUIRED_JOURNAL_INDEXES = Object.freeze([
     { name: 'source+sourceEventId+type', key: { source: 1, sourceEventId: 1, type: 1 } }
 ]);
 
-export function checkJournalIndexes(indexes) {
+function missingIndexes(indexes, requiredKeys) {
     const same = (a, b) => JSON.stringify(Object.entries(a || {})) === JSON.stringify(Object.entries(b));
-    return REQUIRED_JOURNAL_INDEXES.filter((required) => !(indexes || []).some((index) =>
+    return requiredKeys.filter((required) => !(indexes || []).some((index) =>
         same(index.key, required.key) && index.unique === true && index.partialFilterExpression === undefined && index.collation === undefined && index.hidden !== true
-    )).map((required) => `journal-index-${required.name}`);
+    )).map((required) => required.name);
+}
+
+export function checkJournalIndexes(indexes) {
+    return missingIndexes(indexes, REQUIRED_JOURNAL_INDEXES).map(name => 'journal-index-' + name);
+}
+
+async function assertWalletIndex(collection) {
+    let indexes;
+    try { indexes = await collection.indexes(); } catch { throw new OperatorError('Could not list wallet indexes'); }
+    const required = [{ name: 'wallet', key: { platform: 1, userID: 1, channelID: 1 } }];
+    if (missingIndexes(indexes, required).length) throw new OperatorError('Missing unique wallet index');
 }
 
 /** Read-only (listIndexes). A missing collection or index throws before any replay write. */
@@ -305,7 +316,7 @@ export async function claimReplayAuthority({ dir, authority, host, db }) {
  * Connect with index and collection creation off, then require the server to be what the authority says and,
  * when a journal collection is given, its unique indexes.
  */
-export async function connectChosenDatabase({ mongoose, uri, authority, expectHost, dbName = 'domdimabot', journalCollection }) {
+export async function connectChosenDatabase({ mongoose, uri, authority, expectHost, dbName = 'domdimabot', journalCollection, walletCollection }) {
     const target = checkUriForAuthority({ uri, authority, expectHost, dbName });
     mongoose.set('autoIndex', false);
     mongoose.set('autoCreate', false);
@@ -327,9 +338,10 @@ export async function connectChosenDatabase({ mongoose, uri, authority, expectHo
         await mongoose.disconnect();
         throw new OperatorError(`Chosen database does not match --authority ${authority}: ${problems.join(', ')}`);
     }
-    if (journalCollection) {
-        try { await assertJournalIndexes(journalCollection); } catch (error) { await mongoose.disconnect(); throw error; }
-    }
+    try {
+        if (journalCollection) await assertJournalIndexes(journalCollection);
+        if (walletCollection) await assertWalletIndex(walletCollection);
+    } catch (error) { await mongoose.disconnect(); throw error; }
     return { ...target, setName: hello.setName ?? null };
 }
 
@@ -341,6 +353,7 @@ export async function connectChosenDatabase({ mongoose, uri, authority, expectHo
  * and provides the app environment (as the api has it, with DIMAFX_SERVICE_TOKEN set).
  */
 export async function loadDimabotRuntime({ dimabotDir }) {
+    process.env.DOMAIN_EVENTS_WAKEUPS_ENABLED = 'false';
     const dist = path.join(dimabotDir, 'dist');
     const fromDist = (file) => import(pathToFileURL(path.join(dist, file)).href);
     const require = createRequire(path.join(dimabotDir, 'package.json'));
@@ -351,11 +364,11 @@ export async function loadDimabotRuntime({ dimabotDir }) {
     const mongoose = mongooseModule.default || mongooseModule;
     mongoose.set('autoIndex', false);
     mongoose.set('autoCreate', false);
-    const [{ DomainEventSchema }, { DOMAIN_EVENT_PRODUCERS, ingestDomainEvent }, { isDurableTwitchEventsubType }, { revocationHandler }, { dimafxRoute }, expressModule] = await Promise.all([
+    const [{ DomainEventSchema }, { DOMAIN_EVENT_PRODUCERS, ingestDomainEvent }, { isDurableTwitchEventsubType }, { UserExtensionInventorySchema }, { dimafxRoute }, expressModule] = await Promise.all([
         fromDist('schemas/domain_event.schema.js'),
         fromDist('domain_events/domain_event_producers.js'),
         fromDist('domain_events/twitch_eventsub_events.js'),
-        fromDist('handlers/revocation.handler.js'),
+        fromDist('schemas/user_extension_inventory.schema.js'),
         fromDist('server/routes/dimafx.route.js'),
         fromPackage('express')
     ]);
@@ -366,11 +379,11 @@ export async function loadDimabotRuntime({ dimabotDir }) {
         (await import(pathToFileURL(path.join(sdkRoot, 'dist/esm/models/components', `${file}.js`)).href))[exportName];
     return {
         mongoose,
-        connect: (options) => connectChosenDatabase({ mongoose, journalCollection: DomainEventSchema.collection, ...options }),
+        connect: (options) => connectChosenDatabase({ ...options, mongoose, journalCollection: DomainEventSchema.collection, walletCollection: UserExtensionInventorySchema.collection }),
         // Same mount and body parser as the API (server/server.ts mounts dimafxRoute at /extensions/dimafx after express.json()).
         dimafxApp: express().use(express.json()).use('/extensions/dimafx', dimafxRoute),
         deps: {
-            twitch: { ingest: (input) => ingestDomainEvent(DOMAIN_EVENT_PRODUCERS.twitch, input), revocationHandler, isDurableType: isDurableTwitchEventsubType },
+            twitch: { ingest: (input) => ingestDomainEvent(DOMAIN_EVENT_PRODUCERS.twitch, input), isDurableType: isDurableTwitchEventsubType },
             polar: { parse: createPolarParser({ importSchema }), ingest: (input) => ingestDomainEvent(DOMAIN_EVENT_PRODUCERS.polar, input) }
         }
     };

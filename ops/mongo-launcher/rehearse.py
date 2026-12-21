@@ -214,6 +214,8 @@ def exercise(lab):
     for instance, name in main.items():
         assert lab.paused_check(name, instance), instance
     assert not lab.paused_check(main["api"], "bot")
+    assert not lab.paused_check(neg["stale-uri"], "api")
+    assert all(lab.status(name, "match")[0] == 0 for name in main.values())
     lab.set_pause("release")
     until("exec", lambda: all(lab.pid1(main[i]) == expected_pid1[i] for i in main))
     for instance, name in main.items():
@@ -234,6 +236,7 @@ def exercise(lab):
     lab.set_pause("close")
     time.sleep(2)
     assert not lab.paused_check(main["api"], "api")
+    assert lab.status(main["api"], "closed")[0] == 3
     rc, out = lab.ctl("status", "--file", lab.pause, "--ack-dir", lab.acks, "--expect", ",".join(main), check=False)
     assert rc == 3 and out.count('"no acknowledgement"') == len(main), out
     print("  re-close after start: the controller sees no acknowledgement from any started command")

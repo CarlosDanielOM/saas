@@ -91,7 +91,7 @@ func TestParseMongoURI(t *testing.T) {
 		}
 	}
 	for _, uri := range []string{"mongodb+srv://h/db", "http://h/db", "mongodb:///db", "mongodb://a,a/db", "mongodb://h/db?tls=true&tlsInsecure=true",
-		"mongodb://h/db?tls=true&ssl=false", "mongodb://%2Ftmp%2Fm.sock/db", "mongodb://h:0/db", "mongodb://h/d.b"} {
+		"mongodb://h/db?directConnection=true", "mongodb://h/db?tls=true&TLS=true", "mongodb://h/db?tls=true&ssl=false", "mongodb://%2Ftmp%2Fm.sock/db", "mongodb://h:0/db", "mongodb://h/d.b"} {
 		if _, err := ParseMongoURI(uri); err == nil {
 			t.Fatalf("accepted %s", uri)
 		}
@@ -179,8 +179,19 @@ func TestEvaluate(t *testing.T) {
 	f.setPause(t, "open")
 	dimadb := f.env("dimadb", "remote", "")
 	dimadb["DIMA_LAUNCHER_DIMADB_MONGO"] = "unconfigured"
+	dimadb["DATA_DIR"] = t.TempDir()
 	if e := evalWith(dimadb); !e.Open || e.Mongo != "unconfigured" {
 		t.Fatalf("dimadb unconfigured: %+v", e)
+	}
+	registry := filepath.Join(dimadb["DATA_DIR"], "connections.json")
+	if err := os.WriteFile(registry, []byte("[]"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if e := evalWith(dimadb); e.Open {
+		t.Fatal("unreviewed console registry")
+	}
+	if err := os.Remove(registry); err != nil {
+		t.Fatal(err)
 	}
 	dimadb["DIMADB_MONGO_DIMABOT"] = "mongodb://mongodb:27017/domdimabot"
 	if e := evalWith(dimadb); e.Open {

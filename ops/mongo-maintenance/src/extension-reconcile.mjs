@@ -123,13 +123,16 @@ export async function reconcileExtensionTransactions({ spool, listPage, postPurc
         try { page = await listPage(cursor); } catch (error) { stopped = { reason: error instanceof ProviderError ? error.reason : 'provider' }; break; }
         pages += 1;
         for (const tx of page.data) {
-            const read = readHelixTransaction(tx);
+            // Legacy product shapes outside this window cannot affect this settlement.
+            // Missing or malformed times cannot prove exclusion and must block it.
+            const time = typeof tx?.timestamp === 'string' ? Date.parse(tx.timestamp) : NaN;
+            if (time < fromMs || time >= toMs) { counts.seen += 1; counts.outOfWindow += 1; continue; }
+            const read = Number.isFinite(time) ? readHelixTransaction(tx) : { invalid: 'timestamp' };
             const id = read.id ?? tx?.id;
             if (id !== undefined && seen.has(id)) continue;
             if (id !== undefined) seen.add(id);
             counts.seen += 1;
             if (read.invalid) { counts.invalid += 1; items.push({ tx: hashId(id), outcome: 'invalid', reason: read.invalid }); continue; }
-            if (read.time < fromMs || read.time >= toMs) { counts.outOfWindow += 1; continue; }
             if (read.development) { counts.development += 1; continue; }
             if (spooled.has(read.id)) { counts.spooled += 1; continue; }
             const { bitsTransaction } = read;
@@ -150,7 +153,7 @@ export async function reconcileExtensionTransactions({ spool, listPage, postPurc
             items.push({ tx: hashId(read.id), outcome: result.outcome, ...(result.reason ? { reason: result.reason } : {}) });
         }
         cursor = page.cursor;
-        if (!cursor || page.data.length === 0) { reachedEnd = true; break; }
+        if (!cursor) { reachedEnd = true; break; }
     }
     const complete = reachedEnd && !stopped;
     const report = {

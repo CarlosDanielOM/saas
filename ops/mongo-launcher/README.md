@@ -34,11 +34,11 @@ container: the launcher holds the new one closed.
   epoch ≥ 1, SHA-256 of the canonical JSON. It is stricter on one point: text fields must be JSON strings.
   Keep reasons in ASCII (a surrogate pair split by the controller's 200-character cut fails closed).
 - **URIs** are compared by normalized hosts (lower case, default port 27017, sorted), database (default
-  `test`), `replicaSet` and `tls`/`ssl`. Credentials and other options are ignored and never logged.
+  `test`), `replicaSet` and `tls`/`ssl`. Credentials are ignored and never logged. Unknown and duplicate options are rejected.
   `mongodb+srv`, sockets, duplicate hosts and disabled TLS checks are refused.
 - **dimadb** checks `DIMADB_MONGO_DIMABOT`. Today it is empty and there are no saved connections, so use
   `DIMA_LAUNCHER_DIMADB_MONGO=unconfigured` (gate only). The launcher then refuses to start if that
-  variable, or any other `DIMADB_MONGO_*`, is set. Saved connections in `dimadb/data` are not inspected.
+  variable, or any other `DIMADB_MONGO_*`, is set. A new or unreadable `connections.json` blocks release until the console configuration is reviewed.
 
 ## Files and mounts (`<state>` = private on-disk directory, not `/tmp`, not the repo)
 
@@ -100,6 +100,10 @@ existing writers and verify shutdown behavior. An acknowledgement from a replace
 cannot establish that its predecessor drained.
 
 1. Prepare the local authority record and install the pause control before the window.
+   Establish and verify a guarded local baseline before freezing data. An automatic
+   restore to an unguarded app can immediately restart local writes. Never begin a
+   switch whose rollback would bypass the guard. Use an empty acknowledgement
+   directory without pre-created files owned by another user.
 2. After drain, close the pause control. Run `config-begin` for **every** affected target before
    editing shared settings. Apply reviewed overrides with `config-plan` and serial
    `config-apply RUN --check launcher-closed.sh`. Abort on any automatic restore.
@@ -116,8 +120,8 @@ cannot establish that its predecessor drained.
 7. A release must have a newer epoch than the authority decision. After release each
    container execs its command once. Removing the override later restarts the app directly.
 
-[`launcher-closed.sh`](launcher-closed.sh) verifies the target, PID 1, a valid authority record and
-an explicit paused state. The separate `match` check is required before release because remote
+[`launcher-closed.sh`](launcher-closed.sh) verifies the target, PID 1, a valid authority record,
+the intended Mongo endpoint and a fresh acknowledgement for this pause epoch. The separate `match` check is required before release because remote
 clients are staged while authority still belongs to the local database.
 
 `status --expect closed|paused|match|start` is read-only. Exit 0 means the expectation holds, 3 means it does
