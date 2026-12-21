@@ -195,7 +195,7 @@ export class ChannelUsageComponent {
   /** Price before the logo discount, or null for a row charged in full. */
   listPrice(item: UsageTransaction): number | null {
     const list = item.listCredits;
-    return item.discount === 'brand_banner' && item.credits > 0 && typeof list === 'number' && list > item.credits
+    return item.entryKind !== 'adjustment' && item.discount === 'brand_banner' && item.credits > 0 && typeof list === 'number' && list > item.credits
       ? list
       : null;
   }

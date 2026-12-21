@@ -450,8 +450,12 @@ export class UsagePageComponent {
     if (!valid || fundedBits <= 0 || coveredCredits <= 0 || grossCredits - coveredCredits !== listed) {
       return null;
     }
-    const exact = (value: number) =>
-      this.t('usage.transactions.coverage.credits', { value: this.formatNumber(Math.round(value)) });
+    const exact = (value: number) => {
+      const rounded = Math.round(value);
+      return this.t(rounded === 1 ? 'usage.transactions.coverage.creditOne' : 'usage.transactions.coverage.credits', {
+        value: this.formatNumber(rounded)
+      });
+    };
     return {
       gross: exact(grossCredits),
       included: `−${exact(coveredCredits)}`,

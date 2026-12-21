@@ -48,6 +48,8 @@ func (l *testLedger) Ingest(_ context.Context, u billing.Usage) (billing.Result,
 	return billing.Result{}, nil
 }
 
+func (l *testLedger) BrandBannerEligible(context.Context, string) bool { return false }
+
 func testClient(l ledger, h fakeHTTP) *Client {
 	return &Client{billing: l, env: &core.Env{HTTP: h, Vars: core.MapVars{"OPENROUTER_API_KEY": "fixture"}, Clock: core.RealClock{}}}
 }

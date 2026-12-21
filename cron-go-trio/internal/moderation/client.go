@@ -17,6 +17,7 @@ type ledger interface {
 	Exhausted(context.Context, string) (bool, error)
 	GetCredits(context.Context, billing.User, string, bool) (billing.Credits, error)
 	Ingest(context.Context, billing.Usage) (billing.Result, error)
+	BrandBannerEligible(context.Context, string) bool
 }
 
 type Client struct {

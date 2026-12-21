@@ -43,7 +43,7 @@ func billingReceipts(ctx context.Context, s *lab.Suite) error {
 		data, _ := json.Marshal(row)
 		return string(data)
 	}
-	first := makeRow("e1", 48, bson.M{"model": "drama", "quantity": 32, "unit": "characters", "voice": "$credits"})
+	first := makeRow("e1", 48, bson.M{"model": "drama", "quantity": 32, "unit": "characters", "voice": "$credits", "discount": "brand_banner", "listCredits": 53})
 	replay := makeRow("e1", 999, bson.M{"model": "wrong", "voice": "wrong", "costUsd": 0.00008, "actorId": " 72 ", "actorLogin": " CaT_1 ", "actorName": "\u0001$" + strings.Repeat("🐈", 64), "receiptSource": "redemption"})
 	grant := makeRow("grant", -100, bson.M{"category": "credit_adjustment", "source": "free_credit_reset_worker"})
 	debit := makeRow("debit", 7, bson.M{"category": "credit_adjustment", "entryKind": "adjustment", "operation": "correction"})
@@ -154,9 +154,9 @@ func billingReceipts(ctx context.Context, s *lab.Suite) error {
 		b.index(receipts, "channelID customerId aggDay aggPending", false, false),
 		b.index(receipts, "channelID customerId occurredAt expiresAt category entryKind credits", false, false),
 		b.count(receipts, bson.M{}, 5),
-		b.count(receipts, bson.M{"_id": bson.M{"$type": "objectId"}, "entryId": "e1", "customerId": billingCustomer, "channelID": "601", "occurredAt": at, "expiresAt": at.Add(60 * billingDay), "retentionTier": "premium", "credits": 48, "actorId": "72", "actorLogin": "cat_1", "actorName": "$" + strings.Repeat("🐈", 63), "source": "redemption", "model": "drama", "voice": "$credits", "itemized": true, "costUsd": bson.M{"$type": "double", "$eq": 0.00008}}, 1),
+		b.count(receipts, bson.M{"_id": bson.M{"$type": "objectId"}, "entryId": "e1", "customerId": billingCustomer, "channelID": "601", "occurredAt": at, "expiresAt": at.Add(60 * billingDay), "retentionTier": "premium", "credits": 48, "actorId": "72", "actorLogin": "cat_1", "actorName": "$" + strings.Repeat("🐈", 63), "source": "redemption", "model": "drama", "voice": "$credits", "itemized": true, "costUsd": bson.M{"$type": "double", "$eq": 0.00008}, "discount": "brand_banner", "listCredits": 53}, 1),
 		b.count(daily, bson.M{"date": date, "dayStart": day, "channelID": "601", "customerId": billingCustomer, "transactionCount": 1, "spentCredits": 48, "grantedCredits": 100, "netConsumedCredits": -45, "categories.tts.credits": 48, "categories.tts.transactionCount": 1, "categories.credit_adjustment": bson.M{"$exists": false}, "expiresAt": at.Add(60 * billingDay)}, 1),
-		b.count("ai_usage_dashboards", bson.M{"key": "one", "dirty": false, "data.summary.netConsumedCredits": -45, "data.summary.adjustmentDebitedCredits": 7, "data.summary.daily.0.credits": 48}, 1),
+		b.count("ai_usage_dashboards", bson.M{"key": "one", "dirty": false, "data.summary.netConsumedCredits": -45, "data.summary.adjustmentDebitedCredits": 7, "data.summary.savedCredits": 5, "data.summary.daily.0.credits": 48}, 1),
 		b.index(receipts, "channelID customerId entryId", true, false), b.index(receipts, "expiresAt", false, true),
 		b.index(daily, "channelID customerId date", true, false), b.index(daily, "expiresAt", false, true),
 		b.value(generation, "4"), b.absent(q, processing, lock, "locks:ai-usage-write:"+billingHash(`["601","11111111-1111-4111-8111-111111111111"]`)),

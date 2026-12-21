@@ -105,15 +105,7 @@ func (c *Client) review(ctx context.Context, d, owner, settings any) (Result, bs
 // brandBanner reads the logo banner discount only for a price the rounded-up
 // discount can lower.
 func (c *Client) brandBanner(ctx context.Context, channel string, credits float64) bool {
-	if credits <= 0 || !billing.DiscountCanSave(credits) {
-		return false
-	}
-	if reader, ok := c.billing.(interface {
-		BrandBannerEligible(context.Context, string) bool
-	}); ok {
-		return reader.BrandBannerEligible(ctx, channel)
-	}
-	return false
+	return credits > 0 && billing.DiscountCanSave(credits) && c.billing.BrandBannerEligible(ctx, channel)
 }
 
 func audit(result Result, latency int64) bson.M {

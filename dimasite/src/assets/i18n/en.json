@@ -3988,7 +3988,8 @@
         "included": "Included with {{bits}} Bits",
         "includedOne": "Included with 1 Bit",
         "charged": "Charged",
-        "credits": "{{value}} credits"
+        "credits": "{{value}} credits",
+        "creditOne": "{{value}} credit"
       }
     },
     "units": {

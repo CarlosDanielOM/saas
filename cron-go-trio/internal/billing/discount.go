@@ -100,7 +100,7 @@ func ResolveDiscount(credits float64, d Discount) (float64, float64, bool) {
 func ReceiptDiscount(discount any, listCredits any, credits any) (float64, bool) {
 	list, ok := number(listCredits)
 	paid, paidOK := number(credits)
-	if discount != BrandBannerDiscount || !ok || !paidOK || paid < 0 || !(list > paid) {
+	if discount != BrandBannerDiscount || !ok || !paidOK || paid <= 0 || !(list > paid) {
 		return 0, false
 	}
 	return list, true

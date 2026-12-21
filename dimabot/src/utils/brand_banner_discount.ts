@@ -83,7 +83,7 @@ export function brandBannerDiscountMetadata(result: BrandBannerDiscountResult): 
 export function receiptBrandBannerDiscount(discount: unknown, listCredits: unknown, credits: unknown):
     { discount: typeof BRAND_BANNER_DISCOUNT; listCredits: number } | { discount: null; listCredits: null } {
     return discount === BRAND_BANNER_DISCOUNT && typeof listCredits === 'number' && typeof credits === 'number'
-        && Number.isFinite(listCredits) && Number.isFinite(credits) && credits >= 0 && listCredits > credits
+        && Number.isFinite(listCredits) && Number.isFinite(credits) && credits > 0 && listCredits > credits
         ? { discount: BRAND_BANNER_DISCOUNT, listCredits }
         : { discount: null, listCredits: null };
 }

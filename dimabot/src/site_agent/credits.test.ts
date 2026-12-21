@@ -368,6 +368,29 @@ test('settle charges exactly the price for 1, 2, 5 and 2007 credits through the 
     assert.equal(logs.filter((entry) => entry.level === 'error').length, 0);
 });
 
+test('settle: a verified logo banner lowers a price it can lower, everywhere the same, and leaves 1 credit alone', async () => {
+    setSnapshot({ balance: 10_000 });
+    const banner = `twitch:${CH}:brand-banner:verified`;
+    store.set(banner, { kind: 'string', value: '{"since":1}' });
+    try {
+        for (const [credits, paid] of [[2007, 1807], [1, 1]]) {
+            polarIngest.mock.resetCalls(); recordAiCreditUsage.mock.resetCalls(); receipts.length = 0;
+            const operationId = `op-banner-${credits}`;
+            const reservation = await reserveToolCredits(CH, credits, operationId);
+            assert.equal(holds()[operationId] !== undefined, true);
+            await settleToolCredits(reservation, { tool: 'create_command', surface: 'mcp' });
+            const [event] = polarIngest.mock.calls[0].arguments[0].events as Array<{ metadata: Record<string, unknown> }>;
+            assert.equal(event.metadata.credits, paid);
+            assert.ok(Math.abs(Number(event.metadata.cost) - paid / 100_000) < 1e-12);
+            assert.deepEqual([event.metadata.discount, event.metadata.discount_bps, event.metadata.credits_list],
+                paid < credits ? ['brand_banner', 1000, credits] : [undefined, undefined, undefined]);
+            assert.deepEqual(recordAiCreditUsage.mock.calls.map((call) => call.arguments[1]), [paid]);
+            assert.equal(receipts[0].credits, paid);
+            assert.equal(holds()[operationId], undefined);
+        }
+    } finally { store.delete(banner); }
+});
+
 test('settle: Polar down but the event is durably queued → hold dropped, event kept for the next flush', async () => {
     setSnapshot({ balance: 10 });
     const reservation = await reserveToolCredits(CH, 1, 'op-q');

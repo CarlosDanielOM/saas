@@ -145,6 +145,22 @@ assert.equal(adjusted.summary.adjustmentDebitedCredits, 25);
 assert.equal(adjusted.summary.netConsumedCredits, 98030);
 assert.ok(adjusted.summary.adjustments.some(row => row.type === 'monthly_reset' && row.grantedCredits === 5000));
 assert.equal(adjusted.history.averageDailyCredits, 100);
+assert.equal(adjusted.summary.savedCredits, 0);
+
+// The logo banner discount: only real savings count, receipts from before it have neither field, and a dashboard
+// cached before it is recomputed instead of showing nothing saved.
+await persistAiUsageReceipt({ ...replay, channelID: historyChannel, id: 'banner', occurredAt: now.toISOString(), credits: 27, discount: 'brand_banner', listCredits: 30 }, 'pro');
+await AiUsageReceiptSchema.collection.insertMany([
+  { entryId: 'before-discount', credits: 40 },
+  { entryId: 'text-list-price', credits: 40, discount: 'brand_banner', listCredits: '99' },
+  { entryId: 'debit-with-discount', credits: 10, discount: 'brand_banner', listCredits: 20, entryKind: 'adjustment' },
+].map(({ entryKind = 'usage', ...row }) => { const { _id, discount, listCredits, ...base } = existing;
+  return { ...base, channelID: historyChannel, occurredAt: now, expiresAt: new Date(now.getTime() + 86400000), entryKind, ...row }; }));
+await Dashboards.updateMany({ channelID: historyChannel }, { $set: { dirty: false, refreshedAt: new Date() }, $unset: { 'data.summary.savedCredits': '' } });
+const saved = await getAiUsageDashboard(request);
+assert.equal(saved.cached, false, 'a dashboard cached before the discount is recomputed');
+assert.equal(saved.summary.savedCredits, 3);
+assert.equal(saved.summary.totalSpentCredits, 103005 + 27 + 40 + 40);
 
 // Retry movement is atomic and survives consumer restarts; the original payload is retained.
 const queue = USAGE_QUEUES[0];

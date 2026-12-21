@@ -227,6 +227,7 @@ func TestBrandBannerDiscountReceiptFields(t *testing.T) {
 		`{"channelID":"1","customerId":"c","id":"e","occurredAt":"2026-12-01T10:00:00.000Z","credits":44,"discount":"brand_banner"}`,
 		`{"channelID":"1","customerId":"c","id":"e","occurredAt":"2026-12-01T10:00:00.000Z","credits":44,"listCredits":48}`,
 		`{"channelID":"1","customerId":"c","id":"e","occurredAt":"2026-12-01T10:00:00.000Z","credits":-44,"discount":"brand_banner","listCredits":48}`,
+		`{"channelID":"1","customerId":"c","id":"e","occurredAt":"2026-12-01T10:00:00.000Z","credits":0,"discount":"brand_banner","listCredits":10}`,
 	} {
 		if r, ok := ParseQueuedReceipt(raw); !ok || r.Discount != nil || r.ListCredits != nil {
 			t.Fatalf("%s => %+v", raw, r)
