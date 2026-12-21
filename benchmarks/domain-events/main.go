@@ -177,13 +177,14 @@ func main() {
 	var store pipeline = base
 	var vk *redis.Client
 	backend := os.Getenv("QUEUE_BACKEND")
-	if backend == "valkey" || backend == "everysec" || backend == "native" {
-		vk = install(db, base, len(os.Args) == 2 && os.Args[1] == "resume")
+	optimized := backend == "native" || backend == "native-sync"
+	if backend == "valkey" || backend == "everysec" || optimized {
+		vk = install(db, base, optimized, len(os.Args) == 2 && os.Args[1] == "resume")
 		defer vk.Close()
 	}
 	durable := true
 	journal := db.Collection("domain_events", options.Collection().SetWriteConcern(&writeconcern.WriteConcern{W: 1, Journal: &durable}))
-	if backend == "native" {
+	if optimized {
 		store = &nativeQueue{base, journal, vk}
 	}
 	if len(os.Args) == 2 && (os.Args[1] == "crash" || os.Args[1] == "resume") {

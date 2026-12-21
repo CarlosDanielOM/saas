@@ -1,0 +1,1 @@
+{"afterExpiryMs":15,"claimToDrainMs":60015,"idlePassCommands":{"find":16,"valkey.evalsha":30,"valkey.hget":15},"probe":"recovery","recovered":1,"recoveredAttempts":2,"siblingAttempts":1}

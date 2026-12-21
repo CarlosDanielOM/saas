@@ -75,8 +75,18 @@ func recoverClaim(mode string, db *mongo.Database, store pipeline, journal *mong
 		ID    bson.ObjectID `bson:"_id"`
 	}
 	if vk != nil {
-		_, r := recoveryRows(vk)
-		assert(r.Attempts == 1 && r.Status == "processing", "no interrupted claim")
+		// Check before the Mongo history fallback can repair a missing queue.
+		sibling, r := recoveryRows(vk)
+		assert(r.Attempts == 1 && r.Status == "processing" && r.LeaseToken != "", "no interrupted claim")
+		index, err := vk.HGetAll(ctx, "identity").Result()
+		check(err)
+		assert(len(index) == 2 && index[def.ID+":"+r.EventKey] == r.ID && index[def.ID+":"+sibling.EventKey] == sibling.ID, "missing receipt identity")
+		due, err := vk.ZRangeWithScores(ctx, "due:"+def.ID, 0, -1).Result()
+		check(err)
+		assert(len(due) == 1 && due[0].Member == r.ID && due[0].Score == float64(r.LockedUntil), "missing lease schedule")
+		last, err := vk.HGet(ctx, "checkpoints", def.ID+":"+def.Topic).Result()
+		check(err)
+		assert(last == sibling.EventID, "missing sibling checkpoint")
 		d.ID, d.First, d.Until = oid(r.ID), time.UnixMilli(r.FirstAttemptAt), time.UnixMilli(r.LockedUntil)
 	} else {
 		count, err := deliveries.CountDocuments(ctx, bson.M{})
@@ -91,14 +101,14 @@ func recoverClaim(mode string, db *mongo.Database, store pipeline, journal *mong
 		_, r := recoveryRows(vk)
 		assert(r.Status == "processing" && oid(r.ID) == d.ID && r.Attempts == 1 && r.LockedUntil == d.Until.UnixMilli(), "live lease changed")
 	}
-	assert(calls == 0 && dr.Ready == 0 && dr.Deferred == 1 && dr.Succeeded == 0, "live claim stolen")
+	assert(calls == 0 && dr.Ready == 0 && dr.Deferred == 1 && dr.AlreadyComplete == 0 && dr.Succeeded == 0, "live claim stolen")
 	for remaining := time.Until(d.Until); remaining > 0; remaining = time.Until(d.Until) {
 		time.Sleep(remaining)
 	}
 	dr, err = store.Drain(ctx, def, observer{})
 	check(err)
 	end := time.Now()
-	assert(dr.Succeeded == 1 && calls == 1, "recovery failed")
+	assert(dr.Ready == 1 && dr.Succeeded == 1 && calls == 1, "recovery failed")
 	// One complete idle pass after recovery, with no scheduler or network wakeups.
 	measuring.Store(true)
 	defs := registry()
@@ -128,5 +138,5 @@ func recoverClaim(mode string, db *mongo.Database, store pipeline, journal *mong
 		check(deliveries.FindOne(ctx, bson.M{"_id": d.ID, "status": "succeeded", "attempts": 2}).Err())
 		check(deliveries.FindOne(ctx, bson.M{"_id": bson.M{"$ne": d.ID}, "status": "succeeded", "attempts": 1}).Err())
 	}
-	check(json.NewEncoder(os.Stdout).Encode(map[string]any{"claimToDrainMs": end.Sub(d.First).Milliseconds(), "afterExpiryMs": end.Sub(d.Until).Milliseconds(), "recovered": calls, "siblingAttempts": 1, "recoveredAttempts": 2, "idlePassCommands": idleCommands}))
+	check(json.NewEncoder(os.Stdout).Encode(map[string]any{"probe": os.Getenv("recovery_mode"), "claimToDrainMs": end.Sub(d.First).Milliseconds(), "afterExpiryMs": end.Sub(d.Until).Milliseconds(), "recovered": calls, "siblingAttempts": 1, "recoveredAttempts": 2, "idlePassCommands": idleCommands}))
 }

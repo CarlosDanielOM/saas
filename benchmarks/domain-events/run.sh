@@ -11,7 +11,11 @@ image=mongo:8.2.6
 test -x "$lab/bench"
 limit=${BENCH_SECONDS:-600}
 [[ $limit =~ ^[1-9][0-9]{0,2}$ && $limit -le 600 ]] || exit 2
-if [[ ${1:-} == recovery ]]; then
+if [[ ${1:-} == server-recovery && ${QUEUE_BACKEND:-mongo} != native-sync ]]; then
+  echo "Server recovery requires QUEUE_BACKEND=native-sync" >&2
+  exit 2
+fi
+if [[ ${1:-} == recovery || ${1:-} == server-recovery ]]; then
  [[ $# == 1 && $limit -gt 60 ]] || { echo "Recovery needs more than 60 seconds" >&2; exit 2; }
 else
  for arg in "$@"; do [[ $arg =~ ^[1-9][0-9]*000$ ]] || exit 2; done
@@ -42,7 +46,7 @@ trap 'exit 130' INT TERM
 mounts=()
 case "$backend" in
   mongo) ;;
-  valkey|everysec|native)
+  valkey|everysec|native|native-sync)
     vk=valkey/valkey@sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056
     # Extract the pinned executable without starting a second container.
     docker image inspect "$vk" --format '{{.Id}}' >&2
@@ -61,26 +65,51 @@ docker run --name "$name" --rm --pull=never --network none --cpus=4 --memory 6g 
  --entrypoint bash "$image" -ec '
  mkdir /tmp/db
  mongod --dbpath /tmp/db --bind_ip 127.0.0.1 --wiredTigerCacheSizeGB 2 --logpath /tmp/mongo.log --fork >&2 || { tail -30 /tmp/mongo.log >&2; exit 1; }
- if [[ "$QUEUE_BACKEND" != mongo ]]; then
-   mkdir /tmp/vk
+ function start_valkey {
+   local persist sync_mode
    persist=(--save "" --appendfsync always --auto-aof-rewrite-percentage 0)
    if [[ "$QUEUE_BACKEND" != valkey ]]; then
-     persist=(--save "3600 1 300 100 60 10000" --appendfsync everysec --auto-aof-rewrite-percentage 100 --auto-aof-rewrite-min-size 64mb --no-appendfsync-on-rewrite no --aof-use-rdb-preamble yes)
+     sync_mode=everysec
+     if [[ "$QUEUE_BACKEND" == native-sync ]]; then sync_mode=always; fi
+     persist=(--save "3600 1 300 100 60 10000" --appendfsync "$sync_mode" --auto-aof-rewrite-percentage 100 --auto-aof-rewrite-min-size 64mb --no-appendfsync-on-rewrite no --aof-use-rdb-preamble yes)
    fi
-   /valkey-server --bind 127.0.0.1 --dir /tmp/vk --maxmemory 2gb --maxmemory-policy noeviction --appendonly yes "${persist[@]}" --daemonize yes --logfile /tmp/valkey.log --pidfile /tmp/vk.pid
+   local server=(/valkey-server --bind 127.0.0.1 --dir /tmp/vk --maxmemory 2gb --maxmemory-policy noeviction --appendonly yes "${persist[@]}" --logfile "$1" --pidfile /tmp/vk.pid)
+   if [[ "${2:-}" == child ]]; then
+     "${server[@]}" --daemonize no &
+     vk_child=$!
+   else
+     "${server[@]}" --daemonize yes
+   fi
    for i in {1..100}; do
-     if grep -q "Ready to accept connections" /tmp/valkey.log 2>/dev/null; then break; fi
+     if grep -q "Ready to accept connections" "$1" 2>/dev/null; then break; fi
      sleep 0.05
    done
-   grep -q "Ready to accept connections" /tmp/valkey.log || { tail /tmp/valkey.log >&2; exit 1; }
+   grep -q "Ready to accept connections" "$1" || { tail "$1" >&2; exit 1; }
+ }
+ if [[ "$QUEUE_BACKEND" != mongo ]]; then
+   mkdir /tmp/vk
+   if [[ "$1" != server-recovery ]]; then start_valkey /tmp/valkey.log; fi
  fi
- if [[ "$1" == recovery ]]; then
+ if [[ "$1" == recovery || "$1" == server-recovery ]]; then
    function recovery {
+     set -- "$recovery_mode"
+     if [[ "$1" == server-recovery ]]; then start_valkey /tmp/valkey.log child; fi
      if /bench crash; then exit 1; else rc=$?; fi
      [[ $rc == 82 ]] || exit "$rc"
+     if [[ "$1" == server-recovery ]]; then
+       # Only the disposable child of this shell, in the container PID namespace.
+       kill -KILL "$vk_child"
+       if wait "$vk_child" 2>/dev/null; then exit 1; else rc=$?; fi
+       [[ $rc == 137 && ! -e /tmp/vk/dump.rdb ]]
+       local files=(/tmp/vk/appendonlydir/*.incr.aof)
+       [[ -s "${files[0]}" ]]
+       start_valkey /tmp/restarted.log child
+       echo "Restarted isolated Valkey from its append-only file" >&2
+     fi
      exec /bench resume
    }
-   export -f recovery
+   export -f recovery start_valkey
+   export recovery_mode="$1"
    exec timeout -k 1 "$BENCH_SECONDS" bash -ec recovery
  fi
  exec timeout -k 1 "$BENCH_SECONDS" /bench "$@"

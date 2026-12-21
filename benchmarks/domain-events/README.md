@@ -104,6 +104,43 @@ systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 e
 systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=native benchmarks/domain-events/run.sh recovery > tmp/domain-events-native-recovery.json
 ```
 
+## Optimized Valkey with synchronous disk writes
+
+### Results from 2026-12-21
+
+Over ten minutes the optimized queue reached 216,000 events in completed windows with every-write sync and 723,000 with every-second sync. The last fully checked milestones were 100,000 and 500,000, respectively. Each configuration ran once. The timed workload was unchanged.
+
+| At 100,000 verified events | Every second | Every write |
+| --- | ---: | ---: |
+| Events per second | 1,223.7 | 361.5 |
+| Pipeline time | 81.72 s | 276.60 s |
+| Journal | 14.59 s | 14.23 s |
+| Dispatch | 26.63 s | 28.21 s |
+| Delivery | 40.50 s | 234.16 s |
+| CPU time | 215.40 s | 275.19 s |
+| Sampled peak anonymous memory | 479.3 MiB | 478.4 MiB |
+| 95th percentile wait | 765 ms | 2,464 ms |
+| Successful deliveries | 260,000 | 260,000 |
+| Client commands | 649,200 | 649,200 |
+
+Both runs used the same request mix with zero repeat checks of completed deliveries. The every-write configuration still processed 360.1 events per second at 50,000, the largest milestone shared with the original MongoDB benchmark at 140.6 events per second. It trades throughput for a shorter interval between writing the queue log and syncing it to disk.
+
+Both the worker-only crash and the combined worker and Valkey process crash recovered the interrupted delivery 15 ms after the 60-second lease expired. The completed sibling stayed at one attempt. On restart the test checked the delivery rows, identity mappings, lease schedule and checkpoint before consulting MongoDB history. This verifies recovery for the two synthetic records in the probe.
+
+### Native sync protocol
+
+Compare `native-sync` with `native` using the same revision, images, workload, milestones, host conditions, 600-second budget and resource caps described above. Both use the native queue and the production snapshot and automatic AOF rewrite settings. `native-sync` uses `appendfsync always` and `native` uses `appendfsync everysec`. The earlier `valkey` always-sync baseline also disabled snapshots and automatic AOF rewrite and used the existing adapter.
+
+After the build and host checks below, run each command separately and retain its exit status and image IDs. The worker recovery check exercises a crash after a claim and lease expiry. The server recovery check also kills the isolated Valkey process and restarts it from its AOF before resuming the worker. It covers an isolated process crash. It does not establish durability after host power loss or disk loss.
+
+```bash
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=native-sync benchmarks/domain-events/run.sh 1000 10000 50000 100000 250000 500000 750000 1000000 > tmp/domain-events-native-sync.jsonl
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=native-sync benchmarks/domain-events/run.sh recovery > tmp/domain-events-native-sync-recovery.json
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=native-sync benchmarks/domain-events/run.sh server-recovery > tmp/domain-events-native-sync-server-recovery.json
+```
+
+Record [measurements](native-sync.jsonl), [run conditions](native-sync-run.json), [worker recovery](native-sync-recovery.json) and [server recovery](native-sync-server-recovery.json).
+
 ## Reproduce
 
 Before each heavy command, check `uptime`, `free -m` and `ps -eo pid,etime,pcpu,rss,args --sort=-pcpu | head`. Run one heavy job at a time. Follow the root [host safety rules](../../AGENTS.md#host-resource-safety), including load at most 8, enough available memory for the job plus 3 GB, and stopping at overload. The runner also requires at least 9 GB available and more than 15 GB free disk, monitors host safety and cleans up its disposable container. It uses the locally available `mongo:8.2.6` image, no external network, four CPUs, 6 GB memory and a 2 GB WiredTiger cache. The build requires the local Go toolchain at `tmp/cron-go-lab/go/bin/go` or a Go 1.25 toolchain selected with GO_BIN, plus cached dependencies.

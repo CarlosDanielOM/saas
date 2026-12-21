@@ -43,12 +43,14 @@ func (meter) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 	}
 }
 
-func install(db *mongo.Database, s *domain.Store, resume bool) *redis.Client {
+func install(db *mongo.Database, s *domain.Store, optimized, resume bool) *redis.Client {
 	c := redis.NewClient(&redis.Options{Addr: "127.0.0.1:6379", MaxRetries: -1, Protocol: 2, ReadTimeout: 30 * time.Second})
 	c.AddHook(meter{})
 	settings := map[string]string{"maxmemory": "2147483648", "appendonly": "yes", "appendfsync": "always", "maxmemory-policy": "noeviction", "save": "", "auto-aof-rewrite-percentage": "0"}
 	if os.Getenv("QUEUE_BACKEND") != "valkey" {
-		settings["appendfsync"] = "everysec"
+		if os.Getenv("QUEUE_BACKEND") != "native-sync" {
+			settings["appendfsync"] = "everysec"
+		}
 		settings["save"] = "3600 1 300 100 60 10000"
 		settings["auto-aof-rewrite-percentage"] = "100"
 		settings["auto-aof-rewrite-min-size"] = "67108864"
@@ -69,7 +71,7 @@ func install(db *mongo.Database, s *domain.Store, resume bool) *redis.Client {
 		check(script.Load(ctx, c).Err())
 	}
 	finish := completeDelivery
-	if os.Getenv("QUEUE_BACKEND") == "native" {
+	if optimized {
 		finish = completeAndAdvance
 		check(enqueueBatch.Load(ctx, c).Err())
 		check(finish.Load(ctx, c).Err())

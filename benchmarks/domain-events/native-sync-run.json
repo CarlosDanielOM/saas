@@ -1,0 +1,57 @@
+{
+  "baselineRevision": "6a0bfd518766a86f948785518df6d005fe8c1ac7",
+  "goVersion": "1.25.14 linux/amd64",
+  "cpuLimit": 4,
+  "memoryLimitGiB": 6,
+  "wiredTigerCacheGiB": 2,
+  "valkeyVersion": "9.2.0",
+  "valkeyOptions": {
+    "maxmemory": "2gb",
+    "maxmemory-policy": "noeviction",
+    "appendonly": "yes",
+    "appendfsync": "always",
+    "save": "3600 1 300 100 60 10000",
+    "auto-aof-rewrite-percentage": 100,
+    "auto-aof-rewrite-min-size": 67108864,
+    "aof-use-rdb-preamble": "yes",
+    "no-appendfsync-on-rewrite": "no"
+  },
+  "budgetSecondsPerRun": 600,
+  "windowSize": 1000,
+  "milestones": [
+    1000,
+    10000,
+    50000,
+    100000,
+    250000,
+    500000,
+    750000,
+    1000000
+  ],
+  "runs": {
+    "native-sync": {
+      "binarySHA256": "d4670f838984ea425b28d27dad076dabdc87fbd6b16f49c71585e8b305ecc2b3",
+      "mongoImageId": "sha256:9690b268c50317b2988a7f84f514a2cdcf4de6836e12c295b48f3a203731fce1",
+      "valkeyImageId": "sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056",
+      "runnerStartUTC": "2026-12-21T16:38:42.842495651Z",
+      "runnerEndUTC": "2026-12-21T16:48:44.089827805Z",
+      "exitCode": 124,
+      "verifiedEvents": [
+        1000,
+        10000,
+        50000,
+        100000
+      ],
+      "lastCompletedWindow": 216000,
+      "lastProgressUTC": "16:48:42.216817946Z",
+      "progressUTCByEventCount": {
+        "1000": "16:38:46.722974512Z",
+        "10000": "16:39:11.278862744Z",
+        "50000": "16:41:03.41122818Z",
+        "100000": "16:43:22.820348095Z",
+        "150000": "16:45:41.068164135Z",
+        "200000": "16:47:58.400062662Z"
+      }
+    }
+  }
+}
