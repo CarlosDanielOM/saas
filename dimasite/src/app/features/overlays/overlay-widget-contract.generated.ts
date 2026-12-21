@@ -26,6 +26,62 @@ export interface WidgetDefinition {
   palette?: Partial<Record<WidgetPlacement, boolean>>;
   state?: { readonly source: string; readonly stateKey: string };
 }
+/**
+ * DomDimaBot logo banners (art: marketing/widgets/logo-banners) for the `brand-banner` scene layer, which earns the 10%
+ * AI credit discount while it is live in OBS (dimabot/LOGO_BANNER_DISCOUNT.md, owner decisions 2026-12-21).
+ * `width`×`height` is the design stage; `minW1080` the smallest width on a 1920-wide canvas (the wordmark letters at
+ * least 22 px tall on 1080p). build.mjs there checks its banners against this table.
+ */
+export const BRAND_BANNERS = [
+  { id: '01', name: 'Neon Sign', width: 720, height: 200, minW1080: 405 },
+  { id: '02', name: 'Holo Foil Card', width: 520, height: 210, minW1080: 460 },
+  { id: '03', name: 'Signal Pill', width: 440, height: 120, minW1080: 375 },
+  { id: '04', name: 'Lower Third Ticker', width: 960, height: 120, minW1080: 740 },
+  { id: '05', name: 'Arcade CRT', width: 640, height: 220, minW1080: 410 },
+  { id: '06', name: 'Orbit Sticker', width: 320, height: 320, minW1080: 280 },
+  { id: '08', name: 'Mascot on Duty', width: 400, height: 320, minW1080: 320 },
+  { id: '10', name: 'Circuit Flow', width: 720, height: 220, minW1080: 405 }
+] as const;
+export type BrandBannerSpec = typeof BRAND_BANNERS[number];
+export type BrandBannerDesign = BrandBannerSpec['id'];
+export const BRAND_BANNER_DESIGNS: readonly BrandBannerDesign[] = BRAND_BANNERS.map(banner => banner.id);
+export const BRAND_BANNER_DEFAULT: BrandBannerDesign = '01';
+export const BRAND_BANNER_KIND = 'brand-banner';
+/** Overlays smaller than this never earn the discount: a tiny canvas in a tiny OBS source would pass every relative check. */
+export const BRAND_BANNER_MIN_SCENE = { width: 1280, height: 720 } as const;
+export const brandBannerSpec = (design: unknown): BrandBannerSpec | undefined => BRAND_BANNERS.find(banner => banner.id === design);
+/** The smallest banner width on a canvas this wide: the 1080p minimum scaled with the width, rounded up. */
+export const brandBannerMinWidth = (spec: BrandBannerSpec, sceneWidth: number): number => Math.ceil(sceneWidth * spec.minW1080 / 1920);
+/** The banner's height for a width: its design aspect ratio, rounded to whole pixels. */
+export const brandBannerHeight = (spec: BrandBannerSpec, width: number): number => Math.round(width * spec.height / spec.width);
+/** A banner layer's design: `config.design` wins over a flattened field; anything else is undefined. */
+export function brandBannerDesign(widget: object): BrandBannerDesign | undefined {
+  const raw = widget as { config?: unknown; design?: unknown }, config = raw.config && typeof raw.config === 'object' ? raw.config as Record<string, unknown> : undefined;
+  const value = config && Object.hasOwn(config, 'design') ? config['design'] : raw.design;
+  return brandBannerSpec(value)?.id;
+}
+/** A banner box on a canvas `sceneWidth` wide: the width moved up to the minimum (never down), the height from the aspect ratio. */
+export function fitBrandBanner(spec: BrandBannerSpec, width: number, sceneWidth: number): { width: number; height: number } {
+  const fitted = Math.max(Math.round(width), brandBannerMinWidth(spec, sceneWidth));
+  return { width: fitted, height: brandBannerHeight(spec, fitted) };
+}
+/** The published overlay rules the API checks before it looks at any OBS page (live/brand_banner.live.ts), in that order. */
+export type BrandBannerSceneIssue = 'no-banner' | 'several-banners' | 'scene-too-small' | 'not-top' | 'hidden' | 'too-small' | 'aspect' | 'off-canvas';
+interface BannerBox { kind: string; id: string; x: number; y: number; width: number; height: number; visible: boolean; config?: Record<string, unknown> }
+/** The first rule a scene breaks for the discount, or null with its banner. Pure: shared by the API and the Studio. */
+export function brandBannerSceneCheck(scene: { width: number; height: number; widgets: readonly BannerBox[] }): { issue: BrandBannerSceneIssue; banner?: BannerBox } | { issue: null; banner: BannerBox; spec: BrandBannerSpec } {
+  const banners = scene.widgets.filter(w => w.kind === BRAND_BANNER_KIND);
+  if (!banners.length) return { issue: 'no-banner' };
+  if (banners.length > 1) return { issue: 'several-banners' };
+  const banner = banners[0], spec = brandBannerSpec(brandBannerDesign(banner));
+  if (scene.width < BRAND_BANNER_MIN_SCENE.width || scene.height < BRAND_BANNER_MIN_SCENE.height) return { issue: 'scene-too-small', banner };
+  if (scene.widgets[scene.widgets.length - 1] !== banner) return { issue: 'not-top', banner };
+  if (banner.visible !== true) return { issue: 'hidden', banner };
+  if (!spec || banner.width < brandBannerMinWidth(spec, scene.width)) return { issue: 'too-small', banner };
+  if (Math.abs(banner.height - banner.width * spec.height / spec.width) > 1) return { issue: 'aspect', banner };
+  if (banner.x < 0 || banner.y < 0 || banner.x + banner.width > scene.width || banner.y + banner.height > scene.height) return { issue: 'off-canvas', banner };
+  return { issue: null, banner, spec };
+}
 export const WIDGET_DEFINITIONS = [
   { kind: 'poll', configVersion: 1, placements: ['scene'], delivery: 'state', defaultSize: { width: 560, height: 360 }, defaults: { interactionDesign: 'card' }, configFields: { interactionDesign: { values: ['card', 'compact'] } }, state: { source: 'twitch-interactions', stateKey: 'poll' } },
   { kind: 'prediction', configVersion: 1, placements: ['scene'], delivery: 'state', defaultSize: { width: 560, height: 460 }, defaults: { interactionDesign: 'card' }, configFields: { interactionDesign: { values: ['card', 'compact'] } }, state: { source: 'twitch-interactions', stateKey: 'prediction' } },
@@ -39,7 +95,10 @@ export const WIDGET_DEFINITIONS = [
   { kind: 'animation', configVersion: 1, placements: ['design'], delivery: 'static', defaultSize: { width: 300, height: 180 }, defaults: {} },
   { kind: 'shape', configVersion: 1, placements: ['scene', 'design'], delivery: 'static', defaultSize: { width: 300, height: 180 }, defaults: {} },
   // Created from an imported widget (Studio's custom widget list), not from the generic palette.
-  { kind: 'custom', configVersion: 1, placements: ['scene'], palette: { scene: false }, delivery: 'code', defaultSize: { width: 480, height: 640 }, defaults: {}, configFields: { widgetId: { type: 'string', maxLength: 24 }, values: { type: 'object', maxBytes: 64000 }, revision: { type: 'number', min: 1, max: 1000000000 }, goalSource: { values: ['dima', 'twitch'] } } }
+  { kind: 'custom', configVersion: 1, placements: ['scene'], palette: { scene: false }, delivery: 'code', defaultSize: { width: 480, height: 640 }, defaults: {}, configFields: { widgetId: { type: 'string', maxLength: 24 }, values: { type: 'object', maxBytes: 64000 }, revision: { type: 'number', min: 1, max: 1000000000 }, goalSource: { values: ['dima', 'twitch'] } } },
+  // The DomDimaBot logo banner (BRAND_BANNERS): move and enlarge only, always the top layer, one per overlay (store.ts).
+  // Its size comes from the design (fitBrandBanner) when it is created and whenever the design or the canvas changes.
+  { kind: 'brand-banner', configVersion: 1, placements: ['scene'], delivery: 'static', defaultSize: { width: 405, height: 113 }, defaults: { config: { design: '01' } }, configFields: { design: { values: BRAND_BANNER_DESIGNS } } }
 ] as const satisfies readonly WidgetDefinition[];
 export type WidgetKind = typeof WIDGET_DEFINITIONS[number]['kind'];
 const definitions = new Map<unknown, WidgetDefinition & { kind: WidgetKind }>(WIDGET_DEFINITIONS.map(def => [def.kind, def]));

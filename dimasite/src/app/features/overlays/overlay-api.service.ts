@@ -30,6 +30,14 @@ export interface OverlayConnections {
   scenes: { id: string; published: boolean; revision: number; width: number; height: number; receives: string[]; sources: OverlaySourceConnection[] }[];
 }
 export type Snapshot = NonNullable<OverlayScene['published']>;
+/** Why the logo banner earns no discount yet (dimabot/src/overlays/live/brand_banner.live.ts BANNER_REASONS). */
+export type BrandBannerReason = 'not-published' | 'no-banner' | 'several-banners' | 'scene-too-small' | 'not-top' | 'hidden' | 'too-small' | 'aspect' | 'off-canvas'
+  | 'no-source' | 'old-source' | 'no-report' | 'not-obs' | 'source-hidden' | 'updating' | 'source-size' | 'banner-hidden' | 'stream-offline';
+/** The logo banner offer: verified now (since, which overlay and design), or the first thing to fix. */
+export interface BrandBannerStatus {
+  verified: boolean; since: number | null; sceneId: string | null; design: string | null;
+  reason: BrandBannerReason | null; live: boolean; checkedAt: number; nextCheckMs: number;
+}
 @Injectable({ providedIn: 'root' })
 export class OverlayApi {
   private readonly http = inject(HttpClient);
@@ -42,6 +50,7 @@ export class OverlayApi {
   twitchEvents(channel: string) { return this.request<InteractionReadinessSnapshot>('GET', `${channel}/twitch-events`); }
   activateTwitchEvents(channel: string, kind: InteractionKind) { return this.request<InteractionReadinessSnapshot>('POST', `${channel}/twitch-events/${kind}`, {}, 60000); }
   connections(channel: string) { return this.request<OverlayConnections>('GET', `${channel}/connections`); }
+  brandBanner(channel: string, sceneId: string) { return this.request<BrandBannerStatus>('GET', `${channel}/brand-banner?scene=${encodeURIComponent(sceneId)}`); }
   queue(channel: string) { return this.request<QueueStatus>('GET', `${channel}/queue`); }
   control(channel: string, action: OverlayAction, platform: OverlayScope) { return this.request<QueueStatus>('POST', `${channel}/queue`, { action, platform }); }
   save(channel: string, state: StudioState) { return this.request<StudioState>('PUT', channel, state); }

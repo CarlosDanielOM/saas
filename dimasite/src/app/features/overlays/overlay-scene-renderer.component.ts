@@ -5,9 +5,10 @@ import { OverlayWidgetHostComponent } from './overlay-widget-host.component';
 import { OverlayMediaComponent, type OverlaySpeechPlayback } from './overlay-media.component';
 import { OverlayClipComponent } from './overlay-clip.component';
 import { OverlaySoundComponent, type AlertTransport } from './overlay-sound.component';
+import { OverlayBrandBannerComponent } from './overlay-brand-banner.component';
 import { widgetModuleFor } from './overlay-widget-registry';
 import type { OverlayWidgetModule } from './overlay-widget-module';
-import type { WidgetPlacement, WidgetStates } from './overlay-widget-contract.generated';
+import { BRAND_BANNER_DEFAULT, BRAND_BANNER_KIND, brandBannerDesign, type WidgetPlacement, type WidgetStates } from './overlay-widget-contract.generated';
 import { layoutSounds, type AlertSound, type OverlayWidget } from './overlay-model.generated';
 import type { PreparedAsset } from './overlay-asset-cache';
 import { ALERT_READY_LIMIT_MS, eventLook, lookFit, placementLayout, sceneScale, waitsForPictures, type PlacementLayout, type OverlayPlacementReport, type OverlayPlaybackId, type OverlayRenderJob } from './overlay-playback';
@@ -22,14 +23,18 @@ const FILL = { left: 0, top: 0, width: 100, height: 100 };
 /** The OBS visual composition. The editor supplies draft/sample data to this same renderer. */
 @Component({
   selector: 'app-overlay-scene-renderer',
-  imports: [OverlayLayerComponent, OverlayWidgetHostComponent, OverlayMediaComponent, OverlayClipComponent, OverlaySoundComponent, LucideAngularModule],
+  imports: [OverlayLayerComponent, OverlayWidgetHostComponent, OverlayMediaComponent, OverlayClipComponent, OverlaySoundComponent, OverlayBrandBannerComponent, LucideAngularModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<div class="canvas" [style.width.px]="scene().width" [style.height.px]="scene().height" [style.transform]="'scale(' + scale() + ')'" [attr.data-scene-scale]="scale()">
-    @for (epoch of [staticPlaybackKey()]; track epoch) { @for (w of scene().widgets; track w.id) { @if (w.visible && delivery(w) === 'static') {
+    @for (epoch of [staticPlaybackKey()]; track epoch) { @for (w of scene().widgets; track w.id) { @if (w.visible && delivery(w) === 'static' && w.kind !== brandKind) {
       <div class="placement art" [attr.data-widget-id]="w.id" [attr.data-kind]="w.kind" [attr.data-ready-key]="staticKey()" [attr.data-waiting]="staticShown() ? null : ''" [style.visibility]="staticShown() ? null : 'hidden'" [style.left.px]="w.x" [style.top.px]="w.y" [style.width.px]="w.width" [style.height.px]="w.height" [style.z-index]="$index"><app-overlay-layer [owner]="owner()" [publicId]="publicId()" [layer]="w" [preparedSource]="staticAssets().get(w.assetId || w.library || '')?.url || ''" [text]="texts()[w.text || ''] ?? w.text" [playbackKey]="staticShown() ? staticPlaybackKey() : 0" [duration]="staticDuration()" [seekTime]="transport()?.time ?? null" [transport]="transport()" [heldOnFirstFrame]="!staticShown() && transport() === null" [designObject]="designCanvas()" (failed)="issue.emit('media')" (playbackBlocked)="issue.emit('autoplay')" (soundStarted)="soundStarted.emit()" /></div>
     } } }
     @for (w of scene().widgets; track w.id) { @if (w.visible && (delivery(w) === 'state' || delivery(w) === 'code')) {
       <div class="placement" [class.interaction]="delivery(w) === 'state'" [attr.data-widget-id]="w.id" [attr.data-kind]="w.kind" [attr.data-interaction]="delivery(w) === 'state' ? w.kind : null" [style.left.px]="w.x" [style.top.px]="w.y" [style.width.px]="w.width" [style.height.px]="w.height" [style.z-index]="$index"><app-overlay-widget-host [widget]="w" [placement]="placement()" [state]="widgetState(w)" [clockOffset]="clockOffset()" [preview]="preview()" [previewFixture]="previewFixtures()[w.id] || ''" /></div>
+    } }
+    <!-- The logo banner sits outside the design replay above (it never restarts or waits), on top of every layer and event. -->
+    @for (w of scene().widgets; track w.id) { @if (w.kind === brandKind && delivery(w) === 'static') {
+      <div class="placement brand" [attr.data-widget-id]="w.id" data-kind="brand-banner" [style.left.px]="w.x" [style.top.px]="w.y" [style.width.px]="w.width" [style.height.px]="w.height"><app-overlay-brand-banner [design]="bannerDesign(w)" /></div>
     } }
     @if (preview()) { @for (w of scene().widgets; track w.id) { @if (w.visible && w.kind === 'clip' && !hasPlaying(w.id)) {
       <div class="placement" [attr.data-widget-id]="w.id" data-kind="clip" data-idle="" [style.left.px]="w.x" [style.top.px]="w.y" [style.width.px]="w.width" [style.height.px]="w.height" [style.z-index]="$index"><app-overlay-clip [design]="w.clipDesign ?? 'classic'" [streamer]="streamer()" /></div>
@@ -68,7 +73,7 @@ const FILL = { left: 0, top: 0, width: 100, height: 100 };
       }
     }
   </div>`,
-  styles: `:host { position:absolute; inset:0; width:100%; height:100%; display:block; margin:0; padding:0; background:transparent; pointer-events:none } .canvas { position:relative; overflow:hidden; transform-origin:top left; font-family:'Plus Jakarta Sans',sans-serif } .placement { position:absolute; overflow:hidden } .placement.art { overflow:visible } app-overlay-sound { position:relative; z-index:1000; pointer-events:auto } app-overlay-media,app-overlay-clip { background:transparent; pointer-events:auto } .placeholder__card { position:absolute; top:0; left:0; box-sizing:border-box; transform-origin:top left; display:flex; align-items:center; gap:7px; padding:7px; overflow:hidden; border-radius:8px; background:rgba(33,38,55,.88); color:#fff; box-shadow:0 8px 25px rgba(0,0,0,.35) } .placeholder[data-kind=trigger] .placeholder__card { background:linear-gradient(135deg,rgba(66,42,23,.94),rgba(33,38,55,.9)) } .placeholder__card>div { display:grid; gap:2px; min-width:0; flex:1 } .placeholder__icon { flex:none; display:flex; align-items:center; justify-content:center; width:27px; height:27px; border-radius:7px; background:#7c3aed } .placeholder[data-kind=trigger] .placeholder__icon { background:#d97706 } .placeholder__icon lucide-icon { display:flex } .placeholder small,.placeholder strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis } .placeholder small { font-size:clamp(6px,.6vw,10px); color:#c9d1e1; font-weight:700 } .placeholder strong { font-size:clamp(8px,.8vw,13px); line-height:1.2 } .speech-text { position:absolute; inset:0; display:grid; place-content:center; color:white; background:#171a21cc; font-size:28px; padding:12px; text-align:center; white-space:pre-wrap; overflow-wrap:anywhere; pointer-events:none }`
+  styles: `:host { position:absolute; inset:0; width:100%; height:100%; display:block; margin:0; padding:0; background:transparent; pointer-events:none } .canvas { position:relative; overflow:hidden; transform-origin:top left; font-family:'Plus Jakarta Sans',sans-serif } .placement { position:absolute; overflow:hidden } .placement.art { overflow:visible } .placement.brand { z-index:900 } app-overlay-sound { position:relative; z-index:1000; pointer-events:auto } app-overlay-media,app-overlay-clip { background:transparent; pointer-events:auto } .placeholder__card { position:absolute; top:0; left:0; box-sizing:border-box; transform-origin:top left; display:flex; align-items:center; gap:7px; padding:7px; overflow:hidden; border-radius:8px; background:rgba(33,38,55,.88); color:#fff; box-shadow:0 8px 25px rgba(0,0,0,.35) } .placeholder[data-kind=trigger] .placeholder__card { background:linear-gradient(135deg,rgba(66,42,23,.94),rgba(33,38,55,.9)) } .placeholder__card>div { display:grid; gap:2px; min-width:0; flex:1 } .placeholder__icon { flex:none; display:flex; align-items:center; justify-content:center; width:27px; height:27px; border-radius:7px; background:#7c3aed } .placeholder[data-kind=trigger] .placeholder__icon { background:#d97706 } .placeholder__icon lucide-icon { display:flex } .placeholder small,.placeholder strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis } .placeholder small { font-size:clamp(6px,.6vw,10px); color:#c9d1e1; font-weight:700 } .placeholder strong { font-size:clamp(8px,.8vw,13px); line-height:1.2 } .speech-text { position:absolute; inset:0; display:grid; place-content:center; color:white; background:#171a21cc; font-size:28px; padding:12px; text-align:center; white-space:pre-wrap; overflow-wrap:anywhere; pointer-events:none }`
 })
 export class OverlaySceneRendererComponent {
   readonly scene = input.required<Snapshot>();
@@ -95,6 +100,8 @@ export class OverlaySceneRendererComponent {
   readonly ready = output<{ id: OverlayPlaybackId }>();
   readonly language = inject(LanguageService);
   readonly speechIcon = Volume2; readonly triggerIcon = Zap;
+  readonly brandKind = BRAND_BANNER_KIND;
+  bannerDesign(widget: OverlayWidget): string { return brandBannerDesign(widget) ?? BRAND_BANNER_DEFAULT; }
   private readonly measured = signal({ width:0,height:0 });
   readonly scale = computed(() => sceneScale(this.scene(),this.viewport() ?? this.measured()));
   private readonly readyKeys = signal<ReadonlySet<string>>(new Set());

@@ -6,7 +6,7 @@ import { getMongoDBConnection } from '../utils/databases/mongodb.database.js';
 import { CLIP_DESIGN_VARIANTS, MAX_ALERT_SOUNDS, ALERT_TRANSITIONS, ALERT_LOOPS, ALERT_EVENTS, ALERT_EVENTS_VERSION, EVENT_KINDS, VARIANT_ALERT_EVENTS, isAddedAlertEvent, withAddedAlertEvents, type AlertEvent, type AlertLayout, type AlertSound, type AlertVariant, type AlertDesign, type OverlayScene, type OverlayWidget, makeScene } from './model.js';
 import { initialQueueState, type QueueState } from './controls.js';
 import { parseTemplate } from './ast.js';
-import { parseWidgetModuleConfig } from './widget-contract.js';
+import { BRAND_BANNER_DEFAULT, BRAND_BANNER_KIND, brandBannerDesign, brandBannerSpec, fitBrandBanner, parseWidgetModuleConfig } from './widget-contract.js';
 import { MAX_BITS_RULES, validRuleId } from '../bits_rules/model.js';
 import { designsWithLibraryUrls, isLibraryId, libraryUrl } from './library.js';
 import { makeDefaultDesign, withDefaultLayouts, type DefaultAlertLanguage } from './default-alerts.js';
@@ -35,12 +35,28 @@ export function canvas(v: Record<string, unknown>) { return { width: number(v.wi
 /** `design`: Overlay Studio alert designs (Studio assets). `trigger`: trigger looks (channel media library items, see trigger-look.ts). */
 export type LayoutMode = 'design' | 'trigger';
 const hex24 = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
-function widgets(value: unknown, nested: boolean, mode: LayoutMode = 'design'): OverlayWidget[] {
+/**
+ * The DomDimaBot logo banner keeps only its place, size, lock and design: every other field (name, colour, opacity,
+ * border, shadow, media...) is dropped, it is always shown, the width never goes below the overlay's minimum for its
+ * design and the height always follows the design's aspect ratio. Checked on every save, so a new canvas size or design
+ * refits it, and older editor tabs (which can drag, resize or hide any layer) can't break the rules.
+ */
+function brandBanner(item: OverlayWidget, raw: Record<string, unknown>, scene: { width: number; height: number }): OverlayWidget {
+  const design = brandBannerDesign(raw) ?? BRAND_BANNER_DEFAULT;
+  return { id: item.id, kind: item.kind, configVersion: 1, config: { design }, x: item.x, y: item.y,
+    ...fitBrandBanner(brandBannerSpec(design)!, item.width, scene.width), visible: true, locked: item.locked };
+}
+/** `scene`: the canvas of the overlay these layers belong to (scenes only; layouts pass none). */
+function widgets(value: unknown, nested: boolean, mode: LayoutMode = 'design', scene?: { width: number; height: number }): OverlayWidget[] {
   return unique(list(value, 60).map(raw => {
     const w = object(raw); const kind = string(w.kind) as OverlayWidget['kind'];
     const moduleConfig = parseWidgetModuleConfig(w, nested ? 'design' : 'scene');
     if (!moduleConfig) throw new OverlayError('Invalid widget module configuration');
     const item: OverlayWidget = { id: id(w.id), kind, x: number(w.x, -16000, 16000), y: number(w.y, -16000, 16000), width: number(w.width, 5, 16000), height: number(w.height, 5, 16000), visible: boolean(w.visible), locked: boolean(w.locked) };
+    if (kind === BRAND_BANNER_KIND) {
+      if (nested || !scene) throw new OverlayError('The DomDimaBot banner belongs in an overlay');
+      return brandBanner(item, { ...moduleConfig.legacy, ...(moduleConfig.config ? { config: moduleConfig.config } : {}) }, scene);
+    }
     if (moduleConfig.configVersion !== undefined) item.configVersion = moduleConfig.configVersion;
     if (moduleConfig.config !== undefined) item.config = moduleConfig.config;
     Object.assign(item, moduleConfig.legacy);
@@ -174,6 +190,12 @@ function oldEditorEvents(item: OverlayWidget, previous: OverlayWidget | undefine
   const events = [...(item.events ?? []).filter(e => !isAddedAlertEvent(e)), ...(previous.events ?? []).filter(e => isAddedAlertEvent(e))];
   return { ...item, events, eventsVersion: previous.eventsVersion };
 }
+/** At most one logo banner per overlay, always the top layer (last): new layers go under it, whatever the editor sent. */
+function pinBrandBanner(list: OverlayWidget[]): OverlayWidget[] {
+  const banners = list.filter(w => w.kind === BRAND_BANNER_KIND);
+  if (banners.length > 1) throw new OverlayError('An overlay can show the DomDimaBot banner only once');
+  return banners.length && list.at(-1) !== banners[0] ? [...list.filter(w => w !== banners[0]), banners[0]] : list;
+}
 export function validateState(raw: unknown, previous: StudioState): Pick<StudioState, 'scenes' | 'designs'> {
   const body = object(raw);
   if (body.writer !== undefined && (typeof body.writer !== 'number' || !Number.isInteger(body.writer) || body.writer < 1)) throw new OverlayError('Invalid editor version');
@@ -223,8 +245,8 @@ export function validateState(raw: unknown, previous: StudioState): Pick<StudioS
     return design;
   }));
   const scenes = unique(list(body.scenes, 25).map(raw => {
-    const s = object(raw); const old = previous.scenes.find(x => x.id === s.id);
-    const scene: OverlayScene = { id: id(s.id), name: string(s.name, 80), ...canvas(s), widgets: widgets(s.widgets, false),
+    const s = object(raw); const old = previous.scenes.find(x => x.id === s.id), size = canvas(s);
+    const scene: OverlayScene = { id: id(s.id), name: string(s.name, 80), ...size, widgets: pinBrandBanner(widgets(s.widgets, false, 'design', size)),
       waitFor: [...new Set(list(s.waitFor, EVENT_KINDS.length).map(e => { if (!EVENT_KINDS.includes(e as never)) throw new OverlayError('Invalid wait category'); return e as typeof EVENT_KINDS[number]; }))],
       publicId: old?.publicId ?? token(), revision: old?.revision ?? 0, ...(old?.published ? { published: old.published } : {}) };
     // Older editors can't show the added events: "wait for" keeps them as saved.
@@ -297,5 +319,6 @@ export async function publicState(publicId: string) {
   const scene = await currentScene(stored, state._id), published = scene.published!;
   // Library pictures and sounds also carry their file URL here, for OBS pages still on an older renderer.
   const snapshot = { ...published, designs: designsWithLibraryUrls(published.designs) };
-  return { channel: state._id, publicId, revision: scene.revision, snapshot, controls: { ...initialQueueState(), ...state.controls } };
+  // `sceneId` stays on the server (the logo banner check and its sessions name overlays by id, never by link).
+  return { channel: state._id, publicId, sceneId: stored.id, revision: scene.revision, snapshot, controls: { ...initialQueueState(), ...state.controls } };
 }

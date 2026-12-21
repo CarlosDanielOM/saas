@@ -1,4 +1,6 @@
-import { Bell, Clapperboard, Image, Layers3, Play, Puzzle, Radio, Sparkles, Type, Volume2, Zap, type LucideIconData } from 'lucide-angular';
+import { BadgePercent, Bell, Clapperboard, Image, Layers3, Play, Puzzle, Radio, Sparkles, Type, Volume2, Zap, type LucideIconData } from 'lucide-angular';
+import { OverlayBrandBannerSettingsComponent } from './overlay-brand-banner-settings.component';
+import { bannerSpec, bannerWidths, placeBrandBanner } from './overlay-brand-banner-layout';
 import { OverlayCustomWidgetComponent } from './overlay-custom-widget.component';
 import { OverlayCustomWidgetFieldsComponent } from './overlay-custom-widget-fields.component';
 import { OverlayCustomWidgetSettingsComponent } from './overlay-custom-widget-settings.component';
@@ -24,6 +26,12 @@ function interactionPreview(kind: InteractionKind, stages: InteractionPreview[])
   return { defaultFixture: 'progress', fixtures: stages.map(id => ({ id, labelKey: 'interactionPreview_' + id })),
     create: (fixture, translate) => sampleInteraction(kind, stages.includes(fixture as InteractionPreview) ? fixture as InteractionPreview : 'progress', translate) };
 }
+/** A new logo banner: the smallest size its overlay allows, in the top right corner unless it was dropped somewhere. */
+function brandBannerDefault(context: WidgetCreationContext): OverlayWidget {
+  const base = moduleDefinition('brand-banner', BadgePercent).createDefault(context), canvas = context.canvas ?? { width: 1920, height: 1080 };
+  const width = bannerWidths(bannerSpec(base), canvas).min, margin = Math.round(canvas.width / 48);
+  return placeBrandBanner({ ...base, width, x: context.position?.x ?? canvas.width - width - margin, y: context.position?.y ?? margin }, {}, canvas);
+}
 /** Module registration is the frontend extension point. Stateful modules supply their own UI and fixtures. */
 export const OVERLAY_WIDGET_MODULES: Readonly<Record<WidgetKind, OverlayWidgetModule>> = {
   poll: moduleDefinition('poll', Radio, { renderer: OverlayInteractionWidgetComponent, settings: OverlayInteractionSettingsComponent,
@@ -40,7 +48,9 @@ export const OVERLAY_WIDGET_MODULES: Readonly<Record<WidgetKind, OverlayWidgetMo
   animation: moduleDefinition('animation', Sparkles),
   shape: moduleDefinition('shape', Layers3),
   // Layers are created from the Add panel's custom widget list (config.widgetId), never from the generic palette.
-  custom: moduleDefinition('custom', Puzzle, { renderer: OverlayCustomWidgetComponent, settings: OverlayCustomWidgetSettingsComponent, sections: OverlayCustomWidgetFieldsComponent })
+  custom: moduleDefinition('custom', Puzzle, { renderer: OverlayCustomWidgetComponent, settings: OverlayCustomWidgetSettingsComponent, sections: OverlayCustomWidgetFieldsComponent }),
+  // The scene renderer draws the banner itself (outside design replays), so the module only adds its design picker.
+  'brand-banner': moduleDefinition('brand-banner', BadgePercent, { settings: OverlayBrandBannerSettingsComponent, createDefault: brandBannerDefault })
 };
 export function getWidgetModule(kind: unknown): OverlayWidgetModule | undefined {
   const definition = getWidgetDefinition(kind);

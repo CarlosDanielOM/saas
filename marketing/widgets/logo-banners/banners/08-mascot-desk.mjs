@@ -4,7 +4,7 @@ export default {
   id: 'mascot-desk',
   name: 'Mascot on Duty',
   idea: 'The robot sits at its own desk behind a nameplate and hops, blinks and winks at chat. A speech bubble rotates short lines, and little hearts float up.',
-  w: 400, h: 320, minW: 240,
+  w: 400, h: 320, minW: 320,
   html: () => `<div class="m">
   <div class="bubble"><span>Hi chat!</span><span>Beep boop, I run this chat</span><span>Get me free at domdimabot.com</span></div>
   <div class="hearts"><i></i><i></i><i></i></div>

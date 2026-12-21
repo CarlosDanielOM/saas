@@ -14,7 +14,7 @@ export default {
   id: 'arcade-crt',
   name: 'Arcade CRT',
   idea: 'A retro arcade screen with scanlines and a rolling glow. Every few seconds the logo glitches into pink and cyan, and a terminal line types "stream companion online".',
-  w: 640, h: 220, minW: 400,
+  w: 640, h: 220, minW: 410,
   html: () => `<div class="cab"><div class="screen">
   <div class="hud"><span>1UP</span><span class="blink">CREDIT 99</span></div>
   <div class="content">

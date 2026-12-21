@@ -32,6 +32,9 @@ import { OverlaySoundsComponent, type SoundEdit } from './overlay-sounds.compone
 import { OverlayVideoPlaybackComponent } from './overlay-video-playback.component';
 import { OverlayClipVolumeComponent } from './overlay-clip-volume.component';
 import { SOUND_ROW } from './overlay-timeline.component';
+import { OverlayBrandBannerOfferComponent } from './overlay-brand-banner-offer.component';
+import { bannerSpec, bannerWidths, dragBannerWidth, isBrandBanner, pinBrandBanner, placeBrandBanner } from './overlay-brand-banner-layout';
+import { brandBannerHeight } from './overlay-widget-contract.generated';
 import { defaultMotion } from './overlay-object-motion';
 import { ALERT_TRANSITIONS, ALERT_LOOPS } from './overlay-model.generated';
 import { OverlayHistory, type OverlayEditSnapshot } from './overlay-history';
@@ -66,7 +69,7 @@ import { OverlayDraftStorage, type DraftScene, type LocalOverlayDraft, type Over
 import { getRouteParam } from '../../shared/utils/route-param.util';
 import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { AlignCenterHorizontal, AlignCenterVertical, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, Check, ChevronDown, Clapperboard, Code2, Copy, CopyPlus, Ellipsis, ExternalLink, Eye, EyeOff, FileUp, FlaskConical, Image, Keyboard, Languages, Link2, Moon, PanelsTopLeft, Scan, Sun, Undo2, Redo2, Layers3, LockKeyhole, LockOpen, Magnet, Monitor, Play, Plus, Puzzle, Radio, Settings2, Sparkles, Trash2, Type, Volume2, X, Zap, ZoomIn, ZoomOut, LucideAngularModule } from 'lucide-angular';
+import { AlignCenterHorizontal, AlignCenterVertical, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, Check, ChevronDown, Clapperboard, Code2, Copy, CopyPlus, Ellipsis, ExternalLink, Eye, EyeOff, FileUp, FlaskConical, Image, Keyboard, Languages, Link2, Moon, PanelsTopLeft, Pin, Scan, Sun, Undo2, Redo2, Layers3, LockKeyhole, LockOpen, Magnet, Monitor, Play, Plus, Puzzle, Radio, Settings2, Sparkles, Trash2, Type, Volume2, X, Zap, ZoomIn, ZoomOut, LucideAngularModule } from 'lucide-angular';
 import { LanguageService } from '../../services/language.service';
 import { ALERT_EVENTS, EVENT_KINDS, AlertDesign, AlertEvent, EventKind, OverlayScene, OverlayWidget, WidgetKind, clone, isAddedAlertEvent, makeDesign, makeScene, matchesTrigger } from './overlay-model.generated';
 
@@ -91,11 +94,12 @@ const canonicalJson = (value: unknown): string => JSON.stringify(value, (_key, v
   ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : v);
 /** Zoom steps for the canvas (1 = true pixels). "Fit" picks the largest scale that shows the whole canvas. */
 const ZOOM_STEPS = [0.1, 0.15, 0.2, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2];
-/** Add palette groups, by what the streamer wants to show. Kinds not listed land in the last group. */
-const PALETTE_GROUPS: { id: 'events' | 'interact' | 'media'; kinds: WidgetKind[] }[] = [
+/** Add palette groups, by what the streamer wants to show. Kinds not listed land in `media`. */
+const PALETTE_GROUPS: { id: 'events' | 'interact' | 'media' | 'offer'; kinds: WidgetKind[] }[] = [
   { id: 'events', kinds: ['alert', 'trigger', 'tts', 'clip'] },
   { id: 'interact', kinds: ['poll', 'prediction'] },
-  { id: 'media', kinds: [] }
+  { id: 'media', kinds: [] },
+  { id: 'offer', kinds: ['brand-banner'] }
 ];
 interface MediaJob { cancel?: () => void; timers: Map<string, ReturnType<typeof setTimeout>>; pending: Set<string>; started: Set<string> }
 
@@ -109,7 +113,7 @@ const tenthsUp = (n: number) => Math.ceil(n * 10 - 1e-6) / 10;
 const NO_SOUNDS: readonly AlertSound[] = [];
 const tenthsDown = (n: number) => Math.floor(n * 10 + 1e-6) / 10;
 @Component({
-  selector: 'app-overlay-editor', imports: [OverlaySceneRendererComponent, OverlayWidgetSettingsComponent, OverlayInteractionSetupComponent, OverlayKeyframeEditorComponent, OverlayAppearanceComponent, OverlayVariantsComponent, OverlayBitsLooksComponent, OverlayTimelineComponent,  OverlayQueueComponent, RouterLink, LucideAngularModule,  OverlayLayerComponent, AssetLibraryDialogComponent, OverlayConnectionsComponent,  OverlayTriggerFilterComponent, OverlayCustomWidgetImportComponent, OverlayCustomWidgetCodeComponent, OverlaySoundsComponent, OverlayVideoPlaybackComponent, OverlayClipVolumeComponent, OverlayTriggerMediaPickerComponent, OverlayTriggerLooksComponent, OverlayLookPromptComponent, OverlayLookUserTokenComponent], providers: [OverlayTestMediaService, OverlayDraftStorage, EditorWidgetEnv, { provide: CUSTOM_WIDGET_ENV, useExisting: EditorWidgetEnv }],
+  selector: 'app-overlay-editor', imports: [OverlaySceneRendererComponent, OverlayWidgetSettingsComponent, OverlayInteractionSetupComponent, OverlayKeyframeEditorComponent, OverlayAppearanceComponent, OverlayVariantsComponent, OverlayBitsLooksComponent, OverlayTimelineComponent,  OverlayQueueComponent, RouterLink, LucideAngularModule,  OverlayLayerComponent, AssetLibraryDialogComponent, OverlayConnectionsComponent,  OverlayTriggerFilterComponent, OverlayCustomWidgetImportComponent, OverlayCustomWidgetCodeComponent, OverlaySoundsComponent, OverlayVideoPlaybackComponent, OverlayClipVolumeComponent, OverlayTriggerMediaPickerComponent, OverlayTriggerLooksComponent, OverlayLookPromptComponent, OverlayLookUserTokenComponent, OverlayBrandBannerOfferComponent], providers: [OverlayTestMediaService, OverlayDraftStorage, EditorWidgetEnv, { provide: CUSTOM_WIDGET_ENV, useExisting: EditorWidgetEnv }],
   templateUrl: './overlay-editor.component.html', styleUrl: './overlay-editor.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:visibilitychange)': 'pauseHiddenTimeline()', '(window:beforeunload)': 'protectDraft($event)', '(window:pagehide)': 'saveLocalRecovery()', '(window:keydown)': 'onHistoryKeydown($event)', '(window:keyup)': 'onHistoryKeyup($event)', '(focusout)': 'endHistoryGroup()' }
@@ -237,11 +241,13 @@ export class OverlayEditorComponent {
     return channels.find(c => c.id === selected || c.login === selected) ?? channels[0] ?? null;
   });
   private pointer: PointerSession | null = null;
+  /** The last press began on the canvas itself, not on a layer (layers stop theirs). */
+  workspacePressed = false;
   /** What the current drag snaps to, rebuilt only when the canvas or another layer changes. */
   private snaps: SnapTargets | null = null;
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private nextId = Date.now();
-  readonly icons = { AlignCenterHorizontal, AlignCenterVertical, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, Check, ChevronDown, Clapperboard, Code2, Copy, CopyPlus, Ellipsis, ExternalLink, Eye, EyeOff, FileUp, FlaskConical, Keyboard, Languages, Link2, Moon, PanelsTopLeft, Scan, Sun, Undo2, Redo2, Layers3, LockKeyhole, LockOpen, Magnet, Monitor, Play, Plus, Puzzle, Radio, Settings2, Sparkles, Trash2, Volume2, X, Zap, ZoomIn, ZoomOut };
+  readonly icons = { AlignCenterHorizontal, AlignCenterVertical, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, Check, ChevronDown, Clapperboard, Code2, Copy, CopyPlus, Ellipsis, ExternalLink, Eye, EyeOff, FileUp, FlaskConical, Keyboard, Languages, Link2, Moon, PanelsTopLeft, Pin, Scan, Sun, Undo2, Redo2, Layers3, LockKeyhole, LockOpen, Magnet, Monitor, Play, Plus, Puzzle, Radio, Settings2, Sparkles, Trash2, Volume2, X, Zap, ZoomIn, ZoomOut };
   readonly alertEvents = ALERT_EVENTS;
   readonly eventKinds = EVENT_KINDS;
   readonly designs = signal<AlertDesign[]>([]);
@@ -637,10 +643,13 @@ export class OverlayEditorComponent {
     this.select(id); this.rightTab.set('layer');
     if (this.compact()) this.mobileTab.set('edit');
   }
-  /** Clicking empty canvas clears the selection, like most design tools. */
+  /**
+   * Clicking empty canvas clears the selection, like most design tools. Only when the press began there: a resize that
+   * ends off its layer (the logo banner stops at its smallest size) also clicks the canvas, and must keep the layer selected.
+   */
   onWorkspaceClick(event: MouseEvent): void {
-    const target = event.target as HTMLElement | null;
-    if (!target || target.closest('.widget, .resize-handle, .studio-toolbar, .pop')) return;
+    const target = event.target as HTMLElement | null, pressed = this.workspacePressed; this.workspacePressed = false;
+    if (!target || !pressed || target.closest('.widget, .resize-handle, .studio-toolbar, .pop')) return;
     if (this.selectedId()) { this.endHistoryGroup(); this.selectedId.set(null); }
   }
   setRightTab(tab: 'layer' | 'overlay'): void { this.rightTab.set(tab); }
@@ -712,7 +721,9 @@ export class OverlayEditorComponent {
   startLayerDrag(event: PointerEvent, id: string, grip = false): void {
     const target = event.target as Element;
     // The grip handles its own press first; the row then sees a gesture in progress and skips it.
-    if (event.button !== 0 || this.layerGesture || target.closest('.layer-toggle')) return;
+    // The logo banner never leaves the top, so its row does not move.
+    const pinned = this.brandBanner()?.id;
+    if (event.button !== 0 || this.layerGesture || id === pinned || target.closest('.layer-toggle')) return;
     const row = (event.currentTarget as HTMLElement).closest<HTMLElement>('.layer-row')!, touch = event.pointerType !== 'mouse';
     const pointerId = event.pointerId, startX = event.clientX, startY = event.clientY;
     // A drop only applies to the overlay or design it started in.
@@ -721,7 +732,9 @@ export class OverlayEditorComponent {
     const scroller = (() => { for (let node = row.parentElement; node; node = node.parentElement) { const overflow = getComputedStyle(node).overflowY; if ((overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight) return node; } return document.scrollingElement as HTMLElement | null; })();
     const retarget = () => {
       const over = document.elementFromPoint(lastX, lastY)?.closest<HTMLElement>('.layer-row[data-layer-id]')?.dataset['layerId'];
-      if (over) this.layerDrag.set({ id, over });
+      // Over the banner means "to the top", which is the place right under it.
+      const place = over === pinned ? this.layersTopFirst().find(w => w.id !== pinned)?.id : over;
+      if (place) this.layerDrag.set({ id, over: place });
     };
     // Holding near the list's edge keeps scrolling, so rows out of view can be reached.
     const edgeScroll = () => {
@@ -872,14 +885,17 @@ export class OverlayEditorComponent {
   private updateWidgets(update: (widgets: OverlayWidget[]) => OverlayWidget[]): void {
     this.edit(() => {
       if (this.designDraft()) this.updateLayout(layout => ({...layout, widgets: update(layout.widgets)}));
-      else this.updateScene({ widgets: update(this.widgets()) });
+      // The logo banner stays the top layer whatever was added or reordered.
+      else this.updateScene({ widgets: pinBrandBanner(update(this.widgets())) });
       this.reconcileTests();
     });
   }
   private updateScene(changes: Partial<OverlayScene>): void {
     this.edit(() => this.scenes.update(all => all.map(s => s.id === this.sceneId() ? { ...s, ...changes } : s)));
   }
-  private patch(id: string, changes: Partial<OverlayWidget>): void { this.updateWidgets(all => all.map(w => w.id === id ? { ...w, ...changes } : w)); }
+  private patch(id: string, changes: Partial<OverlayWidget>): void {
+    this.updateWidgets(all => all.map(w => w.id !== id ? w : isBrandBanner(w) ? placeBrandBanner(w, changes, this.canvasSize()) : { ...w, ...changes }));
+  }
   selectClipDesign(event: Event): void {
     const design = this.value(event) as ClipDesignVariant;
     if (this.selected()?.kind !== 'clip' || !CLIP_DESIGN_VARIANTS.includes(design) || this.clipDesigns().find(d => d.variant === design)?.isLocked !== false) return;
@@ -948,7 +964,10 @@ export class OverlayEditorComponent {
   widgetIcon(kind: WidgetKind) { return getWidgetModule(kind)?.icon ?? Layers3; }
   widgetName(widget: OverlayWidget): string { return widget.name || this.t(getWidgetModule(widget.kind)?.nameKey ?? 'canvasItem'); }
   addWidget(kind: WidgetKind, position?: { x: number; y: number }): void {
-    const widget = createWidget(kind, { id: this.id(kind), placement: this.widgetPlacement(), position, defaultDesignId: this.designs()[0]?.id });
+    // One logo banner per overlay: adding it again selects the one that is there.
+    const banner = kind === 'brand-banner' ? this.brandBanner() : null;
+    if (banner) { this.select(banner.id); return; }
+    const widget = createWidget(kind, { id: this.id(kind), placement: this.widgetPlacement(), position, defaultDesignId: this.designs()[0]?.id, canvas: this.canvasSize() });
     if (!widget) return;
     // A trigger has no viewer yet: a look's new text starts as plain words, not $(user).
     if (this.lookSession() && widget.kind === 'text') widget.text = this.lookSession()!.target.name.replace(/_/g, ' ');
@@ -1153,7 +1172,7 @@ export class OverlayEditorComponent {
     ((event.currentTarget as HTMLElement).closest('.widget') as HTMLElement | null)?.focus({ preventScroll: true });
     if (!canvas) return;
     // A new press replaces a drag still in progress (e.g. a second finger), which ends cleanly first.
-    this.stopPointer(); this.pick(widget.id);
+    this.stopPointer(); this.pick(widget.id); this.workspacePressed = false;
     // The window hears the drag only while it lasts, and only from the pointer that started it.
     const unbind = followPointer(window, event.pointerId, e => this.onPointerMove(e), () => this.stopPointer());
     this.pointer = { id: widget.id, scope: this.editScope(), action, startX: event.clientX, startY: event.clientY, original: { ...widget }, canvas, unbind };
@@ -1169,9 +1188,13 @@ export class OverlayEditorComponent {
     const current = this.widgets().find(w => w.id === s.id);
     if (!current || s.scope !== this.editScope()) { this.stopPointer(); return; }
     const dx = (event.clientX-s.startX)/s.canvas.width*this.canvasWidth(), dy = (event.clientY-s.startY)/s.canvas.height*this.canvasHeight();
-    const changes: Partial<OverlayWidget> = s.action === 'move'
+    const canvas = this.canvasSize(), moved: Partial<OverlayWidget> = s.action === 'move'
       ? this.alignMove(s.id, this.round(s.original.x+dx), this.round(s.original.y+dy), s.original.width, s.original.height, s.canvas.width/this.canvasWidth())
+      : isBrandBanner(current) ? { width: this.round(dragBannerWidth(s.original, dx, dy)) }
       : { width: Math.max(MIN_OBJECT_SIZE,this.round(s.original.width+dx)), height: Math.max(MIN_OBJECT_SIZE,this.round(s.original.height+dy)) };
+    // The logo banner keeps its aspect ratio, its smallest size and its place inside the canvas.
+    const placed = isBrandBanner(current) ? placeBrandBanner(current, moved, canvas, s.action === 'resize') : null;
+    const changes = placed ? { x: placed.x, y: placed.y, width: placed.width, height: placed.height } : moved;
     // Sub-unit pointer moves round to the same geometry: no new document, so nothing downstream recomputes.
     if (Object.entries(changes).every(([key, value]) => current[key as keyof OverlayWidget] === value)) return;
     this.patch(s.id, changes);
@@ -1192,6 +1215,17 @@ export class OverlayEditorComponent {
     event.preventDefault(); this.select(widget.id); const step = this.snap() ? 10 : 1;
     this.edit(() => this.patch(widget.id, { x: current.x+move[0]*step, y: current.y+move[1]*step }), 'nudge:' + widget.id);
   }
+  /** The resize corner with the keyboard: right and down grow the layer, left and up shrink it (the logo banner keeps its shape). */
+  onResizeKeydown(event: KeyboardEvent, widget: OverlayWidget): void {
+    const grow: Record<string, number[]> = { ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1] };
+    const current = this.widgets().find(w => w.id === widget.id), by = grow[event.key];
+    if (!by || !current || current.locked || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault(); event.stopPropagation(); const step = this.nudgeStep();
+    this.edit(() => {
+      if (isBrandBanner(current)) this.patch(widget.id, { width: current.width + (by[0] + by[1]) * step });
+      else this.patch(widget.id, { width: Math.max(MIN_OBJECT_SIZE, current.width + by[0]*step), height: Math.max(MIN_OBJECT_SIZE, current.height + by[1]*step) });
+    }, 'resize:' + widget.id);
+  }
   /** Touch-friendly alternative to dragging: consecutive taps are one undo step. */
   nudge(dx: number, dy: number): void {
     const item = this.selected(); if (!item || item.locked) return;
@@ -1211,9 +1245,46 @@ export class OverlayEditorComponent {
   updateCanvas(field: 'width' | 'height', event: Event): void {
     const number = Number(this.value(event)); if (!Number.isFinite(number) || number < 100 || number > 7680) return;
     this.edit(() => {
-      if (this.designDraft()) this.designDraft.update(d => d ? { ...d, [field]: Math.round(number) } : d);
-      else this.updateScene({ [field]: Math.round(number) });
+      if (this.designDraft()) { this.designDraft.update(d => d ? { ...d, [field]: Math.round(number) } : d); return; }
+      const banner = this.brandBanner();
+      this.updateScene({ [field]: Math.round(number) });
+      if (!banner) return;
+      // The logo banner refits the new canvas from where it was before this field was touched, so the sizes typed on the
+      // way (192 before 1920) never shrink or move it for good.
+      const before = this.bannerBeforeCanvas?.scene === this.sceneId() ? this.bannerBeforeCanvas.banner : banner;
+      this.bannerBeforeCanvas = { scene: this.sceneId(), banner: before };
+      const placed = placeBrandBanner(before, {}, this.canvasSize());
+      this.updateScene({ widgets: this.widgets().map(w => w.id === placed.id ? placed : w) });
     });
+  }
+  /** The overlay's DomDimaBot logo banner, if it has one (alert designs and looks never do). */
+  readonly brandBanner = computed(() => this.designDraft() ? null : this.scene()?.widgets.find(isBrandBanner) ?? null);
+  private readonly canvasSize = computed(() => ({ width: this.canvasWidth(), height: this.canvasHeight() }));
+  private bannerBeforeCanvas: { scene: string; banner: OverlayWidget } | null = null;
+  readonly isBanner = isBrandBanner;
+  /** Where the discount card shows: the Overlay settings, or the banner's own settings. One place at a time, so one check runs. */
+  readonly offerIn = computed(() => {
+    if (this.designDraft() || this.embedded()) return null;
+    const device = this.compact() ? 'phone' : 'desktop';
+    return this.paneOn('overlay', device) ? 'overlay' : this.paneOn('layer', device) && isBrandBanner(this.selected()) ? 'layer' : null;
+  });
+  /** The selected banner's smallest and largest size on this canvas, for the size slider and its hint. */
+  readonly bannerLimits = computed(() => {
+    const item = this.brandBanner(); if (!item) return null;
+    const spec = bannerSpec(item), { min, max } = bannerWidths(spec, this.canvasSize());
+    return { min, max, minHeight: brandBannerHeight(spec, min), pct: max > min ? Math.max(0, Math.min(1, (item.width - min) / (max - min))) : 0 };
+  });
+  /** The banner's size slider: the width; the height follows, and it moves back inside when it would stick out. */
+  setBannerWidth(event: Event): void {
+    const banner = this.brandBanner(), width = Number(this.value(event));
+    if (banner && !banner.locked && Number.isFinite(width)) this.patch(banner.id, { width });
+  }
+  /** Exact X, Y or W of the banner, once typed: numbers outside its limits become the nearest allowed one. */
+  setBannerDimension(field: 'x' | 'y' | 'width', event: Event): void {
+    const input = event.target as HTMLInputElement, banner = this.brandBanner(); if (!banner) return;
+    const number = Number(input.value);
+    if (input.value && Number.isFinite(number)) this.patch(banner.id, { [field]: Math.round(number) });
+    input.value = String(this.brandBanner()?.[field] ?? banner[field]);
   }
   setTriggerPlacement(event: Event): void {
     const mode = this.value(event);
@@ -1230,10 +1301,10 @@ export class OverlayEditorComponent {
     const name = this.value(event).trim().slice(0,80); if (!name) return;
     this.edit(() => { if (this.designDraft()) this.designDraft.update(d => d ? { ...d, name } : d); else this.updateScene({ name }); });
   }
-  toggleVisibility(id: string): void { const w = this.widgets().find(w => w.id === id); if(w) this.patch(id,{visible:!w.visible}); }
+  toggleVisibility(id: string): void { const w = this.widgets().find(w => w.id === id); if(w && !isBrandBanner(w)) this.patch(id,{visible:!w.visible}); }
   toggleLock(id: string): void { const w = this.widgets().find(w => w.id === id); if(w) this.patch(id,{locked:!w.locked}); }
   duplicateSelected(): void {
-    const w = this.selected(); if(!w) return;
+    const w = this.selected(); if(!w || isBrandBanner(w)) return;
     const copy = { ...clone(w), id:this.id(w.kind), x:w.x+30,y:w.y+30,locked:false };
     this.updateWidgets(all=>[...all,copy]); this.select(copy.id);
   }
@@ -1244,7 +1315,7 @@ export class OverlayEditorComponent {
   }
   moveLayer(direction: -1 | 1): void {
     const all=[...this.widgets()], index=all.findIndex(w=>w.id===this.selectedId()), next=index+direction;
-    if(index<0||next<0||next>=all.length) return;
+    if(index<0||next<0||next>=all.length||isBrandBanner(all[index])||isBrandBanner(all[next])) return;
     [all[index],all[next]]=[all[next],all[index]]; this.updateWidgets(()=>all);
   }
   switchScene(id: string): void { if (id === this.sceneId()) return; this.closeManagePanel(); this.layerGesture?.(); this.stopPointer(); this.endHistoryGroup(); this.confirmRotate.set(false); this.confirmDelete.set(false); this.resetSimulation(); this.sceneId.set(id); this.selectedId.set(this.widgets()[0]?.id ?? null); this.saved.set(false); }
@@ -1740,7 +1811,7 @@ export class OverlayEditorComponent {
     const active = typeof document === 'undefined' ? null : document.activeElement;
     return active?.closest('app-overlay-editor') && active.matches('input, textarea, [contenteditable="true"]') ? active : null;
   }
-  endHistoryGroup(): void { this.history.endGroup(); }
+  endHistoryGroup(): void { this.history.endGroup(); this.bannerBeforeCanvas = null; }
   private editSnapshot(): OverlayEditSnapshot {
     return {
       document: {
@@ -1781,6 +1852,7 @@ export class OverlayEditorComponent {
     }, { injector: this.injector });
   }
   private restoreEdit(snapshot: OverlayEditSnapshot, notice: string): void {
+    this.bannerBeforeCanvas = null;
     this.resetSimulation(); this.previewDesign.set(false); this.assetPickerOpen.set(false); this.soundPicker.set(null); this.lookPicker.set(null);
     this.confirmRotate.set(false); this.confirmDelete.set(false);
     this.scenes.set(snapshot.document.scenes.map(scene => {

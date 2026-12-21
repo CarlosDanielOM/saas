@@ -13,7 +13,7 @@ export default {
   id: 'holo-card',
   name: 'Holo Foil Card',
   idea: 'A collectible trading card that slowly tilts in 3D. Rainbow foil shifts with the angle, a glare sweeps across, and the robot floats above the card.',
-  w: 520, h: 210, minW: 340,
+  w: 520, h: 210, minW: 460,
   html: () => `<div class="scene"><div class="card">
   <div class="face"><i class="foil"></i><i class="glare"></i><i class="dots"></i></div>
   <div class="content">

@@ -19,12 +19,13 @@ import { controlStudioTts, endStudioReadTts, onSpeechReports, publishStudioReadT
 import { PeerDirectory } from './peer-directory.js';
 import { overlayUsage } from './growth.live.js';
 import { channels, pollChannelAlerts } from './alerts.live.js';
+import { BANNER_TICK_MS, brandBanners, parseBannerState, type BannerPeer, type BannerReport } from './brand_banner.live.js';
 import { feedWidgets, interactionKinds, publicWidgetStateFor, refreshWidgets, sendCustomState, subscribeChatFeed, resetChatDemand, tickChatDemand, tickWidgetFeeds, widgetRpc, widgetUses, type WidgetLayers } from './widget_feeds.live.js';
 
 export type Public = Awaited<ReturnType<typeof publicState>>;
 type RuntimeIssue = 'snapshot' | 'event' | 'media' | 'autoplay';
 interface Health { revision: number; issue: RuntimeIssue | null; reportedAt: number; issueAt: number | null }
-export interface Peer { /** What the page reported when it connected (protocol 0 = a page from before protocols). */ version?: ClientVersionInfo; rouletteSent?: Map<string, 'spinning' | 'result'>; widgets?: WidgetLayers; widgetUses?: ReadonlySet<string>; staticRevision?: number; rpc?: { at: number; count: number }; widgetStateVersion?: string; customStates?: Record<string, string>; interactionVersion?: string; commands: QueueCommand[]; playback?: { active: string[]; queued: string[] }; connectedAt: number; health?: Health; activationFailed?: boolean; activationRetryAt?: number; dropped?: number; stateFailed?: boolean; key: string; publicId: string; readonly channel: string; socket?: Socket; disconnectedAt?: number; state: Public; since: number }
+export interface Peer { /** What the page reported when it connected (protocol 0 = a page from before protocols). */ version?: ClientVersionInfo; /** The page's latest logo banner report (protocol 3+, brand_banner.live.ts). */ banner?: BannerReport; rouletteSent?: Map<string, 'spinning' | 'result'>; widgets?: WidgetLayers; widgetUses?: ReadonlySet<string>; staticRevision?: number; rpc?: { at: number; count: number }; widgetStateVersion?: string; customStates?: Record<string, string>; interactionVersion?: string; commands: QueueCommand[]; playback?: { active: string[]; queued: string[] }; connectedAt: number; health?: Health; activationFailed?: boolean; activationRetryAt?: number; dropped?: number; stateFailed?: boolean; key: string; publicId: string; readonly channel: string; socket?: Socket; disconnectedAt?: number; state: Public; since: number }
 export const peers = new PeerDirectory<Peer>();
 /** Shown in the Studio's OBS diagnostics: the last loop pass or a durable write failed. */
 export const studioStatus = { pollingFailed: false };
@@ -169,6 +170,8 @@ export function registerStudio(io: Server): void {
       if (issue !== null && (typeof issue !== 'string' || !['snapshot', 'event', 'media', 'autoplay'].includes(issue))) return;
       const now = Date.now();
       peer.health = { revision, issue: issue as RuntimeIssue | null, reportedAt: now, issueAt: issue === null ? null : peer.health && peer.health.issue === issue ? peer.health.issueAt : now };
+      // Protocol 3 pages add how OBS draws the logo banner; a missing or malformed report counts as none.
+      peer.banner = parseBannerState((raw as Record<string, unknown>).bannerState, revision, now);
     });
     onSpeechReports(socket, peer, key);
     // How this OBS source played each trigger file (media_optimize/copy_reports.ts); channel from the overlay.
@@ -192,7 +195,9 @@ export function registerStudio(io: Server): void {
     void ensureSources(peer);
     void resyncInteractions(peer.channel, interactionKinds(state.snapshot)).catch(() => { peer.stateFailed = true; });
   }
-  let busy = false, lastSweep = 0;
+  let busy = false, lastSweep = 0, lastBanners = 0;
+  // Sessions the last process left open end now, and their discount keys go, before anything is checked again.
+  void brandBanners.restore().catch(() => { studioStatus.pollingFailed = true; });
   resetChatDemand();
   subscribeChatFeed();
   const timer = setInterval(() => { void (async () => {
@@ -227,6 +232,8 @@ export function registerStudio(io: Server): void {
         }
       }
       await tickWidgetFeeds();
+      // The logo banner check runs beside the loop (its own guard), so a slow Valkey or Mongo never holds back delivery.
+      if (Date.now() - lastBanners >= BANNER_TICK_MS) { lastBanners = Date.now(); void brandBanners.tick(bannerPeers()).catch(() => {}); }
       const cache = await getDragonflyClient('overlay-presence');
       await tickChatDemand();
       for (const [channel, cursor] of channels) {
@@ -237,9 +244,20 @@ export function registerStudio(io: Server): void {
     } catch { studioStatus.pollingFailed = true; /* Retry polling; active events and retained files remain intact. */ }
     finally { busy = false; }
   })(); }, 1000);
-  io.on('close', () => { clearInterval(timer); overlayUsage.endAll(); pending.clear(); peers.clear(); channels.clear(); restoring = undefined; studioStatus.pollingFailed = false; });
+  io.on('close', () => { clearInterval(timer); void brandBanners.close().catch(() => {}); overlayUsage.endAll(); pending.clear(); peers.clear(); channels.clear(); restoring = undefined; studioStatus.pollingFailed = false; });
 }
 
+/** A page as the logo banner check sees it. */
+const bannerPeer = (peer: Peer): BannerPeer => ({ key: peer.key, sceneId: peer.state.sceneId, connected: !!peer.socket?.connected, protocol: peer.version?.protocol ?? 0,
+  revision: peer.state.revision, snapshot: peer.state.snapshot, report: peer.banner });
+/** Every page this server holds, by channel (one channel's when given). */
+export function bannerPeers(channel?: string): Map<string, BannerPeer[]> {
+  const result = new Map<string, BannerPeer[]>();
+  for (const peer of channel === undefined ? peers.values() : peers.forChannel(channel)) {
+    const list = result.get(peer.channel); if (list) list.push(bannerPeer(peer)); else result.set(peer.channel, [bannerPeer(peer)]);
+  }
+  return result;
+}
 registerStudioBridge({ queueChannels: function* () {
   const entries = peers.values();
   for (let remaining = peers.size; remaining > 0; remaining--) {

@@ -1,6 +1,6 @@
 import { recordChannel } from '../../utils/growth/enrollment.js';
 import { activateInteraction, interactionReadiness } from '../../overlays/interaction-subscriptions.js';
-import { alertSetup, publicWidgetStateFor } from '../../overlays/live/index.js';
+import { alertSetup, brandBannerStatus, publicWidgetStateFor } from '../../overlays/live/index.js';
 import { clientVersion, sawClient } from '../../overlays/client-versions.js';
 import { prepareTest, previewMedia, testFile, withTestLock } from '../../overlays/test-playback.js';
 import { recoverCopies } from '../../overlays/recover.js';
@@ -105,6 +105,12 @@ overlayStudioRoute.post('/:channelID/queue', wrap(async (req, res) => ok(res, aw
 overlayStudioRoute.get('/:channelID/connections', wrap(async (req, res) => {
   const channel = param(req, 'channelID'), state = await load(channel);
   return ok(res, studioConnections(channel, state.scenes));
+}));
+/** The logo banner offer card: verified now (and since when), or the first thing to fix for overlay `?scene=` (no links). */
+overlayStudioRoute.get('/:channelID/brand-banner', wrap(async (req, res) => {
+  const channel = param(req, 'channelID'), state = await load(channel);
+  const scene = typeof req.query.scene === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(req.query.scene) ? req.query.scene : undefined;
+  return ok(res, await brandBannerStatus(channel, state.scenes, scene));
 }));
 overlayStudioRoute.put('/:channelID', wrap(async (req, res) => { const channel = param(req, 'channelID'); let alertsChanged = false; const saved = await withAssetLibrary(channel, () => change(channel, req.body.revision, async state => {
   const alertsBefore = alertSetup(state);

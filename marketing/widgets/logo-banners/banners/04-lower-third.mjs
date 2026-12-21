@@ -4,7 +4,7 @@ export default {
   id: 'lower-third',
   name: 'Lower Third Ticker',
   idea: 'A broadcast-style lower third. The logo stays put while three short lines rotate beside it, with a progress line and a shine across the purple slab.',
-  w: 960, h: 120, minW: 640,
+  w: 960, h: 120, minW: 740,
   html: () => `<div class="bar">
   <div class="slab"><i class="shine"></i></div>
   <div class="mascot">${robot({ led: '#fff' })}</div>

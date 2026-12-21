@@ -4,7 +4,7 @@ export default {
   id: 'neon-sign',
   name: 'Neon Sign',
   idea: 'A glowing neon tube sign on a dark wall: the robot outline buzzes in pink, the wordmark hums in violet, and every few seconds a tube flickers like a real sign.',
-  w: 720, h: 200, minW: 420,
+  w: 720, h: 200, minW: 405,
   html: () => `<div class="wall">
   <div class="board">
     <i class="spill s1"></i><i class="spill s2"></i>

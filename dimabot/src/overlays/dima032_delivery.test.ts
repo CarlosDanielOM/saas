@@ -12,6 +12,9 @@ mock.module('./ast.js', { namedExports: { renderLayout: async () => ({}) } });
 mock.module('./interactions.js', { namedExports: { resyncInteractions: async () => {}, resyncHypeTrain: async () => {}, LiveState: {}, saveLive: async () => {} } });
 mock.module('./widget-state-providers.js', { namedExports: { widgetStateRegistry: { snapshot: async () => ({ widgetStates: {}, serverTime: Date.now(), failedSources: [] }) }, legacyInteractions: () => ({}) } });
 mock.module('./widget-contract.js', { namedExports: { getWidgetDefinition: () => ({}), validWidgetModuleConfig: () => true } });
+// The logo banner check has its own tests (live/brand_banner.live.test.ts); here it only takes what pages report.
+mock.module('./live/brand_banner.live.js', { namedExports: { BANNER_TICK_MS: 15000, BANNER_REASONS: [], BrandBannerSessions: {}, bannerKey: String, parseBannerState: () => undefined,
+    brandBanners: { restore: async () => {}, tick: async () => {}, close: async () => {}, status: async () => ({}) } } });
 mock.module('../schemas/domain_event.schema.js', { namedExports: { DomainEventSchema: {} } });
 mock.module('../utils/databases/dragonfly.database.js', { namedExports: { getDragonflyClient: async () => ({ set: async () => {} }) } });
 mock.module('../handlers/clip_queue.handler.js', { namedExports: { clipQueueHandler: {} } });

@@ -1,4 +1,5 @@
 import { OverlaySceneRendererComponent } from './overlay-scene-renderer.component';
+import { bannerState, type BannerState } from './overlay-brand-banner-report';
 import { placementStartSeconds, placementMediaSeconds, placementMountSeconds, placementLayout, eventLook, absoluteLook, alertPlacementIds, type OverlayPlacementReport, type OverlayPlaybackId, type TriggerLook } from './overlay-playback';
 import type { InteractionSnapshot } from './overlay-interaction.model';
 import type { WidgetStates, WidgetStateSnapshot } from './overlay-widget-contract.generated';
@@ -6,7 +7,7 @@ import { acceptWidgetStates, WidgetStateTransport, type WidgetStateMessage } fro
 import { widgetModuleFor } from './overlay-widget-registry';
 import { OverlayAssetCache, type PreparedAsset } from './overlay-asset-cache';
 import type { QueueState, QueueCommand, OverlayPlatform } from './overlay-queue.model';
-import { Component, ChangeDetectionStrategy, DestroyRef, inject, signal } from '@angular/core';
+import { Component, ChangeDetectionStrategy, DestroyRef, ElementRef, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TimeoutError } from 'rxjs';
 import { DOCUMENT } from '@angular/common';
@@ -95,6 +96,11 @@ export class OverlayRuntimeComponent {
   private connectionEpoch = 0;
   private readonly replayIds = new Set<string>();
   private issue: 'snapshot' | 'event' | 'media' | 'autoplay' | null = null;
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  /** OBS's last word on this source (obsSourceActiveChanged / obsSourceVisibleChanged); null until it says something. */
+  private obsActive: boolean | null = null;
+  private obsShown: boolean | null = null;
+  private bannerReport?: ReturnType<typeof setTimeout>;
   constructor() {
     // Showings still open when this page goes report before its socket does (overlay-copy-reports.ts).
     const copyReports = inject(MediaCopyReports);
@@ -103,8 +109,16 @@ export class OverlayRuntimeComponent {
     const referrer = doc.createElement('meta'); referrer.name = 'referrer'; referrer.content = 'no-referrer'; doc.head.append(referrer);
     // An empty page never requests its web font, so the first alert would swap fonts mid-animation.
     if (doc.fonts) this.fonts = Promise.all(['400', '700'].map(weight => doc.fonts.load(`${weight} 40px 'Plus Jakarta Sans'`))).catch(() => {});
-    const view = doc.defaultView, measure = () => this.viewport.set({ width: view?.innerWidth ?? 0, height: view?.innerHeight ?? 0 });
+    const view = doc.defaultView, measure = () => { this.viewport.set({ width: view?.innerWidth ?? 0, height: view?.innerHeight ?? 0 }); this.reportBannerSoon(); };
     measure(); view?.addEventListener('resize', measure);
+    // The logo banner report (protocol 3): what OBS says about this source, the page's visibility and the banner frame
+    // loading, each sent with the next health report. Nothing here is waited on.
+    const active = (event: globalThis.Event) => { this.obsActive = !!(event as CustomEvent<{ active?: boolean }>).detail?.active; this.reportBannerSoon(); };
+    const shown = (event: globalThis.Event) => { this.obsShown = !!(event as CustomEvent<{ visible?: boolean }>).detail?.visible; this.reportBannerSoon(); };
+    const visibility = () => this.reportBannerSoon();
+    const frameLoaded = (event: globalThis.Event) => { if (event.target instanceof HTMLIFrameElement && event.target.closest('[data-kind="brand-banner"]')) this.reportBannerSoon(); };
+    view?.addEventListener('obsSourceActiveChanged', active); view?.addEventListener('obsSourceVisibleChanged', shown);
+    doc.addEventListener('visibilitychange', visibility); this.host.addEventListener('load', frameLoaded, true);
     this.socket.on('overlay-state', state => {
       this.stateTransport.begin(state);
       this.batching = true;
@@ -119,7 +133,7 @@ export class OverlayRuntimeComponent {
       }
       this.applyQueueState(state.controls);
       for (const command of state.commands ?? []) this.applyControl(command);
-      this.batching = false; this.next(); this.reportHealth();
+      this.batching = false; this.next(); this.reportHealth(); this.reportBannerSoon();
     });
     // Custom widget data (chat, alerts, store, session) for this overlay's code layers.
     inject(LiveWidgetEnv).attach(this.publicId, this.socket);
@@ -146,7 +160,8 @@ export class OverlayRuntimeComponent {
     this.saveReceipts();
     const healthTimer = setInterval(() => { this.saveReceipts(); this.reportHealth(); this.reportPlayback(); }, 15000);
     if (/^[a-f0-9]{48}$/.test(this.publicId)) this.connectSource();
-    inject(DestroyRef).onDestroy(() => { copyReports.flush(); this.disposed = true; this.releaseIdentity?.(); clearInterval(healthTimer); view?.removeEventListener('resize', measure); this.clear(); this.socket.disconnect(); doc.body.style.background = oldBody; doc.documentElement.style.background = oldRoot; referrer.remove(); });
+    inject(DestroyRef).onDestroy(() => { copyReports.flush(); this.disposed = true; this.releaseIdentity?.(); clearInterval(healthTimer); clearTimeout(this.bannerReport); view?.removeEventListener('resize', measure);
+      view?.removeEventListener('obsSourceActiveChanged', active); view?.removeEventListener('obsSourceVisibleChanged', shown); doc.removeEventListener('visibilitychange', visibility); this.host.removeEventListener('load', frameLoaded, true); this.clear(); this.socket.disconnect(); doc.body.style.background = oldBody; doc.documentElement.style.background = oldRoot; referrer.remove(); });
   }
   private connectSource(): void {
     // Duplicated tabs inherit sessionStorage. A live tab holds its identity;
@@ -174,7 +189,15 @@ export class OverlayRuntimeComponent {
     try { sessionStorage.setItem(this.receiptKey, JSON.stringify({ clientId: this.clientId, completed: [...this.completed], at: Date.now() })); } catch { /* Restricted browser storage. */ }
   }
   private reportHealth(): void {
-    if (this.socket.connected && this.revision >= 0) this.socket.emit('overlay-health', { revision: this.revision, issue: this.issue });
+    if (this.socket.connected && this.revision >= 0) this.socket.emit('overlay-health', { revision: this.revision, issue: this.issue, bannerState: this.bannerState() });
+  }
+  /** Several banner changes in a row (a resize, OBS events) become one report. */
+  private reportBannerSoon(): void {
+    clearTimeout(this.bannerReport);
+    this.bannerReport = setTimeout(() => this.reportHealth(), 250);
+  }
+  private bannerState(): BannerState {
+    return bannerState(this.host, this.snapshot(), this.viewport(), { active: this.obsActive, shown: this.obsShown });
   }
   reportIssue(issue: 'snapshot' | 'event' | 'media' | 'autoplay'): void { this.issue = issue; this.reportHealth(); }
   failedPlacement(id: string, widget: string): void { this.reportIssue('media'); this.finishPlacement(id, widget, 'error'); }
@@ -218,7 +241,8 @@ export class OverlayRuntimeComponent {
       if (state.revision >= this.revision) {
         this.revision = state.revision; this.snapshot.set(state.snapshot); this.warmAssets(state.snapshot);
         this.acceptState(state);
-        this.snapshotRecovered(); this.reportHealth();
+        // Again once the new overlay is drawn: the banner's place and size are measured then.
+        this.snapshotRecovered(); this.reportHealth(); this.reportBannerSoon();
       }
     } catch (error) {
       if (this.disposed || generation !== this.generation) return;

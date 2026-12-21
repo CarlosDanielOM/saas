@@ -4,7 +4,7 @@ export default {
   id: 'signal-pill',
   name: 'Signal Pill',
   idea: 'A compact "on air" capsule. Signal rings pulse out of the robot like a broadcast beacon, its LED and antenna tips blink, and a light sweeps along the pill.',
-  w: 440, h: 120, minW: 300,
+  w: 440, h: 120, minW: 375,
   html: () => `<div class="pill">
   <div class="beacon"><i class="ring"></i><i class="ring"></i><i class="ring"></i><div class="disc">${robot({ led: '#ff5ca8', tips: '#fff' })}</div></div>
   <div class="txt"><div class="kicker"><i class="dot"></i>Powered by</div>${wordmark({ tag: false })}</div>

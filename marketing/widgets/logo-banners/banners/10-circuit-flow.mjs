@@ -67,7 +67,7 @@ export default {
   id: 'circuit-flow',
   name: 'Circuit Flow',
   idea: 'The robot is the CPU on a glowing circuit board. Light pulses race along the traces into the chip, and each arrival flashes its LED, antennae and the wordmark.',
-  w: 720, h: 220, minW: 440,
+  w: 720, h: 220, minW: 405,
   html: () => `<div class="pcb">
   <svg class="traces" viewBox="0 0 700 200" preserveAspectRatio="none" aria-hidden="true"><g class="dim">${TRACES.map((d) => `<path d="${d}"/>`).join('')}</g></svg>
   <div class="pulses" aria-hidden="true">${PULSES.map((p) => p.html).join('')}</div>

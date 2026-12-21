@@ -42,7 +42,7 @@ To add an event: extend the type, `ALERT_EVENTS`, `ADDED_ALERT_EVENTS` (next ver
 
 ## Page versions and compatibility code
 
-OBS pages send `protocol` (currently `OVERLAY_PROTOCOL = 1`) and `build` in the socket handshake. Studio saves send `writer` (currently `STUDIO_WRITER = 2`) and `build`. The build identifies the site main bundle as `main-<HASH>`; development uses `dev`. Older pages that send no version count as protocol 0 with build `before-protocol`. Studio OBS diagnostics show each source's protocol and build, with an `outdated` hint to refresh older sources.
+OBS pages send `protocol` (currently `OVERLAY_PROTOCOL = 3`) and `build` in the socket handshake. Studio saves send `writer` (currently `STUDIO_WRITER = 2`) and `build`. The build identifies the site main bundle as `main-<HASH>`; development uses `dev`. Older pages that send no version count as protocol 0 with build `before-protocol`. Studio OBS diagnostics show each source's protocol and build, with an `outdated` hint to refresh older sources.
 
 [`client-versions.ts`](./src/overlays/client-versions.ts) records each client, protocol and build in Mongo `client_versions`, with first and last seen times. Connected OBS pages refresh their record every 10 minutes; rows expire after 180 days. [`compat.ts`](./src/overlays/compat.ts) lists compatibility entries with an ID, client, `before` version, summary and code locations. An entry is `removable` after tracking that client for at least 14 days and seeing no version older than `before` for 14 days. Otherwise it is `collecting` or `needed`.
 
@@ -65,6 +65,18 @@ layer stores `config.widgetId` plus only the settings changed on that layer. Its
 `object` type (a plain JSON object with a size limit); the module's own code checks the contents against the package's
 fields on save and publish. The module registers a `sections` component, rendered after the Settings section, for the
 package's setting groups. See [`CUSTOM_WIDGETS.md`](./CUSTOM_WIDGETS.md) for the data model and API.
+
+## Logo banner (`brand-banner`)
+
+The layer behind "Show our logo, get 10% off AI credits" ([plan](./LOGO_BANNER_DISCOUNT.md)). Streamers pick one of eight designs, move it and enlarge it; nothing else can change, and it is always the top layer.
+
+- **Rules.** `BRAND_BANNERS` and its helpers in [`widget-contract.ts`](./src/overlays/widget-contract.ts) hold each design's size and its minimum width on a 1920-wide canvas. The API validator (`brandBanner()` and `pinBrandBanner()` in [`store.ts`](./src/overlays/store.ts)) applies them on every save, whatever the editor sent; the Studio applies the same ones while editing ([`overlay-brand-banner-layout.ts`](../dimasite/src/app/features/overlays/overlay-brand-banner-layout.ts)).
+- **Art.** `node marketing/widgets/logo-banners/build.mjs` writes the lazy-loaded `brand-banner-art.generated.ts`; the sync script's `--check` fails when it is stale. The renderer draws it in a sandboxed `srcdoc` frame outside the design-replay wrapper, above every layer and event.
+- **Verification.** OBS pages from protocol 3 add `bannerState` to `overlay-health` ([`overlay-brand-banner-report.ts`](../dimasite/src/app/features/overlays/overlay-brand-banner-report.ts)). Every 15 s [`live/brand_banner.live.ts`](./src/overlays/live/brand_banner.live.ts) checks the published overlay, the latest report and that the stream is live. While all of it passes, Valkey `twitch:<channelId>:brand-banner:verified` holds `{ since, sceneId, design }` for 45 s. Billing reads only that key. Every doubt means no key.
+- **Never** put the overlay's `publicId` in that key, in `brand_banner_sessions` (Mongo, 400 days) or in the Studio status: it is the link secret.
+- **A new failing reason** goes in `BANNER_REASONS` in order from furthest to closest to passing, in `BrandBannerReason` on the site, and as `bannerReason_<reason>` in both dictionaries.
+
+Checks: `src/overlays/brand-banner.test.ts`, `src/overlays/live/brand_banner.live.test.ts`, `overlay-brand-banner.spec.ts`, `ops/checks/overlay-brand-banner-api.mjs` (in the overlay API suite) and `ops/checks/overlay-brand-banner-browser.mjs`. A page cannot prove what a viewer sees (OBS filters, sources placed on top): the sessions exist for spot checks.
 
 ## Verification
 

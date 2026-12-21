@@ -4,7 +4,7 @@ export default {
   id: 'orbit-sticker',
   name: 'Orbit Sticker',
   idea: 'A round die-cut sticker for a corner. The name circles the robot on a slowly turning ring, a gradient border spins, and little sparks orbit around it.',
-  w: 320, h: 320, minW: 180,
+  w: 320, h: 320, minW: 280,
   html: () => `<div class="badge">
   <i class="halo"></i>
   <div class="disc">

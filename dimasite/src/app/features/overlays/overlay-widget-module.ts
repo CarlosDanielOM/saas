@@ -32,6 +32,8 @@ export interface WidgetCreationContext {
   placement: WidgetPlacement;
   position?: { x: number; y: number };
   defaultDesignId?: string;
+  /** The overlay's canvas, for layers whose size or place depends on it (the logo banner). */
+  canvas?: { width: number; height: number };
 }
 export interface OverlayWidgetModule {
   definition: WidgetDefinition;

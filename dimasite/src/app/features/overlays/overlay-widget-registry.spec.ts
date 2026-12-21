@@ -16,7 +16,7 @@ describe('overlay widget modules', () => {
         expect(getWidgetModule(definition.kind)?.preview?.fixtures.length).toBeGreaterThan(0);
       }
     }
-    expect(widgetPalette('scene')).toEqual(['poll', 'prediction', 'tts', 'trigger', 'clip', 'alert', 'image', 'video', 'shape']);
+    expect(widgetPalette('scene')).toEqual(['poll', 'prediction', 'tts', 'trigger', 'clip', 'alert', 'image', 'video', 'shape', 'brand-banner']);
     expect(widgetPalette('design')).toEqual(['text', 'image', 'video', 'animation', 'shape']);
   });
   it('creates independent defaults with context and rejects unsupported placements', () => {
