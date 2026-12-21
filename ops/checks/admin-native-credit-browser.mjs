@@ -192,6 +192,8 @@ await context.route("**/*", async (route) => {
     return json(route, { data: { from: new Date(Date.now() - 86400000).toISOString(), to: new Date().toISOString(), kinds: [], partial: [] } });
   if (p === "/admin-site/users/9001/ai-usage/summary")
     return json(route, { error: false, message: "ok", status: 200, data: summary() });
+  if (p === "/admin-site/users/9001/brand-banner")
+    return json(route, { error: false, message: "ok", status: 200, data: { verified: false, since: null, design: null, reason: "no-banner", live: false, sessions: [] } });
   if (p === "/admin-site/users/9001/ai-usage/transactions") {
     const category = url.searchParams.get("category");
     const cursor = Number(url.searchParams.get("cursor") || 0);
