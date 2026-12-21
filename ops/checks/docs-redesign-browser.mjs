@@ -187,7 +187,13 @@ for (const [lang, prefix, askLabel, guideTitle] of [['en', '', 'Ask the docs', '
     if (guideTitle) assert.match(await page.locator('h1').innerText(), /speech/i);
     if (width < 800) {
       await page.click('starlight-menu-button button');
-      assert.equal(await page.locator('.da-launcher').isVisible(), false, 'launcher hidden behind open menu');
+      const launcher = page.locator('.da-launcher');
+      assert.equal(await page.locator('starlight-menu-button').getAttribute('aria-expanded'), 'true');
+      assert.equal(await launcher.evaluate(el => getComputedStyle(el).pointerEvents), 'none');
+      // Even reduced motion leaves a visibility transition until the next frame.
+      await launcher.waitFor({ state: 'hidden', timeout: 1000 });
+      await page.click('starlight-menu-button button');
+      await launcher.waitFor({ state: 'visible', timeout: 1000 });
     }
     assert.ok(await page.locator('.sidebar-content a[href$="/overlay-studio/"] .sl-badge').count() >= 1, 'Alpha badge');
     await context.close();

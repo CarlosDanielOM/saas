@@ -1,33 +1,37 @@
 ---
-/** Articulated parts are the original traced contours, including their cut-outs. */
+/** The approved DomDimaBot robot, drawn from the named layers of mascot.svg so its parts can move. */
 import source from '../assets/mascot.svg?raw';
 import '../styles/docs-mascot.css';
 
 interface Props { idPrefix: string; compact?: boolean }
 const { idPrefix, compact = false } = Astro.props;
 const id = idPrefix.replace(/[^a-zA-Z0-9_-]/g, '-');
-const compound = source.match(/<path\s+d="([^"]+)"/)?.[1] || '';
-const parts = compound.match(/M[^M]+/g) || [];
-if (parts.length !== 17) throw new Error('Mascot source contours changed; review its articulated parts.');
-const join = (...indices: number[]) => indices.map((index) => parts[index]).join(' ');
-const head = join(0, 1, 2, 3, 4, 5, 8, 9);
+const layers = new Map([...source.matchAll(/<path id="([^"]+)" fill="([^"]+)" d="([^"]+)"\/>/g)].map(([, key, fill, d]) => [key, { fill, d }]));
+const names = ['outline', 'signal', 'housing', 'rim', 'bezel', 'display-edge', 'display', 'eye-left', 'eye-right', 'wink', 'moustache', 'button', 'earpieces', 'earpieces-shine', 'antennae', 'antennae-shine'];
+const missing = names.filter((name) => !layers.has(name));
+if (missing.length) throw new Error(`Mascot source layers changed (missing ${missing.join(', ')}); review MascotFigure.astro.`);
+const part = (name: string) => layers.get(name)!;
+const reflection = [...(source.match(/<g id="reflection"[^>]*>([\s\S]*?)<\/g>/)?.[1] || '').matchAll(/<ellipse([^>]*)\/>/g)].map(([, attrs]) => attrs);
+const plain = ['outline', 'housing', 'rim', 'bezel', 'display-edge', 'display'];
+const trim = ['button', 'earpieces', 'earpieces-shine', 'antennae', 'antennae-shine'];
 ---
 
-<svg class:list={['dm-figure', { 'dm-figure--compact': compact }]} viewBox="0 0 944 1024" fill-rule="evenodd" aria-hidden="true" focusable="false">
+<svg class:list={['dm-figure', { 'dm-figure--compact': compact }]} viewBox="0 0 685 602" fill-rule="evenodd" aria-hidden="true" focusable="false">
   <defs>
-    <path id={`${id}-head`} d={head} />
-    <clipPath id={`${id}-hat-clip`}><rect x="0" y="0" width="944" height="161" /></clipPath>
-    <clipPath id={`${id}-face-clip`}><rect x="0" y="161" width="944" height="380" /></clipPath>
+    <radialGradient id={`${id}-glow`}><stop stop-color="#f2fbff" /><stop offset="1" stop-color="#f2fbff" stop-opacity="0" /></radialGradient>
   </defs>
   <g class="dm-figure__float">
-    <path class="dm-figure__body" d={join(11, 12)} />
-    <path class="dm-figure__arm dm-figure__arm--left" d={join(13, 16)} />
-    <path class="dm-figure__arm dm-figure__arm--right" d={join(14, 15)} />
     <g class="dm-figure__head">
-      <g clip-path={`url(#${id}-face-clip)`}><use href={`#${id}-head`} /></g>
-      <g class="dm-figure__hat"><g clip-path={`url(#${id}-hat-clip)`}><use href={`#${id}-head`} /></g></g>
-      <path class="dm-figure__eyes" d={join(6, 7)} />
-      <path class="dm-figure__moustache" d={join(10)} />
+      <path class="dm-figure__signal" fill={part('signal').fill} d={part('signal').d} />
+      {plain.map((name) => <path fill={part(name).fill} d={part(name).d} />)}
+      <g fill={`url(#${id}-glow)`} set:html={reflection.map((attrs) => `<ellipse${attrs}/>`).join('')} />
+      <g class="dm-figure__eyes">
+        <path fill={part('eye-left').fill} d={part('eye-left').d} />
+        <path class="dm-figure__eye-right" fill={part('eye-right').fill} d={part('eye-right').d} />
+        <path class="dm-figure__wink" fill={part('wink').fill} d={part('wink').d} />
+      </g>
+      <path class="dm-figure__moustache" fill={part('moustache').fill} d={part('moustache').d} />
+      {trim.map((name) => <path fill={part(name).fill} d={part(name).d} />)}
     </g>
   </g>
 </svg>

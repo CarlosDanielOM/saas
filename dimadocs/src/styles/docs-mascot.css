@@ -40,16 +40,22 @@ docs-mascot .dm-trigger:focus-visible,
   outline-offset: 4px;
 }
 
-.dm-art { display: block; width: 4.7rem; line-height: 0; filter: drop-shadow(0 4px 5px color-mix(in srgb, var(--bg) 50%, transparent)); }
-.dm-figure { display: block; width: 100%; height: auto; overflow: visible; fill: currentColor; }
+.dm-art {
+  display: block;
+  width: 4.4rem;
+  line-height: 0;
+  /* A thin rim keeps the robot's black outline readable on the dark theme. */
+  filter: drop-shadow(0 0 1.25px var(--dm-rim, transparent)) drop-shadow(0 4px 5px color-mix(in srgb, var(--bg) 50%, transparent));
+}
+[data-theme='dark'] .dm-art { --dm-rim: rgba(245, 247, 251, 0.5); }
+/* The robot is all head: it tilts, looks with its eyes, winks and sends out its signal arcs instead of using arms. */
+.dm-figure { display: block; width: 100%; height: auto; overflow: visible; }
 .dm-figure__float { transform-box: fill-box; transform-origin: 50% 100%; animation: dm-breathe 4.2s ease-in-out infinite; }
-.dm-figure__head { transform-box: fill-box; transform-origin: 50% 100%; }
-.dm-figure__hat { transform-box: fill-box; transform-origin: 55% 90%; animation: dm-hat 23s ease-in-out infinite; }
-.dm-figure__eyes { transform-box: fill-box; transform-origin: 50% 50%; animation: dm-blink 7.2s linear infinite; }
+.dm-figure__head { transform-box: fill-box; transform-origin: 50% 100%; transition: transform 0.3s ease; }
+.dm-figure__signal { transform-box: fill-box; transform-origin: 50% 100%; animation: dm-signal 19s ease-in-out infinite; }
+.dm-figure__eyes { transform-box: fill-box; transform-origin: 50% 50%; animation: dm-blink 7.2s linear infinite; transition: transform 0.3s ease; }
+.dm-figure__wink { opacity: 0; }
 .dm-figure__moustache { transform-box: fill-box; transform-origin: 50% 50%; }
-.dm-figure__arm { transform-box: fill-box; }
-.dm-figure__arm--left { transform-origin: 94% 8%; }
-.dm-figure__arm--right { transform-origin: 7% 8%; animation: dm-idle-wave 19s ease-in-out infinite; }
 
 .dm-bubble {
   position: relative;
@@ -93,17 +99,21 @@ docs-mascot[data-state='error'] .dm-bubble { border-color: var(--warn); }
 docs-mascot[data-state='happy'] .dm-bubble { border-color: var(--ok); }
 
 :is(docs-mascot[data-state='thinking'], docs-assistant[data-mascot-state='thinking']) .dm-figure__head { transform: rotate(-4deg); }
-:is(docs-mascot[data-state='thinking'], docs-assistant[data-mascot-state='thinking']) .dm-figure__eyes { transform: translateX(7px); }
+:is(docs-mascot[data-state='thinking'], docs-assistant[data-mascot-state='thinking']) .dm-figure__eyes { animation: none; transform: translate(5px, -3px); }
+:is(docs-mascot[data-state='thinking'], docs-assistant[data-mascot-state='thinking']) .dm-figure__signal { animation: dm-signal-busy 1.2s ease-in-out infinite; }
 :is(docs-mascot[data-state='reading'], docs-assistant[data-mascot-state='reading']) .dm-figure__head { animation: dm-read 2s ease-in-out infinite; }
 :is(docs-mascot[data-state='speaking'], docs-assistant[data-mascot-state='speaking']) .dm-figure__moustache { animation: dm-speak 0.55s ease-in-out infinite; }
 :is(docs-mascot[data-state='happy'], docs-assistant[data-mascot-state='happy']) .dm-figure__float { animation: dm-happy 0.7s ease-in-out 2; }
 :is(docs-mascot[data-state='error'], docs-assistant[data-mascot-state='error']) .dm-figure__head { transform: rotate(-6deg); }
-docs-mascot[data-greeting='true'] .dm-figure__arm--right { animation: dm-greet 0.5s ease-in-out 2; }
+/* Greeting: a friendly tilt and a wink. */
+docs-mascot[data-greeting='true'] .dm-figure__head { transform: rotate(5deg); }
+docs-mascot[data-greeting='true'] .dm-figure__eye-right { animation: dm-wink-open 1s ease-in-out; }
+docs-mascot[data-greeting='true'] .dm-figure__wink { animation: dm-wink 1s ease-in-out; }
 
 .da-head__mascot { display: grid; place-items: center; flex: none; width: 2.4rem; height: 2.6rem; color: var(--fg); }
 .dm-figure--compact { width: 2rem; max-height: 2.25rem; }
 .dm-figure--compact .dm-figure__float { animation: none; }
-.dm-figure--compact .dm-figure__arm--right { animation: none; }
+.dm-figure--compact .dm-figure__signal { animation: none; }
 .da-pet-controls {
   display: flex;
   justify-content: center;
@@ -146,9 +156,10 @@ docs-mascot.dm[data-mode='guide'] {
 docs-mascot[data-mode='guide'] .dm-trigger { min-width: 0; min-height: 6.5rem; padding: 0; }
 docs-mascot[data-mode='guide'] .dm-art { width: 4.1rem; }
 docs-mascot[data-mode='guide'] .dm-bubble { display: none; }
-docs-mascot[data-mode='guide'] .dm-figure__arm--right { animation: none; transform: rotate(-125deg); }
-docs-mascot[data-mode='guide'] .dm-figure__arm--left { transform: rotate(12deg); }
-docs-mascot[data-mode='guide'] .dm-figure__head { transform: rotate(-4deg); }
+/* Guide: lean toward the section (right of the figure), look at it and send out the signal. */
+docs-mascot[data-mode='guide'] .dm-figure__head { transform: rotate(8deg); }
+docs-mascot[data-mode='guide'] .dm-figure__eyes { animation: none; transform: translate(6px, -5px); }
+docs-mascot[data-mode='guide'] .dm-figure__signal { animation: dm-signal-busy 1.2s ease-in-out infinite; }
 docs-mascot[data-mode='guide'] .dm-figure__float { animation: dm-point 2.8s ease-in-out infinite; }
 .dm-tour { display: grid; gap: 0.45rem; min-width: 0; }
 .dm-tour__counter { margin: 0 !important; color: var(--kicker) !important; font-size: 0.66rem; font-weight: 750; letter-spacing: 0.05em; text-transform: uppercase; }
@@ -177,18 +188,19 @@ body:has(dialog[open]) docs-mascot { visibility: hidden; pointer-events: none; }
 
 @media (min-width: 50rem) {
   docs-mascot.dm { inset-inline-end: 1.3rem; bottom: 1.1rem; width: 8.6rem; }
-  .dm-art { width: 5.2rem; }
+  .dm-art { width: 4.8rem; }
   docs-mascot.dm[data-mode='guide'] { inset: auto; width: 100%; grid-template-columns: 5.5rem minmax(0, 1fr); }
   docs-mascot[data-mode='guide'] .dm-art { width: 4.7rem; }
 }
 
 @keyframes dm-breathe { 0%,100% { transform: translateY(0) scaleY(1); } 50% { transform: translateY(-8px) scaleY(1.012); } }
 @keyframes dm-blink { 0%,92%,96%,100% { transform: scaleY(1); } 94% { transform: scaleY(0.08); } }
-@keyframes dm-hat { 0%,79%,87%,100% { transform: rotate(0deg); } 82%,84% { transform: rotate(-5deg); } }
-@keyframes dm-idle-wave { 0%,82%,96%,100% { transform: rotate(0deg); } 85%,91% { transform: rotate(-35deg); } 88%,94% { transform: rotate(-17deg); } }
-@keyframes dm-greet { 0%,100% { transform: rotate(-12deg); } 50% { transform: rotate(-65deg); } }
+@keyframes dm-signal { 0%,82%,98%,100% { opacity: 1; transform: scale(1); } 86%,94% { opacity: 0.25; transform: scale(0.92); } 90% { opacity: 1; transform: scale(1.06); } }
+@keyframes dm-signal-busy { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.3; transform: scale(0.92); } }
+@keyframes dm-wink { 0%,100% { opacity: 0; } 12%,82% { opacity: 1; } }
+@keyframes dm-wink-open { 0%,100% { opacity: 1; } 12%,82% { opacity: 0; } }
 @keyframes dm-read { 0%,100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
-@keyframes dm-speak { 0%,100% { transform: translateY(0) scaleY(1); } 50% { transform: translateY(5px) scaleY(0.92); } }
+@keyframes dm-speak { 0%,100% { transform: translateY(0) scaleY(1); } 50% { transform: translateY(4px) scaleY(0.92); } }
 @keyframes dm-happy { 0%,100% { transform: translateY(0) rotate(0deg); } 35% { transform: translateY(-25px) rotate(-3deg); } 70% { transform: translateY(-9px) rotate(3deg); } }
 @keyframes dm-point { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 @keyframes dm-dot { 0%,80%,100% { opacity: 0.35; } 40% { opacity: 1; } }

@@ -136,10 +136,10 @@ export default defineConfig({
       },
       head: [
         // Link previews (Starlight sets twitter:card summary_large_image but no image).
-        { tag: 'meta', attrs: { property: 'og:image', content: 'https://domdimabot.com/og-image-v2.jpg' } },
+        { tag: 'meta', attrs: { property: 'og:image', content: 'https://domdimabot.com/og-image-v3.jpg' } },
         { tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
         { tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
-        { tag: 'meta', attrs: { name: 'twitter:image', content: 'https://domdimabot.com/og-image-v2.jpg' } },
+        { tag: 'meta', attrs: { name: 'twitter:image', content: 'https://domdimabot.com/og-image-v3.jpg' } },
         {
           tag: 'link',
           attrs: {
@@ -164,8 +164,8 @@ export default defineConfig({
         },
       ],
       logo: {
-        light: './src/assets/logo.png',
-        dark: './src/assets/logo-dark.png',
+        light: './src/assets/logo-light.svg',
+        dark: './src/assets/logo-dark.svg',
         alt: 'DomDimaBot',
         replacesTitle: true,
       },
