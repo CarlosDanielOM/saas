@@ -84,8 +84,6 @@ export const wordmarkInner = ({ tag = true, fill = 'currentColor' } = {}) =>
 export const wordmark = ({ tag = true, cls = '', extra = '', fill } = {}) =>
   `<svg class="dm-word ${cls}" viewBox="0 0 1562 ${tag ? 295 : 158}" role="img" aria-label="DomDimaBot${tag ? ' Stream Companion' : ''}">${extra}${wordmarkInner({ tag, fill })}</svg>`;
 
-/** Spark centre inside the wordmark viewBox, for flares placed over it. */
-export const SPARK = { x: 1365, y: 74.5 };
 
 /** Base CSS every banner shares: transparent page, a fixed design stage scaled to fit the browser source. */
 export const baseCss = (w, h) => `
@@ -94,7 +92,7 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden}
 .stage{position:absolute;left:50%;top:50%;width:${w}px;height:${h}px;transform:translate(-50%,-50%) scale(var(--s,1));
   font-family:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 svg{display:block;overflow:visible}
-.dm-robot .r-eye,.dm-word .w-spark{transform-box:fill-box;transform-origin:center}
+.dm-robot .r-eye,.dm-robot .r-eye use,.dm-word .w-spark{transform-box:fill-box;transform-origin:center}
 @keyframes dm-blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.08)}}
 @keyframes dm-wink{0%,70%,82%,100%{transform:scaleY(1)}73%,79%{transform:scaleY(.08)}}
 @keyframes dm-twinkle{0%,100%{transform:scale(1) rotate(0)}45%{transform:scale(1.25) rotate(45deg)}55%{transform:scale(.9) rotate(45deg)}}

@@ -24,7 +24,7 @@ export default {
 .disc svg{width:58px;height:auto;margin-top:2px}
 .ring{position:absolute;inset:0;border-radius:50%;border:2px solid #d283f2;opacity:0;animation:ring 2.4s cubic-bezier(.2,.6,.3,1) infinite}
 .ring:nth-child(2){animation-delay:.8s}.ring:nth-child(3){animation-delay:1.6s}
-@keyframes ring{0%{transform:scale(1);opacity:.85}100%{transform:scale(1.55);opacity:0}}
+@keyframes ring{0%{transform:scale(1);opacity:.85}100%{transform:scale(1.42);opacity:0}}
 .disc .r-led{animation:led 2.4s steps(1) infinite}
 @keyframes led{0%,40%{fill:#ff5ca8}41%,100%{fill:#d283f2}}
 .disc .r-tips{animation:tips 1.2s ease-in-out infinite alternate}

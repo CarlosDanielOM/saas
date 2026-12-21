@@ -18,9 +18,7 @@ export default {
 </div>`,
   css: `
 .bar{position:absolute;left:10px;right:10px;top:12px;bottom:12px;border-radius:16px;overflow:hidden;display:flex;align-items:center;
-  background:linear-gradient(90deg,rgba(22,11,44,.96),rgba(14,7,30,.94));box-shadow:0 10px 26px rgba(0,0,0,.5),inset 0 0 0 1px rgba(180,138,253,.28);
-  animation:enter .9s cubic-bezier(.2,.8,.2,1) both}
-@keyframes enter{from{clip-path:inset(0 100% 0 0 round 16px)}to{clip-path:inset(0 0 0 0 round 16px)}}
+  background:linear-gradient(90deg,rgba(22,11,44,.96),rgba(14,7,30,.94));box-shadow:0 10px 26px rgba(0,0,0,.5),inset 0 0 0 1px rgba(180,138,253,.28)}
 .slab{position:relative;align-self:stretch;width:150px;flex:none;display:grid;place-items:center;overflow:hidden;
   clip-path:polygon(0 0,100% 0,calc(100% - 30px) 100%,0 100%);background:linear-gradient(160deg,#7b4fd0,#5d37a8 45%,#c27ae8)}
 .slab svg{width:96px;height:auto;margin-right:18px;filter:drop-shadow(0 4px 6px rgba(20,0,50,.45));animation:bob 3s ease-in-out infinite}
@@ -35,8 +33,8 @@ export default {
 .brand .w-tag{fill:#cdb8ff}
 .brand .w-spark{fill:#ffb0f6;animation:dm-twinkle 2.6s ease-in-out infinite}
 .sep{width:2px;height:52px;border-radius:2px;background:linear-gradient(#0000,#9e69ff,#0000);flex:none}
-.msgs{position:relative;flex:1;height:44px;overflow:hidden;margin-left:26px}
-.msgs span{position:absolute;left:0;top:0;line-height:44px;font-size:23px;font-weight:600;color:#f2ecff;white-space:nowrap;opacity:0;
+.msgs{position:relative;flex:1;height:44px;overflow:hidden;margin:0 20px 0 26px}
+.msgs span{position:absolute;left:0;top:0;line-height:44px;font-size:21px;font-weight:600;color:#f2ecff;white-space:nowrap;opacity:0;
   animation:msg 12s cubic-bezier(.3,.7,.2,1) infinite}
 .msgs span:nth-child(2){animation-delay:4s}.msgs span:nth-child(3){animation-delay:8s}
 .msgs b{color:#e9a6ff}

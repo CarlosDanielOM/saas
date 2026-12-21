@@ -35,7 +35,7 @@ export default {
 .content{position:absolute;inset:0;display:flex;align-items:center;gap:20px;padding:0 26px 0 22px;transform:translateZ(36px)}
 .bot svg{height:128px;width:auto;filter:drop-shadow(0 10px 10px rgba(10,0,30,.55));animation:float 4s ease-in-out infinite}
 .bot .r-eye{animation:dm-blink 4.5s infinite}
-.bot .r-eye-r{animation:dm-blink 4.5s infinite,dm-wink 13s 3s infinite}
+.bot .r-eye-r use{animation:dm-wink 13s 3s infinite}
 .bot .r-led{animation:led 2s ease-in-out infinite}
 @keyframes led{50%{fill:#fff}}
 @keyframes float{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-6px) rotate(2deg)}}

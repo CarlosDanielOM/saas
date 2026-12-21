@@ -10,7 +10,7 @@ export default {
   <div class="disc">
     <svg class="ringtext" viewBox="0 0 300 300" aria-label="DomDimaBot Stream Companion">
       <defs><path id="orbit-c" d="M150,150 m-119,0 a119,119 0 1,1 238,0 a119,119 0 1,1 -238,0"/></defs>
-      <text><textPath href="#orbit-c" textLength="745" lengthAdjust="spacing">DOMDIMABOT ✦ STREAM COMPANION ✦ DOMDIMABOT ✦ STREAM COMPANION ✦</textPath></text>
+      <text><textPath href="#orbit-c" textLength="728" lengthAdjust="spacing">DOMDIMABOT ✦ STREAM COMPANION ✦ DOMDIMABOT ✦ STREAM COMPANION ✦</textPath></text>
     </svg>
     <div class="core">${robot()}</div>
   </div>
@@ -33,7 +33,7 @@ export default {
 .core svg{width:132px;height:auto;margin-top:4px;filter:drop-shadow(0 6px 6px rgba(30,0,60,.4));animation:bob 3.4s ease-in-out infinite}
 @keyframes bob{0%,100%{transform:translateY(2px) rotate(-3deg)}50%{transform:translateY(-4px) rotate(3deg)}}
 .core .r-eye{animation:dm-blink 4.2s infinite}
-.core .r-eye-r{animation:dm-blink 4.2s infinite,dm-wink 11s 2s infinite}
+.core .r-eye-r use{animation:dm-wink 11s 2s infinite}
 .core .r-tips{animation:tips 2s ease-in-out infinite alternate}
 @keyframes tips{to{fill:#fff}}
 .orbit{position:absolute;inset:-4px;border-radius:50%;animation:turn 9s linear infinite}

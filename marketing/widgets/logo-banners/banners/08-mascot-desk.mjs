@@ -22,7 +22,7 @@ export default {
 .bot svg{width:176px;height:auto;filter:drop-shadow(0 8px 8px rgba(15,0,40,.45))}
 @keyframes hop{0%,62%,100%{transform:none}66%{transform:scale(1.06,.92)}72%{transform:translateY(-22px) scale(.96,1.05)}78%{transform:none}81%{transform:scale(1.04,.95)}85%{transform:none}}
 .bot .r-eye{animation:dm-blink 3.8s infinite}
-.bot .r-eye-r{animation:dm-blink 3.8s infinite,dm-wink 12s 5s infinite}
+.bot .r-eye-r use{animation:dm-wink 12s 5s infinite}
 .bot .r-tips{animation:tips 1.4s ease-in-out infinite alternate}
 .bot .r-led{animation:led 2.8s steps(1) infinite}
 @keyframes tips{to{fill:#fff}}
@@ -30,9 +30,9 @@ export default {
 .bubble{position:absolute;left:204px;top:22px;width:180px;height:84px;border-radius:18px;background:#fff;color:#2a1454;
   box-shadow:0 8px 18px rgba(0,0,0,.35);transform-origin:12% 100%;animation:pop 4s cubic-bezier(.3,1.6,.5,1) infinite}
 .bubble::after{content:"";position:absolute;left:4px;bottom:-12px;width:26px;height:22px;background:#fff;clip-path:polygon(0 100%,30% 0,100% 0)}
-.bubble span{position:absolute;inset:0;display:grid;place-items:center;padding:0 14px;text-align:center;font-size:17px;font-weight:800;line-height:1.2;opacity:0;animation:say 12s steps(1) infinite}
+.bubble span{position:absolute;inset:0;display:grid;place-items:center;padding:0 12px;text-align:center;font-size:15px;font-weight:800;line-height:1.2;opacity:0;animation:say 12s steps(1) infinite}
 .bubble span:nth-child(2){animation-delay:4s}.bubble span:nth-child(3){animation-delay:8s}
-@keyframes say{0%,33%{opacity:1}33.4%,100%{opacity:0}}
+@keyframes say{0%{opacity:1}33.333%,100%{opacity:0}}
 @keyframes pop{0%{transform:scale(.6)}10%,100%{transform:scale(1)}}
 .hearts{position:absolute;left:196px;top:78px;width:0;height:0}
 .hearts i{position:absolute;width:14px;height:14px;background:#ff7ad1;transform:rotate(45deg);opacity:0;animation:heart 6s ease-out infinite}

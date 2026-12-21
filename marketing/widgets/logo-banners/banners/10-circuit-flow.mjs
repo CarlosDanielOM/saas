@@ -22,7 +22,7 @@ export default {
     <g class="dim">${TRACES.map((d) => `<path d="${d}"/>`).join('')}</g>
     <g class="pulse p1">${TRACES.filter((_, i) => i % 2 === 0).map((d) => `<path pathLength="100" d="${d}"/>`).join('')}</g>
     <g class="pulse p2">${TRACES.filter((_, i) => i % 2 === 1).map((d) => `<path pathLength="100" d="${d}"/>`).join('')}</g>
-    <g class="pads"><circle cx="6" cy="52" r="4"/><circle cx="6" cy="100" r="4"/><circle cx="6" cy="150" r="4"/><circle cx="120" cy="6" r="4"/><circle cx="694" cy="24" r="4"/><circle cx="694" cy="182" r="4"/><circle cx="120" cy="194" r="4"/></g>
+    <g class="pads"><circle cx="6" cy="52" r="4"/><circle cx="6" cy="100" r="4"/><circle cx="6" cy="150" r="4"/><circle cx="120" cy="6" r="4"/><circle cx="180" cy="6" r="4"/><circle cx="694" cy="24" r="4"/><circle cx="694" cy="182" r="4"/><circle cx="120" cy="194" r="4"/></g>
   </svg>
   <div class="chip"><i class="pins"></i>${robot()}</div>
   <div class="wm">${wordmark({ tag: true })}</div>

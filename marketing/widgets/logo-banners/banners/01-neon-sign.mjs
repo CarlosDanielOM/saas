@@ -6,8 +6,8 @@ export default {
   idea: 'A glowing neon tube sign on a dark wall: the robot outline buzzes in pink, the wordmark hums in violet, and every few seconds a tube flickers like a real sign.',
   w: 720, h: 200, minW: 420,
   html: () => `<div class="wall">
-  <i class="spill s1"></i><i class="spill s2"></i>
   <div class="board">
+    <i class="spill s1"></i><i class="spill s2"></i>
     <i class="bolt" style="left:12px;top:12px"></i><i class="bolt" style="right:12px;top:12px"></i>
     <i class="bolt" style="left:12px;bottom:12px"></i><i class="bolt" style="right:12px;bottom:12px"></i>
     <div class="tube bot">${outline()}</div>
@@ -16,7 +16,7 @@ export default {
 </div>`,
   css: `
 .wall{position:absolute;inset:0}
-.board{position:absolute;inset:10px;border-radius:22px;display:flex;align-items:center;gap:34px;padding:0 44px 0 48px;
+.board{position:absolute;inset:10px;border-radius:22px;overflow:hidden;display:flex;align-items:center;gap:34px;padding:0 44px 0 48px;
   background:
     repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 26px),
     repeating-linear-gradient(90deg,rgba(255,255,255,.02) 0 1px,transparent 1px 52px),
@@ -24,8 +24,8 @@ export default {
   box-shadow:inset 0 0 0 2px #2c1a4b,inset 0 0 50px rgba(0,0,0,.85),0 12px 30px rgba(0,0,0,.55)}
 .bolt{position:absolute;width:9px;height:9px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#a597c4,#3a2f52 70%);box-shadow:0 1px 1px #000}
 .spill{position:absolute;border-radius:50%;pointer-events:none;animation:hum 3.2s ease-in-out infinite}
-.spill.s1{left:20px;top:10px;width:220px;height:180px;background:radial-gradient(closest-side,rgba(255,80,230,.35),transparent)}
-.spill.s2{left:230px;top:10px;width:470px;height:180px;background:radial-gradient(closest-side,rgba(130,90,255,.32),transparent);animation-delay:-1.4s}
+.spill.s1{left:10px;top:0;width:220px;height:180px;background:radial-gradient(closest-side,rgba(255,80,230,.35),transparent)}
+.spill.s2{left:220px;top:0;width:470px;height:180px;background:radial-gradient(closest-side,rgba(130,90,255,.32),transparent);animation-delay:-1.4s}
 @keyframes hum{0%,100%{opacity:.75}50%{opacity:1}}
 .tube{position:relative}
 .bot svg{height:146px;width:auto;color:#ffe0fb;
