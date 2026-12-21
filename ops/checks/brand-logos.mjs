@@ -39,7 +39,7 @@ if (target === 'site') {
 }
 
 await withBrowser(async browser => {
-  for (const layout of layouts({ widths: [320, 390, 400, 768, 1280] })) {
+  for (const layout of layouts({ widths: [320, 390, 400, 560, 768, 1280] })) {
     const view = await open(browser, { ...layout, path });
     const { page } = view;
     const label = target + ' ' + layout.label;
@@ -49,9 +49,15 @@ await withBrowser(async browser => {
     await images.first().waitFor();
     if (target === 'site') {
       const expected = ['mark.svg'];
-      if (layout.width >= 400) expected.push(`wordmark-on-${layout.theme}.svg`);
+      if (layout.width >= 560) expected.push(`wordmark-on-${layout.theme}.svg`);
       assert.deepEqual(await images.evaluateAll(nodes => nodes.map(img => new URL(img.src).pathname.split('/').pop())),
         expected, label + ' responsive logo');
+      if (layout.width === 400 || layout.width === 560) {
+        const mark = await images.first().boundingBox();
+        const actions = await page.locator('.lf-nav__actions').boundingBox();
+        assert.ok(mark.y + mark.height > actions.y && actions.y + actions.height > mark.y,
+          label + ' brand and controls share a row');
+      }
     } else if (target === 'admin') {
       assert.equal(await images.first().getAttribute('src'), '/assets/brand/mark.svg');
     } else {

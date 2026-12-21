@@ -21,7 +21,7 @@ export interface FigurePlacement {
   x: number;
   y: number;
   side: GuideSide;
-  /** Mirror the figure so its pointing arm faces the target. */
+  /** Mirror the figure so it leans and looks toward the target. */
   flip: boolean;
 }
 
@@ -67,7 +67,7 @@ export function placeFigure(target: Box, viewport: Size, figure: Size, options: 
   const right = target.left + target.width + gap;
   if (right <= maxX) return { x: right, y: midY, side: 'right', flip: true };
 
-  // Below/above: under the element's start, so the raised arm points up at it.
+  // Below/above: under the element's start, so it leans and looks up at it.
   const startX = clamp(box.left + Math.min(box.width, 160) / 2 - figure.width / 2, margin, maxX);
   const below = target.top + target.height + gap;
   if (below <= maxY) return { x: startX, y: below, side: 'below', flip: false };

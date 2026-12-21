@@ -1,29 +1,28 @@
 // DomDimaBot Twitter header (1500x500, 3:1), English and Spanish.
 // Art layer: procedural SVG (dark base, purple + cyan light, sound waves, chat bubbles).
-// Brand layer: official mark from dimasite/public/assets/brand + typeset wordmark, tagline, chips, URL.
+// Brand layer: the approved robot mark + white wordmark (marketing/brand, see lib/art.mjs), tagline, chips, URL.
 //
 //   node marketing/twitter/build-banner.mjs            # writes twitter-banner-{en,es}-1500x500.png here
 //   node marketing/twitter/build-banner.mjs --hires    # also writes 3000x1000 versions
-//   DEBUG_SHEETS=1 node marketing/twitter/build-banner.mjs   # also writes layout-mock.png + wordmark-compare.png
+//   DEBUG_SHEETS=1 node marketing/twitter/build-banner.mjs   # also writes layout-mock.png
 //
-// Needs network access for Google Fonts (Playfair Display, Space Grotesk) and the Playwright
-// install the ops browser checks use (/opt/saas-browser-tools).
+// Needs network access for Google Fonts (Space Grotesk) and marketing/'s own Playwright (npm ci in marketing/)
+// or the ops browser-check copy.
 import {writeFileSync, mkdirSync} from 'node:fs';
 import {resolve, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {loadChromium, makeRng, smooth, wavePath, bubble, particles as specks, FILTER_DEFS, FONTS, fontsReady as fontsReadyFor, brandAssets} from '../lib/art.mjs';
+import {loadChromium, makeRng, smooth, wavePath, bubble, particles as specks, FILTER_DEFS, FONTS, fontsReady as fontsReadyFor, brandAssets, ROBOT_RATIO, WORDMARK_RATIO} from '../lib/art.mjs';
 const chromium = loadChromium();
 
 const W = 1500, H = 500;
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO = resolve(HERE, '..', '..');
 const OUT = resolve(process.argv.find(a => !a.startsWith('--') && a !== process.argv[0] && a !== process.argv[1]) || HERE);
 const HIRES = process.argv.includes('--hires');
 const DEBUG = !!process.env.DEBUG_SHEETS;
 mkdirSync(OUT, {recursive: true});
 
 const rng = makeRng(20261107);
-const {markPng: mark, wordmarkPng} = brandAssets(REPO);
+const {robotSvg, wordmarkSvg} = brandAssets();
 
 // ---------- sound waves ----------
 // Right cluster: fades in from ~x=780, full strength by ~1200, runs off the right edge.
@@ -125,10 +124,9 @@ const COPY = {
 };
 const brandHtml = lang => `
 <div class="brand">
-  <div class="mark"><img src="${mark}" alt=""></div>
+  <div class="mark">${robotSvg('aria-hidden="true"')}</div>
   <div class="text">
-    <div class="name">DomDimaBot</div>
-    <div class="sub">Stream Companion</div>
+    <div class="name">${wordmarkSvg({attrs: 'role="img" aria-label="DomDimaBot Stream Companion"'})}</div>
     <div class="tagline">${COPY[lang].tagline}</div>
     <div class="chips">${COPY[lang].chips.map((c, i) => `<span class="chip ${i % 2 ? 'c' : 'v'}">${c}</span>`).join('')}</div>
   </div>
@@ -139,12 +137,12 @@ html,body{margin:0;background:#0a0813}
 .stage{position:relative;width:${W}px;height:${H}px;overflow:hidden}
 .stage>svg{position:absolute;inset:0;display:block}
 .brand{position:absolute;left:372px;top:0;height:${H}px;display:flex;align-items:center;gap:40px;color:#f4edff}
-.mark{position:relative;width:160px;height:174px;flex:0 0 auto}
+.mark{position:relative;width:196px;height:${Math.round(196 / ROBOT_RATIO)}px;flex:0 0 auto}
 .mark::before{content:"";position:absolute;inset:-70px;border-radius:50%;background:radial-gradient(closest-side,rgba(139,92,246,.34),rgba(139,92,246,.14) 45%,rgba(139,92,246,.04) 75%,rgba(139,92,246,0))}
-.mark img{position:relative;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 0 18px rgba(167,139,250,.35))}
+.mark svg{position:relative;display:block;width:100%;height:100%;filter:drop-shadow(0 0 18px rgba(167,139,250,.35))}
 .text{display:flex;flex-direction:column;align-items:flex-start}
-.name{font:700 80px/1 'Playfair Display',serif;letter-spacing:-.3px;text-shadow:0 2px 24px rgba(0,0,0,.45)}
-.sub{font:400 34px/1.1 'Playfair Display',serif;color:#efe6ff;margin-top:8px;letter-spacing:.3px}
+.name{width:540px;height:${Math.round(540 / WORDMARK_RATIO)}px;filter:drop-shadow(0 2px 24px rgba(0,0,0,.45))}
+.name svg{display:block;width:100%;height:100%}
 .tagline{font:500 24px/1.3 'Space Grotesk',sans-serif;color:rgba(244,237,255,.78);margin-top:24px}
 .chips{display:flex;gap:10px;margin-top:18px}
 .chip{font:600 14px/1 'Space Grotesk',sans-serif;letter-spacing:.2px;padding:8px 13px 8px 11px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.045);color:rgba(244,237,255,.86);display:inline-flex;align-items:center;gap:7px}
@@ -156,7 +154,7 @@ const pageFor = lang => `<!doctype html><html lang="${lang}"><head><meta charset
 if (DEBUG) writeFileSync(resolve(OUT, 'banner.svg'), svg);
 
 const browser = await chromium.launch({args: ['--no-sandbox', '--disable-dev-shm-usage']});
-const fontsReady = page => fontsReadyFor(page, ['700 80px "Playfair Display"', '400 34px "Playfair Display"', '500 24px "Space Grotesk"', '600 14px "Space Grotesk"']);
+const fontsReady = page => fontsReadyFor(page, ['500 24px "Space Grotesk"', '600 14px "Space Grotesk"']);
 const SIZES = HIRES ? [[1, '1500x500'], [2, '3000x1000']] : [[1, '1500x500']];
 for (const lang of ['en', 'es']) for (const [scale, size] of SIZES) {
   const page = await browser.newPage({viewport: {width: W, height: H}, deviceScaleFactor: scale});
@@ -164,14 +162,6 @@ for (const lang of ['en', 'es']) for (const [scale, size] of SIZES) {
   await fontsReady(page);
   await page.waitForTimeout(100);
   await page.screenshot({path: resolve(OUT, `twitter-banner-${lang}-${size}.png`), clip: {x: 0, y: 0, width: W, height: H}});
-  await page.close();
-}
-if (DEBUG) { // wordmark fidelity check: official PNG next to the typeset version
-  const wm = wordmarkPng;
-  const page = await browser.newPage({viewport: {width: 1100, height: 260}, deviceScaleFactor: 1});
-  await page.setContent(`<!doctype html><html><head><link rel="stylesheet" href="${FONTS}"><style>${css} body{display:flex;gap:40px;align-items:center;padding:20px;color:#fff;font:13px system-ui}</style></head><body><div>official PNG (x2.5)<br><img src="${wm}" width="670"></div><div>typeset<br><div class="name">DomDimaBot</div><div class="sub">Stream Companion</div></div></body></html>`, {waitUntil: 'networkidle'});
-  await fontsReady(page);
-  await page.screenshot({path: resolve(OUT, 'wordmark-compare.png')});
   await page.close();
 }
 if (DEBUG) { // Twitter avatar zone over the English banner

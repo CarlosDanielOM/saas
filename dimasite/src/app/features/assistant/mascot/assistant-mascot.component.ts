@@ -12,8 +12,8 @@ import { ASSISTANT_ANCHORS, routeKeyForPath } from '../assistant-routes';
 import { anchorSelector, flightPoint, isOnScreen, placeFigure, placeLabel, ringBox, type Box } from './guide-geometry';
 import { MascotFigureComponent } from './mascot-figure.component';
 
-/** Guide figure size (px); the viewBox is 944×1024. */
-const FIG = { width: 64, height: 70 };
+/** Guide figure size (px); the viewBox is 685×602. */
+const FIG = { width: 64, height: 56 };
 const FIND_MS = 8000;
 const SHOW_MS = 8000;
 const FLY_MS = 650;

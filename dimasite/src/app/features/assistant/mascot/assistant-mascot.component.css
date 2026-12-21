@@ -8,6 +8,7 @@
   --am-ok: #166534;
   --am-warn: #92400e;
   --am-shadow: 0 10px 28px rgba(15, 15, 20, 0.14);
+  --am-rim: #f4f5f8;
   --am-font: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
   display: contents;
 }
@@ -21,6 +22,7 @@
   --am-ok: #86efac;
   --am-warn: #fbbf24;
   --am-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+  --am-rim: rgba(245, 247, 251, 0.5);
 }
 
 /* ------------------------------------------------------------------ dock */
@@ -72,10 +74,9 @@
   position: relative;
   display: block;
   flex: none;
-  width: 3.25rem;
-  color: var(--am-fg);
-  /* A halo in the page colour keeps the silhouette readable over any content. */
-  filter: drop-shadow(0 0 1.5px var(--am-bg)) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.22));
+  width: 3rem;
+  /* A thin rim keeps the black outline readable over any content (light on dark pages). */
+  filter: drop-shadow(0 0 1.25px var(--am-rim)) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.22));
   transition: transform 0.2s ease;
 }
 
@@ -93,14 +94,14 @@
   box-shadow: 0 0 0 2px var(--am-tile);
 }
 
-/* Speech bubble to the left of the figure, at head height. */
+/* Speech bubble to the left of the figure, at face height. */
 .am-bubble {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
   max-width: min(11rem, calc(100vw - 6.5rem));
-  margin-bottom: 1.6rem;
+  margin-bottom: 0.5rem;
   padding: 0.45rem 0.7rem;
   border: 1px solid color-mix(in srgb, var(--am-accent) 35%, var(--am-line));
   border-radius: 1rem 1rem 0.45rem 1rem;
@@ -161,8 +162,8 @@
 
 @media (min-width: 640px) {
   .am-dock { right: max(1.1rem, calc(env(safe-area-inset-right) + 0.5rem)); bottom: max(1rem, calc(env(safe-area-inset-bottom) + 0.5rem)); }
-  .am-art { width: 4rem; }
-  .am-bubble { margin-bottom: 2rem; }
+  .am-art { width: 3.75rem; }
+  .am-bubble { margin-bottom: 0.75rem; }
   .am-dock[data-seen='true']:not(.am-dock--open):not(.am-dock--away) .am-bubble--default { display: inline-flex; }
 }
 
@@ -213,7 +214,7 @@
   width: 64px;
   transform-origin: 0 0;
   will-change: transform;
-  filter: drop-shadow(0 0 1.5px var(--am-bg)) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.28));
+  filter: drop-shadow(0 0 1.25px var(--am-rim)) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.28));
 }
 
 .am-guide__art--flip { transform: scaleX(-1); }

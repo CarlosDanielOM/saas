@@ -2,7 +2,6 @@
 // Everything renders through Playwright's Chromium (marketing/'s own install, or the ops browser-check copy).
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
-import {resolve} from 'node:path';
 
 export function loadChromium() {
   // Prefer marketing/'s own pinned install (npm ci in marketing/); fall back to the ops browser-check copy in /tmp.
@@ -115,17 +114,45 @@ export async function fontsReady(page, faces) {
 }
 
 // ---------- brand assets ----------
-export function brandAssets(repo) {
-  const brand = resolve(repo, 'dimasite/public/assets/brand');
-  const png = n => `data:image/png;base64,${readFileSync(resolve(brand, n)).toString('base64')}`;
-  // Vector trace of the mascot (same robot as the brand mark), recolored white; keeps every size sharp.
-  const mascotSvg = readFileSync(resolve(repo, 'dimadocs/src/assets/mascot.svg'), 'utf8')
-    .replace(/<title[\s\S]*?<\/title>/, '').replace(/<desc[\s\S]*?<\/desc>/, '')
-    .replace(/ (width|height|role|aria-labelledby)="[^"]*"/g, '')
-    .replace(/fill="#000000"/g, 'fill="#ffffff"');
-  if (!mascotSvg.includes('fill="#ffffff"')) throw new Error('mascot.svg fill not found; recolor failed');
-  // Place the mascot inside another SVG: nested <svg> keeps its own 236x256 viewBox.
-  const mascotAt = (x, y, h, fill = '#ffffff') =>
-    mascotSvg.replace('<svg', `<svg x="${x}" y="${y}" width="${f1(h * 236 / 256)}" height="${h}"`).replace(/fill="#ffffff"/g, `fill="${fill}"`);
-  return {markPng: png('mark-on-dark.png'), wordmarkPng: png('wordmark-on-dark.png'), mascotSvg, mascotAt};
+// The approved DomDimaBot marks (domdimabot-logos, accepted 2026-12-21), copied unchanged into marketing/brand/:
+//   robot-color       the mark (robot head) in brand colours, black outline
+//   robot-white       one-colour silhouette of the same robot (glows, shadows; recoloured with `fill`)
+//   icon-transparent  the winking square icon; icon-gradient: the same on its purple gradient square
+//   wordmark-white    DOMDIMABOT + "Stream Companion", for dark backgrounds
+// Every inline copy gets its own id prefix, so several copies on one page never share a gradient id.
+const BRAND = new URL('../brand/', import.meta.url);
+const BRAND_FILES = ['robot-color', 'robot-white', 'icon-transparent', 'icon-gradient', 'wordmark-white'];
+export const ROBOT_RATIO = 685 / 602;     // robot-*.svg viewBox
+export const WORDMARK_RATIO = 1562 / 295; // wordmark with "Stream Companion"
+export const NAME_RATIO = 1562 / 156;     // wordmark letters only
+
+let brandUses = 0;
+export function brandAssets() {
+  const raw = Object.fromEntries(BRAND_FILES.map(name => [name, readFileSync(new URL(`${name}.svg`, BRAND), 'utf8')
+    .replace(/<title[\s\S]*?<\/title>\n?/, '')
+    .replace(/<svg\b[^>]*>/, tag => tag.replace(/ (width|height|role)="[^"]*"/g, ''))]));
+  if (!raw['wordmark-white'].includes('id="stream-companion"')) throw new Error('wordmark-white.svg changed: no stream-companion layer');
+  if (!/<path id="silhouette" fill="#fff"/.test(raw['robot-white'])) throw new Error('robot-white.svg changed: silhouette fill not found');
+  const unique = svg => {
+    const p = `brand${++brandUses}-`;
+    return svg.replace(/ id="([^"]+)"/g, ` id="${p}$1"`).replace(/url\(#([^)]+)\)/g, `url(#${p}$1)`).replace(/href="#([^"]+)"/g, `href="#${p}$1"`);
+  };
+  // An inline <svg> for HTML (size it with CSS), optionally with extra attributes on the root.
+  const inline = (name, attrs = '') => unique(raw[name]).replace('<svg', `<svg${attrs ? ' ' + attrs : ''}`);
+  // Placed inside another SVG: a nested <svg> keeps the art's own viewBox.
+  const at = (name, x, y, w, h) => inline(name, `x="${f1(x)}" y="${f1(y)}" width="${f1(w)}" height="${f1(h)}"`);
+  return {
+    robotSvg: (attrs = '') => inline('robot-color', attrs),
+    /** The robot `h` tall with its top-left at (x, y); `fill` draws the one-colour silhouette instead. */
+    robotAt: (x, y, h, fill) => {
+      const svg = at(fill ? 'robot-white' : 'robot-color', x, y, h * ROBOT_RATIO, h);
+      return fill ? svg.replace(/fill="#fff"/g, `fill="${fill}"`) : svg;
+    },
+    iconSvg: (variant = 'transparent', attrs = '') => inline(`icon-${variant}`, attrs),
+    /** The white wordmark; `nameOnly` drops the "Stream Companion" line (viewBox 1562x156). */
+    wordmarkSvg: ({nameOnly = false, attrs = ''} = {}) => {
+      const svg = inline('wordmark-white', attrs);
+      return nameOnly ? svg.replace(/<path id="[^"]*stream-companion"[^>]*\/>/, '').replace('viewBox="0 0 1562 295"', 'viewBox="0 0 1562 156"') : svg;
+    },
+  };
 }

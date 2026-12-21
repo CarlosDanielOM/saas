@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 const base = process.env.SAAS_PREVIEW_URL; assert(base, 'SAAS_PREVIEW_URL is required');
 
-const IMAGE = '/og-image-v2.jpg';                       // new name so social caches refetch
+const IMAGE = '/og-image-v3.jpg';                       // new name so social caches refetch
 const LEGACY = '/og-image.jpg';                         // old URL keeps serving the same new image
 const ABS = `https://domdimabot.com${IMAGE}`;
-const EXPECTED_SHA256 = 'bddf76bc078f6a84028efd9e6d0837923f07362c2a1f3c6ae7e8117dfa37650b'; // marketing/og/og-b-chat-en.jpg
+const EXPECTED_SHA256 = '9d3879c132173f6af2533d042debf5733abc653b52031f8d42ccbb807127ed05'; // marketing/og/og-b-chat-en.jpg
 const WHATSAPP_LIMIT = 300 * 1024;                      // larger images get no big preview on WhatsApp
 
 const get = async path => { const r = await fetch(base + path); assert.equal(r.status, 200, `${path} status`); return r; };
@@ -39,10 +39,10 @@ for (const path of ['/', '/index.csr.html']) {                // prerendered lan
   assert.equal(meta(doc, 'property', 'og:image:type'), 'image/jpeg', `${path} og:image:type`);
   assert.equal(meta(doc, 'property', 'og:image:width'), '1200', `${path} og:image:width`);
   assert.equal(meta(doc, 'property', 'og:image:height'), '630', `${path} og:image:height`);
-  assert.doesNotMatch(doc, /og-image\.jpg["']/, `${path} still references the old image name`);
+  assert.doesNotMatch(doc, /og-image(?:-v2)?\.jpg["']/, `${path} still references the old image name`);
   checks += 7;
 }
-for (const path of [IMAGE, LEGACY]) {
+for (const path of [IMAGE, '/og-image-v2.jpg', LEGACY]) {
   const r = await get(path);
   const type = r.headers.get('content-type');
   if (type) assert.match(type, /^image\/jpeg/, `${path} content-type`);
@@ -52,4 +52,4 @@ for (const path of [IMAGE, LEGACY]) {
   assert(buf.length < WHATSAPP_LIMIT, `${path} is ${buf.length} bytes`);
   checks += 4;
 }
-console.log(`PASS og-image: ${checks} assertions; ${IMAGE} and ${LEGACY} serve sha256 ${EXPECTED_SHA256.slice(0, 12)}… (1200x630 JPEG), meta tags point at ${ABS}`);
+console.log(`PASS og-image: ${checks} assertions; ${IMAGE} and both legacy links serve sha256 ${EXPECTED_SHA256.slice(0, 12)}… (1200x630 JPEG), meta tags point at ${ABS}`);
