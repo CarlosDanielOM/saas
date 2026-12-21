@@ -92,6 +92,9 @@
           } @else {
             <p class="lf-hero__value lf-hero__value--sm">{{ creditsEstimated() ? t('usage.balance.syncing') : '—' }}</p>
           }
+          @if (!loading() && savings(); as saved) {
+            <p class="lf-saved" data-testid="logo-savings"><strong>{{ saved }}</strong> {{ t('usage.savings.reason') }}</p>
+          }
         </article>
 
         @if (!loading() && isOwnerView() && creditsAvailable()) {
@@ -332,13 +335,24 @@
                         </span>
                       </div>
                       <div class="lf-tx__end">
-                        <span class="lf-tx__amount" [class.lf-tx__amount--credit]="isAdjustment(transaction)">
-                          {{ transactionAmount(transaction) }}
-                        </span>
+                        @if (transactionDiscount(transaction); as price) {
+                          <span class="lf-tx__prices">
+                            <s class="lf-tx__full"><span class="visually-hidden">{{ t('usage.transactions.coverage.full') }}: </span>{{ price.full }}</s>&ngsp;
+                            <span class="visually-hidden">{{ t('usage.transactions.coverage.charged') }}: </span>
+                            <span class="lf-tx__amount">{{ price.charged }}</span>
+                          </span>
+                        } @else {
+                          <span class="lf-tx__amount" [class.lf-tx__amount--credit]="isAdjustment(transaction)">
+                            {{ transactionAmount(transaction) }}
+                          </span>
+                        }
                         <time class="lf-tx__time" [attr.datetime]="transaction.occurredAt" [attr.title]="formatDateTime(transaction.occurredAt)">
                           {{ formatTime(transaction.occurredAt) }}
                         </time>
                       </div>
+                      @if (transactionDiscount(transaction)) {
+                        <span class="lf-tx__discount" data-testid="logo-discount">{{ t('usage.transactions.logoDiscount') }}</span>
+                      }
                       @if (transactionCoverage(transaction); as receipt) {
                         <div class="lf-tx__receipt" role="group" [attr.aria-label]="t('usage.transactions.coverage.label')" data-testid="dimafx-coverage">
                           <dl>
@@ -350,6 +364,12 @@
                               <dt>{{ receipt.bitsLabel }}</dt>
                               <dd>{{ receipt.included }}</dd>
                             </div>
+                            @if (receipt.discount) {
+                              <div class="lf-tx__receipt-line lf-tx__receipt-line--included">
+                                <dt>{{ t('usage.transactions.logoDiscount') }}</dt>
+                                <dd>{{ receipt.discount }}</dd>
+                              </div>
+                            }
                             <div class="lf-tx__receipt-line lf-tx__receipt-line--total">
                               <dt>{{ t('usage.transactions.coverage.charged') }}</dt>
                               <dd>{{ receipt.charged }}</dd>

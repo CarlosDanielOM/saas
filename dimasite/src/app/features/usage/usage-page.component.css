@@ -748,6 +748,19 @@
   color: #140b2b;
 }
 
+.lf-saved {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.lf-saved strong {
+  color: var(--ok);
+  font-weight: 800;
+}
+
 .lf-ledger {
   padding: 0.4rem 0.4rem 0.6rem;
 }
@@ -837,6 +850,30 @@
 
 .lf-tx__amount--credit {
   color: var(--ok);
+}
+
+.lf-tx__prices {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.lf-tx__full {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Its own line under the prices: the Spanish label is too long for the price column on phones. */
+.lf-tx__discount {
+  grid-column: 2 / -1;
+  justify-self: end;
+  margin-top: -0.6rem;
+  color: var(--ok);
+  font-size: 0.76rem;
+  font-weight: 700;
 }
 
 .lf-tx__time {

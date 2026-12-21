@@ -43,6 +43,8 @@ export interface UsageSummary {
     expectedToExhaustWithinPeriod?: boolean;
     estimatedDaysUntilExhaustion?: number | null;
   } | null;
+  /** Credits the logo discount saved in the requested dates. */
+  savedCredits?: number;
   analytics: {
     itemizationStartedAt: string;
     totalSpentCredits: number;
@@ -70,6 +72,9 @@ export interface UsageTransaction {
   quantity: number | null;
   unit: string | null;
   credits: number;
+  /** Set with `listCredits` (the price before it) only when the discount lowered `credits`. */
+  discount?: 'brand_banner' | null;
+  listCredits?: number | null;
 }
 
 interface Envelope<T> { error: boolean; message: string; data: T }

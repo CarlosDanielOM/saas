@@ -3981,6 +3981,7 @@
       "lockedCta": "Upgrade to {{tier}}",
       "today": "Today",
       "yesterday": "Yesterday",
+      "logoDiscount": "10% logo discount",
       "coverage": {
         "label": "Price breakdown",
         "full": "Full price",
@@ -4024,6 +4025,11 @@
       "runOutSoon": "At about {{daily}} a day, you'll run out within a day, {{gap}} days before your credits reset on {{date}}.",
       "onTrack": "At about {{daily}} a day, your credits will last until they reset on {{date}}.",
       "noUsage": "No AI usage yet this period. Your credits reset on {{date}}."
+    },
+    "savings": {
+      "one": "{{credits}} credit saved this period",
+      "other": "{{credits}} credits saved this period",
+      "reason": "with the 10% logo discount"
     },
     "topUp": {
       "label": "Need more room?",

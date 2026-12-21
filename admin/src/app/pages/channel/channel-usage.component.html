@@ -109,6 +109,9 @@
           <span class="lf-metric__label">Spent {{ customRange() ? 'in range' : 'this period' }}</span>
           <strong class="lf-metric__value">{{ compact(data.analytics.totalSpentCredits) }}</strong>
           <span class="lf-metric__note">≈ {{ format(data.analytics.averageDailySpentCredits) }} a day · {{ format(data.analytics.transactionCount) }} charges</span>
+          @if (data.savedCredits; as saved) {
+            <span class="lf-metric__note us-saved" data-usage-saved>{{ format(saved) }} saved by the logo discount</span>
+          }
         </article>
         <article class="lf-metric">
           <span class="lf-metric__label">Projected by reset</span>
@@ -274,7 +277,16 @@
                   <span class="lf-row__meta">{{ row.meta }}@if (row.raw) { · <code class="us-raw">{{ row.raw }}</code> }</span>
                 </div>
                 <div class="us-tx__end">
-                  <strong class="us-amount" [class.is-credit]="isCredit(item)">{{ isCredit(item) ? '+' : '−' }}{{ format(item.credits < 0 ? -item.credits : item.credits) }}</strong>
+                  @if (listPrice(item); as list) {
+                    <span class="us-prices">
+                      <s class="us-full"><span class="sr-only">Full price: </span>{{ format(list) }}</s>&ngsp;
+                      <span class="sr-only">Charged: </span>
+                      <strong class="us-amount">−{{ format(item.credits) }}</strong>
+                    </span>
+                    <span class="us-discount" data-usage-discount>10% logo discount</span>
+                  } @else {
+                    <strong class="us-amount" [class.is-credit]="isCredit(item)">{{ isCredit(item) ? '+' : '−' }}{{ format(item.credits < 0 ? -item.credits : item.credits) }}</strong>
+                  }
                   <time class="lf-note" [attr.datetime]="item.occurredAt">{{ date(item.occurredAt) }}</time>
                 </div>
               </li>

@@ -3981,6 +3981,7 @@
       "lockedCta": "Mejorar a {{tier}}",
       "today": "Hoy",
       "yesterday": "Ayer",
+      "logoDiscount": "10% de descuento por el logo",
       "coverage": {
         "label": "Desglose del precio",
         "full": "Precio completo",
@@ -4024,6 +4025,11 @@
       "runOutSoon": "Con unos {{daily}} al día, te quedarás sin créditos en menos de un día, {{gap}} días antes de que se renueven el {{date}}.",
       "onTrack": "Con unos {{daily}} al día, tus créditos durarán hasta que se renueven el {{date}}.",
       "noUsage": "Aún no hay uso de IA en este periodo. Tus créditos se renuevan el {{date}}."
+    },
+    "savings": {
+      "one": "{{credits}} crédito ahorrado en este periodo",
+      "other": "{{credits}} créditos ahorrados en este periodo",
+      "reason": "con el 10% de descuento por el logo"
     },
     "topUp": {
       "label": "¿Necesitas más margen?",

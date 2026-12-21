@@ -187,6 +187,14 @@ export class UsagePageComponent {
   });
 
   readonly pacing = computed<AiUsagePacing | null>(() => this.creditDisplay().pacing);
+
+  /** "1,234 credits saved this period"; null while the logo discount has saved nothing. */
+  readonly savings = computed<string | null>(() => {
+    const saved = this.summary()?.savedCredits ?? 0;
+    return saved > 0
+      ? this.t(saved === 1 ? 'usage.savings.one' : 'usage.savings.other', { credits: this.formatNumber(saved) })
+      : null;
+  });
   readonly billingPeriod = computed(() => this.summary()?.billingPeriod ?? null);
   readonly analytics = computed(() => this.summary()?.analytics ?? null);
   readonly dailySpend = computed(() => this.analytics()?.daily ?? []);
@@ -409,10 +417,26 @@ export class UsagePageComponent {
     return this.formatCredits(transaction.credits);
   }
 
+  /** Price before the logo discount, or null for a row charged in full. */
+  private listCredits(transaction: AiUsageTransaction): number | null {
+    const { discount, listCredits, credits } = transaction;
+    return discount === 'brand_banner' && credits > 0 && typeof listCredits === 'number' && listCredits > credits
+      ? listCredits
+      : null;
+  }
+
+  /** Exact full and charged prices of a discounted row: rounded ones ("1.1K" and "1K") hide what was saved. */
+  transactionDiscount(transaction: AiUsageTransaction): { full: string; charged: string } | null {
+    const full = this.isAdjustment(transaction) ? null : this.listCredits(transaction);
+    return full === null
+      ? null
+      : { full: this.formatNumber(full), charged: this.formatNumber(transaction.credits) };
+  }
+
   /** Receipt lines for DimaFX speech partly paid by a viewer's Bits; null for every other row. */
   transactionCoverage(
     transaction: AiUsageTransaction
-  ): { gross: string; included: string; charged: string; bitsLabel: string } | null {
+  ): { gross: string; included: string; discount: string | null; charged: string; bitsLabel: string } | null {
     const coverage = transaction.dimafxCoverage;
     if (!coverage || this.isAdjustment(transaction)) {
       return null;
@@ -421,7 +445,9 @@ export class UsagePageComponent {
     const valid = [fundedBits, grossCredits, coveredCredits].every(
       (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0
     );
-    if (!valid || fundedBits <= 0 || coveredCredits <= 0 || grossCredits - coveredCredits !== transaction.credits) {
+    // The Bits come off first, then the logo discount on what is left.
+    const listed = this.listCredits(transaction) ?? transaction.credits;
+    if (!valid || fundedBits <= 0 || coveredCredits <= 0 || grossCredits - coveredCredits !== listed) {
       return null;
     }
     const exact = (value: number) =>
@@ -429,6 +455,7 @@ export class UsagePageComponent {
     return {
       gross: exact(grossCredits),
       included: `−${exact(coveredCredits)}`,
+      discount: listed > transaction.credits ? `−${exact(listed - transaction.credits)}` : null,
       charged: exact(transaction.credits),
       bitsLabel: this.t(
         fundedBits === 1 ? 'usage.transactions.coverage.includedOne' : 'usage.transactions.coverage.included',
@@ -596,7 +623,7 @@ export class UsagePageComponent {
   }
 
   private getLocale(): string {
-    return this.languageService.currentLanguage() === 'es' ? 'es-ES' : 'en-US';
+    return this.languageService.currentLanguage() === 'es' ? 'es-MX' : 'en-US';
   }
 
   private dateFormatter(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {

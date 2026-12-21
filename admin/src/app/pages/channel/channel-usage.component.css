@@ -191,6 +191,25 @@
 .us-amount {
   font-variant-numeric: tabular-nums;
 }
+.us-prices {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+.us-full {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.us-discount,
+.us-saved {
+  color: var(--ok);
+  font-weight: 700;
+}
+.us-discount {
+  font-size: 0.75rem;
+}
 .us-amount.is-credit {
   color: var(--ok);
 }

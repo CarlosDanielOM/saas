@@ -192,6 +192,13 @@ export class ChannelUsageComponent {
   isCredit(item: UsageTransaction): boolean {
     return item.credits < 0;
   }
+  /** Price before the logo discount, or null for a row charged in full. */
+  listPrice(item: UsageTransaction): number | null {
+    const list = item.listCredits;
+    return item.discount === 'brand_banner' && item.credits > 0 && typeof list === 'number' && list > item.credits
+      ? list
+      : null;
+  }
   adjustmentGroup(type: string): string {
     return (ADJUSTMENTS[type] ?? ADJUSTMENTS['other']).group;
   }

@@ -122,6 +122,9 @@ export interface AiUsageTransaction {
   resourceId: string | null;
   itemized: boolean;
   dimafxCoverage?: AiUsageDimafxCoverage | null;
+  /** Set with `listCredits` (the price before it) only when the discount lowered `credits`. */
+  discount?: 'brand_banner' | null;
+  listCredits?: number | null;
 }
 
 export interface AiUsageSummaryData {
@@ -131,6 +134,8 @@ export interface AiUsageSummaryData {
   creditDisplay?: { estimated: boolean; credits: AiCreditsData | null; pacing: AiUsagePacing | null };
   billingPeriod: AiUsageBillingPeriod;
   pacing: AiUsagePacing | null;
+  /** Credits the logo discount saved in this billing period, on every plan. */
+  savedCredits?: number;
   analytics: AiUsageSummary | null;
 }
 
