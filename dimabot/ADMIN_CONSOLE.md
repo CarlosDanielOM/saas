@@ -82,6 +82,7 @@ All paths below have the `/admin-site` prefix and use GET unless stated otherwis
 | Path | Purpose |
 | --- | --- |
 | `/overview` | Cross-channel overview; `gifts_need_support` counts paid gifts only and `compat_removable` counts removable compatibility entries. |
+| `/brand-banners` | Every channel whose logo banner earns the 10% discount now, most viewers first (admin page `/logo-banners`). |
 | `/users/:channelID/brand-banner` | The channel's logo banner now (verified, or the first thing missing in its OBS pages) and its last 10 verified sessions. |
 | `/client-versions` | Owner-only page versions and compatibility report for System → Versions. |
 | `/gifts` | Gift list and counts by `needs_support`, `in_progress`, `awaiting_payment`, `delivered`, `expired` or `all`; filter by channel ID or login, with cursor and limit up to 50. Unpaid legacy `needs_support` rows count as awaiting payment. |
@@ -150,6 +151,7 @@ The following commands are for future implementation releases, not a request to 
 | assistants browser | `scripts/saas-ops verify admin-<run-id> --check ops/checks/admin-console-assistants-browser.mjs` |
 | channel browser | `scripts/saas-ops verify admin-<run-id> --check ops/checks/admin-console-channel-browser.mjs` |
 | gifts browser | `scripts/saas-ops verify admin-<run-id> --check ops/checks/admin-console-gifts-browser.mjs` |
+| logo banners browser | `scripts/saas-ops verify admin-<run-id> --check ops/checks/admin-logo-banners-browser.mjs` |
 | referrals browser | `scripts/saas-ops verify admin-<run-id> --check ops/checks/admin-console-referrals-browser.mjs` |
 | command editing browser | `scripts/saas-ops verify admin-<run-id> --check ops/checks/admin-console-command-editing-browser.mjs` |
 | EventSub editing browser | `scripts/saas-ops verify admin-<run-id> --check ops/checks/admin-console-eventsub-editing-browser.mjs` |

@@ -32,10 +32,25 @@ export interface BrandBannerReport {
   sessions: BrandBannerSession[];
 }
 
+/** A channel getting the discount right now. */
+export interface BrandBannerChannel {
+  channelID: string;
+  login: string | null;
+  design: string;
+  /** Unix ms. */
+  since: number;
+  viewers: number | null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class BrandBannerApiService {
   private readonly http = inject(HttpClient);
   private readonly links = inject(LinksService);
+
+  /** `GET /admin-site/brand-banners` (owner only, read-only): every channel showing the banner now. */
+  showing(): Observable<Envelope<{ channels: BrandBannerChannel[] }>> {
+    return this.http.get<Envelope<{ channels: BrandBannerChannel[] }>>(`${this.links.getApiUrl()}/admin-site/brand-banners`);
+  }
 
   /** `GET /admin-site/users/:channelID/brand-banner` (owner only, read-only). */
   report(channelID: string): Observable<Envelope<BrandBannerReport>> {

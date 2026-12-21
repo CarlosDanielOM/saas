@@ -1,17 +1,14 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 
 import { BrandBannerApiService, type BrandBannerReport, type BrandBannerSession } from '../../services/brand-banner-api.service';
 import { apiErrorMessage } from '../../services/api-util';
 import { dateTime } from '../../shared/format';
 import { IconComponent } from '../../shared/icon/icon.component';
+import { bannerName, showingTime } from '../../shared/logo-banner';
 import { SkeletonComponent } from '../../shared/skeleton/skeleton.component';
 
-/** The banners' names, as the Overlay Studio shows them. */
-const DESIGNS: Record<string, string> = {
-  '01': 'Neon sign', '02': 'Holo foil card', '03': 'Signal pill', '04': 'Lower third ticker',
-  '05': 'Arcade CRT', '06': 'Orbit sticker', '08': 'Mascot on duty', '10': 'Circuit flow',
-};
 /** What is missing now (`now`) and why a stretch ended (`ended`), by the API's reason. */
 const REASONS: Record<string, { now: string; ended: string }> = {
   'no-banner': { now: 'No overlay open in OBS has the banner.', ended: 'Banner removed' },
@@ -71,6 +68,7 @@ const REASONS: Record<string, { now: string; ended: string }> = {
             </ul>
           </details>
         }
+        <a class="lf-row" routerLink="/logo-banners"><span class="lf-row__main">Every channel showing our logo now</span><app-icon class="lf-row__chev" name="chevron" /></a>
       } @else {
         <div class="body" role="status" aria-label="Loading the logo banner"><app-skeleton width="70%" height="0.9rem" /></div>
       }
@@ -81,7 +79,7 @@ const REASONS: Record<string, { now: string; ended: string }> = {
     @media (min-width: 640px) { .body { margin-inline: 1.25rem; } }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, SkeletonComponent],
+  imports: [RouterLink, IconComponent, SkeletonComponent],
 })
 export class ChannelLogoBannerComponent implements OnInit {
   private readonly api = inject(BrandBannerApiService);
@@ -116,15 +114,13 @@ export class ChannelLogoBannerComponent implements OnInit {
   }
 
   design(id: string | null): string {
-    return (id && DESIGNS[id]) || 'Logo banner';
+    return bannerName(id);
   }
   when(value: string): string {
     return dateTime(value);
   }
   length(session: BrandBannerSession): string {
-    const minutes = Math.max(0, Math.round(((session.endedAt ? Date.parse(session.endedAt) : Date.now()) - Date.parse(session.startedAt)) / 60_000));
-    if (minutes < 1) return '<1 min';
-    return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+    return showingTime(Date.parse(session.startedAt), session.endedAt ? Date.parse(session.endedAt) : Date.now());
   }
   ended(session: BrandBannerSession): string {
     return session.endedAt ? REASONS[session.endReason ?? '']?.ended || 'Ended' : 'Showing now';

@@ -67,7 +67,7 @@ export class NavbarComponent {
       case '/activity':
         return path === '/activity' || path === '/replays';
       case '/ai':
-        return path === '/ai' || path.startsWith('/ai/') || path === '/moderation-review' || path === '/assistant-refusals';
+        return path === '/ai' || path.startsWith('/ai/') || path === '/moderation-review' || path === '/assistant-refusals' || path === '/logo-banners';
       case '/users':
         return path === '/users' || path.startsWith('/channels/');
       default:

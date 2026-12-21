@@ -168,8 +168,9 @@ test('storage trouble never leaves a discount running', async () => {
   // Verified only while billing can see the key: no write, no discount shown and no session.
   const w = setup(); w.fail.add('set'); await w.tick(peer()); assert.equal(w.verifier.verified('1'), undefined); assert.equal(w.sessions.length, 0);
   w.fail.clear(); await w.tick(peer()); assert.equal(w.keys.size, 1); const from = w.now;
-  w.fail.add('set'); await w.tick(peer()); await w.tick(peer()); assert.ok(w.verifier.verified('1'), 'the last good key still counts');
-  await w.tick(peer()); assert.equal(w.now - from, 45_000); assert.equal(w.verifier.verified('1'), undefined, 'it has expired'); assert.equal(w.sessions[0].reason, 'not-saved');
+  assert.deepEqual(w.verifier.showing(), [{ channelId: '1', since: w.verifier.verified('1')!.since, design: w.verifier.verified('1')!.design }]);
+  w.fail.add('set'); await w.tick(peer()); await w.tick(peer()); assert.ok(w.verifier.verified('1'), 'the last good key still counts'); assert.equal(w.verifier.showing().length, 1);
+  await w.tick(peer()); assert.equal(w.now - from, 45_000); assert.equal(w.verifier.verified('1'), undefined, 'it has expired'); assert.deepEqual(w.verifier.showing(), []); assert.equal(w.sessions[0].reason, 'not-saved');
   // A failed session write does not stop the check and is tried again.
   const m = setup(); m.fail.add('start'); await m.tick(peer()); assert.equal(m.keys.size, 1); assert.equal(m.sessions.length, 0); const since = m.now;
   m.fail.clear(); await m.tick(peer()); assert.deepEqual(m.sessions.map(x => x.startedAt), [new Date(since)]);

@@ -235,6 +235,12 @@ export const routes: Routes = [
         title: 'Gifted credits | DimaBot Admin',
       },
       {
+        path: 'logo-banners',
+        loadComponent: () =>
+          import('./pages/logo-banners/logo-banners-page.component').then((m) => m.LogoBannersPageComponent),
+        title: 'Logo banners | DimaBot Admin',
+      },
+      {
         path: 'settings',
         loadComponent: () =>
           import('./pages/settings/settings-page.component').then((m) => m.SettingsPageComponent),

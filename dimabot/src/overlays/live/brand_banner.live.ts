@@ -215,13 +215,18 @@ export function createBrandBannerVerifier(store: BannerStore, now: () => number 
     const best = rankBannerResults(results, sceneId);
     return { ...base, reason: !best ? 'no-banner' : best.ok ? (live ? null : 'stream-offline') : best.reason };
   }
+  /** Every channel with the discount now: only entries whose key billing can still read. */
+  function showing(): Array<{ channelId: string; since: number; design: string }> {
+    const at = now();
+    return [...verified].filter(([, entry]) => at - entry.savedAt < BANNER_KEY_TTL_S * 1000).map(([channelId, entry]) => ({ channelId, since: entry.since, design: entry.design }));
+  }
   /** The server is closing: sessions end and keys go (best effort). */
   async function close(): Promise<void> {
     for (const channel of [...verified.keys()]) await end(channel, 'shutdown');
     for (const channel of [...stale]) await store.del(channel).then(() => stale.delete(channel), () => {});
     graced.clear();
   }
-  return { tick, status, restore, close, verified: (channel: string) => verified.get(channel), get lastTick() { return lastTick; } };
+  return { tick, status, showing, restore, close, verified: (channel: string) => verified.get(channel), get lastTick() { return lastTick; } };
 }
 
 /** Mongo `brand_banner_sessions`: when a channel's banner was verified, for the owner's spot checks (400 days). */

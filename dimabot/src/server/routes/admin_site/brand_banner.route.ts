@@ -1,13 +1,28 @@
 import express from 'express';
-import { brandBannerStatus, BrandBannerSessions } from '../../../overlays/live/index.js';
-import { AdminRequestError, ownerGet, queryTwitchId } from './shared.js';
+import { brandBannersNow, brandBannerStatus, BrandBannerSessions } from '../../../overlays/live/index.js';
+import { getLiveChannelsByChannelIdMap } from '../../../utils/siteanalytics.js';
+import { AdminRequestError, channelLogins, ownerGet, queryTwitchId } from './shared.js';
 
 /**
- * Owner-only: a channel's logo banner (LOGO_BANNER_DISCOUNT.md) as the API sees it now, and the last times it was
- * verified, for spot checks. Mounted under `/admin-site` by `admin_site.route.ts`. Read-only; never the overlay link.
+ * Owner-only: logo banners (LOGO_BANNER_DISCOUNT.md) as the API sees them now, for spot checks: every channel showing
+ * one, and one channel's status with the last times it was verified. Mounted under `/admin-site` by `admin_site.route.ts`. Read-only; never the overlay link.
  */
 const router = express.Router();
 const SESSIONS = 10;
+
+/** Every channel getting the discount now, most viewers first. */
+ownerGet(router, '/brand-banners', async () => {
+    const showing = brandBannersNow();
+    // Viewers are a detail of the row: the list still loads when Twitch data does not.
+    const live = await getLiveChannelsByChannelIdMap().catch(() => new Map<string, never>());
+    const logins = await channelLogins(showing.map(row => row.channelId));
+    return {
+        channels: showing.map(row => ({
+            channelID: row.channelId, login: logins.get(row.channelId) || live.get(row.channelId)?.channel || null,
+            design: row.design, since: row.since, viewers: live.get(row.channelId)?.viewers ?? null
+        })).sort((a, b) => (b.viewers ?? -1) - (a.viewers ?? -1) || a.since - b.since)
+    };
+});
 
 ownerGet(router, '/users/:channelID/brand-banner', async (req) => {
     const channelID = queryTwitchId(req.params.channelID, 'channel');

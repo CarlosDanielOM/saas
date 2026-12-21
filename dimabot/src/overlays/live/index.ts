@@ -21,3 +21,5 @@ export { BANNER_REASONS, bannerKey, BrandBannerSessions, type BannerReason, type
 /** The Studio's logo banner card: this channel's status now and the first thing to fix for overlay `sceneId`. */
 export const brandBannerStatus = (channel: string, scenes: readonly OverlayScene[], sceneId?: string) =>
   brandBanners.status(channel, scenes, bannerPeers(channel).get(channel) ?? [], sceneId);
+/** Every channel whose logo banner earns the discount now, for the owner's admin list. */
+export const brandBannersNow = () => brandBanners.showing();

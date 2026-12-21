@@ -85,9 +85,15 @@ panel = JSON.parse(panel.text).data;
 assert.deepEqual([panel.verified, panel.reason, panel.live, panel.design, panel.since, panel.sessions.length, panel.sessions[0].design, panel.sessions[0].endedAt], [true, null, true, '03', value.since, 1, '03', null]);
 panel = JSON.parse((await admin('banner-admin', '700000302')).text).data; assert.deepEqual([panel.verified, panel.reason, panel.sessions], [false, 'no-banner', []]);
 assert.equal(await mongo.connection.db.collection('overlay_studios').countDocuments({ _id: '700000302' }), 0, 'reading the panel creates no Studio');
+// The owner's list of every channel showing it now.
+const list = async token => { const res = await fetch(`${base}/admin-site/brand-banners`, { headers: token ? { Authorization: `Bearer ${token}` } : {} }); return { status: res.status, text: await res.text() }; };
+assert.deepEqual([(await list()).status, (await list('banner-owner')).status], [401, 403]);
+await live(true); const showing = await list('banner-admin'); assert.equal(showing.status, 200, showing.text); assert(!showing.text.includes(publicId), 'no overlay link in the list');
+assert.deepEqual(JSON.parse(showing.text).data, { channels: [{ channelID: channel, login: 'banner_fixture', design: '03', since: value.since, viewers: 1 }] });
 // OBS leaves the scene: gone at the next check, and the session says why.
 await until(async () => { await live(true); obs.report({ ...good, active: false }); return !(await redis.exists(key)); }, 'the key goes');
 const ended = await until(() => BrandBannerSessions.findOne({ _id: session._id, endedAt: { $ne: null } }).lean(), 'the session ends', 3); assert.equal(ended.endReason, 'source-hidden');
+assert.deepEqual(JSON.parse((await list('banner-admin')).text).data, { channels: [] }, 'and it leaves the list');
 panel = JSON.parse((await admin('banner-admin')).text).data; assert.deepEqual([panel.verified, panel.reason, panel.sessions[0].endReason], [false, 'source-hidden', 'source-hidden']);
 // Back on, then the stream ends.
 await until(async () => { await live(true); obs.report(good); return redis.exists(key); }, 'back on');
