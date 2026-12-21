@@ -1,4 +1,9 @@
-# Logo banner discount (plan, 2026-12-21)
+# Logo banner discount
+
+**Live since 2026-12-21** (cron, api, bot, site, admin). Written as the plan; the parts below describe what runs. Not yet
+seen in a real OBS browser source: the checks use a page that imitates OBS's events. Checks: `ops/checks/overlay-brand-banner-api.mjs`,
+`overlay-brand-banner-browser.mjs`, `polar-cost-units.mjs` (a discounted charge from the key to the Polar event),
+`logo-discount-usage-browser.mjs`, `admin-logo-discount-browser.mjs`.
 
 A streamer who shows a DomDimaBot logo banner in an Overlay Studio scene that is live in OBS, while their Twitch
 stream is live, pays 10% fewer AI credits for every charge whose work happens during that time. Owner decisions
@@ -146,6 +151,7 @@ usage page; Neon diff review and a Terra accessibility review of the Studio and 
 
 ## Not covered
 
+- Overlays narrower than 1280 px (a vertical 1080×1920 canvas): the banner can be placed but earns no discount.
 - OBS-side covering, cropping, scaling or hiding of the browser source (the owner spot-checks streams).
 - Faked page reports (anyone with the overlay link can connect).
 - OBS 30 draws the banners at full frame rate (more CPU), same look.
