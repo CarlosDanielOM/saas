@@ -38,6 +38,8 @@ Never use rings as wallpaper. No live state, no action and no Dima means no ring
 | Layout | Each section has its own shape | v1 patterns: compact header, setup strip, dense rows, save bar |
 | Job | Be remembered, get the login | Answer the question, offer the next step |
 
+On a quiet page, merge blocks that share data (the week's numbers are the tabs of the stream chart), give each section one period control, and show what needs action as a raised row with its button; what is fine is one plain line. On a raised row the secondary button is `--sunk`. Charts use one hue: `light-dark(#7c3aed,#a78bfa)` for the current or best bar, `light-dark(#a58fdc,#6f59b0)` for the rest.
+
 A page has one volume. A quiet page may turn loud for a single moment (first run finished, a goal reached), then goes back.
 
 ## Rules that replace v1's
@@ -134,4 +136,4 @@ These sections of `SKILL.md` still apply in full: "The two non-negotiables", "Bu
 3. Ship the landing page.
 4. Move the app shell and dashboard, then the other pages as they are touched. No big-bang restyle.
 
-Reference mock: the "Live First v2" tab of <https://claude.ai/artifact/MKiGtqytiRLiuvZpCvm7qt> (private to the owner).
+Reference mocks (private to the owner): loud, the "Live First v2" tab of <https://claude.ai/artifact/MKiGtqytiRLiuvZpCvm7qt>; quiet, the dashboard in <https://claude.ai/artifact/8hYJzyESedH5Hed6Qp63ps>.
