@@ -183,6 +183,13 @@ export function createTwitchEventsubApp({
                 observe('event', eventType, 0);
                 observeEventsubNotification(eventType, payloadBytes);
 
+                // Twitch sends null for anonymous chatters. The journal and its Go consumers use empty strings.
+                if (eventType === 'channel.chat.notification' && notification.event.chatter_is_anonymous === true) {
+                    for (const field of ['chatter_user_id', 'chatter_user_login', 'chatter_user_name']) {
+                        if (notification.event[field] === null) notification.event[field] = '';
+                    }
+                }
+
                 const producerInput = {
                     messageId,
                     messageTimestamp,

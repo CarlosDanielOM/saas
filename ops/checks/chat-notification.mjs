@@ -179,8 +179,16 @@ assert.equal((await send(resub, 'resub-notice')).status, 204);
 assert.deepEqual((await DomainEventSchema.findOne({ sourceEventId: 'resub-notice' }).lean()).payload.event, resub.event);
 const anonymous = structuredClone(resub);
 Object.assign(anonymous.event, { notice_type: 'sub_gift', chatter_is_anonymous: true,
-    chatter_user_id: '', chatter_user_login: '', chatter_user_name: '', resub: null });
+    chatter_user_id: null, chatter_user_login: null, chatter_user_name: null, resub: null });
 assert.equal((await send(anonymous, 'anonymous-notice')).status, 204);
+assert.equal((await send(anonymous, 'anonymous-notice', { retry: '1' })).status, 204);
+const gifts = await DomainEventSchema.find({ sourceEventId: 'anonymous-notice' }).lean();
+assert.equal(gifts.length, 1);
+assert.deepEqual(gifts[0].payload.event, { ...anonymous.event, chatter_user_id: '', chatter_user_login: '', chatter_user_name: '' });
+const missingIdentity = structuredClone(anonymous);
+missingIdentity.event.chatter_is_anonymous = false;
+assert.equal((await send(missingIdentity, 'missing-identity')).status, 503);
+assert.equal(await DomainEventSchema.countDocuments({ sourceEventId: 'missing-identity' }), 0);
 
 assert.equal((await send(payload, 'forged-notice', { invalidSignature: true })).status, 403);
 const malformed = structuredClone(payload);

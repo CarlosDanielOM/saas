@@ -19,7 +19,7 @@ globalThis.fetch = async (input, options = {}) => {
             const remote = fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath)) : [];
             if (options.method === 'POST') {
                 const body = JSON.parse(options.body);
-                log({ subscription: body, authorization: options.headers.Authorization });
+                log({ subscription: body, authorization: new Headers(options.headers).get('authorization') });
                 const subscription = { ...body, id: `remote-${remote.length}`, status: 'enabled', cost: 0, created_at: new Date().toISOString() };
                 remote.push(subscription);
                 fs.writeFileSync(statePath, JSON.stringify(remote));
