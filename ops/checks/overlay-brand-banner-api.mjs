@@ -63,7 +63,7 @@ const old = await page({ protocol: 2, build: 'main-OLD' }); old.report(good); aw
 const obs = await page({ protocol: OVERLAY_PROTOCOL, build: 'main-CHECK1234' });
 await until(async () => (await status()).reason === 'no-report', 'no-report', 20);
 for (const [change, reason] of [[{ obs: false }, 'not-obs'], [{ active: false }, 'source-hidden'], [{ viewport: { width: 960, height: 540 } }, 'source-size'], [{ viewport: { width: 1920, height: 1200 } }, 'source-size'],
-  [{ hiddenBy: 'opacity' }, 'banner-hidden'], [{ loaded: false }, 'banner-hidden'], [{ box: null }, 'banner-hidden'], [{ layerId: 'other' }, 'updating'], [{ box: { x: 'NaN' } }, 'no-report']]) { obs.report({ ...good, ...change }); await reasonIs(reason, JSON.stringify(change)); }
+  [{ hiddenBy: 'opacity' }, 'banner-hidden'], [{ loaded: false }, 'updating'], [{ box: { ...good.box, height: 1 } }, 'banner-hidden'], [{ box: null }, 'banner-hidden'], [{ layerId: 'other' }, 'updating'], [{ box: { x: 'NaN' } }, 'no-report']]) { obs.report({ ...good, ...change }); await reasonIs(reason, JSON.stringify(change)); }
 assert.equal(await redis.exists(key), 0, 'nothing so far earned the discount');
 await live(false); obs.report(good); await reasonIs('stream-offline');
 console.log('PASS every failing check is named in the Studio and none writes the discount key.');

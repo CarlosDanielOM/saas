@@ -241,8 +241,8 @@ export class OverlayRuntimeComponent {
       if (state.revision >= this.revision) {
         this.revision = state.revision; this.snapshot.set(state.snapshot); this.warmAssets(state.snapshot);
         this.acceptState(state);
-        // Again once the new overlay is drawn: the banner's place and size are measured then.
-        this.snapshotRecovered(); this.reportHealth(); this.reportBannerSoon();
+        // Once the new overlay is drawn: until then the page still shows the old banner, which must not be measured as the new one.
+        this.snapshotRecovered(); this.reportBannerSoon();
       }
     } catch (error) {
       if (this.disposed || generation !== this.generation) return;

@@ -67,7 +67,8 @@ test('a page that shows the whole banner in OBS passes; each broken rule is name
     ['source-size', peer({}, { viewport: { width: 1280, height: 720 } })],
     ['source-size', peer({}, { viewport: { width: 1920, height: 1200 } })],
     ['source-size', peer({}, { viewport: { width: 0, height: 0 } })],
-    ['banner-hidden', peer({}, { loaded: false })],
+    ['updating', peer({}, { loaded: false })],
+    ['banner-hidden', peer({}, { box: { x: 100, y: 80, width: 405, height: 1 } })],
     ['banner-hidden', peer({}, { hiddenBy: 'opacity' })],
     ['banner-hidden', peer({}, { box: null })],
     ['banner-hidden', peer({}, { box: { x: 1600, y: 80, width: 405, height: 113 } })],
@@ -130,6 +131,12 @@ test('after a publish the page gets one tick to load it, and only then', async (
   }
 });
 
+test('a new design gets one tick to load its frame', async () => {
+  const s = setup(), loading = () => peer({ revision: 4 }, { revision: 4, loaded: false });
+  await s.tick(peer()); await s.tick(loading()); assert.equal(s.keys.size, 1, 'grace');
+  await s.tick(loading()); assert.equal(s.keys.size, 0, 'only one tick'); assert.equal(s.sessions[0].reason, 'updating');
+});
+
 test('another overlay or design starts a new session', async () => {
   const s = setup();
   await s.tick(peer()); await s.tick(peer({ sceneId: 'chatting' }));
@@ -158,6 +165,11 @@ test('storage trouble never leaves a discount running', async () => {
   await s.tick(peer()); s.fail.add('del'); await s.tick(peer({}, { visible: false }));
   assert.equal(s.keys.size, 1, 'the TTL ends it'); assert.equal(s.verifier.verified('1'), undefined);
   s.fail.clear(); await s.tick(); assert.equal(s.keys.size, 0, 'and the next tick deletes it, even without a page');
+  // Verified only while billing can see the key: no write, no discount shown and no session.
+  const w = setup(); w.fail.add('set'); await w.tick(peer()); assert.equal(w.verifier.verified('1'), undefined); assert.equal(w.sessions.length, 0);
+  w.fail.clear(); await w.tick(peer()); assert.equal(w.keys.size, 1); const from = w.now;
+  w.fail.add('set'); await w.tick(peer()); await w.tick(peer()); assert.ok(w.verifier.verified('1'), 'the last good key still counts');
+  await w.tick(peer()); assert.equal(w.now - from, 45_000); assert.equal(w.verifier.verified('1'), undefined, 'it has expired'); assert.equal(w.sessions[0].reason, 'not-saved');
   // A failed session write does not stop the check and is tried again.
   const m = setup(); m.fail.add('start'); await m.tick(peer()); assert.equal(m.keys.size, 1); assert.equal(m.sessions.length, 0); const since = m.now;
   m.fail.clear(); await m.tick(peer()); assert.deepEqual(m.sessions.map(x => x.startedAt), [new Date(since)]);

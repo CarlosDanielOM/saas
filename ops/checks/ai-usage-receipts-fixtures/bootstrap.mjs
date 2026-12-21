@@ -1,9 +1,10 @@
+import { DAY1, DAY2, END, START } from './dates.mjs';
 const realFetch = globalThis.fetch;
 
 const polarEvents = [
   {
     id: 'polar-tts-2',
-    timestamp: '2026-09-19T15:00:00.000Z',
+    timestamp: `${DAY2}T15:00:00.000Z`,
     organization_id: 'candidate-organization',
     customer_id: '11111111-1111-4111-8111-111111111111',
     customer: null,
@@ -32,7 +33,7 @@ const polarEvents = [
   },
   {
     id: 'polar-tts-1',
-    timestamp: '2026-09-19T12:00:00.000Z',
+    timestamp: `${DAY2}T12:00:00.000Z`,
     organization_id: 'candidate-organization',
     customer_id: '11111111-1111-4111-8111-111111111111',
     customer: null,
@@ -61,7 +62,7 @@ const polarEvents = [
   },
   {
     id: 'polar-chat-1',
-    timestamp: '2026-09-18T10:00:00.000Z',
+    timestamp: `${DAY1}T10:00:00.000Z`,
     organization_id: 'candidate-organization',
     customer_id: '11111111-1111-4111-8111-111111111111',
     customer: null,
@@ -90,7 +91,7 @@ const polarEvents = [
   },
   {
     id: 'polar-grant-1',
-    timestamp: '2026-09-18T09:00:00.000Z',
+    timestamp: `${DAY1}T09:00:00.000Z`,
     organization_id: 'candidate-organization',
     customer_id: '11111111-1111-4111-8111-111111111111',
     customer: null,
@@ -115,7 +116,7 @@ const polarEvents = [
   },
   {
     id: 'polar-legacy-1',
-    timestamp: '2026-09-18T08:00:00.000Z',
+    timestamp: `${DAY1}T08:00:00.000Z`,
     organization_id: 'candidate-organization',
     customer_id: '11111111-1111-4111-8111-111111111111',
     customer: null,
@@ -150,7 +151,7 @@ globalThis.fetch = async (input, init) => {
   if (url.hostname === 'api.polar.sh' && /^\/v1\/customers\/[^/]+\/state\/?$/.test(url.pathname)) {
     return new Response(JSON.stringify({
       id: '11111111-1111-4111-8111-111111111111',
-      created_at: '2026-09-07T00:00:00.000Z',
+      created_at: `${START}T00:00:00.000Z`,
       modified_at: null,
       metadata: {},
       external_id: null,
@@ -164,20 +165,20 @@ globalThis.fetch = async (input, init) => {
       deleted_at: null,
       active_subscriptions: [{
         id: 'fixture-subscription',
-        created_at: '2026-09-07T00:00:00.000Z',
+        created_at: `${START}T00:00:00.000Z`,
         modified_at: null,
         metadata: {},
         status: 'active',
         amount: 1000,
         currency: 'usd',
         recurring_interval: 'month',
-        current_period_start: '2026-09-07T00:00:00.000Z',
-        current_period_end: '2026-10-07T00:00:00.000Z',
+        current_period_start: `${START}T00:00:00.000Z`,
+        current_period_end: `${END}T00:00:00.000Z`,
         trial_start: null,
         trial_end: null,
         cancel_at_period_end: false,
         canceled_at: null,
-        started_at: '2026-09-07T00:00:00.000Z',
+        started_at: `${START}T00:00:00.000Z`,
         ends_at: null,
         product_id: 'fixture-product',
         discount_id: null,

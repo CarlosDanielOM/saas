@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DAY1, DAY2 } from '/tmp/saas-fixtures/dates.mjs';
 
 import { getMongoDBConnection } from '/app/dist/utils/databases/mongodb.database.js';
 import { getDragonflyClient } from '/app/dist/utils/databases/dragonfly.database.js';
@@ -59,7 +60,7 @@ await redis.set('twitch:ledger-pro:ai:credits', JSON.stringify({
 }));
 
 async function summary() {
-  const response = await fetch(`${base}/billing/ai-usage/summary?from=2026-09-18&to=2026-09-19&timezone=UTC`, {
+  const response = await fetch(`${base}/billing/ai-usage/summary?from=${DAY1}&to=${DAY2}&timezone=UTC`, {
     headers: { Authorization: 'Bearer ledger-token' },
   });
   const body = await response.json();
@@ -91,7 +92,7 @@ assert.ok(await AiUsageLedgerStateSchema.exists({ channelID: 'ledger-pro', custo
 const stored = await AiUsageReceiptSchema.findOne({ entryId: 'ledger-tts' }).lean();
 assert.equal(
   stored.expiresAt.toISOString(),
-  new Date(new Date('2026-09-19T01:00:00.000Z').getTime() + 90 * 86400000).toISOString(),
+  new Date(new Date(`${DAY2}T01:00:00.000Z`).getTime() + 90 * 86400000).toISOString(),
 );
 
 const cachedKeys = await redis.keys('twitch:ledger-pro:ai:usage-receipts:v2:*');
@@ -137,7 +138,7 @@ const { persistAiUsageReceipt } = await import('/app/dist/utils/ai_usage_ledger.
 const Dashboards = (await import('/app/dist/schemas/ai_usage_dashboard.schema.js')).default;
 assert.ok(await Dashboards.exists({ channelID: 'ledger-pro' }));
 async function transactions(query = '') {
-  const response = await fetch(`${base}/billing/ai-usage/transactions?from=2026-09-18&to=2026-09-19&${query}`, { headers: { Authorization: 'Bearer ledger-token' } });
+  const response = await fetch(`${base}/billing/ai-usage/transactions?from=${DAY1}&to=${DAY2}&${query}`, { headers: { Authorization: 'Bearer ledger-token' } });
   return { status: response.status, body: await response.json() };
 }
 const firstPage = await transactions('limit=1');
@@ -157,7 +158,7 @@ assert.equal((await transactions('source=chat')).body.data.items.length, 1);
 assert.equal((await transactions('requestId=request-chat')).body.data.items.length, 1);
 assert.equal((await transactions('resourceId=missing')).body.data.items.length, 0);
 const adjustment = { channelID: 'ledger-pro', customerId: customer, id: 'test-grant', requestId: 'grant-request',
- occurredAt: '2026-09-19T02:00:00Z', entryKind: 'adjustment', category: 'credit_adjustment', operation: 'grant',
+ occurredAt: `${DAY2}T02:00:00Z`, entryKind: 'adjustment', category: 'credit_adjustment', operation: 'grant',
  source: 'admin_credit_grant', provider: 'polar', model: null, quantity: null, unit: null, credits: -100,
  resourceType: null, resourceId: null, itemized: true };
 await persistAiUsageReceipt(adjustment, 'pro');

@@ -14,7 +14,7 @@ import { Schema, Types, model } from 'mongoose';
 import { getDragonflyClient } from '../../utils/databases/dragonfly.database.js';
 import { getMongoDBConnection } from '../../utils/databases/mongodb.database.js';
 import { getLiveChannelsByChannelIdMap } from '../../utils/siteanalytics.js';
-import { brandBannerMinWidth, brandBannerSceneCheck, type BrandBannerSceneIssue } from '../widget-contract.js';
+import { brandBannerHeight, brandBannerMinWidth, brandBannerSceneCheck, type BrandBannerSceneIssue } from '../widget-contract.js';
 import { BRAND_BANNER_PROTOCOL } from '../protocol.js';
 import type { OverlayScene, OverlayWidget } from '../model.js';
 
@@ -92,9 +92,14 @@ export function checkBannerPeer(peer: BannerPeer, now: number): PeerResult {
   const { width: vw, height: vh } = report.viewport;
   if (!(vw > 0 && vh > 0) || Math.abs(vw / vh - scene.width / scene.height) > 0.01 * (scene.width / scene.height) || vw < 0.98 * scene.width) return fail('source-size');
   const scale = Math.min(vw / scene.width, vh / scene.height), box = report.box;
-  if (!report.loaded || report.hiddenBy !== null || !box) return fail('banner-hidden');
+  if (report.hiddenBy !== null) return fail('banner-hidden');
+  // The new design's frame is not there yet or still loading (a design change in a publish replaces the frame).
+  if (!report.loaded) return fail('updating');
+  if (!box) return fail('banner-hidden');
   // Whole inside the page (1 px of rounding), and at least the minimum size at the page's scale.
-  if (box.x < -1 || box.y < -1 || box.x + box.width > vw + 1 || box.y + box.height > vh + 1 || box.width < brandBannerMinWidth(spec, scene.width) * scale - 1) return fail('banner-hidden');
+  const minWidth = brandBannerMinWidth(spec, scene.width);
+  if (box.x < -1 || box.y < -1 || box.x + box.width > vw + 1 || box.y + box.height > vh + 1
+    || box.width < minWidth * scale - 1 || box.height < brandBannerHeight(spec, minWidth) * scale - 1) return fail('banner-hidden');
   return { ok: true, sceneId: peer.sceneId, design: spec.id };
 }
 
@@ -111,7 +116,8 @@ function copiesReason(scene: OverlayScene): BannerReason | null {
   return published === null ? null : draft ?? 'not-published';
 }
 
-interface Verified { since: number; sceneId: string; design: string; session?: Types.ObjectId }
+/** `savedAt`: the last time the key was written. */
+interface Verified { since: number; sceneId: string; design: string; savedAt: number; session?: Types.ObjectId }
 /** What the verifier writes: Valkey for billing, Mongo sessions for the owner's spot checks. Tests pass fakes. */
 export interface BannerStore {
   set(channel: string, value: { since: number; sceneId: string; design: string }): Promise<void>;
@@ -162,8 +168,9 @@ export function createBrandBannerVerifier(store: BannerStore, now: () => number 
         const current = verified.get(channel);
         if (!pass && current && live.has(channel)) {
           // Just published: the page has one tick to load the new revision (the new copy already passes the scene rules,
-          // and OBS still shows the source). A page that reports the current revision gets none.
-          const waiting = results.find(item => !item.result.ok && item.result.reason === 'updating' && item.peer.sceneId === current.sceneId && item.peer.report!.revision < item.peer.revision);
+          // and OBS still shows the source), or to load a new design's frame. Any other page on the current revision gets none.
+          const waiting = results.find(item => !item.result.ok && item.result.reason === 'updating' && item.peer.sceneId === current.sceneId
+            && (item.peer.report!.revision < item.peer.revision || item.peer.report!.layerId !== null && !item.peer.report!.loaded));
           if (waiting && graced.get(waiting.peer.key) !== String(waiting.peer.revision)) {
             graced.set(waiting.peer.key, String(waiting.peer.revision));
             pass = { ok: true, sceneId: current.sceneId, design: current.design };
@@ -176,13 +183,15 @@ export function createBrandBannerVerifier(store: BannerStore, now: () => number 
         }
         let entry = current;
         if (entry && (entry.sceneId !== pass.sceneId || entry.design !== pass.design)) { await end(channel, 'changed'); entry = undefined; }
-        if (!entry) {
-          entry = { since: at, sceneId: pass.sceneId, design: pass.design };
-          verified.set(channel, entry);
+        entry ??= { since: at, sceneId: pass.sceneId, design: pass.design, savedAt: at };
+        // Verified means billing can see the key: a failed write starts nothing, and ends what outlived the last good one.
+        try { await store.set(channel, { since: entry.since, sceneId: entry.sceneId, design: entry.design }); entry.savedAt = at; }
+        catch {
+          if (current && at - entry.savedAt >= BANNER_KEY_TTL_S * 1000) await end(channel, 'not-saved');
+          else if (!verified.has(channel)) stale.add(channel);
+          continue;
         }
-        stale.delete(channel);
-        try { await store.set(channel, { since: entry.since, sceneId: entry.sceneId, design: entry.design }); }
-        catch { /* the key expires on its own: billing sees no discount until the next good write */ }
+        verified.set(channel, entry); stale.delete(channel);
         // After the key, so a slow Mongo never delays it; a failed write is tried again next tick.
         entry.session ??= await store.startSession(channel, entry.sceneId, entry.design, new Date(entry.since)).catch(() => undefined);
       }

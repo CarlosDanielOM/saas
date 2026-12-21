@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { DAY1, DAY2, END, START } from '/tmp/saas-fixtures/dates.mjs';
 
 import { getMongoDBConnection } from '/app/dist/utils/databases/mongodb.database.js';
 import { getDragonflyClient } from '/app/dist/utils/databases/dragonfly.database.js';
@@ -33,8 +34,8 @@ async function seedUser(id, planTier, token) {
   await UsersSchema.create({
     name: `${planTier}-fixture`,
     email: `${planTier}@example.invalid`,
-    created_at: new Date('2026-09-07T00:00:00.000Z'),
-    updated_at: new Date('2026-09-07T00:00:00.000Z'),
+    created_at: new Date(`${START}T00:00:00.000Z`),
+    updated_at: new Date(`${START}T00:00:00.000Z`),
     plan_tier: planTier,
     polar_sh_customer_id: polarCustomer,
     accounts: [{
@@ -60,7 +61,7 @@ async function seedUser(id, planTier, token) {
     limit: planTier === 'pro' ? 800000 : planTier === 'premium' ? 200000 : 25000,
     balance: planTier === 'pro' ? 799745 : planTier === 'premium' ? 199745 : 24745,
     meterId: '5103e79b-fd74-4ba8-a287-f95574f9addf',
-    updatedAt: '2026-09-19T12:00:00.000Z',
+    updatedAt: `${DAY2}T12:00:00.000Z`,
     available: true,
     status: 'available'
   }), { EX: 300 });
@@ -80,7 +81,7 @@ async function get(path, token) {
   return { response, json };
 }
 
-const query = 'from=2026-09-18&to=2026-09-19&timezone=UTC';
+const query = `from=${DAY1}&to=${DAY2}&timezone=UTC`;
 const proSummary = await get(`/billing/ai-usage/summary?${query}`, 'pro-token');
 assert.equal(proSummary.response.status, 200);
 assert.equal(proSummary.json.data.planTier, 'pro');
@@ -90,8 +91,8 @@ assert.equal(proSummary.json.data.analytics.averageDailySpentCredits, 127.5);
 assert.equal(proSummary.json.data.analytics.grantedCredits, 1000);
 assert.equal(proSummary.json.data.analytics.transactionCount, 4);
 assert.deepEqual(proSummary.json.data.analytics.daily, [
-  { date: '2026-09-18', credits: 75, transactionCount: 2 },
-  { date: '2026-09-19', credits: 180, transactionCount: 2 }
+  { date: DAY1, credits: 75, transactionCount: 2 },
+  { date: DAY2, credits: 180, transactionCount: 2 }
 ]);
 assert.deepEqual(
   proSummary.json.data.analytics.categories.map(category => [category.category, category.credits]),
@@ -101,8 +102,8 @@ assert.deepEqual(
 const subscriptionSummary = await get('/billing/ai-usage/summary?timezone=UTC', 'pro-token');
 assert.equal(subscriptionSummary.response.status, 200);
 assert.equal(subscriptionSummary.json.data.analytics.billingPeriod.source, 'subscription');
-assert.equal(subscriptionSummary.json.data.analytics.billingPeriod.startsAt, '2026-09-07T00:00:00.000Z');
-assert.equal(subscriptionSummary.json.data.analytics.billingPeriod.endsAt, '2026-10-07T00:00:00.000Z');
+assert.equal(subscriptionSummary.json.data.analytics.billingPeriod.startsAt, `${START}T00:00:00.000Z`);
+assert.equal(subscriptionSummary.json.data.analytics.billingPeriod.endsAt, `${END}T00:00:00.000Z`);
 assert.equal(subscriptionSummary.json.data.analytics.billingPeriod.endExclusive, true);
 assert.equal(subscriptionSummary.json.data.analytics.totalSpentCredits, 255);
 assert.equal(subscriptionSummary.json.data.analytics.pacing.status, 'within_pace');
@@ -150,8 +151,8 @@ const freePacing = await get('/billing/ai-usage/summary?timezone=UTC', 'free-tok
 assert.equal(freePacing.response.status, 200);
 assert.equal(freePacing.json.data.capabilities.pacing, true);
 assert.equal(freePacing.json.data.billingPeriod.source, 'free_monthly');
-assert.equal(freePacing.json.data.billingPeriod.startsAt, '2026-09-07T00:00:00.000Z');
-assert.equal(freePacing.json.data.billingPeriod.endsAt, '2026-10-07T00:00:00.000Z');
+assert.equal(freePacing.json.data.billingPeriod.startsAt, `${START}T00:00:00.000Z`);
+assert.equal(freePacing.json.data.billingPeriod.endsAt, `${END}T00:00:00.000Z`);
 assert.equal(freePacing.json.data.pacing.forecastBasis, 'current_free_credit_period');
 assert.equal(freePacing.json.data.pacing.status, 'within_pace');
 assert.equal(freePacing.json.data.pacing.projectedOverageCredits, 0);

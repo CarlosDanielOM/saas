@@ -199,10 +199,13 @@ await withBrowser(async browser => {
     await fire('obsSourceActiveChanged', { active: false }); await latest(r => r.active === false, 'off air'); await fire('obsSourceActiveChanged', { active: true });
     // Custom CSS from the OBS source: each trick is named.
     for (const [css, hiddenBy] of [['app-overlay-brand-banner{opacity:.01}', 'opacity'], ['.placement.brand{display:none!important}', 'display'], ['iframe{visibility:hidden!important}', 'visibility'], ['.canvas{transform:scale(.01)!important}', 'transform'], ['body{filter:blur(40px)}', 'filter'],
-      ['.placement.brand{clip-path:inset(50%)}', 'clip-path'], ['.placement.brand{transform:translateX(3000px)}', 'transform'], ['.placement.brand{mix-blend-mode:multiply}', 'blend'], ['.placement.brand{-webkit-mask-image:linear-gradient(transparent,transparent)}', 'mask']]) {
+      ['.placement.brand{clip-path:inset(50%)}', 'clip-path'], ['.placement.brand{transform:translateX(3000px)}', 'transform'], ['.placement.brand{mix-blend-mode:multiply}', 'blend'], ['.placement.brand{-webkit-mask-image:linear-gradient(transparent,transparent)}', 'mask'],
+      ['.canvas{width:1px!important;height:1px!important}', 'clip-path'], ['app-overlay-runtime{height:1px!important}', 'clip-path'], ['.placement.brand{clip:rect(0,0,0,0)}', 'clip-path']]) {
       const style = await page.addStyleTag({ content: css }); await fire('obsSourceVisibleChanged', { visible: true }); await latest(r => r.hiddenBy === hiddenBy, css);
       await style.evaluate(e => e.remove()); await fire('obsSourceVisibleChanged', { visible: true }); await latest(r => r.hiddenBy === null, 'back');
     }
+    const squashed = await page.addStyleTag({ content: '.placement.brand{height:1px!important}' }); await fire('obsSourceVisibleChanged', { visible: true }); await latest(r => r.box.height <= 1, 'squashed: the API refuses its height');
+    await squashed.evaluate(e => e.remove()); await fire('obsSourceVisibleChanged', { visible: true }); await latest(r => r.box.height === 113, 'back');
     // A smaller source says so: the API refuses it.
     await page.setViewportSize({ width: 1280, height: 720 }); const small = await latest(r => r.viewport.width === 1280 && Math.round(r.box.width) === 270, 'smaller source'); assert.equal(small.hiddenBy, null);
     await page.setViewportSize({ width: 1920, height: 1080 }); await latest(r => r.box.width === 405, 'full size'); await shot(page, 'obs-page');

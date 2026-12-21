@@ -26,6 +26,7 @@ export function isScale(transform: string, scale: number): boolean {
 const set = (value: string | undefined): boolean => !!value && value !== 'none';
 /** The first style on the frame or an ancestor that hides or distorts the banner, or null. */
 export function bannerHiding(frame: Element, scale: number): BannerHiding | null {
+  const rect = frame.getBoundingClientRect(); let page = false;
   for (let element: Element | null = frame; element; element = element.parentElement) {
     const style = getComputedStyle(element);
     if (style.display === 'none') return 'display';
@@ -33,7 +34,13 @@ export function bannerHiding(frame: Element, scale: number): BannerHiding | null
     if (style.opacity !== '' && Number(style.opacity) < 1) return 'opacity';
     if (set(style.filter) || set(style.backdropFilter)) return 'filter';
     if (set(style.maskImage) || set((style as CSSStyleDeclaration & { webkitMaskImage?: string }).webkitMaskImage)) return 'mask';
-    if (set(style.clipPath)) return 'clip-path';
+    if (set(style.clipPath) || (style.clip && style.clip !== 'auto')) return 'clip-path';
+    // Cut off by a smaller box around it (1 px of rounding). Outside the overlay page's own elements nothing clips it.
+    if (element !== frame && !page) {
+      const box = element.getBoundingClientRect();
+      if (style.overflowX !== 'visible' && (rect.left < box.left - 1 || rect.right > box.right + 1) || style.overflowY !== 'visible' && (rect.top < box.top - 1 || rect.bottom > box.bottom + 1)) return 'clip-path';
+    }
+    page ||= element.localName === 'app-overlay-runtime';
     if (set(style.mixBlendMode) && style.mixBlendMode !== 'normal') return 'blend';
     // The renderer's canvas is the one element that scales (to the OBS source size); nothing else may transform.
     const canvas = element.classList.contains('canvas') && element.parentElement?.localName === 'app-overlay-scene-renderer';

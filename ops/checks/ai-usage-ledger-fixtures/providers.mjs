@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { DAY1, DAY2 } from './dates.mjs';
 
 const callsPath = '/tmp/saas-fixtures/provider-calls.jsonl';
 const realFetch = globalThis.fetch;
@@ -9,7 +10,7 @@ const log = (value) => fs.appendFileSync(callsPath, `${JSON.stringify(value)}\n`
 
 const events = [
   {
-    id: 'polar-ledger-tts', timestamp: '2026-09-19T01:00:00.000Z', name: 'ai_usage', source: 'user',
+    id: 'polar-ledger-tts', timestamp: `${DAY2}T01:00:00.000Z`, name: 'ai_usage', source: 'user',
     organization_id: 'candidate-organization', customer_id: '11111111-1111-4111-8111-111111111111',
     customer: null, external_customer_id: null, child_count: 0, label: 'AI usage',
     metadata: {
@@ -20,7 +21,7 @@ const events = [
     },
   },
   {
-    id: 'polar-ledger-chat', timestamp: '2026-09-18T10:00:00.000Z', name: 'ai_usage', source: 'user',
+    id: 'polar-ledger-chat', timestamp: `${DAY1}T10:00:00.000Z`, name: 'ai_usage', source: 'user',
     organization_id: 'candidate-organization', customer_id: '11111111-1111-4111-8111-111111111111',
     customer: null, external_customer_id: null, child_count: 0, label: 'AI usage',
     metadata: {

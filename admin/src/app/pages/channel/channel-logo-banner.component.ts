@@ -32,6 +32,7 @@ const REASONS: Record<string, { now: string; ended: string }> = {
   'banner-hidden': { now: 'OBS is not showing the whole banner.', ended: 'Hidden in OBS' },
   'stream-offline': { now: 'OBS shows the banner, but the channel is offline.', ended: 'Stream ended' },
   changed: { now: '', ended: 'Changed banner or overlay' },
+  'not-saved': { now: '', ended: 'Our server could not save it' },
   restart: { now: '', ended: 'Our server restarted' },
   shutdown: { now: '', ended: 'Our server restarted' },
 };
