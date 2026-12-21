@@ -203,6 +203,7 @@ function makeApi(state) {
         const matched = source.filter((e) => (level === 'problems' ? ['warn', 'error', 'fatal'].includes(e.level) : e.level === level));
         return ok({ entries: matched.slice(0, limit), truncated: matched.length > limit, counts });
       }
+      if (method === 'GET' && rest === 'brand-banner') return ok({ verified: false, since: null, design: null, reason: 'no-banner', live: false, sessions: [] });
       if (method === 'GET' && rest === 'ai-usage/summary') return ok(usageSummary);
       if (method === 'GET' && rest === 'ai-usage/transactions') {
         const category = params.get('category');

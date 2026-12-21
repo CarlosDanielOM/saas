@@ -80,5 +80,29 @@ assert.equal(metadata.cost, 5e-7);
 assert.equal(Number(metadata._cost.amount), 0.00005);
 assert.equal(metadata.credits, 1);
 
-console.log(`PASS Polar cost units (${process.env.SAAS_TARGET || 'candidate'}): _cost cents, cost USD, credits unchanged.`);
+// The logo banner discount (LOGO_BANNER_DISCOUNT.md): while the API's key exists the streamer pays 10% less, rounded up,
+// and what the provider charged us never changes. Without the key, or for a grant, nothing changes.
+const { readBrandBannerEligible } = await import('/app/dist/utils/brand_banner_discount.js');
+const { getDragonflyClient } = await import('/app/dist/utils/databases/dragonfly.database.js');
+const redis = await getDragonflyClient('polar-cost-units-check'), banner = `twitch:${base.channelID}:brand-banner:verified`;
+// Every caller reads the key when the work happens and passes the answer on, as chat and voice do.
+const discount = async () => ({ mode: 'apply', eligible: await readBrandBannerEligible(base.channelID) });
+const llm = { model: 'openai/test:model', usage: { prompt_tokens: 9, completion_tokens: 3, total_tokens: 12 } };
+await redis.set(banner, JSON.stringify({ since: Date.now(), sceneId: 'main', design: '03' }), { EX: 45 });
+assert.equal((await ingestPolarSHEvent({ ...base, discount: await discount(), externalId: 'units-banner', cost: 0.00033, reason: 'messages', llm })).error, false);
+metadata = event('units-banner');
+assert.equal(metadata.credits, 30, '33 credits - 10% = 29.7, rounded up');
+assert.equal(Number(metadata._cost.amount), 0.033, 'the provider charge stays');
+assert.equal(metadata.cost, 0.00033);
+assert.deepEqual([metadata.discount, metadata.discount_bps, metadata.credits_list], ['brand_banner', 1000, 33]);
+assert.equal((await ingestPolarSHEvent({ ...base, discount: await discount(), externalId: 'units-banner-7', cost: 0.00007, reason: 'messages', llm })).error, false);
+assert.equal(event('units-banner-7').credits, 7, '7 credits - 10% = 6.3, rounded up to 7');
+assert.equal((await ingestPolarSHEvent({ ...base, discount: await discount(), externalId: 'units-banner-grant', cost: -25, reason: 'Free benefits' })).error, false);
+assert.equal(event('units-banner-grant').credits, -25000, 'grants are never discounted');
+await redis.del(banner);
+assert.equal((await ingestPolarSHEvent({ ...base, discount: await discount(), externalId: 'units-banner-off', cost: 0.00033, reason: 'messages', llm })).error, false);
+metadata = event('units-banner-off');
+assert.deepEqual([metadata.credits, metadata.discount, metadata.credits_list], [33, undefined, undefined], 'no key, no discount');
+
+console.log(`PASS Polar cost units (${process.env.SAAS_TARGET || 'candidate'}): _cost cents, cost USD, credits as before, 10% off with the logo banner.`);
 process.exit(0);

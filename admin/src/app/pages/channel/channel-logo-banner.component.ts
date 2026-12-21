@@ -56,7 +56,7 @@ const REASONS: Record<string, { now: string; ended: string }> = {
       } @else if (report(); as data) {
         <p class="lf-note body" data-logo-banner-now>{{ now() }}</p>
         @if (data.sessions.length) {
-          <details class="lf-more body">
+          <details class="lf-more">
             <summary>Latest times on stream <app-icon name="down" /></summary>
             <ul class="lf-rows">
               @for (session of data.sessions; track session.startedAt) {
@@ -78,7 +78,7 @@ const REASONS: Record<string, { now: string; ended: string }> = {
   `,
   styles: `
     .body { margin: 0 1rem 1rem; }
-    .lf-row { padding-inline: 0; }
+    @media (min-width: 640px) { .body { margin-inline: 1.25rem; } }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent, SkeletonComponent],

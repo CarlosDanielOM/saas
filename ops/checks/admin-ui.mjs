@@ -493,6 +493,7 @@ await context.route("**/*", async (route) => {
         available: true,
       },
     });
+  if (p.endsWith("/brand-banner")) return json(route, { error: false, data: { verified: false, since: null, design: null, reason: "no-banner", live: false, sessions: [] } });
   if (p.endsWith("/ai-usage/summary")) return json(route, { error: false, data: usageSummary });
   if (p.endsWith("/ai-usage/transactions")) {
     const category = url.searchParams.get("category");
