@@ -70,36 +70,41 @@ func recoverClaim(mode string, db *mongo.Database, store pipeline, journal *mong
 	}
 	deliveries := db.Collection("domain_event_deliveries")
 	var d struct {
-		Until time.Time     `bson:"lockedUntil"`
-		First time.Time     `bson:"firstAttemptAt"`
-		ID    bson.ObjectID `bson:"_id"`
+		Until   time.Time     `bson:"lockedUntil"`
+		First   time.Time     `bson:"firstAttemptAt"`
+		ID      bson.ObjectID `bson:"_id"`
+		EventID bson.ObjectID `bson:"eventID"`
+		Token   string        `bson:"leaseToken"`
 	}
 	if vk != nil {
 		// Check before the Mongo history fallback can repair a missing queue.
-		sibling, r := recoveryRows(vk)
-		assert(r.Attempts == 1 && r.Status == "processing" && r.LeaseToken != "", "no interrupted claim")
-		index, err := vk.HGetAll(ctx, "identity").Result()
-		check(err)
-		assert(len(index) == 2 && index[def.ID+":"+r.EventKey] == r.ID && index[def.ID+":"+sibling.EventKey] == sibling.ID, "missing receipt identity")
-		due, err := vk.ZRangeWithScores(ctx, "due:"+def.ID, 0, -1).Result()
-		check(err)
-		assert(len(due) == 1 && due[0].Member == r.ID && due[0].Score == float64(r.LockedUntil), "missing lease schedule")
-		last, err := vk.HGet(ctx, "checkpoints", def.ID+":"+def.Topic).Result()
-		check(err)
-		assert(last == sibling.EventID, "missing sibling checkpoint")
+		_, r := checkRestoredQueue(vk, def)
 		d.ID, d.First, d.Until = oid(r.ID), time.UnixMilli(r.FirstAttemptAt), time.UnixMilli(r.LockedUntil)
 	} else {
 		count, err := deliveries.CountDocuments(ctx, bson.M{})
 		check(err)
 		assert(count == 2, "wrong recovery delivery count")
 		check(deliveries.FindOne(ctx, bson.M{"status": "processing", "attempts": 1}).Decode(&d))
+		if q, ok := store.(*nativeQueue); ok {
+			// Even a checkpoint attempt beyond this live lease must leave it untouched.
+			assert(d.Token != "", "missing claim token")
+			var sibling struct {
+				EventID bson.ObjectID `bson:"eventID"`
+			}
+			check(deliveries.FindOne(ctx, bson.M{"status": "succeeded", "attempts": 1}).Decode(&sibling))
+			check(q.checkpointIfEmpty(ctx, def, bson.NewObjectID()))
+			check(db.Collection("domain_event_checkpoints").FindOne(ctx, bson.M{"consumer": def.ID, "topic": def.Topic, "lastEventID": sibling.EventID}).Err())
+		}
 	}
 	assert(time.Now().Before(d.Until), "restart missed lease")
 	dr, err := store.Drain(ctx, def, observer{})
 	check(err)
-	if _, native := store.(*nativeQueue); native {
+	if _, native := store.(*nativeQueue); native && vk != nil {
 		_, r := recoveryRows(vk)
 		assert(r.Status == "processing" && oid(r.ID) == d.ID && r.Attempts == 1 && r.LockedUntil == d.Until.UnixMilli(), "live lease changed")
+	}
+	if vk == nil {
+		check(deliveries.FindOne(ctx, bson.M{"_id": d.ID, "status": "processing", "leaseToken": d.Token, "lockedUntil": d.Until, "attempts": 1}).Err())
 	}
 	assert(calls == 0 && dr.Ready == 0 && dr.Deferred == 1 && dr.AlreadyComplete == 0 && dr.Succeeded == 0, "live claim stolen")
 	for remaining := time.Until(d.Until); remaining > 0; remaining = time.Until(d.Until) {
@@ -135,8 +140,24 @@ func recoverClaim(mode string, db *mongo.Database, store pipeline, journal *mong
 		check(err)
 		assert(last == r.EventID, "incorrect recovery checkpoint")
 	} else {
-		check(deliveries.FindOne(ctx, bson.M{"_id": d.ID, "status": "succeeded", "attempts": 2}).Err())
+		check(deliveries.FindOne(ctx, bson.M{"_id": d.ID, "status": "succeeded", "attempts": 2, "lockedUntil": nil, "leaseToken": nil, "firstAttemptAt": d.First}).Err())
+		check(db.Collection("domain_event_checkpoints").FindOne(ctx, bson.M{"consumer": def.ID, "topic": def.Topic, "lastEventID": d.EventID}).Err())
 		check(deliveries.FindOne(ctx, bson.M{"_id": bson.M{"$ne": d.ID}, "status": "succeeded", "attempts": 1}).Err())
 	}
 	check(json.NewEncoder(os.Stdout).Encode(map[string]any{"probe": os.Getenv("recovery_mode"), "claimToDrainMs": end.Sub(d.First).Milliseconds(), "afterExpiryMs": end.Sub(d.Until).Milliseconds(), "recovered": calls, "siblingAttempts": 1, "recoveredAttempts": 2, "idlePassCommands": idleCommands}))
+}
+
+func checkRestoredQueue(vk *redis.Client, def domain.Definition) (receipt, receipt) {
+	sibling, r := recoveryRows(vk)
+	assert(r.Attempts == 1 && r.Status == "processing" && r.LeaseToken != "", "no interrupted claim")
+	index, err := vk.HGetAll(ctx, "identity").Result()
+	check(err)
+	assert(len(index) == 2 && index[def.ID+":"+r.EventKey] == r.ID && index[def.ID+":"+sibling.EventKey] == sibling.ID, "missing receipt identity")
+	due, err := vk.ZRangeWithScores(ctx, "due:"+def.ID, 0, -1).Result()
+	check(err)
+	assert(len(due) == 1 && due[0].Member == r.ID && due[0].Score == float64(r.LockedUntil), "missing lease schedule")
+	last, err := vk.HGet(ctx, "checkpoints", def.ID+":"+def.Topic).Result()
+	check(err)
+	assert(last == sibling.EventID, "missing sibling checkpoint")
+	return sibling, r
 }

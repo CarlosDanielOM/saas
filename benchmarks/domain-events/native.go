@@ -22,8 +22,9 @@ type pipeline interface {
 
 type nativeQueue struct {
 	*domain.Store
-	journal *mongo.Collection
-	client  *redis.Client
+	journal    *mongo.Collection
+	client     *redis.Client
+	deliveries *mongo.Collection
 }
 
 // Preserve insert-only semantics if a dispatcher crashes before clearing
@@ -68,6 +69,7 @@ func (q *nativeQueue) Dispatch(ctx context.Context, defs []domain.Definition) (i
 	}
 	batch := bson.M{"$in": ids}
 	var args []any
+	var writes []mongo.WriteModel
 	for _, d := range defs {
 		matches, err := q.BenchmarkMatches(ctx, d, batch)
 		if err != nil {
@@ -80,8 +82,21 @@ func (q *nativeQueue) Dispatch(ctx context.Context, defs []domain.Definition) (i
 			record := domain.BenchmarkInitial(d, e, now)
 			deliveryID := bson.NewObjectID()
 			record["_id"] = deliveryID
+			if q.deliveries != nil {
+				filter := bson.M{"consumer": d.ID, "eventKey": e.EventKey}
+				writes = append(writes, mongo.NewUpdateOneModel().SetFilter(filter).SetUpdate(bson.M{"$setOnInsert": record}).SetUpsert(true))
+				continue
+			}
 			args = append(args, d.ID+":"+e.EventKey, deliveryID.Hex(), encode(record), "due:"+d.ID, now.UnixMilli())
 		}
+	}
+	if len(writes) > 0 {
+		// On partial failure retain dispatchPending. Retried upserts are insert-only.
+		res, err := q.deliveries.BulkWrite(ctx, writes, options.BulkWrite().SetOrdered(false))
+		if err != nil {
+			return 0, err
+		}
+		assert(res.UpsertedCount+res.MatchedCount == int64(len(writes)), "incomplete batch")
 	}
 	if len(args) != 0 {
 		if err = enqueueBatch.Run(ctx, q.client, nil, args...).Err(); err != nil {
@@ -102,20 +117,29 @@ type readyReceipt struct{}
 // original Store.process still validates each event and fences each attempt.
 func (q *nativeQueue) Drain(ctx context.Context, d domain.Definition, rt domain.Runtime) (domain.DrainResult, error) {
 	var result domain.DrainResult
-	rows, err := readyDeliveries.Run(ctx, q.client, []string{"due:" + d.ID}, time.Now().UnixMilli(), q.Batch).StringSlice()
+	var deliveries []receipt
+	var err error
+	if q.deliveries != nil {
+		deliveries, err = q.mongoReady(ctx, d)
+	} else {
+		var rows []string
+		rows, err = readyDeliveries.Run(ctx, q.client, []string{"due:" + d.ID}, time.Now().UnixMilli(), q.Batch).StringSlice()
+		for _, raw := range rows {
+			r := decode(raw)
+			assert(r.Consumer == d.ID && r.Topic == d.Topic, "wrong consumer")
+			deliveries = append(deliveries, r)
+		}
+	}
 	if err != nil {
 		return result, err
 	}
-	if len(rows) == 0 {
+	if len(deliveries) == 0 {
 		return q.Store.Drain(ctx, d, rt)
 	}
-	result.Ready = len(rows)
-	deliveries := make([]receipt, len(rows))
-	ids := make([]bson.ObjectID, len(rows))
-	for i, raw := range rows {
-		r := decode(raw)
-		assert(r.Consumer == d.ID && r.Topic == d.Topic, "wrong consumer")
-		deliveries[i], ids[i] = r, oid(r.EventID)
+	result.Ready = len(deliveries)
+	ids := make([]bson.ObjectID, len(deliveries))
+	for i, r := range deliveries {
+		ids[i] = oid(r.EventID)
 	}
 	cur, err := q.journal.Find(ctx, bson.M{"_id": bson.M{"$in": ids}})
 	if err != nil {
@@ -132,13 +156,22 @@ func (q *nativeQueue) Drain(ctx context.Context, d domain.Definition, rt domain.
 	for i, id := range ids {
 		e, ok := byID[id]
 		assert(ok && deliveries[i].EventKey == e.EventKey, "missing or mismatched journal event")
-		attempt := context.WithValue(ctx, readyReceipt{}, deliveries[i])
+		var row any = deliveries[i]
+		if q.deliveries != nil {
+			row = deliveries[i].mongoRow
+		}
+		attempt := context.WithValue(ctx, readyReceipt{}, row)
 		status, err := q.BenchmarkProcess(attempt, d, rt, e)
 		if err != nil {
 			return result, err
 		}
 		assert(status == "succeeded", "unexpected outcome ", status)
 		result.Succeeded++
+	}
+	if q.deliveries != nil {
+		if err = q.checkpointIfEmpty(ctx, d, ids[len(ids)-1]); err != nil {
+			return result, err
+		}
 	}
 	// Preserve the production fallback when the queue runs out. A full
 	// batch returns immediately so the caller can drain more ready work.

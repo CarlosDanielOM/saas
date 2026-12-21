@@ -177,15 +177,29 @@ func main() {
 	var store pipeline = base
 	var vk *redis.Client
 	backend := os.Getenv("QUEUE_BACKEND")
-	optimized := backend == "native" || backend == "native-sync"
-	if backend == "valkey" || backend == "everysec" || optimized {
-		vk = install(db, base, optimized, len(os.Args) == 2 && os.Args[1] == "resume")
-		defer vk.Close()
-	}
 	durable := true
 	journal := db.Collection("domain_events", options.Collection().SetWriteConcern(&writeconcern.WriteConcern{W: 1, Journal: &durable}))
+	if len(os.Args) == 2 && os.Args[1] == "offline" {
+		journalOffline(journal)
+		return
+	}
+	catchup := len(os.Args) == 2 && os.Args[1] == "catchup"
+	optimized := backend == "native" || backend == "native-sync"
+	if backend == "valkey" || backend == "everysec" || optimized {
+		vk = install(db, base, optimized, catchup || len(os.Args) == 2 && os.Args[1] == "resume")
+		defer vk.Close()
+	}
 	if optimized {
-		store = &nativeQueue{base, journal, vk}
+		store = &nativeQueue{Store: base, journal: journal, client: vk}
+	} else if backend == "mongo-native" {
+		opts := options.Collection().SetWriteConcern(&writeconcern.WriteConcern{W: 1, Journal: &durable})
+		deliveries := db.Collection("domain_event_deliveries", opts)
+		base.BenchmarkQueues(mongoDeliveries{deliveries}, db.Collection("domain_event_checkpoints", opts))
+		store = &nativeQueue{Store: base, journal: journal, deliveries: deliveries}
+	}
+	if catchup {
+		catchUp(store, journal, vk)
+		return
 	}
 	if len(os.Args) == 2 && (os.Args[1] == "crash" || os.Args[1] == "resume") {
 		recoverClaim(os.Args[1], db, store, journal, vk)
@@ -284,7 +298,7 @@ func main() {
 				t.Deliveries += r.Succeeded
 				t.AlreadyComplete += r.AlreadyComplete
 			}
-			if t.Events%10000 == 0 || vk != nil {
+			if t.Events%10000 == 0 || vk != nil || backend == "mongo-native" {
 				fmt.Fprintln(os.Stderr, time.Now().UTC(), "processed", t.Events)
 			}
 		}
@@ -306,7 +320,9 @@ func main() {
 		}
 		if vk != nil {
 			checkMongoQueuesEmpty(db)
-			verifyQueues(vk, t.Deliveries, defs, tails, &t)
+			verifyQueues(vk, t.Deliveries, defs, tails, &t, "")
+		} else if backend == "mongo-native" {
+			verifyMongo(db, tails, defs)
 		}
 		assert(t.Deliveries == limit*52/20 && len(latencies) == t.Deliveries, "wrong fanout")
 		slices.Sort(latencies)

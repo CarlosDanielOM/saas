@@ -1,0 +1,49 @@
+{
+  "baselineRevision": "5d85c96da67c0fe5d1597726f2ed6fe4c0a815a7",
+  "goVersion": "1.25.14 linux/amd64",
+  "cpuLimit": 4,
+  "memoryLimitGiB": 6,
+  "wiredTigerCacheGiB": 2,
+  "budgetSecondsPerRun": 600,
+  "windowSize": 1000,
+  "milestones": [
+    1000,
+    10000,
+    50000,
+    100000,
+    250000,
+    500000,
+    750000,
+    1000000
+  ],
+  "writeConcern": {
+    "w": 1,
+    "j": true
+  },
+  "mongoImage": "mongo:8.2.6",
+  "runs": {
+    "mongo-native": {
+      "binarySHA256": "a13611bf0658116b82f0dd9682523bbfe0f4e49c95e3e7f18e6d7e4bebcbe9dd",
+      "mongoImageId": "sha256:9690b268c50317b2988a7f84f514a2cdcf4de6836e12c295b48f3a203731fce1",
+      "runnerStartUTC": "2026-12-21T16:57:20.408423482Z",
+      "runnerEndUTC": "2026-12-21T17:07:21.391246810Z",
+      "exitCode": 124,
+      "verifiedEvents": [
+        1000,
+        10000,
+        50000,
+        100000
+      ],
+      "lastCompletedWindow": 223000,
+      "lastProgressUTC": "17:07:19.735420329Z",
+      "progressUTCByEventCount": {
+        "1000": "16:57:23.84610792Z",
+        "10000": "16:57:48.077119318Z",
+        "50000": "16:59:35.976508476Z",
+        "100000": "17:01:50.717585375Z",
+        "150000": "17:04:04.195872395Z",
+        "200000": "17:06:18.4243322Z"
+      }
+    }
+  }
+}

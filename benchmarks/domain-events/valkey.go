@@ -125,6 +125,7 @@ if not prev or prev<ARGV[2] then redis.call('HSET','checkpoints',ARGV[1],ARGV[2]
 return 1`)
 
 type receipt struct {
+	mongoRow                                               bson.M
 	ID                                                     string `json:"_id"`
 	EventID, EventKey, Status, Consumer, Topic, LeaseToken string
 	Attempts                                               int
@@ -241,7 +242,7 @@ func (q *queues) UpdateMany(context.Context, any, any, ...options.Lister[options
 	panic("unexpected multi-update")
 }
 
-func verifyQueues(c *redis.Client, n int, defs []domain.Definition, tails map[string]bson.ObjectID, t *totals) {
+func verifyQueues(c *redis.Client, n int, defs []domain.Definition, tails map[string]bson.ObjectID, t *totals, resumedID string) {
 	for key, want := range map[string]int{"rows": n, "identity": n, "checkpoints": len(defs)} {
 		got, err := c.HLen(ctx, key).Result()
 		check(err)
@@ -264,7 +265,11 @@ func verifyQueues(c *redis.Client, n int, defs []domain.Definition, tails map[st
 		check(err)
 		for i := 0; i < len(fields); i += 2 {
 			r := decode(fields[i+1])
-			assert(r.ID == fields[i] && r.Status == "succeeded" && r.Attempts == 1 && r.LockedUntil == 0 && r.LeaseToken == "", "unexpected receipt")
+			attempts := 1
+			if r.ID == resumedID {
+				attempts = 2
+			}
+			assert(r.ID == fields[i] && r.Status == "succeeded" && r.Attempts == attempts && r.LockedUntil == 0 && r.LeaseToken == "", "unexpected receipt")
 			seen[oid(r.ID)] = struct{}{}
 		}
 		if next == 0 {

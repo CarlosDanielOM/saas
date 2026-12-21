@@ -11,11 +11,15 @@ image=mongo:8.2.6
 test -x "$lab/bench"
 limit=${BENCH_SECONDS:-600}
 [[ $limit =~ ^[1-9][0-9]{0,2}$ && $limit -le 600 ]] || exit 2
+if [[ ${1:-} == outage && ${QUEUE_BACKEND:-mongo} != native ]]; then
+  echo "Planned restart test requires QUEUE_BACKEND=native" >&2
+  exit 2
+fi
 if [[ ${1:-} == server-recovery && ${QUEUE_BACKEND:-mongo} != native-sync ]]; then
   echo "Server recovery requires QUEUE_BACKEND=native-sync" >&2
   exit 2
 fi
-if [[ ${1:-} == recovery || ${1:-} == server-recovery ]]; then
+if [[ ${1:-} == outage || ${1:-} == recovery || ${1:-} == server-recovery ]]; then
  [[ $# == 1 && $limit -gt 60 ]] || { echo "Recovery needs more than 60 seconds" >&2; exit 2; }
 else
  for arg in "$@"; do [[ $arg =~ ^[1-9][0-9]*000$ ]] || exit 2; done
@@ -45,7 +49,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 mounts=()
 case "$backend" in
-  mongo) ;;
+  mongo|mongo-native) ;;
   valkey|everysec|native|native-sync)
     vk=valkey/valkey@sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056
     # Extract the pinned executable without starting a second container.
@@ -86,16 +90,25 @@ docker run --name "$name" --rm --pull=never --network none --cpus=4 --memory 6g 
    done
    grep -q "Ready to accept connections" "$1" || { tail "$1" >&2; exit 1; }
  }
- if [[ "$QUEUE_BACKEND" != mongo ]]; then
+ if [[ "$QUEUE_BACKEND" != mongo && "$QUEUE_BACKEND" != mongo-native ]]; then
    mkdir /tmp/vk
-   if [[ "$1" != server-recovery ]]; then start_valkey /tmp/valkey.log; fi
+   if [[ "$1" != server-recovery && "$1" != outage ]]; then start_valkey /tmp/valkey.log; fi
  fi
- if [[ "$1" == recovery || "$1" == server-recovery ]]; then
+ if [[ "$1" == outage || "$1" == recovery || "$1" == server-recovery ]]; then
    function recovery {
      set -- "$recovery_mode"
-     if [[ "$1" == server-recovery ]]; then start_valkey /tmp/valkey.log child; fi
+     if [[ "$1" == outage || "$1" == server-recovery ]]; then start_valkey /tmp/valkey.log child; fi
      if /bench crash; then exit 1; else rc=$?; fi
      [[ $rc == 82 ]] || exit "$rc"
+     if [[ "$1" == outage ]]; then
+       kill -TERM "$vk_child"
+       wait "$vk_child"
+       stopped=$(date +%s%3N)
+       /bench offline
+       start_valkey /tmp/restarted.log child
+       export OUTAGE_MS=$(( $(date +%s%3N) - stopped ))
+       exec /bench catchup
+     fi
      if [[ "$1" == server-recovery ]]; then
        # Only the disposable child of this shell, in the container PID namespace.
        kill -KILL "$vk_child"

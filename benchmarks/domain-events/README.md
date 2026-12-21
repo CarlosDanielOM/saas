@@ -141,6 +141,43 @@ systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 e
 
 Record [measurements](native-sync.jsonl), [run conditions](native-sync-run.json), [worker recovery](native-sync-recovery.json) and [server recovery](native-sync-server-recovery.json).
 
+## Optimized MongoDB and Valkey restart comparison
+
+### Results from 2026-12-21
+
+The ten-minute run reached 223,000 events in complete windows. The largest fully verified milestone was 100,000 events, with 260,000 successful deliveries. At the common 50,000-event checkpoint, optimized MongoDB processed 371.7 events/s, compared with 140.6 for the original MongoDB pipeline. It issued 326,950 client commands, down from 1,103,750. One bulk write counts as one client command even when it performs many upserts. All 130,000 expected deliveries succeeded, with zero repeat checks of completed deliveries.
+
+| At 100,000 verified events | Optimized MongoDB | Optimized Valkey, sync every write | Optimized Valkey, sync every second |
+| --- | ---: | ---: | ---: |
+| Processing time | 268.87 s | 276.60 s | 81.72 s |
+| Events per second | 371.9 | 361.5 | 1,223.7 |
+| Combined CPU time | 595.71 s | 275.19 s | 215.40 s |
+| Sampled peak anonymous memory | 497.5 MiB | 478.4 MiB | 479.3 MiB |
+| 95th percentile wait | 2,392 ms | 2,464 ms | 765 ms |
+| Client commands | 653,900 | 649,200 | 649,200 |
+
+MongoDB retained the production delivery indexes and used journaled writes (`w: 1, j: true`) for events, deliveries and checkpoints. Valkey with every-write sync is the closest comparison for durability. The two use different indexing and persistence mechanisms. A single run per configuration cannot establish a dependable speed difference of a few percent. The 600-second limit includes database verification. Pipeline times exclude verification, including full receipt scans.
+
+The MongoDB worker resumed the interrupted delivery 15 ms after the 60-second lease expired and left the completed sibling alone. The extra ready check before the history fallback raised the cost of an idle pass from 46 to 61 reads. This prototype targets throughput under load. It still needs an idle polling strategy.
+
+In the separate planned restart test, the disposable Valkey server was offline for 60.067 seconds. MongoDB accepted 1,200 events directly. All 3,120 expected deliveries ran after restart. The previously claimed delivery resumed and the completed one did not repeat. Dispatch and drain took 797 ms with synthetic handlers, excluding restart, connection and verification time. Two of 120 follows reached their handler at least 60 seconds after occurrence, past the [follow moderation deadline](../../cron-go-trio/internal/defense/events.go). No real moderation ran.
+
+### Protocol
+
+Run `mongo-native` with the same ten-minute budget, milestones, images, workload and resource caps as the comparison above. It keeps receipts and checkpoints in standalone MongoDB and uses the benchmark's optimized ready scan and checkpoint path. Each 1,000-event window journals, dispatches and drains in separate phases. One writer per consumer and fully dispatched windows are assumptions of this prototype, so the test does not establish behavior with concurrent producers or overlapping phases. A standalone MongoDB checkpoint is an independent journaled write after delivery completion. A crash between those writes leaves history for the fallback scan. The worker recovery scenario exercises a claim and lease expiry with MongoDB running, and does not prove server or power-loss durability.
+
+Run the `native` outage scenario separately from throughput and worker recovery. It stops the isolated Valkey process cleanly for at least one minute and restarts it. While it is offline, a synthetic producer inserts 1,200 events directly into MongoDB at 20 per second without consulting Valkey. After restart the test checks the earlier completed and leased receipts, dispatches the offline events and verifies catch-up delivery state. It records follow events at least 60 seconds old as a measure of delayed actions. Synthetic journal acceptance and eventual delivery do not establish that real providers could ingest events during an outage, or that time-sensitive business actions would still be useful. Missed or stale actions are distinct from lost journal data. This clean restart does not test an abrupt Valkey crash or power loss.
+
+After the build and host checks below, run each command separately and retain its exit status and image IDs.
+
+```bash
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=mongo-native benchmarks/domain-events/run.sh 1000 10000 50000 100000 250000 500000 750000 1000000 > tmp/domain-events-mongo-native.jsonl
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=mongo-native benchmarks/domain-events/run.sh recovery > tmp/domain-events-mongo-native-recovery.json
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=native benchmarks/domain-events/run.sh outage > tmp/domain-events-native-outage.json
+```
+
+Record [Mongo-native measurements](mongo-native.jsonl), [run conditions](mongo-native-run.json), [worker recovery](mongo-native-recovery.json) and [native outage](native-outage.json).
+
 ## Reproduce
 
 Before each heavy command, check `uptime`, `free -m` and `ps -eo pid,etime,pcpu,rss,args --sort=-pcpu | head`. Run one heavy job at a time. Follow the root [host safety rules](../../AGENTS.md#host-resource-safety), including load at most 8, enough available memory for the job plus 3 GB, and stopping at overload. The runner also requires at least 9 GB available and more than 15 GB free disk, monitors host safety and cleans up its disposable container. It uses the locally available `mongo:8.2.6` image, no external network, four CPUs, 6 GB memory and a 2 GB WiredTiger cache. The build requires the local Go toolchain at `tmp/cron-go-lab/go/bin/go` or a Go 1.25 toolchain selected with GO_BIN, plus cached dependencies.

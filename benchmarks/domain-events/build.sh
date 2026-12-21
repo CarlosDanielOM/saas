@@ -28,6 +28,10 @@ import (
 func (s *Store) BenchmarkQueues(deliveries, checkpoints collection) {
   s.deliveries, s.checkpoints = deliveries, checkpoints
 }
+func BenchmarkReadyFilter(d Definition,now time.Time) bson.M {return readyFilter(d,now)}
+func (s *Store) BenchmarkAdvance(ctx context.Context,d Definition,last bson.ObjectID) error {
+ return s.advance(ctx,bson.M{"consumer":d.ID,"topic":d.Topic},last)
+}
 func (s *Store) BenchmarkMatches(ctx context.Context, d Definition, ids bson.M) ([]bson.ObjectID,error) {
   refs,err:=s.ids(ctx,d.admission(ids))
   matches:=make([]bson.ObjectID,len(refs))
@@ -42,7 +46,7 @@ func (s *Store) BenchmarkProcess(ctx context.Context,d Definition,r Runtime,e Ev
   return s.process(ctx,d,r,e)
 }
 GO
-cp benchmarks/domain-events/{main,recovery,valkey,native}.go "$src/bench/"
+cp benchmarks/domain-events/{main,recovery,valkey,native,mongo,outage}.go "$src/bench/"
 sed 's/^package domainevents$/package main/' cron-go-trio/internal/jobs/domainevents/registry.go > "$src/bench/registry.go"
 cd "$src"
 export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local CGO_ENABLED=0 GOTMPDIR="$lab/cache"
