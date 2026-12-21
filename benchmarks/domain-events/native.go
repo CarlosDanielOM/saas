@@ -25,6 +25,7 @@ type nativeQueue struct {
 	journal    *mongo.Collection
 	client     *redis.Client
 	deliveries *mongo.Collection
+	scheduler  *scheduler
 }
 
 // Preserve insert-only semantics if a dispatcher crashes before clearing
@@ -83,6 +84,9 @@ func (q *nativeQueue) Dispatch(ctx context.Context, defs []domain.Definition) (i
 			deliveryID := bson.NewObjectID()
 			record["_id"] = deliveryID
 			if q.deliveries != nil {
+				if q.scheduler != nil {
+					args = append(args, "ready:"+d.ID, now.UnixMilli(), deliveryID.Hex())
+				}
 				filter := bson.M{"consumer": d.ID, "eventKey": e.EventKey}
 				writes = append(writes, mongo.NewUpdateOneModel().SetFilter(filter).SetUpdate(bson.M{"$setOnInsert": record}).SetUpsert(true))
 				continue
@@ -97,8 +101,21 @@ func (q *nativeQueue) Dispatch(ctx context.Context, defs []domain.Definition) (i
 			return 0, err
 		}
 		assert(res.UpsertedCount+res.MatchedCount == int64(len(writes)), "incomplete batch")
+		// A replay keeps the original Mongo _id. Publish only actual inserts.
+		// Entries missing from the sorted set remain visible to Mongo scans.
+		if q.scheduler != nil && res.MatchedCount > 0 {
+			inserted := args[:0]
+			for i := range writes {
+				if _, ok := res.UpsertedIDs[int64(i)]; ok {
+					inserted = append(inserted, args[i*3:i*3+3]...)
+				}
+			}
+			args = inserted
+		}
 	}
-	if len(args) != 0 {
+	if q.scheduler != nil {
+		q.scheduler.publish(ctx, args)
+	} else if len(args) != 0 {
 		if err = enqueueBatch.Run(ctx, q.client, nil, args...).Err(); err != nil {
 			return 0, err
 		}
@@ -119,7 +136,10 @@ func (q *nativeQueue) Drain(ctx context.Context, d domain.Definition, rt domain.
 	var result domain.DrainResult
 	var deliveries []receipt
 	var err error
-	if q.deliveries != nil {
+	var hints []string
+	if q.scheduler != nil {
+		deliveries, hints, err = q.scheduler.ready(ctx, q, d)
+	} else if q.deliveries != nil {
 		deliveries, err = q.mongoReady(ctx, d)
 	} else {
 		var rows []string
@@ -134,6 +154,9 @@ func (q *nativeQueue) Drain(ctx context.Context, d domain.Definition, rt domain.
 		return result, err
 	}
 	if len(deliveries) == 0 {
+		if q.scheduler != nil {
+			q.scheduler.ack(ctx, d, hints)
+		}
 		return q.Store.Drain(ctx, d, rt)
 	}
 	result.Ready = len(deliveries)
@@ -172,6 +195,9 @@ func (q *nativeQueue) Drain(ctx context.Context, d domain.Definition, rt domain.
 		if err = q.checkpointIfEmpty(ctx, d, ids[len(ids)-1]); err != nil {
 			return result, err
 		}
+	}
+	if q.scheduler != nil {
+		q.scheduler.ack(ctx, d, hints)
 	}
 	// Preserve the production fallback when the queue runs out. A full
 	// batch returns immediately so the caller can drain more ready work.

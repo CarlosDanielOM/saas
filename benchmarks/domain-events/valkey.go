@@ -43,8 +43,12 @@ func (meter) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 	}
 }
 
-func install(db *mongo.Database, s *domain.Store, optimized, resume bool) *redis.Client {
-	c := redis.NewClient(&redis.Options{Addr: "127.0.0.1:6379", MaxRetries: -1, Protocol: 2, ReadTimeout: 30 * time.Second})
+func openValkey(resume bool) *redis.Client {
+	opts := &redis.Options{Addr: "127.0.0.1:6379", MaxRetries: -1, Protocol: 2, ReadTimeout: 30 * time.Second}
+	if os.Getenv("QUEUE_BACKEND") == "hybrid" {
+		opts.ReadTimeout, opts.WriteTimeout, opts.DialTimeout = 250*time.Millisecond, 250*time.Millisecond, 250*time.Millisecond
+	}
+	c := redis.NewClient(opts)
 	c.AddHook(meter{})
 	settings := map[string]string{"maxmemory": "2147483648", "appendonly": "yes", "appendfsync": "always", "maxmemory-policy": "noeviction", "save": "", "auto-aof-rewrite-percentage": "0"}
 	if os.Getenv("QUEUE_BACKEND") != "valkey" {
@@ -67,6 +71,10 @@ func install(db *mongo.Database, s *domain.Store, optimized, resume bool) *redis
 		check(err)
 		assert(n == 0, "expected empty Valkey")
 	}
+	return c
+}
+func install(db *mongo.Database, s *domain.Store, optimized, resume bool) *redis.Client {
+	c := openValkey(resume)
 	for _, script := range []*redis.Script{ensureDelivery, claimDelivery, completeDelivery, readyDeliveries, advanceCheckpoint} {
 		check(script.Load(ctx, c).Err())
 	}
@@ -278,6 +286,9 @@ func verifyQueues(c *redis.Client, n int, defs []domain.Definition, tails map[st
 		cursor = next
 	}
 	assert(len(seen) == n, "receipt count", len(seen))
+	valkeyStats(c, t)
+}
+func valkeyStats(c *redis.Client, t *totals) {
 	info, err := c.Info(ctx, "memory", "stats", "persistence").Result()
 	check(err)
 	values := map[string]string{}

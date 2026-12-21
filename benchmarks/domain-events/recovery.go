@@ -17,15 +17,25 @@ import (
 
 // Exit between the durable claim and handler. The next process must wait for
 // expiry, then retry only this delivery while retaining its completed sibling.
-type crashAfterClaim struct{ observer }
+type crashAfterClaim struct {
+	observer
+	scheduler *scheduler
+}
 
-func (crashAfterClaim) Report(kind string, _ *domain.Lease) {
+func (r crashAfterClaim) Report(kind string, _ *domain.Lease) {
 	if kind == "claimed" {
+		if s := r.scheduler; s != nil {
+			assert(s.hits.Load() == 2 && s.failures.Load() == 0 && s.fallback.Load() == 0, "expected both claims via Valkey")
+		}
 		os.Exit(82)
 	}
 }
 
 func recoverClaim(mode string, db *mongo.Database, store pipeline, journal *mongo.Collection, vk *redis.Client) {
+	var sched *scheduler
+	if q, ok := store.(*nativeQueue); ok {
+		sched = q.scheduler
+	}
 	var def domain.Definition
 	for _, d := range registry() {
 		if d.ID == "goal-custom-contributions-v1" {
@@ -62,7 +72,7 @@ func recoverClaim(mode string, db *mongo.Database, store pipeline, journal *mong
 				check(err)
 				assert(dr.Succeeded == 1, "sibling missing")
 			} else {
-				_, err = store.Drain(ctx, def, crashAfterClaim{})
+				_, err = store.Drain(ctx, def, crashAfterClaim{scheduler: sched})
 				check(err)
 			}
 		}
@@ -95,6 +105,9 @@ func recoverClaim(mode string, db *mongo.Database, store pipeline, journal *mong
 			check(q.checkpointIfEmpty(ctx, def, bson.NewObjectID()))
 			check(db.Collection("domain_event_checkpoints").FindOne(ctx, bson.M{"consumer": def.ID, "topic": def.Topic, "lastEventID": sibling.EventID}).Err())
 		}
+	}
+	if sched != nil {
+		check(sched.c.ZScore(ctx, "ready:"+def.ID, d.ID.Hex()).Err())
 	}
 	assert(time.Now().Before(d.Until), "restart missed lease")
 	dr, err := store.Drain(ctx, def, observer{})
@@ -143,6 +156,11 @@ func recoverClaim(mode string, db *mongo.Database, store pipeline, journal *mong
 		check(deliveries.FindOne(ctx, bson.M{"_id": d.ID, "status": "succeeded", "attempts": 2, "lockedUntil": nil, "leaseToken": nil, "firstAttemptAt": d.First}).Err())
 		check(db.Collection("domain_event_checkpoints").FindOne(ctx, bson.M{"consumer": def.ID, "topic": def.Topic, "lastEventID": d.EventID}).Err())
 		check(deliveries.FindOne(ctx, bson.M{"_id": bson.M{"$ne": d.ID}, "status": "succeeded", "attempts": 1}).Err())
+	}
+	if sched != nil {
+		n, err := sched.c.DBSize(ctx).Result()
+		check(err)
+		assert(n == 0 && sched.failures.Load() == 0 && sched.stale.Load() == 1 && sched.fallback.Load() == 1 && sched.hits.Load() == 0, "expected MongoDB lease recovery after stale hint")
 	}
 	check(json.NewEncoder(os.Stdout).Encode(map[string]any{"probe": os.Getenv("recovery_mode"), "claimToDrainMs": end.Sub(d.First).Milliseconds(), "afterExpiryMs": end.Sub(d.Until).Milliseconds(), "recovered": calls, "siblingAttempts": 1, "recoveredAttempts": 2, "idlePassCommands": idleCommands}))
 }

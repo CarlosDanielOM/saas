@@ -1,0 +1,86 @@
+{
+  "baselineRevision": "670c5524ff3be7c3745e58267492d4173e232b11",
+  "goVersion": "1.25.14 linux/amd64",
+  "cpuLimit": 4,
+  "memoryLimitGiB": 6,
+  "wiredTigerCacheGiB": 2,
+  "valkeyVersion": "9.2.0",
+  "valkeyOptions": {
+    "maxmemory": "2gb",
+    "maxmemory-policy": "noeviction",
+    "appendonly": "yes",
+    "appendfsync": "everysec",
+    "save": "3600 1 300 100 60 10000",
+    "auto-aof-rewrite-percentage": 100,
+    "auto-aof-rewrite-min-size": 67108864,
+    "aof-use-rdb-preamble": "yes",
+    "no-appendfsync-on-rewrite": "no"
+  },
+  "budgetSecondsPerRun": 600,
+  "windowSize": 1000,
+  "milestones": [
+    1000,
+    10000,
+    50000,
+    100000,
+    250000,
+    500000,
+    750000,
+    1000000
+  ],
+  "runs": {
+    "hybrid": {
+      "binarySHA256": "1e2b2c2cc104cd56e6788aeada0b5b8affcf24983dc5ee95d6702e87b1bdb565",
+      "mongoImageId": "sha256:9690b268c50317b2988a7f84f514a2cdcf4de6836e12c295b48f3a203731fce1",
+      "valkeyImageId": "sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056",
+      "runnerStartUTC": "2026-12-21T17:26:23.591289421Z",
+      "runnerEndUTC": "2026-12-21T17:36:24.912172594Z",
+      "exitCode": 124,
+      "verifiedEvents": [
+        1000,
+        10000,
+        50000,
+        100000
+      ],
+      "lastCompletedWindow": 220000,
+      "lastProgressUTC": "17:36:23.140934521Z",
+      "progressUTCByEventCount": {
+        "1000": "17:26:27.484996526Z",
+        "10000": "17:26:52.09043443Z",
+        "50000": "17:28:40.601065438Z",
+        "100000": "17:30:57.630157758Z",
+        "150000": "17:33:12.893707677Z",
+        "200000": "17:35:29.231970488Z"
+      }
+    },
+    "hybrid-failover": {
+      "binarySHA256": "742959d7042303fa265c6cd9548e6225e832d862efe6ea7457feb7b6ca643ea9",
+      "mongoImageId": "sha256:9690b268c50317b2988a7f84f514a2cdcf4de6836e12c295b48f3a203731fce1",
+      "valkeyImageId": "sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056",
+      "runnerStartUTC": "2026-12-21T17:38:07.207812508Z",
+      "runnerEndUTC": "2026-12-21T17:39:09.982198354Z",
+      "exitCode": 0
+    },
+    "hybrid-recovery": {
+      "binarySHA256": "742959d7042303fa265c6cd9548e6225e832d862efe6ea7457feb7b6ca643ea9",
+      "mongoImageId": "sha256:9690b268c50317b2988a7f84f514a2cdcf4de6836e12c295b48f3a203731fce1",
+      "valkeyImageId": "sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056",
+      "runnerStartUTC": "2026-12-21T17:39:16.002401674Z",
+      "runnerEndUTC": "2026-12-21T17:40:17.480841323Z",
+      "exitCode": 0
+    }
+  },
+  "writeConcern": {
+    "w": 1,
+    "j": true
+  },
+  "mongoImage": "mongo:8.2.6",
+  "measurementNote": "The throughput binary predates the separate failover probe and extra lease checks, plus a dispatch replay guard for matched upserts. All timed dispatches are fresh inserts. The probe binary also passed the same 1,000-event command and delivery count checks.",
+  "initialProbe": {
+    "binarySHA256": "005468efc40fe15b427650b96692144f8283708911eb980a2f2a5e08b8218133",
+    "exitCode": 2,
+    "runnerStartUTC": "2026-12-21T17:36:38.237948657Z",
+    "runnerEndUTC": "2026-12-21T17:37:39.711447886Z",
+    "note": "The offline checks passed. The first restart assertion failed with connection refused on the existing pool. The revised probe checks restored IDs independently and lets the same worker poll through its reconnect delay."
+  }
+}

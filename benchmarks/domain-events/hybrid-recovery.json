@@ -1,0 +1,1 @@
+{"afterExpiryMs":19,"claimToDrainMs":60019,"idlePassCommands":{"find":61,"valkey.zrange":15},"probe":"recovery","recovered":1,"recoveredAttempts":2,"siblingAttempts":1}

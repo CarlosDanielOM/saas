@@ -11,6 +11,9 @@ image=mongo:8.2.6
 test -x "$lab/bench"
 limit=${BENCH_SECONDS:-600}
 [[ $limit =~ ^[1-9][0-9]{0,2}$ && $limit -le 600 ]] || exit 2
+if [[ ${1:-} == failover ]]; then
+  [[ ${QUEUE_BACKEND:-mongo} == hybrid && $# == 1 && $limit -gt 65 ]] || exit 2
+fi
 if [[ ${1:-} == outage && ${QUEUE_BACKEND:-mongo} != native ]]; then
   echo "Planned restart test requires QUEUE_BACKEND=native" >&2
   exit 2
@@ -19,7 +22,7 @@ if [[ ${1:-} == server-recovery && ${QUEUE_BACKEND:-mongo} != native-sync ]]; th
   echo "Server recovery requires QUEUE_BACKEND=native-sync" >&2
   exit 2
 fi
-if [[ ${1:-} == outage || ${1:-} == recovery || ${1:-} == server-recovery ]]; then
+if [[ ${1:-} == failover || ${1:-} == outage || ${1:-} == recovery || ${1:-} == server-recovery ]]; then
  [[ $# == 1 && $limit -gt 60 ]] || { echo "Recovery needs more than 60 seconds" >&2; exit 2; }
 else
  for arg in "$@"; do [[ $arg =~ ^[1-9][0-9]*000$ ]] || exit 2; done
@@ -50,7 +53,7 @@ trap 'exit 130' INT TERM
 mounts=()
 case "$backend" in
   mongo|mongo-native) ;;
-  valkey|everysec|native|native-sync)
+  valkey|everysec|native|native-sync|hybrid)
     vk=valkey/valkey@sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056
     # Extract the pinned executable without starting a second container.
     docker image inspect "$vk" --format '{{.Id}}' >&2
@@ -92,7 +95,26 @@ docker run --name "$name" --rm --pull=never --network none --cpus=4 --memory 6g 
  }
  if [[ "$QUEUE_BACKEND" != mongo && "$QUEUE_BACKEND" != mongo-native ]]; then
    mkdir /tmp/vk
-   if [[ "$1" != server-recovery && "$1" != outage ]]; then start_valkey /tmp/valkey.log; fi
+   if [[ "$1" != failover && "$1" != server-recovery && "$1" != outage ]]; then start_valkey /tmp/valkey.log; fi
+ fi
+ if [[ "$1" == failover ]]; then
+   function failover {
+     start_valkey /tmp/valkey.log child
+     /bench failover &
+     local worker=$!
+     while [[ ! -s /tmp/claimed ]]; do kill -0 "$worker" || exit 1; sleep 0.01; done
+     # Kill only the foreground Valkey child in this disposable PID namespace.
+     kill -KILL "$vk_child"
+     if wait "$vk_child" 2>/dev/null; then exit 1; else rc=$?; fi
+     [[ $rc == 137 ]]
+     date +%s%3N | tr -d "\n" >/tmp/down
+     while [[ ! -s /tmp/restart ]]; do kill -0 "$worker" || exit 1; sleep 0.01; done
+     start_valkey /tmp/restarted.log child
+     date +%s%3N | tr -d "\n" >/tmp/up
+     wait "$worker"
+   }
+   export -f failover start_valkey
+   exec timeout -k 1 "$BENCH_SECONDS" bash -ec failover
  fi
  if [[ "$1" == outage || "$1" == recovery || "$1" == server-recovery ]]; then
    function recovery {

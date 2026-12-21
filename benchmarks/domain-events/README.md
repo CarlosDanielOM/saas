@@ -178,6 +178,42 @@ systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 e
 
 Record [Mongo-native measurements](mongo-native.jsonl), [run conditions](mongo-native-run.json), [worker recovery](mongo-native-recovery.json) and [native outage](native-outage.json).
 
+## Hybrid queue
+
+### Results from 2026-12-21
+
+The hybrid completed 220,000 events in 1,000-event windows before the 600-second cutoff. Optimized MongoDB reached 223,000. Both reached the same last fully verified milestone of 100,000 events and 260,000 successful deliveries. Valkey selected every hybrid delivery in that check. The hybrid took 272.25 s (367.3 events/s) against 268.87 s (371.9 events/s) for optimized MongoDB. These single runs show no throughput benefit from scheduling through Valkey. Both issued 653,900 MongoDB commands. The hybrid added 7,700 Valkey commands.
+
+The earlier, faster Valkey queue stored claims and completions in Valkey. Here, MongoDB stores all of them. The 10-minute binary predates the separate outage probe, extra lease assertions and a replay guard that suppresses new hints for already-matched delivery IDs. The timed windows had only new inserts. The run record lists the binary hashes separately.
+
+### Failure checks
+
+With the worker and MongoDB running, the runner killed Valkey during a claimed delivery. Within 19 ms of the runner confirming Valkey had stopped, the probe confirmed the synthetic action and its completed receipt in MongoDB. The worker picked up a second, unclaimed delivery and processed 1,200 more events at 20 per second. It verified all 3,120 new deliveries before Valkey returned at 60.062 s. All 120 synthetic follows reached their handler under the 60-second threshold. Actual follow moderation also needs Valkey.
+
+One extra delivery had no Valkey entry. The worker completed it on the first pass after restart (10 ms). It discarded two restored entries for completed work within 1,031 ms and used Valkey to select the next 52 deliveries. MongoDB held all 3,175 synthetic effects, each with a matching successful delivery and one attempt.
+
+A first attempt expected the original client to connect immediately when Valkey started listening. It still reported connection refused. The revised test inspects the restored IDs with a separate connection and lets the worker continue polling with its original client. Restart timings include observation and polling delays.
+
+In the separate worker crash test, the restarted worker ignored a hint for an active lease. A MongoDB scan picked up the interrupted job after expiry and finished it 19 ms later. The previously completed job stayed at one attempt. An idle pass made 61 MongoDB reads and 15 Valkey reads. Empty hint sets still trigger the same two MongoDB ready scans as optimized MongoDB, including the history fallback.
+
+The test covers an already-running worker, a process kill and a phased backlog. It does not measure a network black hole or a cold start during an outage. A continuous stream of full batches of valid hints could delay MongoDB-only work. Mixed batches can leave stale entries until a later pass. A live implementation would need bounded periodic reconciliation.
+
+### Protocol
+
+The benchmark-only hybrid keeps journaled events, delivery claims, results and checkpoints in MongoDB. Valkey supplies scheduling hints, and MongoDB authorizes each claim. If Valkey is unavailable, the worker scans MongoDB for ready deliveries and can complete its MongoDB side effects and delivery records while Valkey remains down.
+
+Use the same revision, images, workload, milestones, budget and resource caps for comparisons. The failover scenario kills the isolated Valkey process after a claim, checks completion during the outage, processes new events while it remains down, then checks MongoDB backlog recovery, stale hints and renewed Valkey scheduling after restart. Recovery separately tests a worker crash and lease expiry with both servers running. Retain exit statuses and image IDs with [measurements](hybrid.jsonl), [run conditions](hybrid-run.json), [failover](hybrid-failover.json) and [worker recovery](hybrid-recovery.json).
+
+This prototype uses synthetic handlers and MongoDB effects, an empty database, a fixed registry and phased windows. It does not establish production behavior for concurrent producers, real external side effects, host power loss or MongoDB failure. Every-second Valkey persistence can lose recent hints. MongoDB remains necessary for claims and completion.
+
+After the build and host checks below, run each command separately.
+
+```bash
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=hybrid benchmarks/domain-events/run.sh 1000 10000 50000 100000 250000 500000 750000 1000000 > tmp/domain-events-hybrid.jsonl
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=hybrid benchmarks/domain-events/run.sh failover > tmp/domain-events-hybrid-failover.json
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=hybrid benchmarks/domain-events/run.sh recovery > tmp/domain-events-hybrid-recovery.json
+```
+
 ## Reproduce
 
 Before each heavy command, check `uptime`, `free -m` and `ps -eo pid,etime,pcpu,rss,args --sort=-pcpu | head`. Run one heavy job at a time. Follow the root [host safety rules](../../AGENTS.md#host-resource-safety), including load at most 8, enough available memory for the job plus 3 GB, and stopping at overload. The runner also requires at least 9 GB available and more than 15 GB free disk, monitors host safety and cleans up its disposable container. It uses the locally available `mongo:8.2.6` image, no external network, four CPUs, 6 GB memory and a 2 GB WiredTiger cache. The build requires the local Go toolchain at `tmp/cron-go-lab/go/bin/go` or a Go 1.25 toolchain selected with GO_BIN, plus cached dependencies.

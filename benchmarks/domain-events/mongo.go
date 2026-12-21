@@ -26,8 +26,12 @@ func (m mongoDeliveries) FindOneAndUpdate(ctx context.Context, filter, update an
 	return m.Collection.FindOneAndUpdate(ctx, filter, update, opts...)
 }
 
-func (q *nativeQueue) mongoReady(ctx context.Context, d domain.Definition) ([]receipt, error) {
-	cur, err := q.deliveries.Find(ctx, domain.BenchmarkReadyFilter(d, time.Now()), options.Find().SetSort(bson.D{{Key: "updatedAt", Value: 1}, {Key: "_id", Value: 1}}).SetLimit(int64(q.Batch)))
+func (q *nativeQueue) mongoReady(ctx context.Context, d domain.Definition, ids ...bson.ObjectID) ([]receipt, error) {
+	filter := domain.BenchmarkReadyFilter(d, time.Now())
+	if len(ids) > 0 {
+		filter["_id"] = bson.M{"$in": ids}
+	}
+	cur, err := q.deliveries.Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "updatedAt", Value: 1}, {Key: "_id", Value: 1}}).SetLimit(int64(q.Batch)))
 	if err != nil {
 		return nil, err
 	}

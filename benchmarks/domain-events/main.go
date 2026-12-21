@@ -156,6 +156,7 @@ func usage() (int64, int64) {
 }
 
 type totals struct {
+	Hinted                                    int64 `json:",omitempty"`
 	ValkeyRewrites, ValkeySnapshots           int   `json:",omitempty"`
 	ValkeyBytes                               int64 `json:",omitempty"`
 	ValkeyAOFBytes                            int64 `json:",omitempty"`
@@ -177,6 +178,7 @@ func main() {
 	var store pipeline = base
 	var vk *redis.Client
 	backend := os.Getenv("QUEUE_BACKEND")
+	var sched *scheduler
 	durable := true
 	journal := db.Collection("domain_events", options.Collection().SetWriteConcern(&writeconcern.WriteConcern{W: 1, Journal: &durable}))
 	if len(os.Args) == 2 && os.Args[1] == "offline" {
@@ -191,11 +193,17 @@ func main() {
 	}
 	if optimized {
 		store = &nativeQueue{Store: base, journal: journal, client: vk}
-	} else if backend == "mongo-native" {
+	} else if backend == "mongo-native" || backend == "hybrid" {
 		opts := options.Collection().SetWriteConcern(&writeconcern.WriteConcern{W: 1, Journal: &durable})
 		deliveries := db.Collection("domain_event_deliveries", opts)
 		base.BenchmarkQueues(mongoDeliveries{deliveries}, db.Collection("domain_event_checkpoints", opts))
-		store = &nativeQueue{Store: base, journal: journal, deliveries: deliveries}
+		if backend == "hybrid" {
+			c := openValkey(len(os.Args) == 2 && os.Args[1] == "resume")
+			defer c.Close()
+			check(publishIDs.Load(ctx, c).Err())
+			sched = &scheduler{c: c}
+		}
+		store = &nativeQueue{Store: base, journal: journal, deliveries: deliveries, scheduler: sched}
 	}
 	if catchup {
 		catchUp(store, journal, vk)
@@ -209,6 +217,10 @@ func main() {
 	check(err)
 	assert(len(names) == 0, "requires empty lab")
 	check(store.EnsureIndexes(ctx))
+	if backend == "hybrid" && len(os.Args) == 2 && os.Args[1] == "failover" {
+		failover(store.(*nativeQueue))
+		return
+	}
 	defs := registry()
 	assert(len(defs) == 15, "registry changed")
 	ids := map[string]int{}
@@ -298,7 +310,7 @@ func main() {
 				t.Deliveries += r.Succeeded
 				t.AlreadyComplete += r.AlreadyComplete
 			}
-			if t.Events%10000 == 0 || vk != nil || backend == "mongo-native" {
+			if t.Events%10000 == 0 || vk != nil || backend == "mongo-native" || sched != nil {
 				fmt.Fprintln(os.Stderr, time.Now().UTC(), "processed", t.Events)
 			}
 		}
@@ -321,8 +333,11 @@ func main() {
 		if vk != nil {
 			checkMongoQueuesEmpty(db)
 			verifyQueues(vk, t.Deliveries, defs, tails, &t, "")
-		} else if backend == "mongo-native" {
+		} else if backend == "mongo-native" || sched != nil {
 			verifyMongo(db, tails, defs)
+			if sched != nil {
+				sched.verify(defs, &t)
+			}
 		}
 		assert(t.Deliveries == limit*52/20 && len(latencies) == t.Deliveries, "wrong fanout")
 		slices.Sort(latencies)
