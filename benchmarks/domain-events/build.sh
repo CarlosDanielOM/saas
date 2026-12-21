@@ -20,11 +20,29 @@ done
 cp -R "$root/cron-go-trio/internal/domain" "$src/internal/"
 cat > "$src/internal/domain/benchmark.go" <<'GO'
 package domain
+import (
+  "context"
+  "time"
+  "go.mongodb.org/mongo-driver/v2/bson"
+)
 func (s *Store) BenchmarkQueues(deliveries, checkpoints collection) {
   s.deliveries, s.checkpoints = deliveries, checkpoints
 }
+func (s *Store) BenchmarkMatches(ctx context.Context, d Definition, ids bson.M) ([]bson.ObjectID,error) {
+  refs,err:=s.ids(ctx,d.admission(ids))
+  matches:=make([]bson.ObjectID,len(refs))
+  for i,r:=range refs {matches[i]=r.ID}
+  return matches,err
+}
+func BenchmarkInitial(d Definition,e Event,now time.Time) bson.M {
+  if status,reason:=d.policy(e,now);status!=""{panic(reason)}
+  return initial(d.ID,e,now)
+}
+func (s *Store) BenchmarkProcess(ctx context.Context,d Definition,r Runtime,e Event)(string,error){
+  return s.process(ctx,d,r,e)
+}
 GO
-cp benchmarks/domain-events/{main,recovery,valkey}.go "$src/bench/"
+cp benchmarks/domain-events/{main,recovery,valkey,native}.go "$src/bench/"
 sed 's/^package domainevents$/package main/' cron-go-trio/internal/jobs/domainevents/registry.go > "$src/bench/registry.go"
 cd "$src"
 export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local CGO_ENABLED=0 GOTMPDIR="$lab/cache"

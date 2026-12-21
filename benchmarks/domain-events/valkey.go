@@ -6,7 +6,7 @@ package main
 import (
 	"context"
 	"encoding/json"
-
+	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -23,6 +23,7 @@ type queues struct {
 	*mongo.Collection // existing index setup only
 	c                 *redis.Client
 	checkpoints       bool
+	finish            *redis.Script
 }
 
 // Count commands sent by the client, not inner script operations.
@@ -45,7 +46,16 @@ func (meter) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 func install(db *mongo.Database, s *domain.Store, resume bool) *redis.Client {
 	c := redis.NewClient(&redis.Options{Addr: "127.0.0.1:6379", MaxRetries: -1, Protocol: 2, ReadTimeout: 30 * time.Second})
 	c.AddHook(meter{})
-	for k, want := range map[string]string{"appendonly": "yes", "appendfsync": "always", "maxmemory-policy": "noeviction"} {
+	settings := map[string]string{"maxmemory": "2147483648", "appendonly": "yes", "appendfsync": "always", "maxmemory-policy": "noeviction", "save": "", "auto-aof-rewrite-percentage": "0"}
+	if os.Getenv("QUEUE_BACKEND") != "valkey" {
+		settings["appendfsync"] = "everysec"
+		settings["save"] = "3600 1 300 100 60 10000"
+		settings["auto-aof-rewrite-percentage"] = "100"
+		settings["auto-aof-rewrite-min-size"] = "67108864"
+		settings["no-appendfsync-on-rewrite"] = "no"
+		settings["aof-use-rdb-preamble"] = "yes"
+	}
+	for k, want := range settings {
 		cfg, err := c.ConfigGet(ctx, k).Result()
 		check(err)
 		assert(cfg[k] == want, "unexpected Valkey setting ", k)
@@ -58,7 +68,13 @@ func install(db *mongo.Database, s *domain.Store, resume bool) *redis.Client {
 	for _, script := range []*redis.Script{ensureDelivery, claimDelivery, completeDelivery, readyDeliveries, advanceCheckpoint} {
 		check(script.Load(ctx, c).Err())
 	}
-	s.BenchmarkQueues(&queues{db.Collection("domain_event_deliveries"), c, false}, &queues{db.Collection("domain_event_checkpoints"), c, true})
+	finish := completeDelivery
+	if os.Getenv("QUEUE_BACKEND") == "native" {
+		finish = completeAndAdvance
+		check(enqueueBatch.Load(ctx, c).Err())
+		check(finish.Load(ctx, c).Err())
+	}
+	s.BenchmarkQueues(&queues{db.Collection("domain_event_deliveries"), c, false, finish}, &queues{db.Collection("domain_event_checkpoints"), c, true, nil})
 	return c
 }
 
@@ -91,13 +107,15 @@ redis.call('HSET','rows',ARGV[1],encoded)
 redis.call('ZADD','due:'..r.consumer,r.lockedUntil,ARGV[1])
 return encoded`)
 
-var completeDelivery = redis.NewScript(`
+const completeBody = `
 local r=cjson.decode(redis.call('HGET','rows',ARGV[1]))
 if r.status~='processing' or r.leaseToken~=ARGV[2] or r.lockedUntil<=tonumber(ARGV[3]) then return 0 end
 for k,v in pairs(cjson.decode(ARGV[4])) do r[k]=v end
 redis.call('HSET','rows',ARGV[1],cjson.encode(r))
 redis.call('ZREM','due:'..r.consumer,ARGV[1])
-return 1`)
+`
+
+var completeDelivery = redis.NewScript(completeBody + `return 1`)
 
 var advanceCheckpoint = redis.NewScript(`
 local prev=redis.call('HGET','checkpoints',ARGV[1])
@@ -105,10 +123,10 @@ if not prev or prev<ARGV[2] then redis.call('HSET','checkpoints',ARGV[1],ARGV[2]
 return 1`)
 
 type receipt struct {
-	ID                                           string `json:"_id"`
-	EventID, Status, Consumer, Topic, LeaseToken string
-	Attempts                                     int
-	FirstAttemptAt, LockedUntil                  int64
+	ID                                                     string `json:"_id"`
+	EventID, EventKey, Status, Consumer, Topic, LeaseToken string
+	Attempts                                               int
+	FirstAttemptAt, LockedUntil                            int64
 }
 
 func oid(s string) bson.ObjectID { id, err := bson.ObjectIDFromHex(s); check(err); return id }
@@ -179,6 +197,12 @@ func (q *queues) FindOneAndUpdate(c context.Context, filter, update any, _ ...op
 	assert(!q.checkpoints, "unexpected checkpoint mutation")
 	var cmd *redis.Cmd
 	if init, ok := u["$setOnInsert"].(bson.M); ok {
+		if r, ok := c.Value(readyReceipt{}).(receipt); ok {
+			// Native Drain already read this row. The next Lua claim still checks
+			// availability and the attempt budget against current Valkey state.
+			assert(f["consumer"] == r.Consumer && f["eventKey"] == r.EventKey && init["eventID"] == oid(r.EventID), "wrong receipt")
+			return mongo.NewSingleResultFromDocument(r.doc(), nil, nil)
+		}
 		id := bson.NewObjectID()
 		init["_id"] = id
 		consumer := f["consumer"].(string)
@@ -204,7 +228,7 @@ func (q *queues) UpdateOne(c context.Context, filter, update any, _ ...options.L
 	} else {
 		set := u["$set"].(bson.M)
 		assert(set["status"] == "succeeded" && f["status"] == "processing", "unsupported synthetic outcome ", set["status"])
-		cmd = completeDelivery.Run(c, q.c, nil, f["_id"].(bson.ObjectID).Hex(), f["leaseToken"], f["lockedUntil"].(bson.M)["$gt"].(time.Time).UnixMilli(), encode(set))
+		cmd = q.finish.Run(c, q.c, nil, f["_id"].(bson.ObjectID).Hex(), f["leaseToken"], f["lockedUntil"].(bson.M)["$gt"].(time.Time).UnixMilli(), encode(set))
 	}
 	n, err := cmd.Int64()
 	check(err)
@@ -215,7 +239,7 @@ func (q *queues) UpdateMany(context.Context, any, any, ...options.Lister[options
 	panic("unexpected multi-update")
 }
 
-func verifyQueues(c *redis.Client, n int, defs []domain.Definition, t *totals) {
+func verifyQueues(c *redis.Client, n int, defs []domain.Definition, tails map[string]bson.ObjectID, t *totals) {
 	for key, want := range map[string]int{"rows": n, "identity": n, "checkpoints": len(defs)} {
 		got, err := c.HLen(ctx, key).Result()
 		check(err)
@@ -227,7 +251,7 @@ func verifyQueues(c *redis.Client, n int, defs []domain.Definition, t *totals) {
 		assert(size == 0, "unfinished deliveries")
 		last, err := c.HGet(ctx, "checkpoints", d.ID+":"+d.Topic).Result()
 		check(err)
-		assert(!oid(last).IsZero(), "empty checkpoint")
+		assert(oid(last) == tails[d.ID], "incorrect checkpoint ", d.ID)
 	}
 	// Read back every persisted outcome independently of the handler counters.
 	var cursor uint64
@@ -257,6 +281,11 @@ func verifyQueues(c *redis.Client, n int, defs []domain.Definition, t *totals) {
 		}
 	}
 	assert(values["aof_last_write_status"] == "ok" && values["evicted_keys"] == "0", "persistence or eviction failure")
+	assert(values["aof_last_bgrewrite_status"] == "ok" && values["rdb_last_bgsave_status"] == "ok", "background persistence failure")
+	t.ValkeyRewrites, err = strconv.Atoi(values["aof_rewrites"])
+	check(err)
+	t.ValkeySnapshots, err = strconv.Atoi(values["rdb_saves"])
+	check(err)
 	t.ValkeyBytes, err = strconv.ParseInt(values["used_memory"], 10, 64)
 	check(err)
 	t.ValkeyAOFBytes, err = strconv.ParseInt(values["aof_current_size"], 10, 64)

@@ -42,7 +42,7 @@ trap 'exit 130' INT TERM
 mounts=()
 case "$backend" in
   mongo) ;;
-  valkey)
+  valkey|everysec|native)
     vk=valkey/valkey@sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056
     # Extract the pinned executable without starting a second container.
     docker image inspect "$vk" --format '{{.Id}}' >&2
@@ -61,9 +61,13 @@ docker run --name "$name" --rm --pull=never --network none --cpus=4 --memory 6g 
  --entrypoint bash "$image" -ec '
  mkdir /tmp/db
  mongod --dbpath /tmp/db --bind_ip 127.0.0.1 --wiredTigerCacheSizeGB 2 --logpath /tmp/mongo.log --fork >&2 || { tail -30 /tmp/mongo.log >&2; exit 1; }
- if [[ "$QUEUE_BACKEND" == valkey ]]; then
+ if [[ "$QUEUE_BACKEND" != mongo ]]; then
    mkdir /tmp/vk
-   /valkey-server --bind 127.0.0.1 --dir /tmp/vk --maxmemory 2gb --maxmemory-policy noeviction --save "" --appendonly yes --appendfsync always --auto-aof-rewrite-percentage 0 --daemonize yes --logfile /tmp/valkey.log --pidfile /tmp/vk.pid
+   persist=(--save "" --appendfsync always --auto-aof-rewrite-percentage 0)
+   if [[ "$QUEUE_BACKEND" != valkey ]]; then
+     persist=(--save "3600 1 300 100 60 10000" --appendfsync everysec --auto-aof-rewrite-percentage 100 --auto-aof-rewrite-min-size 64mb --no-appendfsync-on-rewrite no --aof-use-rdb-preamble yes)
+   fi
+   /valkey-server --bind 127.0.0.1 --dir /tmp/vk --maxmemory 2gb --maxmemory-policy noeviction --appendonly yes "${persist[@]}" --daemonize yes --logfile /tmp/valkey.log --pidfile /tmp/vk.pid
    for i in {1..100}; do
      if grep -q "Ready to accept connections" /tmp/valkey.log 2>/dev/null; then break; fi
      sleep 0.05

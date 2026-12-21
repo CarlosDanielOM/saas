@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -155,6 +156,7 @@ func usage() (int64, int64) {
 }
 
 type totals struct {
+	ValkeyRewrites, ValkeySnapshots           int   `json:",omitempty"`
 	ValkeyBytes                               int64 `json:",omitempty"`
 	ValkeyAOFBytes                            int64 `json:",omitempty"`
 	Events, Deliveries, AlreadyComplete       int
@@ -171,14 +173,19 @@ func main() {
 	defer client.Disconnect(ctx)
 	db := client.Database("synthetic_domain")
 	env := core.NewEnv(nil)
-	store := domain.Open(db, env, 100, 5, 60*time.Second)
+	base := domain.Open(db, env, 100, 5, 60*time.Second)
+	var store pipeline = base
 	var vk *redis.Client
-	if os.Getenv("QUEUE_BACKEND") == "valkey" {
-		vk = install(db, store, len(os.Args) == 2 && os.Args[1] == "resume")
+	backend := os.Getenv("QUEUE_BACKEND")
+	if backend == "valkey" || backend == "everysec" || backend == "native" {
+		vk = install(db, base, len(os.Args) == 2 && os.Args[1] == "resume")
 		defer vk.Close()
 	}
 	durable := true
 	journal := db.Collection("domain_events", options.Collection().SetWriteConcern(&writeconcern.WriteConcern{W: 1, Journal: &durable}))
+	if backend == "native" {
+		store = &nativeQueue{base, journal, vk}
+	}
 	if len(os.Args) == 2 && (os.Args[1] == "crash" || os.Args[1] == "resume") {
 		recoverClaim(os.Args[1], db, store, journal, vk)
 		return
@@ -193,6 +200,7 @@ func main() {
 	for j, d := range defs {
 		ids[d.ID] = j
 	}
+	tails := map[string]bson.ObjectID{}
 	var t totals
 	var latencies []int64
 	t.Commands = map[string]int64{}
@@ -224,6 +232,10 @@ func main() {
 					j, ok := ids[name+"-v1"]
 					assert(ok, name)
 					expected[j][rec.ID] = true
+					prev := tails[defs[j].ID]
+					if bytes.Compare(rec.ID[:], prev[:]) > 0 {
+						tails[defs[j].ID] = rec.ID
+					}
 				}
 			}
 			before, _ := usage()
@@ -293,7 +305,7 @@ func main() {
 		}
 		if vk != nil {
 			checkMongoQueuesEmpty(db)
-			verifyQueues(vk, t.Deliveries, defs, &t)
+			verifyQueues(vk, t.Deliveries, defs, tails, &t)
 		}
 		assert(t.Deliveries == limit*52/20 && len(latencies) == t.Deliveries, "wrong fanout")
 		slices.Sort(latencies)

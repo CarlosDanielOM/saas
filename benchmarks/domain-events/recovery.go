@@ -25,7 +25,7 @@ func (crashAfterClaim) Report(kind string, _ *domain.Lease) {
 	}
 }
 
-func recoverClaim(mode string, db *mongo.Database, store *domain.Store, journal *mongo.Collection, vk *redis.Client) {
+func recoverClaim(mode string, db *mongo.Database, store pipeline, journal *mongo.Collection, vk *redis.Client) {
 	var def domain.Definition
 	for _, d := range registry() {
 		if d.ID == "goal-custom-contributions-v1" {
@@ -87,7 +87,11 @@ func recoverClaim(mode string, db *mongo.Database, store *domain.Store, journal 
 	assert(time.Now().Before(d.Until), "restart missed lease")
 	dr, err := store.Drain(ctx, def, observer{})
 	check(err)
-	assert(calls == 0 && dr.Deferred == 1 && dr.Succeeded == 0, "live claim stolen")
+	if _, native := store.(*nativeQueue); native {
+		_, r := recoveryRows(vk)
+		assert(r.Status == "processing" && oid(r.ID) == d.ID && r.Attempts == 1 && r.LockedUntil == d.Until.UnixMilli(), "live lease changed")
+	}
+	assert(calls == 0 && dr.Ready == 0 && dr.Deferred == 1 && dr.Succeeded == 0, "live claim stolen")
 	for remaining := time.Until(d.Until); remaining > 0; remaining = time.Until(d.Until) {
 		time.Sleep(remaining)
 	}
@@ -117,6 +121,9 @@ func recoverClaim(mode string, db *mongo.Database, store *domain.Store, journal 
 		n, err := vk.ZCard(ctx, "due:"+def.ID).Result()
 		check(err)
 		assert(n == 0, "recovery left queued work")
+		last, err := vk.HGet(ctx, "checkpoints", def.ID+":"+def.Topic).Result()
+		check(err)
+		assert(last == r.EventID, "incorrect recovery checkpoint")
 	} else {
 		check(deliveries.FindOne(ctx, bson.M{"_id": d.ID, "status": "succeeded", "attempts": 2}).Err())
 		check(deliveries.FindOne(ctx, bson.M{"_id": bson.M{"$ne": d.ID}, "status": "succeeded", "attempts": 1}).Err())

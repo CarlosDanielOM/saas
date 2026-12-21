@@ -55,6 +55,55 @@ systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 e
 systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=valkey benchmarks/domain-events/run.sh recovery > tmp/domain-events-valkey-recovery.json
 ```
 
+## Production persistence comparison
+
+### Results from 2026-12-21
+
+In 600 seconds, the existing queue completed 290,000 events in full windows. The optimized queue completed 723,000, or 2.49 times as many. The largest milestones with full database checks were 250,000 and 500,000, respectively. Neither reached 750,000. The earlier always-sync run used a different persistence policy, so the control for this comparison is the every-second run.
+
+| Verified events | Existing queue seconds | Optimized queue seconds | Existing events/s | Optimized events/s |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 2.17 | 0.83 | 461.7 | 1,205.4 |
+| 10,000 | 20.47 | 8.17 | 488.4 | 1,223.5 |
+| 50,000 | 105.49 | 41.19 | 474.0 | 1,214.0 |
+| 100,000 | 208.10 | 81.72 | 480.5 | 1,223.7 |
+| 250,000 | 508.46 | 202.28 | 491.7 | 1,235.9 |
+| 500,000 | Budget reached | 398.72 | — | 1,254.0 |
+
+At 250,000 events both runs verified 650,000 successful deliveries. The optimized queue avoided 650,000 repeat checks of completed deliveries. Client commands fell from 5,518,750 to 1,623,000, including a drop in MongoDB commands from 1,601,250 to 304,250. A Valkey script counts as one request regardless of how much work it performs. The 95th percentile from window start to handler invocation fell from 1,835 ms to 759 ms.
+
+| At 250,000 events | Existing | Optimized |
+| --- | ---: | ---: |
+| Journal | 36.30 s | 37.44 s |
+| Dispatch | 177.34 s | 64.96 s |
+| Delivery | 294.82 s | 99.88 s |
+| Combined CPU time | 1,295.8 s | 526.6 s |
+| Sampled peak anonymous memory | 930.0 MiB | 910.9 MiB |
+| Valkey memory | 504.8 MiB | 504.8 MiB |
+
+The ten-minute budget includes full verification at milestones. The pipeline times in the tables exclude those checks. This is a single run per configuration. The control was built before the optimized path was added. Both used the same production sources, test data recipe, and timed control logic. The later build also checks the configured memory limit and uses the maximum event ID to validate each checkpoint.
+
+Both workers resumed the interrupted delivery once after the 60-second lease expired and left the completed sibling alone. The control finished 16 ms after lease expiry and the optimized queue finished 14 ms after expiry. Each issued 16 MongoDB reads in one idle pass. The control used 30 Valkey commands and the optimized path used 45, since the fallback checks the ready set once more for each consumer. These idle checks are outside the timed workload.
+
+### Protocol
+
+Run two ten-minute tests with the same revision, images, workload, milestones and host conditions. `everysec` is the control using the existing Valkey adapter. `native` adds a benchmark-only optimized queue with batched enqueue and journal reads and combined completion and checkpoint updates. The optimized path advances the checkpoint when the queue becomes empty and keeps a final history check. It reuses the loaded receipt before the atomic lease claim. It holds up to 100 journal entries per consumer at a time. The checkpoint represents a completed event ID in a fully dispatched window. Concurrent producers and a lost ready set would need additional recovery logic. It assumes an empty database and a fixed registry. It has no general replay or reconciliation after Valkey data loss and is only a benchmark prototype.
+
+Both modes use the persistence settings read from the live cache, including AOF with `appendfsync everysec`, snapshots and automatic AOF rewrite. A Valkey server failure can lose a recent write that has not yet been synced. Both tests limit Valkey to 2 GB with `noeviction`. Production uses `volatile-lru`. MongoDB, Valkey and the benchmark share four CPUs and 6 GB. These settings isolate the queue comparison while retaining the stated eviction difference.
+
+Compare the same verified milestones, elapsed budget, throughput, combined CPU and memory, storage and command counts. A progress line records work observed in the log and does not verify a checkpoint. The recovery runs exercise a worker crash and lease expiry while the servers remain running. They do not establish recovery or durability after a Valkey server crash.
+
+Record the artifacts as [everysec measurements](everysec.jsonl), [native measurements](native.jsonl), [everysec recovery](everysec-recovery.json), [native recovery](native-recovery.json) and [comparison run conditions](comparison-run.json).
+
+After the build and host checks below, run each command separately and retain its exit status and image IDs. Each timed run has the default 600-second budget. Run the recovery checks separately.
+
+```bash
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=everysec benchmarks/domain-events/run.sh 1000 10000 50000 100000 250000 500000 750000 1000000 > tmp/domain-events-everysec.jsonl
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=native benchmarks/domain-events/run.sh 1000 10000 50000 100000 250000 500000 750000 1000000 > tmp/domain-events-native.jsonl
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=everysec benchmarks/domain-events/run.sh recovery > tmp/domain-events-everysec-recovery.json
+systemd-run --user --scope --quiet -p MemoryMax=6G -p CPUQuota=400% nice -n 10 env QUEUE_BACKEND=native benchmarks/domain-events/run.sh recovery > tmp/domain-events-native-recovery.json
+```
+
 ## Reproduce
 
 Before each heavy command, check `uptime`, `free -m` and `ps -eo pid,etime,pcpu,rss,args --sort=-pcpu | head`. Run one heavy job at a time. Follow the root [host safety rules](../../AGENTS.md#host-resource-safety), including load at most 8, enough available memory for the job plus 3 GB, and stopping at overload. The runner also requires at least 9 GB available and more than 15 GB free disk, monitors host safety and cleans up its disposable container. It uses the locally available `mongo:8.2.6` image, no external network, four CPUs, 6 GB memory and a 2 GB WiredTiger cache. The build requires the local Go toolchain at `tmp/cron-go-lab/go/bin/go` or a Go 1.25 toolchain selected with GO_BIN, plus cached dependencies.

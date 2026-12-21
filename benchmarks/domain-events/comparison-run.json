@@ -1,0 +1,95 @@
+{
+  "baselineRevision": "94dc852ecfd30482d5430719953c37b8ebbfe3cc",
+  "goVersion": "1.25.14 linux/amd64",
+  "cpuLimit": 4,
+  "memoryLimitGiB": 6,
+  "wiredTigerCacheGiB": 2,
+  "valkeyVersion": "9.2.0",
+  "valkeyOptions": {
+    "maxmemory": "2gb",
+    "maxmemory-policy": "noeviction",
+    "appendonly": "yes",
+    "appendfsync": "everysec",
+    "save": "3600 1 300 100 60 10000",
+    "auto-aof-rewrite-percentage": 100,
+    "auto-aof-rewrite-min-size": 67108864,
+    "aof-use-rdb-preamble": "yes",
+    "no-appendfsync-on-rewrite": "no"
+  },
+  "budgetSecondsPerRun": 600,
+  "windowSize": 1000,
+  "milestones": [
+    1000,
+    10000,
+    50000,
+    100000,
+    250000,
+    500000,
+    750000,
+    1000000
+  ],
+  "runs": {
+    "everysec": {
+      "binarySHA256": "018c62d83e8fc9d0fb0c87472ed002a5d619802a536397adce941f900299c678",
+      "mongoImageId": "sha256:9690b268c50317b2988a7f84f514a2cdcf4de6836e12c295b48f3a203731fce1",
+      "valkeyImageId": "sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056",
+      "runnerStartUTC": "2026-12-21T16:13:03.676343095Z",
+      "runnerEndUTC": "2026-12-21T16:23:04.976277323Z",
+      "exitCode": 124,
+      "verifiedEvents": [
+        1000,
+        10000,
+        50000,
+        100000,
+        250000
+      ],
+      "lastCompletedWindow": 290000,
+      "lastProgressUTC": "16:23:02.973775507Z",
+      "progressUTCByEventCount": {
+        "1000": "16:13:07.044985785Z",
+        "10000": "16:13:25.41915655Z",
+        "50000": "16:14:50.849241504Z",
+        "100000": "16:16:34.950116145Z",
+        "150000": "16:18:18.818260515Z",
+        "200000": "16:19:59.028393216Z",
+        "250000": "16:21:38.198738742Z"
+      }
+    },
+    "native": {
+      "binarySHA256": "11006de4c86ee6dedc7022da242235872abd635b441e45dd03331447de536f9d",
+      "mongoImageId": "sha256:9690b268c50317b2988a7f84f514a2cdcf4de6836e12c295b48f3a203731fce1",
+      "valkeyImageId": "sha256:1c2b25b09f354c66fe994733acdf12fcfd4bdf6f3bd92b88a93a70378d884056",
+      "runnerStartUTC": "2026-12-21T16:23:19.059410953Z",
+      "runnerEndUTC": "2026-12-21T16:33:20.517227652Z",
+      "exitCode": 124,
+      "verifiedEvents": [
+        1000,
+        10000,
+        50000,
+        100000,
+        250000,
+        500000
+      ],
+      "lastCompletedWindow": 723000,
+      "lastProgressUTC": "16:33:19.430127509Z",
+      "progressUTCByEventCount": {
+        "1000": "16:23:21.100843807Z",
+        "10000": "16:23:28.514946684Z",
+        "50000": "16:24:01.9788028Z",
+        "100000": "16:24:44.180857306Z",
+        "150000": "16:25:27.047683951Z",
+        "200000": "16:26:07.897831155Z",
+        "250000": "16:26:47.997731546Z",
+        "300000": "16:27:33.444643992Z",
+        "350000": "16:28:12.774623032Z",
+        "400000": "16:28:52.85640113Z",
+        "450000": "16:29:31.602551747Z",
+        "500000": "16:30:11.495399451Z",
+        "550000": "16:31:03.600924913Z",
+        "600000": "16:31:42.632723374Z",
+        "650000": "16:32:21.869529001Z",
+        "700000": "16:33:00.834143099Z"
+      }
+    }
+  }
+}
