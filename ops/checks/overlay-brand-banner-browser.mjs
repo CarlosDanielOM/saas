@@ -63,12 +63,19 @@ await withBrowser(async browser => {
     await shot(page, 'offer-dark-1440');
     await card(page).locator('[data-banner-add]').click();
     await box(page).waitFor();
+    await until(() => box(page).evaluate(e => e === document.activeElement), 'the keyboard continues at the new banner');
     await becomes(() => layerNames(page), ['DomDimaBot banner', 'Grass', 'Sky'], 'the banner is the top layer');
     await openExact(page);
     await becomes(() => numbers(page), [1475, 40, 405, 113], 'smallest size in the top right corner');
     // The Studio draws the real banner page exactly where the layer is, above the layers under it.
     const frame = page.locator('app-overlay-scene-renderer .placement.brand iframe');
     await until(() => frame.getAttribute('data-loaded').then(v => v === 'true'), 'the banner page loaded');
+    // Reduced motion (this kit's default): the canvas art stands still until asked, and can be paused again.
+    const playing = async () => (await (await frame.elementHandle()).contentFrame()).evaluate(() => document.getAnimations().filter(a => a.playState === 'running').length);
+    const motion = page.locator('[data-banner-motion]');
+    await until(async () => (await playing()) === 0, 'still with reduced motion'); assert.equal((await motion.textContent()).trim(), 'Play the preview');
+    await motion.click(); await until(async () => (await playing()) > 0, 'plays when asked'); assert.equal((await motion.textContent()).trim(), 'Pause the preview');
+    await motion.click(); await until(async () => (await playing()) === 0, 'pauses');
     const [drawn, selected] = [await frame.boundingBox(), await box(page).boundingBox()];
     for (const side of ['x', 'y', 'width', 'height']) assert.ok(Math.abs(drawn[side] - selected[side]) < 2.5, `the art fills its layer (${side}: ${drawn[side]} vs ${selected[side]})`);
     assert.equal(await frame.getAttribute('sandbox'), 'allow-scripts');
@@ -192,6 +199,8 @@ await withBrowser(async browser => {
     const latest = async (test, label) => until(() => { const r = reports.at(-1)?.bannerState; return r && test(r) && r; }, `${label}: ${JSON.stringify(reports.at(-1))}`);
     const ready = await latest(r => r.loaded, 'loaded');
     assert.equal(auth.protocol, 3, 'the page says protocol 3');
+    const art = await (await page.locator('.placement.brand iframe').elementHandle()).contentFrame();
+    assert.ok(await art.evaluate(() => document.getAnimations().some(a => a.playState === 'running')), 'OBS always plays the banner, whatever the reduced motion setting');
     same({ ...ready, box: undefined }, { layerId: 'banner', obs: true, active: null, shown: null, visible: true, viewport: { width: 1920, height: 1080 }, box: undefined, loaded: true, hiddenBy: null });
     same(ready.box, { x: 1475, y: 40, width: 405, height: 113 }); assert.equal(reports.at(-1).revision, 1);
     const fire = (type, detail) => page.evaluate(([type, detail]) => window.dispatchEvent(new CustomEvent(type, { detail })), [type, detail]);

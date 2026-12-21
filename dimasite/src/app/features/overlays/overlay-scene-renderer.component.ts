@@ -8,6 +8,7 @@ import { OverlaySoundComponent, type AlertTransport } from './overlay-sound.comp
 import { OverlayBrandBannerComponent } from './overlay-brand-banner.component';
 import { widgetModuleFor } from './overlay-widget-registry';
 import type { OverlayWidgetModule } from './overlay-widget-module';
+import { bannerPreviewMoves } from './overlay-brand-banner-layout';
 import { BRAND_BANNER_DEFAULT, BRAND_BANNER_KIND, brandBannerDesign, type WidgetPlacement, type WidgetStates } from './overlay-widget-contract.generated';
 import { layoutSounds, type AlertSound, type OverlayWidget } from './overlay-model.generated';
 import type { PreparedAsset } from './overlay-asset-cache';
@@ -34,7 +35,7 @@ const FILL = { left: 0, top: 0, width: 100, height: 100 };
     } }
     <!-- The logo banner sits outside the design replay above (it never restarts or waits), on top of every layer and event. -->
     @for (w of scene().widgets; track w.id) { @if (w.kind === brandKind && delivery(w) === 'static') {
-      <div class="placement brand" [attr.data-widget-id]="w.id" data-kind="brand-banner" [style.left.px]="w.x" [style.top.px]="w.y" [style.width.px]="w.width" [style.height.px]="w.height"><app-overlay-brand-banner [design]="bannerDesign(w)" /></div>
+      <div class="placement brand" [attr.data-widget-id]="w.id" data-kind="brand-banner" [style.left.px]="w.x" [style.top.px]="w.y" [style.width.px]="w.width" [style.height.px]="w.height"><app-overlay-brand-banner [design]="bannerDesign(w)" [motion]="bannerMoves(w)" /></div>
     } }
     @if (preview()) { @for (w of scene().widgets; track w.id) { @if (w.visible && w.kind === 'clip' && !hasPlaying(w.id)) {
       <div class="placement" [attr.data-widget-id]="w.id" data-kind="clip" data-idle="" [style.left.px]="w.x" [style.top.px]="w.y" [style.width.px]="w.width" [style.height.px]="w.height" [style.z-index]="$index"><app-overlay-clip [design]="w.clipDesign ?? 'classic'" [streamer]="streamer()" /></div>
@@ -102,6 +103,8 @@ export class OverlaySceneRendererComponent {
   readonly speechIcon = Volume2; readonly triggerIcon = Zap;
   readonly brandKind = BRAND_BANNER_KIND;
   bannerDesign(widget: OverlayWidget): string { return brandBannerDesign(widget) ?? BRAND_BANNER_DEFAULT; }
+  /** OBS always plays the banner. In the Studio the streamer can pause it, and it starts still with reduced motion. */
+  bannerMoves(widget: OverlayWidget): boolean { return !this.preview() || bannerPreviewMoves(this.previewFixtures()[widget.id]); }
   private readonly measured = signal({ width:0,height:0 });
   readonly scale = computed(() => sceneScale(this.scene(),this.viewport() ?? this.measured()));
   private readonly readyKeys = signal<ReadonlySet<string>>(new Set());

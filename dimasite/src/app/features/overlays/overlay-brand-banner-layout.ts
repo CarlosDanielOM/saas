@@ -37,3 +37,7 @@ export function pinBrandBanner(widgets: OverlayWidget[]): OverlayWidget[] {
   const at = widgets.findIndex(isBrandBanner);
   return at < 0 || at === widgets.length - 1 ? widgets : [...widgets.filter((_, index) => index !== at), widgets[at]];
 }
+/** The banner on the Studio canvas: what the streamer chose there (`moving`, `paused`), else still with reduced motion. */
+export function bannerPreviewMoves(choice: string | undefined): boolean {
+  return choice ? choice === 'moving' : !matchMedia('(prefers-reduced-motion: reduce)').matches;
+}

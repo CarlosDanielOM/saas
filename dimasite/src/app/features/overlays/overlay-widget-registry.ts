@@ -50,7 +50,9 @@ export const OVERLAY_WIDGET_MODULES: Readonly<Record<WidgetKind, OverlayWidgetMo
   // Layers are created from the Add panel's custom widget list (config.widgetId), never from the generic palette.
   custom: moduleDefinition('custom', Puzzle, { renderer: OverlayCustomWidgetComponent, settings: OverlayCustomWidgetSettingsComponent, sections: OverlayCustomWidgetFieldsComponent }),
   // The scene renderer draws the banner itself (outside design replays), so the module only adds its design picker.
-  'brand-banner': moduleDefinition('brand-banner', BadgePercent, { settings: OverlayBrandBannerSettingsComponent, createDefault: brandBannerDefault })
+  'brand-banner': moduleDefinition('brand-banner', BadgePercent, { settings: OverlayBrandBannerSettingsComponent, createDefault: brandBannerDefault,
+    // Its art playing or paused on the Studio canvas ('' follows the reduced motion setting); there is no state to sample.
+    preview: { defaultFixture: '', fixtures: [{ id: 'moving', labelKey: 'bannerPlay' }, { id: 'paused', labelKey: 'bannerPause' }], create: () => null } })
 };
 export function getWidgetModule(kind: unknown): OverlayWidgetModule | undefined {
   const definition = getWidgetDefinition(kind);

@@ -656,8 +656,17 @@ export class OverlayEditorComponent {
   /** Adding from the palette selects the new layer; on phones it also opens its settings. */
   addFromPalette(kind: WidgetKind): void {
     this.addWidget(kind); this.rightTab.set('layer'); if (this.compact()) this.mobileTab.set('edit');
+    this.keepFocus();
     // A new picture or video in a look needs a file from the trigger library: pick it right away.
     if (this.lookSession() && (kind === 'image' || kind === 'video') && this.selected()?.kind === kind) this.openLookPicker(kind === 'video' ? 'video' : 'picture', { mode: 'object' });
+  }
+  /** The button that added a layer can leave the screen with its panel: focus then goes to the new layer on the canvas. */
+  private keepFocus(): void {
+    afterNextRender(() => {
+      const active = document.activeElement as HTMLElement | null, id = this.selectedId();
+      if (!id || active && active !== document.body && active.offsetParent) return;
+      this.host.querySelector<HTMLElement>(`.widget[data-widget-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+    }, { injector: this.injector });
   }
   /** "Add a source → Sound" in an alert design or trigger look: the same picker as Add sound under the timeline. */
   addSoundFromPalette(): void {

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { LanguageService } from '../../services/language.service';
 import { OverlayBrandBannerComponent } from './overlay-brand-banner.component';
-import { bannerSpec } from './overlay-brand-banner-layout';
+import { bannerPreviewMoves, bannerSpec } from './overlay-brand-banner-layout';
 import { BRAND_BANNER_DESIGNS } from './overlay-widget-contract.generated';
 import type { OverlayWidget } from './overlay-model.generated';
 import type { WidgetSettingsContext } from './overlay-widget-module';
@@ -26,7 +26,8 @@ import type { WidgetSettingsContext } from './overlay-widget-module';
         </label>
       }
     </div>
-  </fieldset>`,
+  </fieldset>
+  <button type="button" class="motion" data-banner-motion (click)="previewChange.emit(moves() ? 'paused' : 'moving')">{{ t(moves() ? 'bannerPause' : 'bannerPlay') }}</button>`,
   // Tokens come from the Studio editor (light and dark). The art always sits on a dark tile, like most streams.
   styles: `
     :host { display:block; min-width:0; color:var(--fg) }
@@ -39,6 +40,8 @@ import type { WidgetSettingsContext } from './overlay-widget-module';
     .design:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:2px }
     input { position:absolute; inset:0; z-index:1; width:100%; height:100%; margin:0; opacity:0; cursor:pointer }
     .design__art { display:block; height:4.25rem; padding:.3rem; border-radius:.6rem; background:#13161e; overflow:hidden }
+    .motion { min-height:44px; margin-top:.6rem; padding:.5rem 1rem; border:1px solid var(--btn-border); border-radius:999px; color:var(--fg); background:var(--btn); font:inherit; font-size:.82rem; font-weight:750; cursor:pointer }
+    .motion:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
     .design__name { padding:0 .25rem; overflow-wrap:anywhere; color:var(--fg); font-size:.78rem; font-weight:750; line-height:1.25; text-align:center }
   `
 })
@@ -49,6 +52,8 @@ export class OverlayBrandBannerSettingsComponent {
   private readonly language = inject(LanguageService);
   readonly designs = BRAND_BANNER_DESIGNS;
   readonly selected = computed(() => bannerSpec(this.context().widget).id);
+  /** Whether the banner on the Studio canvas is playing. OBS is never paused. */
+  readonly moves = computed(() => bannerPreviewMoves(this.context().previewFixture));
   /** The card under the pointer or the keyboard focus: the only one that moves. */
   readonly active = signal('');
   readonly still = matchMedia('(prefers-reduced-motion: reduce)').matches;
