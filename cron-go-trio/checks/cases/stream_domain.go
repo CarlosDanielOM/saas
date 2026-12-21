@@ -48,6 +48,93 @@ func streamFollowEvent(at time.Time, name string) bson.M {
 	}
 }
 
+// A Valkey restart can lose the queue and bring back rows from before their
+// completion, all while the same worker process keeps running.
+func streamSurvivor(ctx context.Context, s *lab.Suite, now time.Time, queuePrefix string) error {
+	journal := s.DB.Collection("domain_events")
+	deliveries := s.DB.Collection("domain_event_deliveries")
+	first := streamBitsEvent(now, "survivor", 1, 3*time.Second)
+	unflagged := streamBitsEvent(now, "unflagged", 1, 2*time.Second)
+	unflagged["dispatchPending"] = false
+	after := streamBitsEvent(now, "after-loss", 1, -4*time.Second)
+	if _, err := journal.InsertMany(ctx, []bson.M{first, unflagged}); err != nil {
+		return err
+	}
+	receipt := func(e bson.M) bson.M { return bson.M{"consumer": streamConsumer, "eventID": e["_id"]} }
+	done := func(probe context.Context, e bson.M) (bool, error) {
+		n, err := deliveries.CountDocuments(probe, bson.M{"consumer": streamConsumer, "eventID": e["_id"], "status": "succeeded", "attempts": 1})
+		return n == 1, err
+	}
+	field := streamConsumer + ":" + first["_id"].(bson.ObjectID).Hex()
+	var saved bson.M
+	s.ConsumerCheckpoint()
+	if err := s.RunUntil(ctx, map[string]string{"DOMAIN_EVENTS_POLL_INTERVAL_MS": "250"}, func(probe context.Context) (bool, error) {
+		if saved != nil {
+			s.ConsumerCheckpoint()
+			held, err := s.Redis.HExists(probe, queuePrefix+"rows", field).Result()
+			if err != nil || held {
+				return false, err
+			}
+			s.ConsumerCheckpoint()
+			if ok, err := done(probe, after); err != nil || !ok {
+				return false, err
+			}
+			// A receipt for one consumer doesn't mean its siblings survived
+			// the queue loss. Keep the dispatcher running for the repair pass.
+			s.ConsumerCheckpoint()
+			n, err := journal.CountDocuments(probe, bson.M{"dispatchPending": true})
+			return n == 0, err
+		}
+		for _, e := range []bson.M{first, unflagged} {
+			if ok, err := done(probe, e); err != nil || !ok {
+				return false, err
+			}
+		}
+		s.ConsumerCheckpoint()
+		if err := deliveries.FindOne(probe, receipt(first)).Decode(&saved); err != nil {
+			return false, err
+		}
+		old := bson.M{}
+		for k, v := range saved {
+			old[k] = v
+		}
+		old["status"], old["attempts"], old["queueRevision"], old["completedAt"], old["updatedAt"] = "pending", 0, int64(0), nil, now
+		raw, err := bson.Marshal(old)
+		if err != nil {
+			return false, err
+		}
+		keys, err := s.Redis.Keys(probe, queuePrefix+"*").Result()
+		if err != nil {
+			return false, err
+		}
+		if _, err = s.Redis.TxPipelined(probe, func(tx redis.Pipeliner) error {
+			tx.Del(probe, keys...)
+			tx.HSet(probe, queuePrefix+"rows", field, raw)
+			tx.ZAdd(probe, queuePrefix+"due:"+streamConsumer, redis.Z{Member: field, Score: float64(now.UnixMilli())})
+			return nil
+		}); err != nil {
+			return false, err
+		}
+		_, err = journal.InsertOne(probe, after)
+		return false, err
+	}); err != nil {
+		return err
+	}
+	s.ConsumerCheckpoint()
+	same := receipt(first)
+	same["status"], same["attempts"], same["completedAt"] = "succeeded", 1, saved["completedAt"]
+	if err := streamCount(ctx, deliveries, same, 1, "restored row never repeats a completed delivery"); err != nil {
+		return err
+	}
+	s.ConsumerCheckpoint()
+	got, err := s.Redis.HGet(ctx, queuePrefix+"checkpoints", streamConsumer+":channel").Result()
+	if err != nil || got != first["_id"].(bson.ObjectID).Hex() {
+		return errors.New("checkpoint not restored after a queue restart")
+	}
+	s.ConsumerCheckpoint()
+	return streamCount(ctx, journal, bson.M{"dispatchPending": true}, 0, "events acknowledged after a queue restart")
+}
+
 func streamDomain(ctx context.Context, s *lab.Suite) error {
 	_, err := s.Exec(ctx, nil, "--once", "--consumer="+streamConsumer)
 	var exit *exec.ExitError
@@ -369,6 +456,38 @@ func streamDomain(ctx context.Context, s *lab.Suite) error {
 		return err
 	}
 	if err = streamCount(ctx, deliveries, bson.M{"consumer": streamConsumer, "eventID": late["_id"], "replayCount": 1, "attempts": 1, "status": "succeeded"}, 1, "replay receipt preserved"); err != nil {
+		return err
+	}
+	if err = streamSurvivor(ctx, s, now, queuePrefix); err != nil {
+		return err
+	}
+	if err = streamCount(ctx, sessions, bson.M{"_id": id, "bits": 23, "applied_domain_event_keys": bson.M{"$size": 6}}, 1, "exactly once through a queue restart"); err != nil {
+		s.ConsumerCheckpoint()
+		return err
+	}
+	// A conflicting receipt requires attention, but --once must finish and
+	// archive healthy deliveries from the same pass before reporting it.
+	conflict := streamBitsEvent(now, "conflict", 1, 4*time.Second)
+	healthy := streamBitsEvent(now, "healthy", 1, 5*time.Second)
+	if _, err = journal.InsertMany(ctx, []bson.M{conflict, healthy}); err != nil {
+		return err
+	}
+	if _, err = deliveries.InsertOne(ctx, bson.M{
+		"consumer": streamConsumer, "eventKey": conflict["eventKey"], "eventID": bson.NewObjectID(),
+		"topic": "channel", "status": "succeeded", "attempts": 1, "expiresAt": now.Add(time.Hour),
+	}); err != nil {
+		return err
+	}
+	if _, err = s.Exec(ctx, nil, "--once"); !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		return errors.New("expected a receipt conflict to fail --once")
+	}
+	if err = streamCount(ctx, journal, bson.M{"_id": conflict["_id"], "dispatchPending": true}, 1, "retained conflicting journal entry"); err != nil {
+		return err
+	}
+	if err = streamCount(ctx, deliveries, bson.M{"consumer": streamConsumer, "eventID": healthy["_id"], "status": "succeeded", "attempts": 1}, 1, "archived healthy delivery"); err != nil {
+		return err
+	}
+	if err = streamCount(ctx, journal, bson.M{"_id": healthy["_id"], "dispatchPending": false}, 1, "acknowledged healthy event"); err != nil {
 		return err
 	}
 	// Exercise the exact indexed Admin filter against real BSON. The same

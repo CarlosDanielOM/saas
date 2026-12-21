@@ -23,11 +23,15 @@ type collection interface {
 	FindOneAndUpdate(context.Context, any, any, ...options.Lister[options.FindOneAndUpdateOptions]) *mongo.SingleResult
 	UpdateOne(context.Context, any, any, ...options.Lister[options.UpdateOneOptions]) (*mongo.UpdateResult, error)
 	UpdateMany(context.Context, any, any, ...options.Lister[options.UpdateManyOptions]) (*mongo.UpdateResult, error)
+	BulkWrite(context.Context, []mongo.WriteModel, ...options.Lister[options.BulkWriteOptions]) (*mongo.BulkWriteResult, error)
 }
+
+const receiptCollection = "domain_event_deliveries"
 
 type Store struct {
 	queue                            *valkeyQueue
-	mirror                           *mongo.Collection
+	mirror                           collection // archived receipts
+	command                          func(context.Context, bson.Raw) error
 	dispatch                         dispatchState
 	journal, deliveries, checkpoints collection
 	env                              *core.Env
@@ -39,7 +43,7 @@ func Open(db *mongo.Database, env *core.Env, batch, attempts int, lease time.Dur
 	journal := true
 	opts := options.Collection().SetWriteConcern(&writeconcern.WriteConcern{W: 1, Journal: &journal})
 	return &Store{
-		journal: db.Collection("domain_events", opts), deliveries: db.Collection("domain_event_deliveries", opts),
+		journal: db.Collection("domain_events", opts), deliveries: db.Collection(receiptCollection, opts),
 		checkpoints: db.Collection("domain_event_checkpoints", opts), env: env,
 		Batch: min(max(batch, 1), 500), MaxAttempts: max(1, attempts), Lease: max(lease, 5*time.Second)}
 }
@@ -92,6 +96,26 @@ type eventRef struct {
 	ID bson.ObjectID `bson:"_id"`
 }
 
+// journalIDs reads IDs in order. It decodes nothing else: the dispatcher goes
+// through every event this way.
+func (s *Store) journalIDs(ctx context.Context, filter bson.M, hint string, limit int) ([]bson.ObjectID, error) {
+	cur, err := s.journal.Find(ctx, filter, options.Find().SetHint(hint).SetSort(bson.D{{Key: "_id", Value: 1}}).
+		SetLimit(int64(limit)).SetBatchSize(int32(limit)).SetProjection(bson.M{"_id": 1}))
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	var ids []bson.ObjectID
+	for cur.Next(ctx) {
+		id, ok := cur.Current.Lookup("_id").ObjectIDOK()
+		if !ok {
+			return nil, errMalformed
+		}
+		ids = append(ids, id)
+	}
+	return ids, cur.Err()
+}
+
 func (s *Store) ids(ctx context.Context, filter bson.M) ([]eventRef, error) {
 	cur, err := s.journal.Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}).SetLimit(int64(s.Batch)).SetProjection(bson.M{"_id": 1}))
 	if err != nil {
@@ -141,7 +165,7 @@ func (s *Store) Dispatch(ctx context.Context, defs []Definition) (int, error) {
 			}
 			now := s.env.Clock.Now()
 			if status, reason := def.policy(*e, now); status != "" {
-				if _, err = s.update(ctx, available(d.ID, now), policyResult(status, reason, now, nil), false); err != nil {
+				if _, err = s.update(ctx, guard{id: d.ID, now: now}, policyResult(status, reason, now, nil), false); err != nil {
 					return 0, err
 				}
 			}
@@ -178,11 +202,14 @@ func finishWrite(stop context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(stop), core.CloseTimeout)
 }
 
+func checkpointUpdate(id bson.ObjectID, now time.Time) bson.M {
+	return bson.M{"$max": bson.M{"lastEventID": id}, "$setOnInsert": bson.M{"createdAt": now}, "$set": bson.M{"updatedAt": now}}
+}
+
 func (s *Store) advance(stop context.Context, key bson.M, id bson.ObjectID) error {
 	ctx, cancel := finishWrite(stop)
 	defer cancel()
-	now := s.env.Clock.Now()
-	update := bson.M{"$max": bson.M{"lastEventID": id}, "$setOnInsert": bson.M{"createdAt": now}, "$set": bson.M{"updatedAt": now}}
+	update := checkpointUpdate(id, s.env.Clock.Now())
 	_, err := s.checkpoints.UpdateOne(ctx, key, update, options.UpdateOne().SetUpsert(true))
 	if mongo.IsDuplicateKeyError(err) {
 		_, err = s.checkpoints.UpdateOne(ctx, key, update)
@@ -229,11 +256,8 @@ func (s *Store) Drain(stop context.Context, def Definition, rt Runtime) (DrainRe
 		err = s.journal.FindOne(stop, bson.M{"_id": d.EventID}).Decode(&e)
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			now := s.env.Clock.Now()
-			f := available(d.ID, now)
-			f["status"] = d.Status
-			f["leaseToken"] = d.Token
 			write, cancel := finishWrite(stop)
-			ok, err := s.update(write, f, deadResult("journal_missing", "Journal event expired or was removed before delivery", now), false)
+			ok, err := s.update(write, guard{id: d.ID, now: now, exact: &d}, deadResult("journal_missing", "Journal event expired or was removed before delivery", now), false)
 			cancel()
 			if err != nil {
 				return r, err

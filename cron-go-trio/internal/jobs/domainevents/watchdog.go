@@ -49,7 +49,7 @@ func (w *watchdog) receive(m message, now time.Time) bool {
 		}
 		w.drained = true
 		w.deadline = now.Add(w.cfg.grace)
-	case "polling", "draining", "beforeClaim":
+	case "polling", "draining", "completed", "beforeClaim":
 		if w.lease == nil {
 			w.deadline = now.Add(w.cfg.operation)
 		}

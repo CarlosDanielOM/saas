@@ -5,11 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"dimacron/internal/core"
 	"dimacron/internal/domain"
 	"dimacron/internal/widgetfeed"
 )
+
+// A one-time run finishes all healthy work, but still fails when a receipt
+// contradicts its event: nothing but an operator can resolve that.
+var errAttention = errors.New("domain event receipts need attention")
 
 func Run(ctx context.Context, env *core.Env) error {
 	c, err := parse(env)
@@ -51,13 +56,17 @@ func Run(ctx context.Context, env *core.Env) error {
 	}
 	env.Log.Info("Domain event queue ready", core.Fields{"backend": "valkey", "consumers": len(definitions)})
 	err = dispatch(ctx, env, c, store, wake)
-	if c.once && err != nil {
+	if c.once && err != nil && !errors.Is(err, errAttention) {
 		return err
 	}
 	// dispatch waits for all supervised children before this final projection.
 	flush, cancel := context.WithTimeout(context.WithoutCancel(ctx), core.CloseTimeout)
 	defer cancel()
-	if flushErr := store.FlushQueued(flush, definitions); flushErr != nil {
+	if flushErr := store.FlushQueued(flush, definitions); domain.Isolated(flushErr) {
+		if c.once {
+			err = errAttention
+		}
+	} else if flushErr != nil {
 		if ctx.Err() == nil {
 			return errors.New("domain event archive flush failed")
 		}
@@ -83,8 +92,12 @@ type dispatcher interface {
 
 func dispatch(ctx context.Context, env *core.Env, c config, store dispatcher, wake signal) error {
 	var sup *supervisor
+	var completed signal
 	if !c.once {
-		sup = supervise(ctx, env, c)
+		if c.wakeups {
+			completed = make(signal, 1)
+		}
+		sup = supervise(ctx, env, c, completed)
 		defer sup.stop()
 		if c.wakeups {
 			hints, cancel := context.WithCancel(ctx)
@@ -94,13 +107,23 @@ func dispatch(ctx context.Context, env *core.Env, c config, store dispatcher, wa
 		}
 	}
 	env.Log.Info("Domain event dispatcher ready", core.Fields{"consumers": len(definitions), "runOnce": c.once})
+	var attention error
+	var warned time.Time
 	for ctx.Err() == nil {
 		endPass := core.BeginWorkerPass(env)
 		pass, err := store.DispatchPass(ctx, definitions)
-		if err != nil {
-			endPass(0, err)
+		if domain.Isolated(err) {
+			// The pass did the rest of its work, so it counts as any other.
+			attention, err = errAttention, nil
+			if now := env.Clock.Now(); now.Sub(warned) >= time.Minute {
+				warned = now
+				env.Log.Warn("Domain event receipts need attention", nil)
+			}
+		}
+		if err == nil && pass.Acknowledged == 0 && pass.Worked {
+			endPass(-1, nil) // it admitted or archived, but completed no event
 		} else {
-			endPass(pass.Acknowledged, nil)
+			endPass(pass.Acknowledged, err)
 		}
 		if ctx.Err() != nil {
 			break
@@ -110,17 +133,24 @@ func dispatch(ctx context.Context, env *core.Env, c config, store dispatcher, wa
 				return errors.New("domain event dispatch failed")
 			}
 			env.Log.Warn("Domain event dispatch failed", nil)
-			pass = domain.DispatchResult{}
+			pass.More = false // but still announce what it did admit
 		}
 		if c.once {
 			// Once mode starts readers only after admission to Valkey.
-			return supervise(ctx, env, c).wait()
+			if err = supervise(ctx, env, c, nil).wait(); err != nil {
+				return err
+			}
+			return attention
 		}
 		if pass.Wake && c.wakeups {
 			sup.wake()
 		}
 		if !pass.More {
-			wake.wait(ctx, env.Clock, c.poll)
+			wait := c.poll
+			if pass.Again > 0 {
+				wait = min(wait, pass.Again)
+			}
+			wake.waitOr(ctx, env.Clock, wait, completed)
 		}
 	}
 	return nil
@@ -155,6 +185,9 @@ func consume(ctx context.Context, env *core.Env, c config, store drainer, wake s
 		} else {
 			if r.Ready+r.Scanned > 0 {
 				env.Log.Info("Domain event drain completed", core.Fields{"worker": def.ID, "ready": r.Ready, "scanned": r.Scanned, "succeeded": r.Succeeded, "skipped": r.Skipped, "alreadyComplete": r.AlreadyComplete, "retried": r.Retried, "dead": r.Dead, "deferred": r.Deferred})
+				if !c.once {
+					rt.Report("completed", nil)
+				}
 			}
 			if r.Ready >= c.batch || r.Scanned >= c.batch {
 				continue

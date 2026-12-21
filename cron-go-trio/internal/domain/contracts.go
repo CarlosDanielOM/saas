@@ -1,10 +1,10 @@
 package domain
 
 import (
-	"encoding/json"
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -79,8 +79,8 @@ func quotedSize(s string) int {
 		return maxJSON + 1
 	}
 	n := len(s) + 2
-	for _, c := range s {
-		switch c {
+	for i := range len(s) {
+		switch c := s[i]; c {
 		case '"', '\\', '\b', '\f', '\n', '\r', '\t':
 			n++
 		default:
@@ -90,6 +90,19 @@ func quotedSize(s string) int {
 		}
 	}
 	return n
+}
+
+// numberSize is the length of a number as encoding/json writes it.
+func numberSize(n float64) int {
+	var buf [32]byte
+	if abs := math.Abs(n); abs != 0 && abs < 1e-6 {
+		b := strconv.AppendFloat(buf[:0], n, 'e', -1, 64)
+		if k := len(b); k >= 4 && b[k-4] == 'e' && b[k-3] == '-' && b[k-2] == '0' {
+			return k - 1 // e-09 is written as e-9
+		}
+		return len(b)
+	}
+	return len(strconv.AppendFloat(buf[:0], n, 'f', -1, 64))
 }
 func checkJSON(v any, depth int, remaining *int) bool {
 	if depth > 32 || *remaining < 0 {
@@ -124,8 +137,7 @@ func checkJSON(v any, depth int, remaining *int) bool {
 		if !ok || math.Abs(n) > maxSafe {
 			return false
 		}
-		b, _ := json.Marshal(n)
-		*remaining -= len(b)
+		*remaining -= numberSize(n)
 	}
 	return *remaining >= 0
 }

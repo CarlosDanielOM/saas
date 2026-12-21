@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"dimacron/internal/core"
@@ -250,58 +251,85 @@ func TestDrainClaimAndCheckpoint(t *testing.T) {
 	}
 }
 
-type pulseClock struct {
-	*testClock
-	ticks chan time.Time
-}
-
-func (c *pulseClock) After(time.Duration) <-chan time.Time { return c.ticks }
-
 func TestRenewalFence(t *testing.T) {
+	const length = 6 * time.Second
 	for _, mode := range []string{"success", "database-error", "lost", "late"} {
 		t.Run(mode, func(t *testing.T) {
-			e := followEvent()
-			clock := &pulseClock{&testClock{now: e.JournaledAt}, make(chan time.Time, 1)}
-			rt := &observer{}
-			env := &core.Env{Clock: clock, Metrics: rt}
-			id := bson.NewObjectID()
-			lease := Lease{EventKey: e.EventKey, Token: docutil.NewUUID(), Until: clock.Now().Add(6 * time.Second).UnixMilli()}
-			finish := make(chan struct{})
-			done := make(chan struct{})
-			def := Definition{ID: "test", Handler: func(context.Context, *core.Env, Event) error {
-				defer close(done)
-				clock.set(clock.Now().Add(2 * time.Second))
-				clock.ticks <- clock.Now()
-				<-finish
-				return nil
-			}}
-			s := Store{env: env, Lease: 6 * time.Second, deliveries: scriptedCollection{
-				update: func(f, u bson.M) (int64, error) {
-					defer close(finish)
-					if !reflect.DeepEqual(f, fence(id, lease.Token, clock.Now())) || doc(u["$set"])["lockedUntil"] != clock.Now().Add(6*time.Second) {
-						t.Fatal("renewal fence", f, u)
+			synctest.Test(t, func(t *testing.T) {
+				e := followEvent()
+				rt := &observer{}
+				id := bson.NewObjectID()
+				start := time.Now()
+				lease := Lease{EventKey: e.EventKey, Token: docutil.NewUUID(), Until: start.Add(length).UnixMilli()}
+				def := Definition{ID: "test", Handler: func(context.Context, *core.Env, Event) error {
+					time.Sleep(length / 2) // one renewal, after a third
+					if mode == "late" {
+						time.Sleep(length)
 					}
-					switch mode {
-					case "database-error":
-						return 0, errors.New("renewal unavailable")
-					case "lost":
-						return 0, nil
-					case "late":
-						clock.set(clock.Now().Add(5 * time.Second))
-					}
-					return 1, nil
-				},
-			}}
-			_, err := s.execute(t.Context(), rt, def, e, id, &lease)
-			<-done
-			if mode == "success" {
-				if err != nil || rt.lost != nil || !slices.Equal(rt.reports, []string{"renewed"}) || lease.Until != e.JournaledAt.Add(8*time.Second).UnixMilli() {
-					t.Fatal("valid renewal failed", err)
+					return errDeliveryRetry
+				}}
+				renewals := 0
+				s := Store{env: &core.Env{Clock: core.RealClock{}, Metrics: rt}, Lease: length, deliveries: scriptedCollection{
+					update: func(f, u bson.M) (int64, error) {
+						renewals++
+						now := time.Now()
+						if now.Sub(start) != length/3 || !reflect.DeepEqual(f, fence(id, lease.Token, now)) || !doc(u["$set"])["lockedUntil"].(time.Time).Equal(now.Add(length)) {
+							t.Error("renewal fence", f, u)
+						}
+						switch mode {
+						case "database-error":
+							return 0, errors.New("renewal unavailable")
+						case "lost":
+							return 0, nil
+						case "late":
+							time.Sleep(length)
+						}
+						return 1, nil
+					},
+				}}
+				handlerErr, err := s.execute(t.Context(), rt, def, e, id, &lease)
+				if handlerErr != errDeliveryRetry || renewals != 1 {
+					t.Fatal(handlerErr, renewals)
 				}
-			} else if err == nil || rt.lost == nil || len(rt.reports) > 0 {
-				t.Fatal("lease loss was not fatal", mode)
-			}
+				reports := slices.Clone(rt.reports)
+				switch mode {
+				case "success":
+					if err != nil || rt.lost != nil || !slices.Equal(reports, []string{"renewed"}) || lease.Until != start.Add(length/3+length).UnixMilli() {
+						t.Fatal("valid renewal failed", err)
+					}
+				default:
+					if err == nil || rt.lost == nil || len(reports) > 0 {
+						t.Fatal("lease loss was not fatal", mode)
+					}
+				}
+				time.Sleep(time.Hour)
+				if renewals != 1 || len(rt.reports) != len(reports) {
+					t.Fatal("renewed after the handler returned")
+				}
+			})
 		})
+	}
+}
+
+// What follows the handler relies on the lease that the renewal wrote.
+func TestRenewalInProgressEndsFirst(t *testing.T) {
+	e := followEvent()
+	rt := &observer{}
+	renewing := make(chan struct{})
+	renewed := false
+	s := Store{env: &core.Env{Clock: core.RealClock{}, Metrics: rt}, Lease: 2 * time.Second, deliveries: scriptedCollection{
+		update: func(bson.M, bson.M) (int64, error) {
+			close(renewing)
+			time.Sleep(20 * time.Millisecond)
+			renewed = true
+			return 1, nil
+		},
+	}}
+	def := Definition{ID: "test", Handler: func(context.Context, *core.Env, Event) error { <-renewing; return nil }}
+	until := time.Now().Add(2 * time.Second).UnixMilli()
+	lease := Lease{EventKey: e.EventKey, Token: docutil.NewUUID(), Until: until}
+	if handlerErr, err := s.execute(t.Context(), rt, def, e, bson.NewObjectID(), &lease); handlerErr != nil || err != nil || !renewed || lease.Until <= until || rt.lost != nil {
+		t.Fatal(handlerErr, err, renewed, lease.Until-until)
 	}
 }
 

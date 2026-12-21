@@ -103,3 +103,102 @@ func TestDispatchTelemetryPassIdleAndError(t *testing.T) {
 		t.Fatalf("pass_ms error = %+v %v", r, ok)
 	}
 }
+
+type dispatcherFunc func(pass int) (domain.DispatchResult, error)
+
+type countingDispatcher struct {
+	run  dispatcherFunc
+	pass int
+}
+
+func (d *countingDispatcher) DispatchPass(context.Context, []domain.Definition) (domain.DispatchResult, error) {
+	d.pass++
+	return d.run(d.pass)
+}
+
+func telemetryEnv(t *testing.T) (*core.Env, func(label, outcome string) (count int, sum float64)) {
+	sink := &workertest.TelemetrySink{}
+	env := core.NewEnv(nil)
+	env.Vars = core.MapVars{"DRAGONFLY_HOST": "offline"}
+	env.NewTelemetryClient = func(*redis.Options) core.TelemetryClient { return sink }
+	env.StartTelemetry()
+	env.BindWorker("domain-events", core.WorkerQueue{})
+	return env, func(label, outcome string) (int, float64) {
+		_ = env.DrainTelemetry(context.Background())
+		r, _ := sink.Find("domain-events."+label, outcome)
+		return int(r.Count), r.Sum
+	}
+}
+
+func withoutConsumers(t *testing.T) {
+	saved := definitions
+	definitions = nil
+	t.Cleanup(func() { definitions = saved })
+}
+
+// A receipt that needs an operator is a warning. Everything else keeps moving.
+func TestIsolatedReceiptsDoNotSlowTheRest(t *testing.T) {
+	withoutConsumers(t)
+	env, find := telemetryEnv(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	store := &countingDispatcher{run: func(pass int) (domain.DispatchResult, error) {
+		if pass == 5 {
+			cancel()
+			return domain.DispatchResult{}, nil
+		}
+		return domain.DispatchResult{Acknowledged: 10, More: true}, errors.Join(nil, domain.ErrReceiptConflict)
+	}}
+	start := time.Now()
+	if err := dispatch(ctx, env, config{poll: time.Hour}, store, make(signal, 1)); err != nil || store.pass != 5 || time.Since(start) > time.Minute {
+		t.Fatal(err, store.pass)
+	}
+	if n, sum := find("items", "ok"); n != 4 || sum != 40 {
+		t.Fatal("items", n, sum)
+	}
+	if n, _ := find("pass_ms", "error"); n != 0 {
+		t.Fatal("recorded as failed passes:", n)
+	}
+}
+
+func TestOnceFinishesHealthyWorkBeforeItFails(t *testing.T) {
+	withoutConsumers(t)
+	for _, test := range []struct{ err, want error }{{nil, nil}, {domain.ErrReceiptInvalid, errAttention}} {
+		store := &countingDispatcher{run: func(int) (domain.DispatchResult, error) { return domain.DispatchResult{Wake: true}, test.err }}
+		env := &core.Env{Log: testLog{}, Clock: core.RealClock{}}
+		if err := dispatch(t.Context(), env, config{once: true}, store, make(signal, 1)); !errors.Is(err, test.want) || (err == nil) != (test.want == nil) {
+			t.Fatal(test.err, err)
+		}
+	}
+	store := &countingDispatcher{run: func(int) (domain.DispatchResult, error) { return domain.DispatchResult{}, errors.New("mongo down") }}
+	if err := dispatch(t.Context(), &core.Env{Log: testLog{}, Clock: core.RealClock{}}, config{once: true}, store, make(signal, 1)); err == nil || errors.Is(err, errAttention) {
+		t.Fatal(err)
+	}
+}
+
+func TestWorkWithoutAcknowledgementsIsNotIdle(t *testing.T) {
+	withoutConsumers(t)
+	env, find := telemetryEnv(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	store := &countingDispatcher{run: func(pass int) (domain.DispatchResult, error) {
+		if pass == 3 {
+			cancel()
+			return domain.DispatchResult{}, nil
+		}
+		return domain.DispatchResult{Worked: true, Again: time.Millisecond}, nil
+	}}
+	// It comes back when the store asks for it, long before the next poll.
+	if err := dispatch(ctx, env, config{poll: time.Hour}, store, make(signal, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := find("pass_ms", "ok"); n != 2 {
+		t.Fatal("pass_ms", n)
+	}
+	if n, _ := find("idle_ms", "ok"); n != 1 {
+		t.Fatal("idle_ms", n)
+	}
+	if n, _ := find("items", "ok"); n != 0 {
+		t.Fatal("made up", n, "items")
+	}
+}

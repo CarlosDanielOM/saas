@@ -1,8 +1,10 @@
 package domain
 
 import (
+	"bytes"
+	"cmp"
 	"context"
-	"errors"
+	"slices"
 	"time"
 
 	"dimacron/internal/core"
@@ -10,6 +12,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"golang.org/x/sync/errgroup"
 )
 
 // OpenQueued keeps the existing journal, indexes, policies and supervised
@@ -17,18 +20,37 @@ import (
 func OpenQueued(db *mongo.Database, client *redis.Client, env *core.Env, batch, attempts int, lease time.Duration) *Store {
 	s := Open(db, env, batch, attempts, lease)
 	s.queue = newValkeyQueue(client, db.Name())
-	s.mirror = s.deliveries.(*mongo.Collection)
+	s.mirror = s.deliveries
+	s.command = func(ctx context.Context, command bson.Raw) error { return db.RunCommand(ctx, command).Err() }
 	return s
 }
 
+// Index names from EnsureIndexes. Several indexes share a prefix with these
+// queries. Without a hint Mongo keeps running trial plans, because the number
+// of keys differs on every call and invalidates its cached choice.
+const (
+	receiptIndex = "consumer_1_eventKey_1"
+	pendingIndex = "dispatchPending_1__id_1"
+	idIndex      = "_id_"
+)
+
+// Batches of indexed point reads and inserts to run side by side.
+const mongoParallel = 4
+
 type receiptKey struct{ consumer, eventKey string }
 
-func identity(doc bson.M) receiptKey { return receiptKey{str(doc["consumer"]), str(doc["eventKey"])} }
+// storedReceipt also keeps the document, for a guard on its exact values.
+type storedReceipt struct {
+	record
+	raw bson.Raw
+}
+
+var receiptFields = bson.M{"eventID": 1, "consumer": 1, "eventKey": 1, "status": 1, "replayCount": 1, "queueRevision": 1, "updatedAt": 1}
 
 // Use the existing unique index. A restored Valkey delivery may predate
 // successful archival or an admin replay with a higher generation.
-func (s *Store) receipts(ctx context.Context, keys []receiptKey) (map[receiptKey]bson.M, error) {
-	out := make(map[receiptKey]bson.M)
+func (s *Store) receipts(ctx context.Context, keys []receiptKey) (map[receiptKey]*storedReceipt, error) {
+	out := make(map[receiptKey]*storedReceipt)
 	if len(keys) == 0 {
 		return out, nil
 	}
@@ -36,182 +58,190 @@ func (s *Store) receipts(ctx context.Context, keys []receiptKey) (map[receiptKey
 	for _, k := range keys {
 		groups[k.consumer] = append(groups[k.consumer], k.eventKey)
 	}
-	clauses := bson.A{}
-	for id, events := range groups {
-		clauses = append(clauses, bson.M{"consumer": id, "eventKey": bson.M{"$in": events}})
+	// Spread the largest consumers over the parallel queries.
+	consumers := make([]string, 0, len(groups))
+	for id := range groups {
+		consumers = append(consumers, id)
 	}
-	cur, err := s.mirror.Find(ctx, bson.M{"$or": clauses})
-	if err != nil {
+	slices.SortFunc(consumers, func(a, b string) int { return cmp.Compare(len(groups[b]), len(groups[a])) })
+	width := 1
+	if len(keys) > 200 {
+		width = min(mongoParallel, len(consumers))
+	}
+	filters := make([]bson.A, width)
+	sizes := make([]int, width)
+	for _, id := range consumers {
+		i := slices.Index(sizes, slices.Min(sizes))
+		sizes[i] += len(groups[id])
+		filters[i] = append(filters[i], bson.M{"consumer": id, "eventKey": bson.M{"$in": groups[id]}})
+	}
+	found := make([][]*storedReceipt, width)
+	g, ctx := errgroup.WithContext(ctx)
+	for i, clauses := range filters {
+		g.Go(func() (err error) {
+			filter := clauses[0]
+			if len(clauses) > 1 {
+				filter = bson.M{"$or": clauses}
+			}
+			found[i], err = s.findReceipts(ctx, filter, sizes[i])
+			return err
+		})
+	}
+	if err := g.Wait(); err != nil {
 		return nil, err
 	}
-	var rows []bson.M
-	if err = cur.All(ctx, &rows); err != nil {
-		return nil, err
-	}
-	for _, r := range rows {
-		out[identity(r)] = r
+	for _, r := range slices.Concat(found...) {
+		out[receiptKey{r.consumer, r.eventKey}] = r
 	}
 	return out, nil
 }
 
-func replayGeneration(r bson.M) int64 { n, _ := number(r["replayCount"]); return int64(n) }
-func terminalRow(r bson.M) bool       { return oneOf(r["status"], "succeeded", "dead", "skipped") }
+func (s *Store) findReceipts(ctx context.Context, filter any, size int) ([]*storedReceipt, error) {
+	// Without the limit, a full batch leaves a cursor open for one more trip.
+	cur, err := s.mirror.Find(ctx, filter, options.Find().SetHint(receiptIndex).SetProjection(receiptFields).SetLimit(int64(size)).SetBatchSize(int32(size)))
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	var rows []*storedReceipt
+	for cur.Next(ctx) {
+		r := &storedReceipt{raw: slices.Clone(cur.Current)}
+		if r.record, err = decodeRecord(r.raw); err != nil {
+			return nil, err
+		}
+		rows = append(rows, r)
+	}
+	return rows, cur.Err()
+}
 
 // Re-check ownership against durable history only once per batch. A stale
 // snapshot must not replace a completed receipt or undo a manual replay.
-func obsolete(row, saved bson.M) bool {
+func obsolete(row *record, saved *storedReceipt) bool {
 	if saved == nil {
 		return false
 	}
-	if saved["eventID"] != row["eventID"] || saved["_id"] != row["_id"] {
+	if saved.d.EventID != row.d.EventID || saved.d.ID != row.d.ID {
 		return true
 	}
-	old, current := replayGeneration(row), replayGeneration(saved)
-	if old != current {
-		return old < current
+	if row.replay != saved.replay {
+		return row.replay < saved.replay
 	}
-	if terminalRow(saved) {
+	if saved.terminal() {
 		return true
 	}
-	if terminalRow(row) {
+	if row.terminal() {
 		return false
 	}
 	// AOF rollback can restore an older attempt within the same millisecond.
-	rev, _ := number(row["queueRevision"])
-	prior, _ := number(saved["queueRevision"])
-	if rev != prior {
-		return rev < prior
+	if row.revision != saved.revision {
+		return row.revision < saved.revision
 	}
-	a, _ := saved["updatedAt"].(bson.DateTime)
-	b, _ := row["updatedAt"].(bson.DateTime)
-	return a > b
+	return saved.updated > row.updated
 }
 
-func (s *Store) currentRows(ctx context.Context, items []*queueItem) ([]*queueItem, map[receiptKey]bson.M, error) {
+// currentRows drops rows that a newer receipt supersedes. Every batch asks
+// Mongo: a Valkey restart can bring back rows from before their completion
+// without this process noticing.
+func (s *Store) currentRows(ctx context.Context, items []*queueItem) (current []*queueItem, err error) {
 	keys := make([]receiptKey, len(items))
-	for i, r := range items {
-		keys[i] = identity(r.Doc)
+	for i, item := range items {
+		keys[i] = item.receipt()
 	}
 	saved, err := s.receipts(ctx, keys)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var stale []*queueItem
-	current := items[:0]
-	for _, r := range items {
-		if obsolete(r.Doc, saved[identity(r.Doc)]) {
-			stale = append(stale, r)
+	for _, item := range items {
+		if obsolete(&item.record, saved[item.receipt()]) {
+			stale = append(stale, item)
 		} else {
-			current = append(current, r)
+			current = append(current, item)
 		}
 	}
-	if err = s.queue.discard(ctx, stale); err != nil {
-		return nil, nil, err
-	}
-	return current, saved, nil
+	_, err = s.queue.retire(ctx, stale, true)
+	return current, err
 }
 
-// The single dispatcher publishes a coalesced read model for administration,
-// legacy checkpoints and restart recovery. Only remove the exact archived
-// bytes from the dirty set. A concurrent claim or renewal stays dirty.
-func (s *Store) archive(ctx context.Context) (int, error) {
-	items, err := s.queue.dirty(ctx, queueBatch)
-	if err != nil || len(items) == 0 {
-		return 0, err
-	}
-	n := len(items)
-	items, saved, err := s.currentRows(ctx, items)
-	if err != nil {
-		return 0, err
-	}
-	writes := make([]mongo.WriteModel, 0, len(items))
-	for _, r := range items {
-		prev := saved[identity(r.Doc)]
-		if prev == nil {
-			writes = append(writes, mongo.NewInsertOneModel().SetDocument(r.Doc))
-			continue
-		}
-		f := bson.M{"_id": prev["_id"], "status": prev["status"], "replayCount": prev["replayCount"], "updatedAt": prev["updatedAt"]}
-		writes = append(writes, mongo.NewReplaceOneModel().SetFilter(f).SetReplacement(r.Doc))
-	}
-	if len(writes) > 0 {
-		res, err := s.mirror.BulkWrite(ctx, writes, options.BulkWrite().SetOrdered(false))
-		if err != nil {
-			return 0, err
-		}
-		if res.InsertedCount+res.MatchedCount != int64(len(writes)) {
-			return 0, errors.New("domain receipt changed during archival")
-		}
-		if err = s.queue.archived(ctx, items); err != nil {
-			return 0, err
-		}
-	}
-	return n, nil
+func (item *queueItem) matches(consumer string, e *Event) bool {
+	return item.consumer == consumer && item.d.EventID == e.ID && item.eventKey == e.EventKey && item.topic == e.Topic
 }
 
-// Never lease a batch up front. A slow handler cannot spend the next
-// item's lease. Load journal bodies in a bounded window in ready order.
-func (s *Store) drainQueued(ctx context.Context, d Definition, rt Runtime) (DrainResult, error) {
-	var result DrainResult
-	rows, err := s.queue.ready(ctx, d.ID, s.env.Clock.Now(), s.Batch)
-	if err != nil || len(rows) == 0 {
-		return result, err
-	}
-	result.Ready = len(rows)
-	rows, _, err = s.currentRows(ctx, rows)
+// claimedAhead tells whether the current delivery was already claimed with
+// the completion before it.
+func claimedAhead(ctx context.Context) bool {
+	item, _ := ctx.Value(queueItemKey{}).(*queueItem)
+	return item != nil && item.prior != nil
+}
+
+func (s *Store) claimQueued(ctx context.Context, d delivery, now time.Time) (delivery, error) {
+	item, err := currentItem(ctx)
 	if err != nil {
-		return result, err
+		return delivery{}, err
 	}
-	result.AlreadyComplete = result.Ready - len(rows)
-	for len(rows) > 0 && ctx.Err() == nil {
-		batch := rows[:min(len(rows), 32)]
-		rows = rows[len(batch):]
-		ids := make([]bson.ObjectID, len(batch))
-		for i, r := range batch {
-			ids[i] = r.d.EventID
+	if item.prior != nil {
+		return item.d, nil
+	}
+	before := item.snapshot
+	g, set := s.lease(d, now)
+	ok, err := s.queue.mutate(ctx, g, set, 1, now)
+	if err == nil && !ok {
+		err = mongo.ErrNoDocuments
+	}
+	if err == nil {
+		item.prior = &before
+	}
+	return item.d, err
+}
+
+// claimNext prepares the claim that travels with the previous completion. It
+// applies the same checks as process, so anything unusual takes that path.
+func (s *Store) claimNext(stop context.Context, def Definition, item *queueItem, e *Event) func(time.Time) (rowWrite, bool) {
+	return func(now time.Time) (rowWrite, bool) {
+		g, set := s.lease(item.d, now)
+		// Losing the combined reply must not consume the last retry of
+		// a delivery whose handler never ran.
+		if item.d.Attempts >= s.MaxAttempts-1 || stop.Err() != nil || item.prior != nil || !item.matches(def.ID, e) || !g.allows(item.d, now) {
+			return rowWrite{}, false
 		}
-		cur, err := s.journal.Find(ctx, bson.M{"_id": bson.M{"$in": ids}})
+		if status, _ := def.policy(*e, now); status != "" {
+			return rowWrite{}, false
+		}
+		next, err := item.change(set, 1)
 		if err != nil {
-			return result, err
+			return rowWrite{}, false
 		}
-		var events []Event
-		if err = cur.All(ctx, &events); err != nil {
-			return result, err
-		}
-		byID := map[bson.ObjectID]*Event{}
-		for i := range events {
-			byID[events[i].ID] = &events[i]
-		}
-		for _, item := range batch {
-			if ctx.Err() != nil {
-				return result, nil
-			}
-			row := item.d
-			e := byID[row.EventID]
-			attempt := withQueueItem(ctx, item)
-			if e == nil {
-				now := s.env.Clock.Now()
-				f := available(row.ID, now)
-				f["status"], f["leaseToken"] = row.Status, row.Token
-				write, cancel := finishWrite(attempt)
-				ok, err := s.update(write, f, deadResult("journal_missing", "Journal event expired or was removed before delivery", now), false)
-				cancel()
-				if err != nil {
-					return result, err
-				}
-				if ok {
-					result.Dead++
-				} else {
-					result.Deferred++
-				}
-				continue
-			}
-			status, err := s.process(attempt, d, rt, *e)
-			if err != nil {
-				return result, err
-			}
-			result.add(status)
-		}
+		return rowWrite{item: item, to: next, deadline: next.d.LockedUntil}, true
 	}
-	return result, nil
+}
+
+// release undoes a claim whose handler never started: the attempt, schedule
+// and previous lease return to what they were. The revision still moves on,
+// so an archived claim can't outrank the restored row. When this fails, the
+// lease expires as it does after a crash.
+func (s *Store) release(stop context.Context) {
+	item, _ := stop.Value(queueItemKey{}).(*queueItem)
+	if item == nil || item.prior == nil {
+		return
+	}
+	from := *item.prior
+	from.revision = item.revision
+	restored, err := from.change(nil, 0)
+	if err != nil {
+		return
+	}
+	ctx, cancel := finishWrite(stop)
+	defer cancel()
+	if n, err := s.queue.write(ctx, rowWrite{item: item, to: restored}); err == nil && n == 1 {
+		item.snapshot, item.prior = *restored, nil
+	}
+}
+
+func before(a, b bson.ObjectID) bool { return bytes.Compare(a[:], b[:]) < 0 }
+
+func later(a, b bson.ObjectID) bson.ObjectID {
+	if before(a, b) {
+		return b
+	}
+	return a
 }

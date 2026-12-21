@@ -27,6 +27,28 @@ func (s signal) wait(ctx context.Context, clock core.Clock, d time.Duration) {
 	}
 }
 
+// Let the results of several consumers share one archive write.
+const completionDelay = 75 * time.Millisecond
+
+// waitOr also returns shortly after a consumer finishes a drain. Consumers
+// only report drains that did something, so an idle queue stays idle.
+func (s signal) waitOr(ctx context.Context, clock core.Clock, d time.Duration, completed signal) {
+	deadline := clock.Now().Add(d)
+	select {
+	case <-ctx.Done():
+	case <-s:
+	case <-clock.After(d):
+	case <-completed:
+		if left := deadline.Sub(clock.Now()); left > 0 {
+			s.wait(ctx, clock, min(left, completionDelay))
+		}
+		select {
+		case <-completed:
+		default:
+		}
+	}
+}
+
 const wakeChannel = "domain-events:wakeup:v1"
 const hintTimeout = 500 * time.Millisecond
 

@@ -10,10 +10,11 @@ import (
 )
 
 type slot struct {
-	id   string
-	wake signal
-	env  *core.Env
-	cfg  config
+	id        string
+	wake      signal
+	completed signal
+	env       *core.Env
+	cfg       config
 }
 
 func (s slot) run(ctx context.Context) error {
@@ -87,6 +88,9 @@ func (s slot) monitor(ctx context.Context, p *process) error {
 				kill("Invalid or late domain consumer lifecycle message")
 				continue
 			}
+			if m.Type == "completed" {
+				s.completed.post()
+			}
 			if m.Type == "draining" && !w.ready {
 				w.ready = true
 				s.env.Log.Info("Domain event consumer ready", core.Fields{"consumer": s.id, "pid": p.cmd.Process.Pid})
@@ -108,11 +112,12 @@ type supervisor struct {
 	cancel  context.CancelFunc
 }
 
-func supervise(ctx context.Context, env *core.Env, c config) *supervisor {
+// The completed signal tells the dispatcher that there are results to archive.
+func supervise(ctx context.Context, env *core.Env, c config, completed signal) *supervisor {
 	ctx, cancel := context.WithCancel(ctx)
 	sup := &supervisor{results: make(chan error, len(definitions)), cancel: cancel}
 	for _, d := range definitions {
-		child := slot{id: d.ID, wake: make(signal, 1), env: env, cfg: c}
+		child := slot{id: d.ID, wake: make(signal, 1), completed: completed, env: env, cfg: c}
 		sup.slots = append(sup.slots, child)
 		go func() { sup.results <- child.run(ctx) }()
 	}

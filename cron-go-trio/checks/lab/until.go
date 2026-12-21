@@ -87,3 +87,7 @@ func waitUntil(ctx context.Context, stop context.CancelFunc, cmd *exec.Cmd, read
 		}
 	}
 }
+
+// ConsumerCheckpoint records the current assertion's source location for
+// multi-step consumer checks without exposing the fixture data.
+func (s *Suite) ConsumerCheckpoint() { s.note("binary consumer") }
