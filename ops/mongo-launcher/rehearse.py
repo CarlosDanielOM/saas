@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Disposable launcher test against the current api, bot, cron, dimadb and analytics images.
 
-Run from the repository root after ops/mongo-launcher/build.sh:  python3 ops/mongo-launcher/rehearse.py
+Run from the repository root after ops/mongo-launcher/build.sh:  python3 ops/mongo-launcher/rehearse.py [--private-network]
+--private-network rehearses the owner-approved unencrypted rs0 transport instead of TLS: private URIs,
+DIMA_MONGO_PRIVATE_NETWORK=1 on every container, `authority write --private-network`, plus a TLS-URI negative.
 Production is only read (`docker inspect` of the five containers for their image IDs and image config).
 Test containers: --network none, read-only root, no env files, fake URIs, no app command: the launcher
 releases into `sleep` (cron) or `docker-entrypoint.sh node -e <idle>` (Node images), never the app.
@@ -12,6 +14,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -21,9 +24,13 @@ BINARY = REPO / "tmp/mongo-launcher/launcher"
 CTL = REPO / "ops/mongo-maintenance/bin/maintenance-ctl.mjs"
 RUN = "mlt" + uuid.uuid4().hex[:8]
 IDLE = ["node", "-e", "setInterval(()=>{},1<<30)"]
-REMOTE_URI = "mongodb://app:not-a-secret@10.10.0.21:27017/domdimabot?authSource=admin&replicaSet=rs0&tls=true"
-REMOTE_TARGET = "10.10.0.21:27017/domdimabot?replicaSet=rs0&tls=true"
-LOCAL_URI = "mongodb://mongodb:27017/domdimabot"
+PRIVATE = sys.argv[1:] == ["--private-network"]
+if sys.argv[1:] not in ([], ["--private-network"]):
+    sys.exit("usage: rehearse.py [--private-network]")
+TLS_URI = "mongodb://app:not-a-secret@10.10.0.21:27017/domdimabot?authSource=admin&replicaSet=rs0&tls=true"
+REMOTE_URI = "mongodb://app:not-a-secret@10.10.0.21:27017/domdimabot?authSource=admin&replicaSet=rs0" if PRIVATE else TLS_URI
+REMOTE_TARGET = "10.10.0.21:27017/domdimabot?replicaSet=rs0&tls=" + ("false" if PRIVATE else "true")
+LOCAL_URI = "mongodb://mongodb:27017/domdimabot?authSource=admin"
 # instance: (production container, readiness port/path or None, Mongo variable, expected image Entrypoint, Cmd)
 INSTANCES = {
     "api": ("dima-server", (3000, "/config/site/analytics"), "MONGO_URI", ["docker-entrypoint.sh"], None),
@@ -78,14 +85,16 @@ class Lab:
         return rc == 0
 
     def set_authority(self, authority, target):
-        sh(BINARY, "authority", "write", "--file", self.authority, "--authority", authority, "--target", target, "--reason", "launcher-test")
+        transport = ["--private-network"] if PRIVATE and authority == "remote" else []
+        sh(BINARY, "authority", "write", "--file", self.authority, "--authority", authority, *transport, "--target", target, "--reason", "launcher-test")
         time.sleep(0.01)
 
     def start(self, label, instance, child, env, acks=None, control_ro=True):
         name = f"{RUN}-{label}"
         image = self.images[instance]
         base = {"DIMA_LAUNCHER_INSTANCE": instance, "DIMA_WRITER_PAUSE_FILE": "/run/dima-maint/writer-pause.json",
-                "DIMA_WRITER_PAUSE_ACK_DIR": "/run/dima-acks", "DIMA_LAUNCHER_AUTHORITY_FILE": "/run/dima-maint/mongo-authority.json"}
+                "DIMA_WRITER_PAUSE_ACK_DIR": "/run/dima-acks", "DIMA_LAUNCHER_AUTHORITY_FILE": "/run/dima-maint/mongo-authority.json",
+                "DIMA_MONGO_PRIVATE_NETWORK": "1" if PRIVATE else None}
         base.update(env)
         argv = ["docker", "run", "--detach", "--name", name, "--label", "dima-launcher-test=" + RUN, "--network", "none",
                 "--pull", "never", "--read-only", "--tmpfs", "/tmp:size=8m", "--memory", "192m", "--cpus", "0.5",
@@ -153,6 +162,9 @@ def exercise(lab):
                                 {"DIMA_LAUNCHER_EXPECT_AUTHORITY": "remote", "MONGO_URI": REMOTE_URI}, lab.neg_acks, control_ro=False),
         "no-expect": lab.start("neg-config", "cron", ["/bin/sleep", "600"], {"MONGO_URI": REMOTE_URI}, lab.neg_acks),
     }
+    if PRIVATE:  # a TLS URI in a private-network container is a transport mismatch, never a fallback
+        neg["tls-uri"] = lab.start("neg-tls", "bot", ["docker-entrypoint.sh", *IDLE],
+                                   {"DIMA_LAUNCHER_EXPECT_AUTHORITY": "remote", "MONGO_URI": TLS_URI}, lab.neg_acks)
     every = list(main.values()) + list(neg.values())
 
     def all_closed():
@@ -228,6 +240,8 @@ def exercise(lab):
     assert "unconfigured" in blockers["dimadb-set"]["blocker"], blockers
     assert "read-only" in blockers["rw-control"]["blocker"], blockers
     assert not blockers["no-expect"]["configOk"], blockers
+    if PRIVATE:
+        assert "transport mismatch" in blockers["tls-uri"]["blocker"], blockers
     for name in neg.values():
         assert lab.pid1(name)[0] == "/opt/dima-launcher/launcher", name
     print("6 release: five commands exec'd as PID 1 with argv kept, acks removed, listeners closed; "
@@ -258,7 +272,7 @@ def main():
     lab = Lab(work)
     try:
         exercise(lab)
-        print("PASS")
+        print("PASS (private network)" if PRIVATE else "PASS")
     except BaseException:
         for name in lab.names:  # launcher logs hold no secrets: states, epochs, host names only
             print(f"--- {name}\n" + subprocess.run(["docker", "logs", "--tail", "8", name], stdout=subprocess.PIPE,

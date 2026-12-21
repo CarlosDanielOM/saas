@@ -54,6 +54,11 @@ class SealedSnapshot(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify()
 
+    def test_scratch_scope(self):
+        for name in ("", "domdimabot", "saas_lab_demo", "admin", "local"):
+            with self.assertRaises(ValueError):
+                snapshot.restore(self.folder, self.key, self.receipt, [], lambda rows: self.fail(), scratch=name)
+
     def test_excluded(self):
         for name in ("../../outside", "system.users", "system.roles", "x/y"):
             with self.assertRaises(ValueError):

@@ -223,6 +223,7 @@ export const AUTHORITY_FILE = 'replay-authority.json';
 /** mongodb://[user:pass@]host:port[,…]/db?params. mongodb+srv is refused (its hosts come from DNS). */
 export function parseMongoUri(uri) {
     if (typeof uri !== 'string' || !uri.startsWith('mongodb://')) throw new OperatorError('MongoDB URI must start with mongodb:// (no +srv)');
+    if (/[#\s]/.test(uri) || uri.indexOf('?') !== uri.lastIndexOf('?')) throw new OperatorError('Ambiguous MongoDB URI');
     const rest = uri.slice('mongodb://'.length);
     const slash = rest.indexOf('/');
     if (slash < 0) throw new OperatorError('MongoDB URI must name the database');
@@ -236,9 +237,18 @@ export function parseMongoUri(uri) {
     return { hosts, db, params: new URLSearchParams(query) };
 }
 
-/** Static rules before connecting. local = the standalone source; remote = rs0 with verified TLS. */
-export function checkUriForAuthority({ uri, authority, expectHost, dbName = 'domdimabot' }) {
+export const PRIVATE_NETWORK_HOST = '10.10.0.21:27017';
+const TLS_OPTIONS = ['tls', 'ssl', 'tlsCAFile'];
+
+/**
+ * Static rules before connecting. local = the standalone source; remote = rs0 with verified TLS, or, only
+ * when privateNetwork is selected explicitly (--private-network), rs0 on the private network with
+ * authSource=admin and no TLS option at all. Neither transport falls back to the other.
+ */
+export function checkUriForAuthority({ uri, authority, expectHost, dbName = 'domdimabot', privateNetwork = false }) {
     if (authority !== 'local' && authority !== 'remote') throw new OperatorError('--authority must be local or remote (the recorded cutover decision)');
+    if (typeof privateNetwork !== 'boolean') throw new OperatorError('privateNetwork must be true or false');
+    if (privateNetwork && authority !== 'remote') throw new OperatorError('--private-network applies only to --authority remote');
     if (typeof expectHost !== 'string' || !/^[a-z0-9.-]+:\d{1,5}$/i.test(expectHost)) throw new OperatorError('--expect-host must be host:port');
     const parsed = parseMongoUri(uri);
     if (parsed.hosts.length !== 1 || parsed.hosts[0] !== expectHost.toLowerCase()) throw new OperatorError('MongoDB URI host does not match --expect-host');
@@ -249,8 +259,14 @@ export function checkUriForAuthority({ uri, authority, expectHost, dbName = 'dom
         if (!allowed.has(name) || p.getAll(name).length !== 1 || !value) throw new OperatorError('Unexpected or repeated MongoDB option');
     }
     if (authority === 'remote') {
-        if (expectHost !== '10.10.0.21:27017' || p.get('replicaSet') !== 'rs0') throw new OperatorError('Remote authority needs the verified rs0 endpoint');
-        if ((p.has('tls') === p.has('ssl')) || (p.get('tls') ?? p.get('ssl')) !== 'true') throw new OperatorError('Remote authority needs tls=true');
+        if (expectHost !== PRIVATE_NETWORK_HOST || p.get('replicaSet') !== 'rs0') throw new OperatorError('Remote authority needs the verified rs0 endpoint');
+        if (privateNetwork) {
+            if (dbName !== 'domdimabot') throw new OperatorError('--private-network applies only to the domdimabot database');
+            if (TLS_OPTIONS.some((name) => p.has(name))) throw new OperatorError('Transport mismatch: --private-network URIs take no TLS options');
+            if (p.get('authSource') !== 'admin') throw new OperatorError('--private-network URIs need exactly one authSource=admin');
+        } else if ((p.has('tls') === p.has('ssl')) || (p.get('tls') ?? p.get('ssl')) !== 'true') {
+            throw new OperatorError('Remote authority needs tls=true (or the explicit --private-network transport)');
+        }
     } else if (p.has('replicaSet') || (dbName === 'domdimabot' && expectHost !== 'mongodb:27017')) {
         throw new OperatorError('Local authority must be the standalone source');
     }
@@ -294,10 +310,12 @@ export async function assertJournalIndexes(collection) {
 }
 
 /**
- * The first replay records which database is authoritative; every later replay or reconciliation run must
- * name the same one. Only the replayer (one at a time) writes it.
+ * The first replay records which database is authoritative and over which transport; every later replay or
+ * reconciliation run must name the same. A record without privateNetwork predates the option and means TLS.
+ * Only the replayer (one at a time) writes it.
  */
-export async function claimReplayAuthority({ dir, authority, host, db }) {
+export async function claimReplayAuthority({ dir, authority, host, db, privateNetwork = false }) {
+    if (typeof privateNetwork !== 'boolean') throw new OperatorError('privateNetwork must be true or false');
     const file = path.join(dir, AUTHORITY_FILE);
     let current = null;
     try { current = JSON.parse(await fs.readFile(file, 'utf8')); } catch (error) {
@@ -305,9 +323,10 @@ export async function claimReplayAuthority({ dir, authority, host, db }) {
     }
     if (current) {
         if (current.authority !== authority || current.host !== host || current.db !== db) throw new OperatorError('This spool was already replayed to another database; recover per the runbook');
+        if ((current.privateNetwork === true) !== privateNetwork) throw new OperatorError('Transport mismatch: this spool was replayed over another transport (--private-network); recover per the runbook');
         return current;
     }
-    const record = { authority, host, db, at: new Date().toISOString() };
+    const record = { authority, host, db, privateNetwork, at: new Date().toISOString() };
     await writeFileAtomic(file, JSON.stringify(record));
     return record;
 }
@@ -316,8 +335,8 @@ export async function claimReplayAuthority({ dir, authority, host, db }) {
  * Connect with index and collection creation off, then require the server to be what the authority says and,
  * when a journal collection is given, its unique indexes.
  */
-export async function connectChosenDatabase({ mongoose, uri, authority, expectHost, dbName = 'domdimabot', journalCollection, walletCollection }) {
-    const target = checkUriForAuthority({ uri, authority, expectHost, dbName });
+export async function connectChosenDatabase({ mongoose, uri, authority, expectHost, dbName = 'domdimabot', privateNetwork = false, journalCollection, walletCollection }) {
+    const target = checkUriForAuthority({ uri, authority, expectHost, dbName, privateNetwork });
     mongoose.set('autoIndex', false);
     mongoose.set('autoCreate', false);
     try {

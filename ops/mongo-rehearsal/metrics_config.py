@@ -5,7 +5,7 @@ of the generated analytics environment after config-begin. Never print output.
 import re
 
 
-def render(environment: bytes, password: bytes) -> bytes:
+def render(environment: bytes, password: bytes, *, private_network=False) -> bytes:
     # Preserve the existing bootstrap's hex credential format and unquoted
     # one-line dotenv values. Refuse ambiguous inputs or a second switch.
     if not re.fullmatch(rb"[0-9a-f]{64}", password):
@@ -23,6 +23,7 @@ def render(environment: bytes, password: bytes) -> bytes:
     if password in old:
         raise ValueError("Reusing the source credential is forbidden")
     lines[index] = (prefix + password + b"@10.10.0.21:27017/domdimabot?authSource=admin"
-                    b"&replicaSet=rs0&tls=true&tlsCAFile=/run/secrets/mongo-ca.pem"
+                    b"&replicaSet=rs0"
+                    + (b"" if private_network is True else b"&tls=true&tlsCAFile=/run/secrets/mongo-ca.pem")
                     + (b"\n" if old.endswith(b"\n") else b""))
     return b"".join(lines)

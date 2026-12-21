@@ -15,6 +15,10 @@ class MetricsConfig(unittest.TestCase):
         with self.assertRaises(ValueError):
             render(result, self.new)
 
+    def test_private(self):
+        result = render(self.old, self.new, private_network=True)
+        self.assertTrue(result.endswith(b"@10.10.0.21:27017/domdimabot?authSource=admin&replicaSet=rs0\n"))
+
     def test_refusals(self):
         for env in (b"", self.old * 2, self.old.replace(b"domdimabot", b"admin"), self.old.replace(b"mongodb:", b"other:")):
             with self.assertRaises(ValueError):

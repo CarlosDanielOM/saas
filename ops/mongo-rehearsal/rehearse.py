@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import sys
 from pathlib import Path
 import secrets
@@ -15,7 +16,7 @@ import tarfile
 import snapshot
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -52,7 +53,7 @@ def sandbox(image, network, memory):
         docker("rm", "--force", "--volumes", cid)
 
 
-def credentials(folder):
+def credentials(folder, scratch):
     def openssl(*args):
         sp.run(["openssl", *args], cwd=folder, check=True, stderr=sp.PIPE)
     common = ["-nodes", "-newkey", "rsa:2048"]
@@ -65,6 +66,7 @@ def credentials(folder):
     (folder / "node.pem").write_bytes((folder / "node.key").read_bytes() + (folder / "node.crt").read_bytes())
     (folder / "keyfile").write_bytes(base64.b64encode(secrets.token_bytes(64)))
     users = {u: secrets.token_hex(24) for u in ("root", "app", "monitor", "loader", "snapshot", "sourceAdmin")}
+    users.update(scratch)
     (folder / "users.json").write_text(json.dumps(users))
     (folder / "dump.yml").write_text("password: " + json.dumps(users["snapshot"]) + "\n")
     (folder / "restore.yml").write_text("password: " + json.dumps(users["loader"]) + "\n")
@@ -102,7 +104,14 @@ def backup(cid, folder):
 
 
 def run(args, folder):
-    credentials(folder)
+    scratch = {}
+    if args.scratch:
+        scratch = json.load(sys.stdin)
+        if (args.same_version or not args.stream or set(scratch) != {"scratch", "loader", "app", "monitor"}
+                or not re.fullmatch(r"saas_lab_[0-9a-f]{24}", scratch["scratch"])
+                or not all(re.fullmatch(r"[a-f0-9]{48}", scratch[k]) for k in ("loader", "app", "monitor"))):
+            raise ValueError("Invalid disposable target")
+    credentials(folder, scratch)
     with args.tools.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != DIGEST:
             raise ValueError("Wrong tools archive")
@@ -112,24 +121,26 @@ def run(args, folder):
             (folder / tool).chmod(0o700)
     image = docker("inspect", "--type=container", "--format={{.Image}}", "dima-server").decode()
     print("Disposable client from", image, flush=True)
-    with sandbox(SOURCE, "none", "2g") as src, sandbox(SOURCE if args.same_version else DEST, "container:" + src, "2500m") as dst, \
+    with sandbox(SOURCE, "bridge" if scratch else "none", "2g") as src, \
+            (nullcontext(src) if scratch else sandbox(SOURCE if args.same_version else DEST, "container:" + src, "2500m")) as dst, \
             sandbox(image, "container:" + src, "1g") as node:
         for file in ("node.pem", "ca.pem", "keyfile", "dump.yml", "restore.yml", "mongodump", "mongorestore"):
             docker("cp", str(folder / file), dst + ":/tmp/")
         for file in (folder / "ca.pem", folder / "users.json", args.catalog, HERE / "lab.mjs", args.go_probe):
             docker("cp", str(file), node + ":/app/" + ("catalog.json" if file == args.catalog else file.name))
-        common = ["mongod", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.5",
+        common = ["mongod", "--bind_ip", "127.0.0.1" if scratch else "0.0.0.0", "--wiredTigerCacheSizeGB", "0.5",
                   "--logpath", "/tmp/mongod.log", "--fork"]
         docker("exec", src, *common, "--auth", "--setParameter", "ttlMonitorSleepSecs=1")
-        try:
-            docker("exec", dst, *common, "--port", "27018", "--setParameter", "ttlMonitorSleepSecs=1",
-                   "--replSet", "rs0", "--oplogSize", "1536",
-                   "--keyFile", "/tmp/keyfile", "--tlsMode", "requireTLS", "--tlsCertificateKeyFile",
-                   "/tmp/node.pem", "--tlsCAFile", "/tmp/ca.pem", "--tlsAllowConnectionsWithoutCertificates")
-        except sp.CalledProcessError as e:
-            if b"SERVER-121912" in e.output:
-                raise RuntimeError("Kernel incompatible with MongoDB (SERVER-121912)") from None
-            raise
+        if not scratch:
+            try:
+                docker("exec", dst, *common, "--port", "27018", "--setParameter", "ttlMonitorSleepSecs=1",
+                       "--replSet", "rs0", "--oplogSize", "1536",
+                       "--keyFile", "/tmp/keyfile", "--tlsMode", "requireTLS", "--tlsCertificateKeyFile",
+                       "/tmp/node.pem", "--tlsCAFile", "/tmp/ca.pem", "--tlsAllowConnectionsWithoutCertificates")
+            except sp.CalledProcessError as e:
+                if b"SERVER-121912" in e.output:
+                    raise RuntimeError("Kernel incompatible with MongoDB (SERVER-121912)") from None
+                raise
 
         def lab(action):
             with phase(action):
@@ -155,8 +166,8 @@ def run(args, folder):
         lab("init")
         lab("seed")
         if args.stream:
-            # Exercise the separately recoverable per-collection format. Both
-            # Mongo servers are local to the sandbox, with no external NIC.
+            # The synthetic source is always on loopback. Only the explicit
+            # scratch test has an external NIC and ephemeral destination login.
             root = folder / "sealed"
             key = folder / "recovery.key"
             key.write_bytes(secrets.token_bytes(32))
@@ -170,9 +181,17 @@ def run(args, folder):
                         "--port=27018", "--ssl", "--sslCAFile=/tmp/ca.pem", "--username=loader",
                         "--authenticationDatabase=admin", "--config=/tmp/restore.yml"]
 
+            if scratch:
+                load_cmd = [*DOCKER, "exec", "-i", src, "/tmp/mongorestore", "--host=rs0/10.10.0.21:27017",
+                            "--username=" + scratch["scratch"] + "_loader",
+                            "--authenticationDatabase=admin", "--config=/tmp/restore.yml"]
+
             def prepare(manifest):
                 if catalog != manifest:
                     return False
+                if scratch:
+                    lab("prepare-stream")
+                    return True
                 # Exercise a failed restart in a separate disposable database.
                 def partial():
                     cmd = [*load_cmd, "--quiet", "--db=interrupted", "--collection=activity_logs",
@@ -191,16 +210,17 @@ def run(args, folder):
                 lab("prepare-stream")
                 return True
 
+            lab("pause-expiry")
             try:
-                lab("pause-expiry")
                 lab("baseline")
                 with phase("stream and seal"):
                     receipt = snapshot.dump(root, key, catalog, dump_cmd)
                 with phase("validate and load"):
-                    snapshot.restore(root, key, receipt, load_cmd, prepare)
+                    snapshot.restore(root, key, receipt, load_cmd, prepare, scratch=scratch.get("scratch"))
                 lab("compare-stream")
             finally:
-                lab("resume-expiry")
+                if not isinstance(sys.exc_info()[1], SystemExit):
+                    lab("resume-expiry")
         else:
             lab("pause-expiry")
             lab("lock")
@@ -230,14 +250,27 @@ def run(args, folder):
         with phase("Go driver and index bootstrap"):
             docker("exec", node, "./" + args.go_probe.name)
         lab("clients")
+        if scratch:
+            analytics = docker("inspect", "--type=container", "--format={{.Image}}", "dima-analytics").decode()
+            with phase("analytics"), sandbox(analytics, "bridge", "384m") as collector:
+                login = {k: scratch[k] for k in ("scratch", "monitor")}
+                docker("cp", str(HERE / "analytics.mjs"), collector + ":/app/")
+                print(docker("exec", "-i", collector, "node", "analytics.mjs",
+                             data=json.dumps(login).encode()).decode(), flush=True)
 
 
 if __name__ == "__main__":
     os.umask(0o077)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    def interrupt(*_):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        sys.exit(1)
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGINT, interrupt)
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("catalog", "tools", "go-probe"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--scratch", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--same-version", action="store_true", help="8.2.6 control only, no migration proof")
     parser.add_argument("--stream", action="store_true", help="test per-collection recovery without global write lock")
     parser.add_argument("--full", action="store_true")

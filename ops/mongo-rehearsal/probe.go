@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -27,17 +28,26 @@ func main() {
 	var users map[string]string
 	check(json.Unmarshal(raw, &users))
 	uri := "mongodb://app:" + users["app"] + "@localhost:27018/domdimabot?authSource=admin&replicaSet=rs0&tls=true&tlsCAFile=/app/ca.pem"
-	wrong, err := mongo.Connect(options.Client().ApplyURI("mongodb://127.0.0.2:27018/?tls=true&tlsCAFile=/app/ca.pem").SetServerSelectionTimeout(time.Second))
-	check(err)
-	if err := wrong.Ping(ctx, nil); err == nil || !strings.Contains(err.Error(), "certificate") {
-		panic("expected TLS identity refusal")
+	database := "domdimabot"
+	if lab := users["scratch"]; lab != "" {
+		if !regexp.MustCompile("^saas_lab_[0-9a-f]{24}$").MatchString(lab) {
+			panic("expected scratch database")
+		}
+		database = lab
+		uri = "mongodb://" + lab + "_app:" + users["app"] + "@10.10.0.21:27017/" + lab + "?authSource=admin&replicaSet=rs0"
+	} else {
+		wrong, err := mongo.Connect(options.Client().ApplyURI("mongodb://127.0.0.2:27018/?tls=true&tlsCAFile=/app/ca.pem").SetServerSelectionTimeout(time.Second))
+		check(err)
+		if err := wrong.Ping(ctx, nil); err == nil || !strings.Contains(err.Error(), "certificate") {
+			panic("expected TLS identity refusal")
+		}
+		check(wrong.Disconnect(ctx))
 	}
-	check(wrong.Disconnect(ctx))
 	client, err := mongo.Connect(options.Client().ApplyURI(uri))
 	check(err)
 	defer client.Disconnect(ctx)
 	check(client.Ping(ctx, nil))
-	db := client.Database("domdimabot")
+	db := client.Database(database)
 	schemas := indexes.ForCaller("ActivityLog")
 	schemas = append(schemas, indexes.ForWorker([]string{"--worker=domain-events", "--consumer=stream-timeline-v1"}, "")...)
 	for _, worker := range []string{"stream-activity", "dashboard-activity", "raid-analytics", "follow-defense", "follow-defense-baseline", "temporary-roles", "semantic-moderation", "ai-usage-receipts", "tts-usage", "credit-gifts", "goals", "timer", "duel", "widgets", "roulette-actions"} {

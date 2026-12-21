@@ -3,8 +3,8 @@
 //
 //	launcher -- CMD [ARGS...]           hold closed, then syscall.Exec(CMD) (container entrypoint)
 //	launcher status [--expect closed|paused|match|start]   read-only probe inside a container
-//	launcher authority write --file F --authority local|remote --target SPEC --reason TEXT
-//	launcher authority show --file F
+//	launcher authority write --file F --authority local|remote [--private-network] --target SPEC --reason TEXT
+//	launcher authority show --file F [--private-network]
 package main
 
 import (
@@ -15,7 +15,7 @@ import (
 )
 
 func usage() int {
-	fmt.Fprintln(os.Stderr, "usage: launcher -- CMD [ARGS...] | status [--expect closed|paused|match|start] | authority write|show ...")
+	fmt.Fprintln(os.Stderr, "usage: launcher -- CMD [ARGS...] | status [--expect closed|paused|match|start] | authority write|show [--private-network] ...")
 	return 2
 }
 
@@ -24,8 +24,18 @@ func authorityCmd(args []string) int {
 		return usage()
 	}
 	sub, file, authority, reason := args[0], "", "", ""
+	private, seen := false, map[string]bool{}
 	var targets []Endpoint
 	for i := 1; i < len(args); i += 2 {
+		if seen[args[i]] {
+			return usage()
+		}
+		seen[args[i]] = true
+		if args[i] == "--private-network" { // explicit selection of the unencrypted rs0 transport, no value
+			private = true
+			i--
+			continue
+		}
 		if i+1 >= len(args) {
 			return usage()
 		}
@@ -52,11 +62,14 @@ func authorityCmd(args []string) int {
 	var err error
 	switch sub {
 	case "write":
-		a, err = writeAuthority(file, authority, reason, targets, time.Now())
+		a, err = writeAuthority(file, authority, reason, targets, private, time.Now())
 	case "show":
 		var data []byte
+		if authority != "" || reason != "" || targets != nil {
+			return usage()
+		}
 		if data, err = os.ReadFile(file); err == nil {
-			a, err = decodeAuthority(data)
+			a, err = decodeAuthority(data, private)
 		}
 	default:
 		return usage()

@@ -210,6 +210,7 @@ test('authority: URI, hello and the pinned replay target must all agree', async 
     const remote = 'mongodb://app:pw@10.10.0.21:27017/domdimabot?replicaSet=rs0&tls=true&authSource=admin';
     assert.deepEqual(checkUriForAuthority({ uri: remote, authority: 'remote', expectHost: '10.10.0.21:27017' }), { host: '10.10.0.21:27017', db: 'domdimabot' });
     const bad = [
+        [remote + '&tlsCAFile=/ca.pem?x=1&tlsInsecure=true', 'remote'], [remote + '#fragment', 'remote'],
         [remote + '&TLSINSECURE=true', 'remote'], [remote + '&ssl=false', 'remote'], [remote + '&tls=false', 'remote'],
         [remote, 'local'], [remote, 'other'], [remote.replace('tls=true', 'tls=false'), 'remote'], [remote.replace('replicaSet=rs0&', ''), 'remote'],
         [remote + '&tlsAllowInvalidCertificates=true', 'remote'], [remote.replace('/domdimabot', '/openclaw'), 'remote'],
@@ -238,6 +239,66 @@ test('authority: URI, hello and the pinned replay target must all agree', async 
     await assert.rejects(claimReplayAuthority({ dir, authority: 'local', host: 'mongodb:27017', db: 'domdimabot' }), OperatorError);
     assert.match(safeErrorText(new Error('mongodb://app:pw@host failed')), /^Error \(details withheld/);
     assert.equal(safeErrorText(new OperatorError('fine')), 'fine');
+});
+
+test('private network: explicit, remote rs0 domdimabot only, no TLS options, pinned per spool', async (t) => {
+    const priv = 'mongodb://app:pw@10.10.0.21:27017/domdimabot?authSource=admin&replicaSet=rs0';
+    const tlsUri = priv + '&tls=true';
+    const host = '10.10.0.21:27017';
+    assert.deepEqual(checkUriForAuthority({ uri: priv, authority: 'remote', expectHost: host, privateNetwork: true }), { host, db: 'domdimabot' });
+    // TLS stays the default: the private URI without the explicit choice is refused, and vice versa.
+    assert.throws(() => checkUriForAuthority({ uri: priv, authority: 'remote', expectHost: host }), /tls=true/);
+    assert.throws(() => checkUriForAuthority({ uri: tlsUri, authority: 'remote', expectHost: host, privateNetwork: true }), /Transport mismatch/);
+    assert.doesNotThrow(() => checkUriForAuthority({ uri: tlsUri, authority: 'remote', expectHost: host }));
+    const bad = [
+        [priv + '&tls=false'], [priv + '&ssl=false'], [priv + '&tlsCAFile=/ca.pem'], [priv + '&tlsInsecure=true'], [priv + '&directConnection=true'],
+        [priv.replace('&replicaSet=rs0', '')], [priv.replace('rs0', 'rs1')], [priv.replace('/domdimabot', '/openclaw')],
+        [priv.replace('authSource=admin&', '')], [priv.replace('authSource=admin', 'authSource=domdimabot')], [priv.replace('authSource=admin', 'authSource=')],
+        [priv + '&authSource=admin'], [priv.replace('authSource', 'authsource')], [priv + '&authsource=admin'],
+        [priv.replace('10.10.0.21', '10.10.0.22'), '10.10.0.22:27017'], [priv.replace('10.10.0.21:27017', '10.10.0.21:27018'), '10.10.0.21:27018'],
+        ['mongodb://mongodb:27017/domdimabot', 'mongodb:27017', 'local'], [priv, host, 'local']
+    ];
+    for (const [uri, expectHost = host, authority = 'remote'] of bad) {
+        assert.throws(() => checkUriForAuthority({ uri, authority, expectHost, privateNetwork: true }), OperatorError, `${authority} ${uri.replace(/pw/, '*')}`);
+    }
+    assert.throws(() => checkUriForAuthority({ uri: priv.replace('/domdimabot', '/other'), authority: 'remote', expectHost: host, dbName: 'other', privateNetwork: true }), /domdimabot/);
+    assert.throws(() => checkUriForAuthority({ uri: priv, authority: 'remote', expectHost: host, privateNetwork: 'true' }), OperatorError);
+
+    // hello guards are unchanged for the private transport.
+    const fake = (hello) => ({ set() {}, connect: async () => {}, disconnect: async () => {}, connection: { db: { databaseName: 'domdimabot', admin: () => ({ command: async () => hello }) } } });
+    assert.equal((await connectChosenDatabase({ mongoose: fake(primary), uri: priv, authority: 'remote', expectHost: host, privateNetwork: true })).setName, 'rs0');
+    for (const hello of [{ ...primary, me: 'other:27017' }, { ...primary, setName: 'rs1' }, { ...primary, isWritablePrimary: false }, { ...primary, hosts: [host, '10.10.0.22:27017'] }]) {
+        await assert.rejects(connectChosenDatabase({ mongoose: fake(hello), uri: priv, authority: 'remote', expectHost: host, privateNetwork: true }), OperatorError);
+    }
+    await assert.rejects(connectChosenDatabase({ mongoose: fake(primary), uri: priv, authority: 'remote', expectHost: host }), OperatorError);
+
+    // The spool pins the transport with the database; a record from before the option means TLS.
+    const dir = await tempDir(t);
+    await claimReplayAuthority({ dir, authority: 'remote', host, db: 'domdimabot', privateNetwork: true });
+    await claimReplayAuthority({ dir, authority: 'remote', host, db: 'domdimabot', privateNetwork: true });
+    await assert.rejects(claimReplayAuthority({ dir, authority: 'remote', host, db: 'domdimabot' }), /Transport mismatch/);
+    const legacy = await tempDir(t);
+    await fs.writeFile(path.join(legacy, 'replay-authority.json'), JSON.stringify({ authority: 'remote', host, db: 'domdimabot', at: new Date().toISOString() }));
+    await claimReplayAuthority({ dir: legacy, authority: 'remote', host, db: 'domdimabot' });
+    await assert.rejects(claimReplayAuthority({ dir: legacy, authority: 'remote', host, db: 'domdimabot', privateNetwork: true }), /Transport mismatch/);
+    const tlsDir = await tempDir(t);
+    await claimReplayAuthority({ dir: tlsDir, authority: 'remote', host, db: 'domdimabot' });
+    assert.equal(JSON.parse(await fs.readFile(path.join(tlsDir, 'replay-authority.json'), 'utf8')).privateNetwork, false);
+    await assert.rejects(claimReplayAuthority({ dir: tlsDir, authority: 'remote', host, db: 'domdimabot', privateNetwork: true }), /Transport mismatch/);
+});
+
+test('replay CLI: --private-network is a flag for replay and reconcile-extension only, never repeated', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const bin = new URL('../bin/replay.mjs', import.meta.url).pathname;
+    const run = (...args) => spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+    for (const args of [['open-items', '--private-network'], ['handoff', '--private-network'], ['replay', '--private-network', '--private-network']]) {
+        const r = run(...args);
+        assert.equal(r.status, 1, args.join(' '));
+        assert.match(r.stderr, /Unknown or repeated option/);
+    }
+    const dry = run('reconcile-extension', '--private-network', '--spool', '/nonexistent');
+    assert.equal(dry.status, 1);
+    assert.match(dry.stderr, /--private-network needs --apply-credits/);
 });
 
 test('journal unique indexes are required exactly (read-only check before any replay write)', async () => {

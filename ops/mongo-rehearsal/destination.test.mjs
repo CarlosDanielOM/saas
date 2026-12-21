@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { endpoint, identity, inspect, handshake } from './destination.mjs';
+import { checkRoute, endpoint, identity, inspect, handshake } from './destination.mjs';
 import { createServer } from 'node:tls';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -14,6 +14,13 @@ const good = { me: address, hosts: [address], primary: address, setName: 'rs0', 
 test('only configured host and safe options', () => {
   const uri = 'mongodb://test:fixture@' + address + '/admin?authSource=admin&replicaSet=rs0';
   assert.equal(endpoint(uri).username, 'test');
+  assert.equal(endpoint(uri, true).username, 'test');
+  assert.throws(() => endpoint(uri + '&tls=true', true));
+  const route = { dst: '10.10.0.21', dev: 'enp7s0', prefsrc: '10.10.0.10' };
+  checkRoute([route]);
+  for (const bad of [{ dst: '10.10.0.22' }, { dev: 'eth0' }, { prefsrc: '127.0.0.1' }]) {
+    assert.throws(() => checkRoute([{ ...route, ...bad }]));
+  }
   assert.equal(endpoint(uri + '&tls=true').username, 'test');
   for (const bad of [uri + '&tls=false', uri + '&tls=true&tls=true', uri + '&tlsInsecure=true', uri.replace('rs0','rs2'), uri.replace(address,'localhost'),
     uri + '&replicaSet=rs0']) assert.throws(() => endpoint(bad));

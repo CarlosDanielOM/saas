@@ -162,7 +162,9 @@ def verify(folder, key, receipt):
     return data["catalog"]
 
 
-def restore(folder, key, receipt, command, prepare_empty_target):
+def restore(folder, key, receipt, command, prepare_empty_target, *, scratch=None):
+    if scratch is not None and not re.fullmatch(r"saas_lab_[0-9a-f]{24}", scratch):
+        raise ValueError("Invalid scratch database")
     # Require the caller to confirm target identity, reject partial DBs and
     # create all collections (including empty ones) before the first insert.
     catalog = verify(folder, key, receipt)
@@ -170,7 +172,7 @@ def restore(folder, key, receipt, command, prepare_empty_target):
         raise RuntimeError("Destination preflight did not pass")
     cipher = key_for(key, folder)
     for name in collections(catalog):
-        with tool([*command, "--quiet", "--db=" + DATABASE, "--collection=" + name,
+        with tool([*command, "--quiet", "--db=" + (scratch or DATABASE), "--collection=" + name,
                    "--noIndexRestore", "--noOptionsRestore", "--stopOnError", "-"], writing=True) as stream:
             for block in unseal(folder / (name + ".bson.enc"), cipher):
                 stream.write(block)

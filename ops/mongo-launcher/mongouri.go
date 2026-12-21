@@ -18,6 +18,10 @@ type Endpoint struct {
 	Database   string   `json:"database"`
 	ReplicaSet string   `json:"replicaSet"`
 	TLS        bool     `json:"tls"`
+	// tlsOptions: the URI names any TLS option (tls, ssl, tlsCAFile, tlsInsecure...). Never stored or compared;
+	// the private-network transport refuses URIs that carry any of them.
+	tlsOptions bool
+	authSource string // from a URI only (targets refuse it); never stored or compared
 }
 
 func (e Endpoint) Equal(o Endpoint) bool {
@@ -120,6 +124,11 @@ func parseRest(rest string, needDatabase bool) (Endpoint, error) {
 				if needDatabase {
 					return e, errors.New("unexpected target option")
 				}
+				if name == "tlscafile" {
+					e.tlsOptions = true
+				} else {
+					e.authSource = val
+				}
 			default:
 				return e, errors.New("unsupported URI option")
 			case "replicaset":
@@ -128,6 +137,7 @@ func parseRest(rest string, needDatabase bool) (Endpoint, error) {
 				}
 				rs = &val
 			case "tls", "ssl":
+				e.tlsOptions = true
 				if val != "true" && val != "false" {
 					return e, errors.New("URI tls option must be true or false")
 				}
@@ -140,6 +150,7 @@ func parseRest(rest string, needDatabase bool) (Endpoint, error) {
 				}
 				*p = &val
 			case "tlsinsecure", "tlsallowinvalidcertificates", "tlsallowinvalidhostnames":
+				e.tlsOptions = true
 				if val != "false" {
 					insecure = true
 				}

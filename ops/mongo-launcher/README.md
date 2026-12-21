@@ -36,6 +36,14 @@ container: the launcher holds the new one closed.
 - **URIs** are compared by normalized hosts (lower case, default port 27017, sorted), database (default
   `test`), `replicaSet` and `tls`/`ssl`. Credentials are ignored and never logged. Unknown and duplicate options are rejected.
   `mongodb+srv`, sockets, duplicate hosts and disabled TLS checks are refused.
+- **Transport.** The remote authority is `10.10.0.21:27017/domdimabot`, `rs0`, with `tls=true` by default.
+  The owner deferred TLS for this migration only, so the unencrypted private-network endpoint is available
+  **only when selected on both sides**: `authority write --private-network` on the host and
+  `DIMA_MONGO_PRIVATE_NETWORK=1` in the container (exactly `1`, and only with `DIMA_LAUNCHER_EXPECT_AUTHORITY=remote`).
+  In that mode the container's URI must name exactly one `authSource=admin` and carry no TLS option at all
+  (`tls`, `ssl`, `tlsCAFile`, `tlsInsecure`, ...). A private record read by a TLS container, a TLS record read by
+  a private container, or a URI of the other transport is a transport mismatch and stays closed. Nothing falls
+  back from one transport to the other. Local records are not affected by the selection.
 - **dimadb** checks `DIMADB_MONGO_DIMABOT`. Today it is empty and there are no saved connections, so use
   `DIMA_LAUNCHER_DIMADB_MONGO=unconfigured` (gate only). The launcher then refuses to start if that
   variable, or any other `DIMADB_MONGO_*`, is set. A new or unreadable `connections.json` blocks release until the console configuration is reviewed.
@@ -59,7 +67,15 @@ tmp/mongo-launcher/launcher authority write --file <state>/control/mongo-authori
 tmp/mongo-launcher/launcher authority write --file <state>/control/mongo-authority.json \
   --authority remote --target '10.10.0.21:27017/domdimabot?replicaSet=rs0&tls=true' --reason 'cutover decided'
 tmp/mongo-launcher/launcher authority show --file <state>/control/mongo-authority.json
+# Private network instead of TLS (owner-approved for this migration only): the flag on every remote write
+# and on show; the target says tls=false and never carries authSource or credentials.
+tmp/mongo-launcher/launcher authority write --file <state>/control/mongo-authority.json \
+  --authority remote --private-network --target '10.10.0.21:27017/domdimabot?replicaSet=rs0&tls=false' --reason 'cutover decided'
+tmp/mongo-launcher/launcher authority show --file <state>/control/mongo-authority.json --private-network
 ```
+
+`--private-network` is refused with `--authority local`. A pre-decision abort writes local without it; the
+previous record of either transport only bounds the epoch. `show` refuses a record of the other transport.
 
 Use exactly one target as shown for each authority. The four live Mongo clients used the
 same local host and explicit database at inventory time. Recheck before any changes.
@@ -79,7 +95,12 @@ Common additions. Values are not secret, so they go in Compose `environment`, ne
       DIMA_WRITER_PAUSE_ACK_DIR: /run/dima-acks
       DIMA_LAUNCHER_AUTHORITY_FILE: /run/dima-maint/mongo-authority.json
       DIMA_LAUNCHER_EXPECT_AUTHORITY: local  # change to remote in the same edit as the remote URI
+      # Private network only: add in that same edit, on all five services (dimadb included), never with local.
+      # DIMA_MONGO_PRIVATE_NETWORK: "1"
 ```
+
+Private-network URIs: `mongodb://USER:PASS@10.10.0.21:27017/domdimabot?authSource=admin&replicaSet=rs0`,
+with no TLS option.
 
 | Target | `entrypoint` | `command` (unchanged) | Mongo variable checked |
 |---|---|---|---|
@@ -111,7 +132,9 @@ cannot establish that its predecessor drained.
 3. Check PID 1 and fresh paused acknowledgements on all five containers independently.
 4. After the verified copy, repeat the configuration workflow for the remote URIs and
    expected authority while closed. Keep dimadb unconfigured. Verify each client separately.
-5. Only after recording the remote decision, write the remote authority and run
+   For the private network, the same edit adds `DIMA_MONGO_PRIVATE_NETWORK: "1"` to all five.
+5. Only after recording the remote decision, write the remote authority (`--private-network`
+   when that transport was chosen) and run
    `/opt/dima-launcher/launcher status --expect match` inside each paused container.
    Complete expiry activation and controlled replay per the guide before releasing ordinary
    writers. This guard alone cannot stage payment consumers separately.
@@ -133,11 +156,12 @@ not, 2 means a usage error. It prints the evaluation as JSON with no URI or cred
 ops/mongo-launcher/build.sh                     # offline, static, prints SHA-256 → tmp/mongo-launcher/launcher
 (cd ops/mongo-launcher && GOTOOLCHAIN=local GOPROXY=off ../../tmp/cron-go-lab/go/bin/go test -count=1 ./...)
 python3 ops/mongo-launcher/rehearse.py          # Docker: disposable containers from the current images
+python3 ops/mongo-launcher/rehearse.py --private-network   # same, for the private-network transport
 ```
 
 The Go tests use Node with the real `writer-pause.mjs`. They cover encodeState vectors (escapes, emoji,
-U+2028), acknowledgements accepted by `drainStatus`, URI parsing, every closed case, and an exec that keeps
-the PID and removes the acknowledgement. `rehearse.py` reads production only through `docker inspect`. It runs
+U+2028), acknowledgements accepted by `drainStatus`, URI parsing, every closed case, the private-network selection and
+its transport mismatches, and an exec that keeps the PID and removes the acknowledgement. `rehearse.py` reads production only through `docker inspect`. It runs
 nine containers with `--network none`, a read-only root, fake URIs and no env files. They release into
 `sleep` or an idle `node -e`, never an app. The test covers: missing and malformed files; drained
 acknowledgements; open with the wrong authority; stale open; release with PID 1 and argv kept, no

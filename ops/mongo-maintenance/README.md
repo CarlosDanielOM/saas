@@ -79,20 +79,23 @@ Secrets and the URI come from files named by `MM_SPOOL_KEY_FILE`, `MM_TWITCH_SEC
 B="node ops/mongo-maintenance/bin/replay.mjs"
 # 1. Replay to the database the recorded decision names (first run pins it in replay-authority.json).
 $B replay --spool <state>/spool --dimabot /app --authority remote --expect-host 10.10.0.21:27017
+#    Private network instead of TLS (owner-approved for this migration only): add --private-network to
+#    every replay and --apply-credits run for the spool; the first run pins the choice.
+$B replay --spool <state>/spool --dimabot /app --authority remote --expect-host 10.10.0.21:27017 --private-network
 $B open-items --spool <state>/spool                      # unresolved + review items (no bodies or IDs)
 $B resolve --spool <state>/spool --entry NAME --note "verified settlement" [--settle]
 # 2. Keep checkout closed. Cover the last possible purchase plus the settlement delay.
 # Use the actual window for every command below. These are isolated examples.
 $B reconcile-extension --spool <state>/spool --from 2026-12-28T11:45:00Z --to 2026-12-28T12:30:00Z
 $B reconcile-extension --spool <state>/spool --dimabot /app --authority remote --expect-host 10.10.0.21:27017 \
-   --from 2026-12-28T11:45:00Z --to 2026-12-28T12:30:00Z --apply-credits
+   --from 2026-12-28T11:45:00Z --to 2026-12-28T12:30:00Z --apply-credits      # + --private-network if chosen
 # 3. Gate for retiring the receiver.
 $B handoff --spool <state>/spool --from 2026-12-28T12:00:00Z --to 2026-12-28T12:30:00Z
 ```
 
 Run `replay` and `reconcile-extension --apply-credits` where the compiled app and its environment exist (e.g. a one-off container from the exact deployed api image, `--dimabot /app`), while the writer pause allows only this replay path.
 
-**Before any write.** `--authority local|remote` is required and must match the URI: one `mongodb://` host equal to `--expect-host` (no `+srv`), database `domdimabot`; remote also needs `replicaSet=rs0`, `tls=true`, no `directConnection` and no disabled certificate or hostname checks; local must be a standalone. Mongoose `autoIndex` and `autoCreate` are off before any model compiles and in the connect options. After connecting, `hello` must show a writable primary, `setName: rs0` for remote and none for local, then a read-only `listIndexes` must find the journal's unique, non-partial, non-collated `{ eventKey: 1 }` and `{ source: 1, sourceEventId: 1, type: 1 }` (without them a retried delivery journals twice). Replay also requires the unique wallet index on `{ platform: 1, userID: 1, channelID: 1 }`. The first replay records `{ authority, host, db }`; any later run naming another target is refused.
+**Before any write.** `--authority local|remote` is required and must match the URI: one `mongodb://` host equal to `--expect-host` (no `+srv`), database `domdimabot`; remote also needs `replicaSet=rs0`, `tls=true`, no `directConnection` and no disabled certificate or hostname checks; local must be a standalone. **Private network** (`--private-network`, remote only, owner-approved for this migration only): host `10.10.0.21:27017`, database `domdimabot`, `replicaSet=rs0`, exactly one `authSource=admin` and no TLS option at all (`tls`, `ssl`, `tlsCAFile`); a TLS URI with the flag, or a private URI without it, is refused. TLS stays the default and nothing falls back. A dry-run `reconcile-extension` refuses the flag (it connects to nothing). Mongoose `autoIndex` and `autoCreate` are off before any model compiles and in the connect options. After connecting, `hello` must show a writable primary, `setName: rs0` for remote and none for local, then a read-only `listIndexes` must find the journal's unique, non-partial, non-collated `{ eventKey: 1 }` and `{ source: 1, sourceEventId: 1, type: 1 }` (without them a retried delivery journals twice). Replay also requires the unique wallet index on `{ platform: 1, userID: 1, channelID: 1 }`. The first replay records `{ authority, host, db, privateNetwork }`; any later run naming another target or transport is refused (a record without `privateNetwork` means TLS).
 
 **Twitch.** Producer input as the bot builds it, including the anonymous-chatter rule (`null` → `''` for `chatter_user_id/login/name` when `chatter_is_anonymous`), with `staleRetry: true` and `durableDefenseHandled: false`, to the real `ingestDomainEvent(twitch)`; inserted → applied, not inserted → duplicate. Revocations stay **unresolved** in the encrypted queue. Reconcile them separately against Twitch, MongoDB and Valkey before recording settlement. The live handler writes to both stores. MongoDB-only replay disables domain event wakeups and leaves the handler inactive. A type without a journal producer (paid chat, extension Bits, charity, foreign shared chat) or a contract error → **unresolved**. The bot's inline reactions (`eventsubHandler`: alerts, chat replies, TTS) are not re-run late.
 
@@ -140,7 +143,7 @@ None of this has been applied. Names and paths are proposals; `<state>` = a priv
 **Disable (reopen, in this order)**
 
 1. Keep the apps paused while switching and validating every client. Follow the runbook decision clock. Record the authority decision before enabling destination TTL or any application or replay write. Verify all indexes. On any abort or unresolved conflict, keep the pause. A later rollback to local is unsafe after remote commitment, writes, replay or expiry.
-2. Permit only the chosen replay path and required payment consumers. `bin/replay.mjs replay --authority …` (repeat until exit 0, resolving `open-items`). Only unfiltered replay updates the shared cursor. Check pending entries directly even after a cursor update.
+2. Permit only the chosen replay path and required payment consumers. `bin/replay.mjs replay --authority …` (plus `--private-network` if that transport was chosen; repeat until exit 0, resolving `open-items`). Only unfiltered replay updates the shared cursor. Check pending entries directly even after a cursor update.
 3. Keep checkout closed. Establish the last possible purchase time, wait for the configured minimum age and compare Helix with the protected receipts. Run `reconcile-extension` in dry-run mode first. Review any proposed make-good credits before applying. Require a clean report and delivery history checks. Only after reconciliation, use `pause release --reason "cutover decided"`. Resume each worker once.
 4. Route EventSub and Polar back to the apps. Replay again for anything that arrived in between; confirm the receiver's counters stop moving and `pending` stays empty (last handoff). Repeat reconciliation for late arrivals. Require `handoff --from … --to …` to exit 0 before reopening checkout. Keep routing and receiver health under observation until the final drain.
 5. Route the site, API and MCP hosts back.

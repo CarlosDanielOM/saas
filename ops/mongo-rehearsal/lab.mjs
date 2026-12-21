@@ -1,4 +1,4 @@
-// Runs only in the isolated API-image client. Fixed loopback servers, synthetic users.
+// Runs only in the isolated API-image client. Loopback source, synthetic users.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { createHash, randomBytes } from 'node:crypto';
@@ -7,20 +7,30 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import mongoose from 'mongoose';
 import { MongoClient, BSON } from 'mongodb';
 
-assert(Object.values(networkInterfaces()).flat().every(i => i.internal));
+
 const [action, scale, destinationVersion] = process.argv.slice(2);
 const users = JSON.parse(readFileSync('users.json'));
 const catalog = JSON.parse(readFileSync('catalog.json'));
 const ns = 'domdimabot';
+const scratch = users.scratch;
+if (scratch) {
+  assert.match(scratch, /^saas_lab_[0-9a-f]{24}$/);
+  assert.equal(destinationVersion, '9.0.8');
+} else assert(Object.values(networkInterfaces()).flat().every(i => i.internal));
 const sourceUri = 'mongodb://127.0.0.1:27017';
 const local = new MongoClient(sourceUri, { serverSelectionTimeoutMS: 3000, authSource: 'admin',
   auth: { username: 'sourceAdmin', password: users.sourceAdmin } });
 const tls = { tls: true, tlsCAFile: '/app/ca.pem', serverSelectionTimeoutMS: 5000 };
 const credentials = username => ({ authSource: 'admin', auth: { username, password: users[username] } });
 const uri = 'mongodb://localhost:27018/domdimabot?replicaSet=rs0';
-const clientUri = user => `mongodb://${user}:${users[user]}@localhost:27018/domdimabot?authSource=admin&replicaSet=rs0&tls=true&tlsCAFile=/app/ca.pem`;
-const remote = new MongoClient(uri, { ...tls, ...credentials('root') });
-const source = local.db(ns), target = remote.db(ns);
+const host = '10.10.0.21:27017';
+const clientUri = user => scratch
+  ? `mongodb://${scratch}_${user}:${users[user]}@${host}/${scratch}?authSource=admin&replicaSet=rs0`
+  : `mongodb://${user}:${users[user]}@localhost:27018/domdimabot?authSource=admin&replicaSet=rs0&tls=true&tlsCAFile=/app/ca.pem`;
+const remote = scratch ? new MongoClient(clientUri('loader'), { serverSelectionTimeoutMS: 5000 }) :
+  new MongoClient(uri, { ...tls, ...credentials('root') });
+const metrics = scratch ? new MongoClient(clientUri('monitor'), { serverSelectionTimeoutMS: 5000 }) : remote;
+const source = local.db(ns), target = remote.db(scratch || ns);
 const admin = c => c.db('admin');
 const sorted = definitions => [...definitions].sort((a, b) => a.name.localeCompare(b.name));
 const expiry = idx => Object.hasOwn(idx, 'expireAfterSeconds');
@@ -35,6 +45,22 @@ async function init() {
   await admin(first).command({ createUser: 'sourceAdmin', pwd: users.sourceAdmin, roles: ['root'] });
   await first.close();
   await admin(local).command({ createUser: 'snapshot', pwd: users.snapshot, roles: [{ role: 'read', db: ns }] });
+  if (scratch) {
+    assert.equal((await admin(local).command({ buildInfo: 1 })).version, '8.2.6');
+    assert.equal((await admin(remote).command({ buildInfo: 1 })).version, destinationVersion);
+    const app = new MongoClient(clientUri('app'));
+    for (const client of [remote, app, metrics]) {
+      const h = await admin(client).command({ hello: 1 });
+      assert(h.isWritablePrimary && h.primary === host && h.me === host && h.setName === 'rs0');
+      assert.deepEqual(h.hosts, [host]);
+      assert.equal(client.db().databaseName, scratch);
+      await assert.rejects(client.db(ns).collection('scope_probe').findOne({}), { code: 13 });
+    }
+    await app.close();
+    await empty(target);
+    console.log('Private 9.0.8 primary confirmed, all test users denied application reads');
+    return;
+  }
   const bootstrap = new MongoClient('mongodb://127.0.0.1:27018', { ...tls, directConnection: true });
   const a = admin(bootstrap);
   await a.command({ replSetInitiate: { _id: 'rs0', members: [{ _id: 0, host: 'localhost:27018' }] } });
@@ -179,10 +205,10 @@ async function compare(stream = false) {
   else await locked();
   for (const c of catalog) await indexes(target, c, true);
   await schema(source, false);
-  assert.equal((await admin(remote).command({ getParameter: 1, ttlMonitorEnabled: 1 })).ttlMonitorEnabled, true);
-  const passes = async () => (await admin(remote).command({ serverStatus: 1 })).metrics.ttl.passes;
+  assert.equal((await admin(metrics).command({ getParameter: 1, ttlMonitorEnabled: 1 })).ttlMonitorEnabled, true);
+  const passes = async () => (await admin(metrics).command({ serverStatus: 1 })).metrics.ttl.passes;
   const beforePass = await passes();
-  for (let i = 0; i < 50 && await passes() === beforePass; i++) await sleep(200);
+  for (let i = 0; i < (scratch ? 90 : 50) && await passes() === beforePass; i++) await sleep(scratch ? 1000 : 200);
   assert(await passes() > beforePass);
   assert.equal((await target.collection('activity_logs').findOne({ _id: 0 })).expiresAt.getTime(), 0);
   await schema(target, true);
@@ -219,11 +245,11 @@ async function clients() {
     await monitor.db().command({ ping: 1 });
     times.push(performance.now() - start);
   }
-  console.log('Loopback ping p95 ms', times.sort((a, b) => a - b)[28].toFixed(3));
+  console.log(scratch ? 'Private network ping p95 ms' : 'Loopback ping p95 ms', times.sort((a, b) => a - b)[28].toFixed(3));
   await monitor.close();
   await mongoose.connect(clientUri('app'), { autoIndex: false, autoCreate: false, monitorCommands: true });
   const m = mongoose.connection.getClient();
-  await assert.rejects(m.db('unrelated').collection('x').insertOne({}), { code: 13 });
+  await assert.rejects(m.db('unrelated').collection('x').findOne({}), { code: 13 });
   process.env.SECRET_KEY = randomBytes(16).toString('hex');
   const { recordFollowLedgerStart } = await import('./dist/utils/follow_ledger.js');
   const { FollowRelationshipLedgerSchema: model } = await import('./dist/schemas/follow_relationship_ledger.schema.js');
@@ -238,8 +264,7 @@ async function clients() {
   assert(commits >= 4);
   assert.equal(await model.countDocuments({ ...event, status: 'active', mutual: true }), 1);
   assert.equal(await model.countDocuments({ ...event, status: 'ended' }), 2);
-  const { size } = await remote.db('local').command({ collStats: 'oplog.rs' });
-  console.log({ commits, oplogBytes: size, mongoose: mongoose.version });
+  console.log({ commits, mongoose: mongoose.version });
   await mongoose.disconnect();
   await mongoose.connect(clientUri('app'), { autoIndex: false, autoCreate: false });
   assert.equal(await model.countDocuments({ ...event, status: 'active' }), 1);
@@ -309,7 +334,7 @@ async function main() {
       return;
     }
     case 'prepare-stream': {
-      await verifyInterrupted();
+      if (!scratch) await verifyInterrupted();
       assert.equal(await frozen(), JSON.parse(readFileSync('baseline.json')).process);
       // The control database can still accept writes during the transfer.
       await local.db('expiry_test').collection('unrelated').insertOne({ ok: true });
@@ -369,7 +394,7 @@ async function main() {
       }
       await schema(target, false);
       const expired = () => target.collection('activity_logs').countDocuments({ _id: 0 });
-      for (let i = 0; i < 50 && await expired(); i++) await sleep(200);
+      for (let i = 0; i < (scratch ? 90 : 50) && await expired(); i++) await sleep(scratch ? 1000 : 200);
       assert.equal(await expired(), 0);
       console.log('Destination retained expired sentinel through staged TTL pass and removed it after activation');
       return;
@@ -381,6 +406,7 @@ try {
   await main();
   await local.close();
   await remote.close();
+  if (scratch) await metrics.close();
   process.exit(0); // imported application modules can leave timers running
 } catch (error) {
   console.error(action, error.name, error.code, error.stack?.split('\n').filter(l => l.includes('lab.mjs')).slice(-3));

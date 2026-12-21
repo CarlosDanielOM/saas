@@ -44,6 +44,8 @@ type config struct {
 	ackDir        string
 	authorityFile string
 	expect        string
+	private       bool // DIMA_MONGO_PRIVATE_NETWORK=1: the remote authority is the unencrypted rs0 endpoint
+	privateRaw    string
 	dimadbMode    string
 	argv          []string
 	err           error // any configuration error keeps the instance closed
@@ -56,9 +58,11 @@ func loadConfig(getenv func(string) string, argv []string) config {
 		ackDir:        getenv("DIMA_WRITER_PAUSE_ACK_DIR"),
 		authorityFile: getenv("DIMA_LAUNCHER_AUTHORITY_FILE"),
 		expect:        getenv("DIMA_LAUNCHER_EXPECT_AUTHORITY"),
+		privateRaw:    getenv("DIMA_MONGO_PRIVATE_NETWORK"),
 		dimadbMode:    getenv("DIMA_LAUNCHER_DIMADB_MONGO"),
 		argv:          argv,
 	}
+	c.private = c.privateRaw == "1"
 	c.prof, c.known = profiles[c.instance]
 	fail := func(msg string) config { c.err = errors.New(msg); return c }
 	switch {
@@ -74,6 +78,10 @@ func loadConfig(getenv func(string) string, argv []string) config {
 		return fail("the acknowledgement directory must differ from the read-only control directory")
 	case c.expect != "local" && c.expect != "remote":
 		return fail("DIMA_LAUNCHER_EXPECT_AUTHORITY must be local or remote")
+	case c.privateRaw != "" && c.privateRaw != "1":
+		return fail("DIMA_MONGO_PRIVATE_NETWORK must be 1 or unset")
+	case c.private && c.expect != "remote":
+		return fail("DIMA_MONGO_PRIVATE_NETWORK=1 applies only with DIMA_LAUNCHER_EXPECT_AUTHORITY=remote")
 	case c.prof.optional && c.dimadbMode != "configured" && c.dimadbMode != "unconfigured":
 		return fail("DIMA_LAUNCHER_DIMADB_MONGO must be configured or unconfigured")
 	case !c.prof.optional && c.dimadbMode != "":
@@ -145,6 +153,12 @@ func (l *launcher) mongoCheck() (string, func(Authority) (string, bool)) {
 	if err != nil {
 		return l.cfg.prof.mongoEnv + ": " + err.Error(), nil
 	}
+	if l.cfg.private && ep.tlsOptions {
+		return l.cfg.prof.mongoEnv + ": transport mismatch: a private-network URI must carry no TLS options", nil
+	}
+	if l.cfg.private && ep.authSource != "admin" {
+		return l.cfg.prof.mongoEnv + ": a private-network URI needs exactly one authSource=admin", nil
+	}
 	return "", func(a Authority) (string, bool) {
 		for _, t := range a.Targets {
 			if t.Equal(ep) {
@@ -168,7 +182,7 @@ func (l *launcher) evaluate() evaluation {
 	var auth Authority
 	if data, err := readControlFile(l.cfg.authorityFile); err != nil {
 		authBlock = "authority file " + err.Error()
-	} else if auth, err = decodeAuthority(data); err != nil {
+	} else if auth, err = decodeAuthority(data, l.cfg.private); err != nil {
 		authBlock = "authority file " + err.Error()
 	} else if auth.Epoch < l.highAuth {
 		authBlock = "authority epoch went backwards"
@@ -350,7 +364,7 @@ func (l *launcher) freshPause(e evaluation) bool {
 	}
 	// Validate the replacement against the intended endpoint, even while
 	// the recorded decision still says local.
-	intended := intendedEndpoint(l.cfg.expect)
+	intended := intendedEndpoint(l.cfg.expect, l.cfg.private)
 	if _, ok := match(Authority{Authority: l.cfg.expect, Targets: []Endpoint{intended}}); !ok {
 		return false
 	}

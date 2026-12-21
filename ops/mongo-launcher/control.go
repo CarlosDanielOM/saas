@@ -272,23 +272,38 @@ func validReason(s string) bool {
 	return true
 }
 
-// Only the two endpoints verified for this migration can be authoritative.
-func validTargets(authority string, targets []Endpoint) bool {
-	if len(targets) != 1 {
-		return false
+// Only the two endpoints verified for this migration can be authoritative. The remote endpoint uses TLS
+// unless the private-network transport was selected explicitly (--private-network on the host,
+// DIMA_MONGO_PRIVATE_NETWORK=1 in the container); there is no fallback from one to the other.
+func validTargets(authority string, targets []Endpoint, private bool) error {
+	if private && authority != "remote" {
+		return errors.New("the private-network transport applies only to the remote authority")
 	}
-	return targets[0].Equal(intendedEndpoint(authority))
+	if len(targets) != 1 {
+		return errors.New("unexpected migration target")
+	}
+	if targets[0].Equal(intendedEndpoint(authority, private)) {
+		return nil
+	}
+	if authority == "remote" && targets[0].Equal(intendedEndpoint(authority, !private)) {
+		if private {
+			return errors.New("transport mismatch: the remote target uses TLS but the private network was selected")
+		}
+		return errors.New("transport mismatch: the remote target is the private network, which was not selected")
+	}
+	return errors.New("unexpected migration target")
 }
 
-func intendedEndpoint(authority string) Endpoint {
+func intendedEndpoint(authority string, private bool) Endpoint {
 	want := Endpoint{Hosts: []string{"mongodb:27017"}, Database: "domdimabot"}
 	if authority == "remote" {
-		want = Endpoint{Hosts: []string{"10.10.0.21:27017"}, Database: "domdimabot", ReplicaSet: "rs0", TLS: true}
+		want = Endpoint{Hosts: []string{"10.10.0.21:27017"}, Database: "domdimabot", ReplicaSet: "rs0", TLS: !private}
 	}
 	return want
 }
 
-func decodeAuthority(data []byte) (Authority, error) {
+// decodeAuthority reads a record for the selected transport. A remote record of the other transport is refused.
+func decodeAuthority(data []byte, private bool) (Authority, error) {
 	fields, err := objectFields(data)
 	if err != nil {
 		return Authority{}, err
@@ -328,8 +343,9 @@ func decodeAuthority(data []byte) (Authority, error) {
 		}
 		a.Targets = append(a.Targets, t)
 	}
-	if !validTargets(a.Authority, a.Targets) {
-		return Authority{}, errors.New("unexpected migration target")
+	// Local records carry no transport choice, so a remote-only selection still reads them.
+	if err := validTargets(a.Authority, a.Targets, private && a.Authority == "remote"); err != nil {
+		return Authority{}, err
 	}
 	if a.Checksum != checksumOf(a.fields()) {
 		return Authority{}, errors.New("bad checksum")
@@ -373,22 +389,31 @@ func encodeAuthority(a Authority) []byte {
 }
 
 // writeAuthority is the operator command: epochs only increase (max(previous + 1, now in ms)), like the pause.
-func writeAuthority(file, authority, reason string, targets []Endpoint, now time.Time) (Authority, error) {
+// private (--private-network) selects the unencrypted remote endpoint; it is refused for local.
+func writeAuthority(file, authority, reason string, targets []Endpoint, private bool, now time.Time) (Authority, error) {
 	if !filepath.IsAbs(file) {
 		return Authority{}, errors.New("--file must be absolute")
 	}
 	if authority != "local" && authority != "remote" {
 		return Authority{}, errors.New("--authority must be local or remote")
 	}
-	if !validTargets(authority, targets) {
-		return Authority{}, errors.New("unexpected migration target")
+	if private && authority != "remote" {
+		return Authority{}, errors.New("--private-network applies only to --authority remote")
+	}
+	if err := validTargets(authority, targets, private); err != nil {
+		return Authority{}, err
 	}
 	if !validReason(reason) || reason == "" {
 		return Authority{}, errors.New("--reason must be 1-200 printable ASCII characters")
 	}
 	epoch := now.UnixMilli()
 	if data, err := os.ReadFile(file); err == nil {
-		prev, err := decodeAuthority(data)
+		// The previous record only bounds the epoch: a valid record of either transport is accepted here
+		// (a pre-decision abort writes local over a remote record).
+		prev, err := decodeAuthority(data, false)
+		if err != nil {
+			prev, err = decodeAuthority(data, true)
+		}
 		if err != nil {
 			return Authority{}, errors.New("preserve and inspect invalid authority file")
 		}

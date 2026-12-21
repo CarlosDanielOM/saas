@@ -1,5 +1,6 @@
 // Read-only destination preflight. Load MONGO_ADMIN_URI privately inside the
 // operator shell. Never pass a URI in argv or print a provider error message.
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:tls';
@@ -14,11 +15,17 @@ function check(ok, message) {
   if (!ok) throw new PreflightError(message);
 }
 
-export function endpoint(raw) {
+export function checkRoute(routes) {
+  check(routes.length === 1 && routes[0].dst === '10.10.0.21' &&
+    routes[0].dev === 'enp7s0' && routes[0].prefsrc === '10.10.0.10', 'Unexpected private route');
+}
+
+export function endpoint(raw, privateNetwork = false) {
   const uri = new URL(raw);
   check(uri.protocol === 'mongodb:' && uri.host === address && uri.username && uri.password &&
     ['', '/', '/admin', '/domdimabot'].includes(uri.pathname) && !uri.hash, 'Wrong server');
   const opts = uri.searchParams;
+  if (privateNetwork) check(!opts.has('tls') && !opts.has('tlsCAFile'), 'Unexpected transport options');
   if (opts.getAll('tls').length === 1 && opts.get('tls') === 'true') opts.delete('tls');
   // The trusted CA comes from the operator, never from an unverified URI.
   if (opts.getAll('tlsCAFile').length === 1 && opts.get('tlsCAFile') === process.env.MONGO_CA_FILE) opts.delete('tlsCAFile');
@@ -59,24 +66,40 @@ export function handshake(host, port, ca) {
   });
 }
 
+export async function connectDestination(privateNetwork = false, socketTimeoutMS = 10000) {
+  check(typeof privateNetwork === 'boolean', 'Invalid transport');
+  if (privateNetwork) {
+    check(!process.env.MONGO_CA_FILE, 'Unexpected CA in private mode');
+    checkRoute(JSON.parse(execFileSync('ip', ['-j', '-4', 'route', 'get', '10.10.0.21'])));
+  }
+  const ca = process.env.MONGO_CA_FILE ? readFileSync(process.env.MONGO_CA_FILE) : undefined;
+  if (!privateNetwork) await handshake('10.10.0.21', 27017, ca);
+  const auth = endpoint(process.env.MONGO_ADMIN_URI, privateNetwork);
+  const { MongoClient } = require(require.resolve('mongodb', { paths: [fileURLToPath(new URL('../../dimabot/', import.meta.url))] }));
+  const client = new MongoClient('mongodb://' + address, {
+    auth, authSource: 'admin', tls: !privateNetwork, ca, directConnection: true, replicaSet: 'rs0',
+    connectTimeoutMS: 4000, serverSelectionTimeoutMS: 6000, socketTimeoutMS,
+  });
+  try {
+    identity(await client.db('admin').command({ hello: 1 }));
+    return client;
+  } catch (error) {
+    await client.close();
+    throw error;
+  }
+}
+
 async function main() {
-  let phase = 'certificate';
+  let phase = 'transport and authentication';
   let client;
   try {
-    const ca = process.env.MONGO_CA_FILE ? readFileSync(process.env.MONGO_CA_FILE) : undefined;
-    await handshake('10.10.0.21', 27017, ca);
-    phase = 'credential scope';
-    const auth = endpoint(process.env.MONGO_ADMIN_URI);
-    const { MongoClient } = require(require.resolve('mongodb', { paths: [fileURLToPath(new URL('../../dimabot/', import.meta.url))] }));
-    // Pin the first connection. Only allow discovery after the advertised
-    // addresses have been checked. The driver verifies identity again.
-    client = new MongoClient('mongodb://' + address, {
-      auth, authSource: 'admin', tls: true, ca, directConnection: true, replicaSet: 'rs0',
-      connectTimeoutMS: 4000, serverSelectionTimeoutMS: 6000, socketTimeoutMS: 6000,
-    });
+    const args = process.argv.slice(2);
+    const privateNetwork = args.length === 1 && args[0] === '--private-network';
+    check(privateNetwork || !args.length, 'Unexpected arguments');
+    client = await connectDestination(privateNetwork);
     phase = 'read-only topology, version and empty target';
     await inspect(client);
-    console.log('Verified TLS, rs0 primary, server version and absent destination');
+    console.log(privateNetwork ? 'Private route, no TLS.' : 'Verified TLS.', 'Confirmed rs0 primary, 9.0.8 and absent destination');
   } catch (error) {
     console.error('Destination preflight blocked at ' + phase, error instanceof PreflightError ? error.message : '');
     process.exitCode = 1;

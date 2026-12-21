@@ -121,11 +121,15 @@ if (!cur.valid) await p.close(file, 'c'); if (state === 'open') await p.release(
 }
 
 func (f fixture) setAuthority(t *testing.T, authority, target string) {
+	f.setAuthorityTransport(t, authority, target, false)
+}
+
+func (f fixture) setAuthorityTransport(t *testing.T, authority, target string, private bool) {
 	tg, err := ParseTarget(target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writeAuthority(f.auth, authority, "test", []Endpoint{tg}, time.Now()); err != nil {
+	if _, err := writeAuthority(f.auth, authority, "test", []Endpoint{tg}, private, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(2 * time.Millisecond)
@@ -136,15 +140,16 @@ func (f fixture) env(instance, expect, uri string) map[string]string {
 		"DIMA_LAUNCHER_AUTHORITY_FILE": f.auth, "DIMA_LAUNCHER_EXPECT_AUTHORITY": expect, "MONGO_URI": uri}
 }
 
-func evalWith(env map[string]string) evaluation {
+func launcherWith(env map[string]string) *launcher {
 	get := func(k string) string { return env[k] }
 	var list []string
 	for k, v := range env {
 		list = append(list, k+"="+v)
 	}
-	l := &launcher{cfg: loadConfig(get, []string{"/bin/sh"}), getenv: get, environ: func() []string { return list }, now: time.Now}
-	return l.evaluate()
+	return &launcher{cfg: loadConfig(get, []string{"/bin/sh"}), getenv: get, environ: func() []string { return list }, now: time.Now}
 }
+
+func evalWith(env map[string]string) evaluation { return launcherWith(env).evaluate() }
 
 const remoteTarget = "10.10.0.21:27017/domdimabot?replicaSet=rs0&tls=true"
 const remoteURI = "mongodb://app:x@10.10.0.21:27017/domdimabot?authSource=admin&replicaSet=rs0&tls=true"
@@ -266,11 +271,150 @@ func TestRejectWrongTarget(t *testing.T) {
 			t.Fatal(err)
 		}
 		targets := []Endpoint{ep}
-		if _, err := writeAuthority(filepath.Join(t.TempDir(), "state"), "remote", "test", targets, time.Now()); err == nil {
+		if _, err := writeAuthority(filepath.Join(t.TempDir(), "state"), "remote", "test", targets, false, time.Now()); err == nil {
 			t.Fatal("wrong endpoint accepted")
 		}
-		if _, err := decodeAuthority(encodeAuthority(Authority{Epoch: 1, Authority: "remote", Targets: targets})); err == nil {
+		if _, err := decodeAuthority(encodeAuthority(Authority{Epoch: 1, Authority: "remote", Targets: targets}), false); err == nil {
 			t.Fatal("wrong endpoint accepted at startup")
 		}
+	}
+}
+
+const privateTarget = "10.10.0.21:27017/domdimabot?replicaSet=rs0&tls=false"
+const privateURI = "mongodb://app:x@10.10.0.21:27017/domdimabot?authSource=admin&replicaSet=rs0"
+
+// The unencrypted rs0 transport exists only when selected on both sides, and never replaces TLS implicitly.
+func TestPrivateNetworkAuthority(t *testing.T) {
+	ep, err := ParseMongoURI(privateURI)
+	if err != nil || ep.TLS || ep.tlsOptions {
+		t.Fatalf("private URI: %+v %v", ep, err)
+	}
+	if ep.authSource != "admin" {
+		t.Fatalf("authSource not read: %+v", ep)
+	}
+	for _, uri := range []string{privateURI + "&authSource=admin", privateURI + "&authsource=admin", strings.Replace(privateURI, "authSource=admin", "authSource=", 1)} {
+		if _, err := ParseMongoURI(uri); err == nil {
+			t.Fatalf("duplicate or empty authSource accepted: %s", uri)
+		}
+	}
+	if _, err := ParseTarget("10.10.0.21:27017/domdimabot?replicaSet=rs0&authSource=admin"); err == nil {
+		t.Fatal("target with authSource accepted")
+	}
+	for _, uri := range []string{privateURI + "&tls=false", privateURI + "&ssl=false", privateURI + "&tlsCAFile=/ca.pem", privateURI + "&tlsInsecure=false"} {
+		if ep, err := ParseMongoURI(uri); err != nil || !ep.tlsOptions {
+			t.Fatalf("%s: TLS options not detected: %+v %v", uri, ep, err)
+		}
+	}
+	priv, _ := ParseTarget(privateTarget)
+	bare, _ := ParseTarget("10.10.0.21:27017/domdimabot?replicaSet=rs0")
+	tls, _ := ParseTarget(remoteTarget)
+	local, _ := ParseTarget("mongodb:27017/domdimabot")
+	file := filepath.Join(t.TempDir(), "authority.json")
+	if _, err := writeAuthority(file, "remote", "test", []Endpoint{priv}, false, time.Now()); err == nil || !strings.Contains(err.Error(), "not selected") {
+		t.Fatalf("private target without --private-network: %v", err)
+	}
+	if _, err := writeAuthority(file, "remote", "test", []Endpoint{tls}, true, time.Now()); err == nil || !strings.Contains(err.Error(), "uses TLS") {
+		t.Fatalf("TLS target with --private-network: %v", err)
+	}
+	if _, err := writeAuthority(file, "local", "test", []Endpoint{local}, true, time.Now()); err == nil {
+		t.Fatal("--private-network accepted for local")
+	}
+	for _, other := range []string{"10.10.0.22:27017/domdimabot?replicaSet=rs0", "10.10.0.21:27017/other?replicaSet=rs0", "10.10.0.21:27017/domdimabot", "10.10.0.21:27017/domdimabot?replicaSet=rs1"} {
+		tg, _ := ParseTarget(other)
+		if _, err := writeAuthority(file, "remote", "test", []Endpoint{tg}, true, time.Now()); err == nil {
+			t.Fatalf("private network accepted %s", other)
+		}
+	}
+	a, err := writeAuthority(file, "remote", "test", []Endpoint{bare}, true, time.Now())
+	if err != nil || a.Targets[0].TLS {
+		t.Fatalf("private remote write: %+v %v", a, err)
+	}
+	data, _ := os.ReadFile(file)
+	if _, err := decodeAuthority(data, false); err == nil || !strings.Contains(err.Error(), "transport mismatch") {
+		t.Fatalf("private record read without selection: %v", err)
+	}
+	if _, err := decodeAuthority(data, true); err != nil {
+		t.Fatal(err)
+	}
+	// A pre-decision abort writes local over the private record without the flag; the epoch still increases.
+	back, err := writeAuthority(file, "local", "test", []Endpoint{local}, false, time.Now().Add(-time.Hour))
+	if err != nil || back.Epoch <= a.Epoch {
+		t.Fatalf("local after private: %+v %v", back, err)
+	}
+	tlsRecord := encodeAuthority(Authority{Epoch: 1, Authority: "remote", Targets: []Endpoint{tls}})
+	if _, err := decodeAuthority(tlsRecord, true); err == nil || !strings.Contains(err.Error(), "transport mismatch") {
+		t.Fatalf("TLS record read with private selection: %v", err)
+	}
+}
+
+func TestPrivateNetworkEvaluate(t *testing.T) {
+	f := newFixture(t)
+	env := f.env("bot", "remote", privateURI)
+	env["DIMA_MONGO_PRIVATE_NETWORK"] = "1"
+	f.setAuthorityTransport(t, "remote", privateTarget, true)
+	f.setPause(t, "paused")
+	l := launcherWith(env)
+	e := l.evaluate()
+	if e.Open || !e.AuthorityOK || e.ackState != "paused" {
+		t.Fatalf("private paused: %+v", e)
+	}
+	if err := l.ack(e); err != nil || !l.freshPause(e) {
+		t.Fatalf("private paused acknowledgement not fresh: %v", err)
+	}
+	f.setPause(t, "open")
+	if e := evalWith(env); !e.Open || e.Mongo != "match" {
+		t.Fatalf("private open: %+v", e)
+	}
+	// Transport mismatches stay closed in every direction.
+	cases := map[string]func(map[string]string){
+		"TLS URI with private selection": func(m map[string]string) { m["MONGO_URI"] = remoteURI },
+		"explicit tls=false":             func(m map[string]string) { m["MONGO_URI"] = privateURI + "&tls=false" },
+		"tlsCAFile":                      func(m map[string]string) { m["MONGO_URI"] = privateURI + "&tlsCAFile=/ca.pem" },
+		"private record, no selection":   func(m map[string]string) { delete(m, "DIMA_MONGO_PRIVATE_NETWORK") },
+		"stale local URI":                func(m map[string]string) { m["MONGO_URI"] = "mongodb://mongodb:27017/domdimabot" },
+		"other database":                 func(m map[string]string) { m["MONGO_URI"] = strings.Replace(privateURI, "/domdimabot", "/openclaw", 1) },
+		"missing authSource":             func(m map[string]string) { m["MONGO_URI"] = strings.Replace(privateURI, "authSource=admin&", "", 1) },
+		"other authSource": func(m map[string]string) {
+			m["MONGO_URI"] = strings.Replace(privateURI, "authSource=admin", "authSource=domdimabot", 1)
+		},
+		"duplicate authSource": func(m map[string]string) { m["MONGO_URI"] = privateURI + "&authSource=admin" },
+	}
+	for name, change := range cases {
+		m := map[string]string{}
+		for k, v := range env {
+			m[k] = v
+		}
+		change(m)
+		if e := evalWith(m); e.Open || e.AuthorityOK {
+			t.Fatalf("%s: %+v", name, e)
+		}
+	}
+	noAuthSource := map[string]string{}
+	for k, v := range env {
+		noAuthSource[k] = v
+	}
+	noAuthSource["MONGO_URI"] = strings.Replace(privateURI, "authSource=admin&", "", 1)
+	if e := evalWith(noAuthSource); e.Open || !strings.Contains(e.Blocker, "authSource=admin") {
+		t.Fatalf("missing authSource blocker: %+v", e)
+	}
+	for _, bad := range []map[string]string{{"DIMA_MONGO_PRIVATE_NETWORK": "true"}, {"DIMA_MONGO_PRIVATE_NETWORK": "1", "DIMA_LAUNCHER_EXPECT_AUTHORITY": "local"}} {
+		m := f.env("bot", "remote", privateURI)
+		for k, v := range bad {
+			m[k] = v
+		}
+		if e := evalWith(m); e.ConfigOK || e.Open {
+			t.Fatalf("config %v accepted: %+v", bad, e)
+		}
+	}
+	// A TLS decision read by a private-network container stays closed too.
+	f.setAuthority(t, "remote", remoteTarget)
+	f.setPause(t, "paused")
+	f.setPause(t, "open")
+	if e := evalWith(env); e.Open || !strings.Contains(e.Blocker, "transport mismatch") {
+		t.Fatalf("TLS record, private container: %+v", e)
+	}
+	tlsEnv := f.env("bot", "remote", remoteURI)
+	if e := evalWith(tlsEnv); !e.Open {
+		t.Fatalf("TLS default still works: %+v", e)
 	}
 }
