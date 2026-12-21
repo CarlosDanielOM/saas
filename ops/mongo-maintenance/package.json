@@ -1,0 +1,10 @@
+{
+  "name": "dima-mongo-maintenance",
+  "private": true,
+  "type": "module",
+  "description": "Independent maintenance receiver, protected spool and writer-pause contract for the offline MongoDB migration. No dependencies.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/*.test.mjs"
+  }
+}
