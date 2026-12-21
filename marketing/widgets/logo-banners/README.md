@@ -33,7 +33,12 @@ owner's decision.
 - Transparent page, no outside requests (fonts are system fonts; the logo is inline SVG), so it works with
   "Block outside connections".
 - A fixed design stage scales to fit any layer box and keeps its aspect ratio.
-- Only CSS animations and SVG SMIL run; the page's JavaScript only does the scaling and the gallery's pause switch.
+- Only CSS animations run; the page's JavaScript only does the scaling and the gallery's pause switch.
+- Cheap enough to run for hours on a gaming PC: only transform and opacity animate, glows and blends sit on static
+  layers, and motion changes in steps on a shared grid (slow motion 15 times a second, quick moments 30), as
+  `lib/parts.mjs` explains. Compare changes with `bench.mjs` (CPU per banner, frame-by-frame pictures).
+- The stepped pacing uses CSS `linear()` easing (Chromium 113+, OBS 31 and later). OBS 30 (Chromium 103) ignores it
+  and runs the same motion smoothly at full frame rate: same look, more CPU than on OBS 31.
 
 ## Build and view
 
