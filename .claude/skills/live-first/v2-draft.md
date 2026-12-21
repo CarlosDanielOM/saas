@@ -31,16 +31,31 @@ Never use rings as wallpaper. No live state, no action and no Dima means no ring
 
 | | Loud | Quiet |
 |---|---|---|
-| Pages | Landing, download, compare, login, error pages, empty first-run states | Dashboard, modules, settings, credits, admin, DimaFX |
+| Pages | Landing, dashboard, download, compare, login, error pages, first run | Forms: module and settings pages, admin, DimaFX |
 | Ground | Full-width colour fields that change by section | One ground colour, no fields |
-| Dima | Large, reacting to what the visitor does | Small and rare: empty states, success, the assistant |
+| Dima | Large, reacting to what the visitor does | Smaller: page header, empty states, success, the assistant |
 | Type | Display sizes, weight 800 | v1 sizes, weight 750 for titles |
 | Layout | Each section has its own shape | v1 patterns: compact header, setup strip, dense rows, save bar |
 | Job | Be remembered, get the login | Answer the question, offer the next step |
 
-On a quiet page, merge blocks that share data (the week's numbers are the tabs of the stream chart), give each section one period control, and show what needs action as a raised row with its button; what is fine is one plain line. On a raised row the secondary button is `--sunk`. Charts use one hue: `light-dark(#7c3aed,#a78bfa)` for the current or best bar, `light-dark(#a58fdc,#6f59b0)` for the rest.
+**The dashboard is loud** (owner, 2026-12-21). The first dashboard mock used the quiet column: hairline lists, stat tabs and one-hue bars. The owner called it "AI slop": our users are streamers, so the app has to be fun and still quick to read. Quiet is now only for pages that are mostly forms, and even there one piece of the world shows (Dima, a stage, a stream object).
 
-A page has one volume. A quiet page may turn loud for a single moment (first run finished, a goal reached), then goes back.
+**Data becomes something from a streamer's world.** Before drawing a bar chart, a stat tile or a list, ask what the number is on stream:
+
+| Data | Drawn as |
+|---|---|
+| Streams | Towers in the stage scene; height is the number, lit windows are this week |
+| Raids | A crowd, one head per viewer, the ones who followed lit |
+| Best day | Signal rings, area is the number |
+| Games | Cartridges |
+| Credits | A battery on a gold block |
+| Goals | Dima on the way to a target |
+| Automod, chat | Chat lines in the stage's side panel |
+| Bot off | Dima asleep, night on the stage |
+
+The picture never bends the number: heights start at zero, circles scale by area, every value is written next to its shape, and a plain table stays one tap away. Status lives in the scene (night, asleep, a red light on today's tower) and always in words too.
+
+A page has one volume. A quiet page may turn loud for a single moment (a goal reached, something new unlocked), then goes back.
 
 ## Rules that replace v1's
 
@@ -59,7 +74,9 @@ A page has one volume. A quiet page may turn loud for a single moment (first run
 | Gold | Paid plans and credits | Warnings on the same screen as prices |
 | Green | Working, free, connected | Decoration |
 
-**4. Ink outlines belong to the stream.** The thick `--ink` line is only for Dima, what Dima holds, and things shown on the stream picture. App controls and page cards never have it.
+**4. Ink outlines belong to the stream.** The thick `--ink` line is only for Dima, what Dima holds or says, and drawn stream objects (alerts, emotes, cartridges, module pictures). Form controls and plain page cards never have it.
+
+**Scene colours** come from the stage: peach `#ffb98a`, cream `#fff0c9`, pink `#f4ccff`, mint `#7fd6c2`, sky `#8fb4ff`, sun `#ffd978`. Use them for drawn objects, with ink text, so a page is never violet on violet. Selected controls inside the stage are pink, elsewhere the inverse of the text colour; violet stays with the main action.
 
 **5. Show the real thing.** A feature is explained by a working piece of it: a command you can change, an alert that plays, a chart with its axis named. No icon + title + sentence cards, and no feature section without a specimen. Sample data is labelled as a sample.
 
@@ -136,4 +153,4 @@ These sections of `SKILL.md` still apply in full: "The two non-negotiables", "Bu
 3. Ship the landing page.
 4. Move the app shell and dashboard, then the other pages as they are touched. No big-bang restyle.
 
-Reference mocks (private to the owner): loud, the "Live First v2" tab of <https://claude.ai/artifact/MKiGtqytiRLiuvZpCvm7qt>; quiet, the dashboard in <https://claude.ai/artifact/8hYJzyESedH5Hed6Qp63ps>.
+Reference mocks (private to the owner): the landing, "Live First v2" tab of <https://claude.ai/artifact/MKiGtqytiRLiuvZpCvm7qt>; the dashboard, "v2" in <https://claude.ai/artifact/8hYJzyESedH5Hed6Qp63ps>.
