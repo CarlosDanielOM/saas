@@ -3,6 +3,9 @@ import { DimafxPlaybackSchema } from '../../schemas/dimafx_playback.schema.js';
 interface UsageRow {
   id: string;
   credits: number;
+  /** Set when the logo discount lowered `credits`; the job keeps the price before it. */
+  discount?: string | null;
+  listCredits?: number | null;
 }
 
 /**
@@ -19,7 +22,8 @@ export async function withDimafxCoverage<T extends UsageRow>(channelID: string, 
   const byEntry = new Map(jobs.map(job => [prefix + job._id, job.payload?.speechCoverage]));
   return rows.map(row => {
     const coverage = byEntry.get(row.id);
-    if (!coverage || coverage.coveredCredits <= 0 || coverage.netCredits !== row.credits) return row;
+    const listed = row.discount ? row.listCredits : row.credits;
+    if (!coverage || coverage.coveredCredits <= 0 || coverage.netCredits !== listed) return row;
     const { fundedBits, grossCredits, coveredCredits } = coverage;
     return { ...row, dimafxCoverage: { fundedBits, grossCredits, coveredCredits } };
   });
