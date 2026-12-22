@@ -45,7 +45,7 @@ export class EmailTestPageComponent {
       value: 'welcome',
       label: 'Welcome',
       icon: 'sparkles',
-      description: 'Sent right after a streamer signs up.',
+      description: 'Sent right after a streamer activates the bot.',
     },
     {
       value: 'activation-reminder',
@@ -95,13 +95,13 @@ export class EmailTestPageComponent {
       const envelope = (await response.json()) as {
         error: boolean;
         message?: string;
-        data?: { activationLink?: string };
+        data?: { activationLink?: string; queued?: boolean };
       };
 
       if (envelope.error) {
         this.result.set({ success: false, message: envelope.message || "Couldn't send the email" });
       } else {
-        this.result.set({ success: true, message: 'Email sent successfully!', to: email });
+        this.result.set({ success: true, message: envelope.data?.queued ? 'Email queued. It arrives within a minute.' : 'Email sent successfully!', to: email });
         if (this.emailType() === 'activation-reminder' && envelope.data?.activationLink) {
           this.activationLink.set(envelope.data.activationLink);
         }

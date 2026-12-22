@@ -21,7 +21,7 @@ const axePath =
   process.env.AXE_PATH ||
   "/opt/saas-browser-tools/node_modules/axe-core/axe.min.js";
 const base = process.env.SAAS_PREVIEW_URL || "http://127.0.0.1:4310";
-const artifacts = process.env.SAAS_UI_ARTIFACTS || "/tmp/admin-ui-check";
+const artifacts = process.env.SAAS_UI_ARTIFACTS || `/tmp/admin-ui-check-${process.getuid()}`;
 await mkdir(artifacts, { recursive: true });
 
 const TOKEN = "disposable-ui-fixture";
