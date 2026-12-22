@@ -34,7 +34,7 @@ const PROJECT_TARGETS = {
   dimafx: ['dimafx-server'], dimadb: ['dimadb'], 'dima-analytics': ['analytics'], 'dima-hoststats': ['hoststats'], 'dima-growth': ['growth'],
 };
 /** The supplied smoke check of a target: the fallback when no check covers a change. */
-const BASELINE = { site: 'web.py', admin: 'web.py', docs: 'web.py', dimadb: 'dimadb.mjs', 'dimafx-server': 'dimafx-server.mjs', hoststats: 'hoststats.mjs' };
+const BASELINE = { site: 'web.py', admin: 'web.py', docs: 'web.py', dimadb: 'dimadb.mjs', 'dimafx-server': 'dimafx-server.sh', hoststats: 'hoststats.mjs' };
 
 const args = process.argv.slice(2);
 function stop(message, code = 2) { console.error(message); process.exit(code); }

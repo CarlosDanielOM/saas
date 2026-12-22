@@ -72,7 +72,7 @@ export function createHelixTransactionsProvider({ clientId, getToken, fetchImpl 
 const hashId = (id) => crypto.createHash('sha256').update(String(id)).digest('hex').slice(0, 16);
 const shortString = (value, max) => typeof value === 'string' && value.length > 0 && value.length <= max;
 
-/** Same acceptance as dimafx/server/src/services/twitch-transactions.ts confirmTransaction, minus the receipt. */
+/** Same acceptance as dimafx/server/twitch.go confirm, minus the receipt. */
 export function readHelixTransaction(tx) {
     if (!tx || typeof tx !== 'object' || !shortString(tx.id, 200) || !shortString(tx.broadcaster_id, 64) || !shortString(tx.user_id, 64)) return { invalid: 'fields' };
     const time = Date.parse(tx.timestamp);

@@ -1,3 +1,5 @@
+// Rehearsal stand-in for the DimaFX extension server's API client: the former Node client, kept for its retry and
+// fallback behaviour. The live one is dimafx/server/dimabot.go; keep their retry rules in step.
 interface ApiEnvelope<T> {
   error: boolean;
   message?: string;

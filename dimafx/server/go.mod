@@ -1,0 +1,3 @@
+module dimafx-server
+
+go 1.25.0

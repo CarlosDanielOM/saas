@@ -9,7 +9,7 @@ def main():
                "--logpath", "/tmp/mongod.log", "--fork")
         docker("cp", str(HERE / "receipts.mjs"), client + ":/app/")
         docker("cp", str(HERE.parent / "mongo-maintenance/src"), client + ":/app/maintenance")
-        docker("cp", str(HERE.parents[1] / "dimafx/server/src/services/dimabot-client.ts"), client + ":/app/")
+        docker("cp", str(HERE.parents[1] / "ops/mongo-rehearsal/ebs-client.ts"), client + ":/app/")
         print(docker("exec", client, "node", "receipts.mjs").decode())
 
 

@@ -35,7 +35,7 @@ Object.assign(process.env, {
   SECRET_KEY: secret(), DOMAIN_EVENTS_WAKEUPS_ENABLED: 'true',
   DIMAFX_SERVICE_TOKEN: dimafxServiceToken, DIMABOT_INTERNAL_API_URL: base, DIMABOT_PUBLIC_API_URL: base,
 });
-const { dimabotClient } = await import('./dimabot-client.ts');
+const { dimabotClient } = await import('./ebs-client.ts');
 const path = '/extensions/dimafx/internal/channels/42';
 const purchase = path + '/items/missing/purchase';
 const timestamp = new Date().toISOString();

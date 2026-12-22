@@ -1,6 +1,6 @@
 // DimaFX extension server (EBS) → API internal calls during maintenance. The EBS reaches the API by the
 // internal address first and falls back to the public one for GETs, overlay-status and Bits purchases
-// (dimafx/server/src/services/dimabot-client.ts), so both addresses must route here.
+// (dimafx/server/dimabot.go), so both addresses must route here.
 //
 // - Every internal call needs the DimaFX service token (same check as dimafx.route.ts internalServiceAuth).
 // - overlay-status (GET and POST) answers connected:false, which closes checkout in already-open panels on

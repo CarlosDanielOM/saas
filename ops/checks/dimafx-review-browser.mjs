@@ -1,5 +1,5 @@
 // Behavior check: the DimaFX review sandbox (dimafx/server/review: entry.html/css/js and portal.html/js/css).
-//   - Serves those files itself on 127.0.0.1 under the same CSP and headers as dimafx/server/src/review.ts, and
+//   - Serves those files itself on 127.0.0.1 under the same CSP and headers as dimafx/server/review.go, and
 //     answers the session routes here (GET /review/session 204/401, POST /review/exchange, POST /review/logout).
 //     No server build, no Twitch, no API: anything else the page asks for fails the check.
 //   - Entry: a valid invite fragment is exchanged and leads to /review/portal; a bad one shows the failure text.
@@ -26,7 +26,7 @@ for (const name of ['portal.html', 'portal.js', 'portal.css', 'entry.html', 'ent
 }
 const HAS_ENTRY_SCRIPT = fs.existsSync(path.join(SOURCE, 'entry.js'));
 
-// Same policy and headers as dimafx/server/src/review.ts (keep in step).
+// Same policy and headers as dimafx/server/review.go (keep in step).
 const POLICY = [
   "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data:",
   "media-src 'self' blob:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'",

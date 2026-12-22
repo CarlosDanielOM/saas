@@ -10,14 +10,14 @@
 
 - `panel.html`, `config.html`, `mobile.html` – Extension UI entry points
 - `panel.js` – Viewer storefront runtime shared by `panel.html` and `mobile.html` (same markup; `body.fx--mobile` widens the layout). `config.html` runs `config.js`.
-- `server/src/server.ts` – Extension backend (authentication, API proxy)
-- `server/src/routes/extension.routes.ts` – Extension-specific endpoints
+- `server/server.go` – Extension backend in Go: routing, CORS, Local Test files (`main.go` starts it)
+- `server/extension.go` – `/v1` endpoints; `auth.go` JWTs and Bits receipts; `twitch.go` Helix confirmation; `dimabot.go` API client; `review.go` and `diagnostic.go` serve the embedded `review/` and `diagnostic/` files
 
 ## Architecture Notes
 
 - Client is lightweight HTML/JS (no heavy framework) for fast loading inside Twitch.
-- Server is a small Node.js/Express app that handles Twitch Extension JWT validation and proxies requests to the main `dimabot` API.
-- Uses `dimafx/server/src/middleware/twitch-extension-auth.ts` for JWT verification.
+- Server is a small Go service (standard library only, since 2026-12-22; Node/Express before) that verifies Twitch Extension JWTs and proxies requests to the main `dimabot` API. The image holds one binary, no shell tools beyond Alpine's and no Node.
+- Server rules that are easy to break: read untrusted JSON into maps, never tagged structs (Go matches struct fields case-insensitively); never tie an upstream call to the viewer's request context (closing the panel would cancel a purchase); send ambiguous mutations once, and only reads and Helix-confirmed purchases a second time; answer 5xx whenever the outcome is unknown, such as Twitch not confirming a receipt yet or an API answer that cannot be read (the panel drops a paid receipt on any other status below 500); never show or log Go's network error text with its URL.
 - Assets (images, sounds) live in `assets/`.
 
 ## Twitch hosting rules (Hosted Test and release)
@@ -38,7 +38,7 @@ Twitch serves the uploaded zip from `<client-id>.ext-twitch.tv` under its own CS
 ## Development
 
 - Client files are served by nginx. For Twitch Local Test, the public extension server forwards GETs for the seven packaged assets to that nginx host. The server verifies live Bits transactions with Helix using its own extension OAuth client credentials. Only the private env file supplies the test-product switch, and test receipts grant no real credits.
-- Server runs via Docker (`docker-compose.yml`).
+- Server runs via Docker (`docker-compose.yml`). Test it with `go vet ./... && go test -race ./...` in `server/` (toolchain: `/root/saas/tmp/cron-go-lab/go/bin`); the image build runs the tests again.
 - Configuration and panel UIs must respect Twitch Extension UX guidelines (small footprint, fast load).
 
 ## Production Verification & Deployment
@@ -46,7 +46,7 @@ Twitch serves the uploaded zip from `<client-id>.ext-twitch.tv` under its own CS
 - This checkout is on production. Follow the root workflow; successful isolated verification is followed by deployment as part of the requested implementation unless the user limits scope.
 - **Client edits are immediately live:** `dimafx/docker-compose.yml` mounts the entire `dimafx/` directory into nginx. Prepare HTML/JS/CSS/assets changes in an isolated worktree/copy outside this directory. Serve that copy on an unused loopback port and check the affected panel/config/mobile flows with a mocked or controlled test extension context. Keep test fixtures and secrets outside the served directory.
 - Preserve the previous client files, then apply only the validated changes to the production checkout. Verify the served result and restore those files if it fails. No client build or nginx restart is required. Stop/remove the preview resources.
-- For server changes, use `scripts/saas-ops` target `dimafx-server`: plan, build, verify the generated run ID with a behavior check and test JWT/service configuration, then deploy and cleanup. See [`../ops/README.md`](../ops/README.md). Do not point test traffic at production or weaken production JWT verification.
+- For server changes, use `scripts/saas-ops` target `dimafx-server`: plan, build, verify the generated run ID with [`ops/checks/dimafx-server.sh`](../ops/checks/dimafx-server.sh) (its header has the commands; the check itself is `server/check`, a Go program that drives the exact binary with a fake Twitch and API), then deploy and cleanup. See [`../ops/README.md`](../ops/README.md). Do not point test traffic at production or weaken production JWT verification.
 - The helper promotes the exact verified image, checks readiness, and preserves rollback. Check relevant production behavior/logs and use `rollback <run-id>` for a regression. Direct client publication and nginx config changes remain separate workflows. `scripts/dima-update` belongs to the human operator; agents must not invoke or modify it.
 - For nginx config changes, validate in an isolated container before applying; check with `nginx -t` and reload the affected production nginx process.
 

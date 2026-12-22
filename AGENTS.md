@@ -76,7 +76,7 @@ The helper isolates the test (private network, disposable dependencies, limits, 
 | `dimasite/` | Public Angular site | Target `site` → `dimasite/dist/dimasite/browser/`, served by `dimabot-site` |
 | `admin/` | Internal admin panel (Angular) | Target `admin` → `admin/dist/admin/browser/`, served by `dima-admin` |
 | `dimadocs/` | Public docs (Astro + MDX) | Target `docs` → `dimadocs/dist/`, served by `dimadocs` |
-| `dimafx/` | Twitch Extension | Client: `dimafx/` is mounted directly, edits are live. Server: target `dimafx-server` (`dimafx/docker-compose.yml`) |
+| `dimafx/` | Twitch Extension | Client: `dimafx/` is mounted directly, edits are live. Server (Go): target `dimafx-server` (`dimafx/docker-compose.yml`) |
 | `dimadb/` | Internal DB console (Angular + Node, one container) | Target `dimadb`; `dimadb/data/` is persistent production data |
 | `dima-analytics/` | Private observability service (Node + PostgreSQL) | Target `analytics`; first install with `ops/bootstrap_analytics.py` |
 | `dima-hoststats/` | Read-only host and container stats sidecar (holds the Docker socket) | Target `hoststats` |
