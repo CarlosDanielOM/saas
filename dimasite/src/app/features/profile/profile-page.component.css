@@ -477,6 +477,19 @@
   background: var(--input-bg);
 }
 
+/* Options share the full width, and stack when large text leaves no room. */
+.lf-seg--fill {
+  display: grid;
+  justify-self: stretch;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.4rem), 1fr));
+  border-radius: 1.5rem;
+}
+
+.lf-seg--fill .lf-seg__opt span {
+  min-width: 0;
+  padding: 0 0.4rem;
+}
+
 .lf-seg__opt {
   position: relative;
   cursor: pointer;
@@ -511,6 +524,15 @@
 .lf-seg__opt input:checked + span {
   color: #fff;
   background: #7c3aed;
+}
+
+/* High-contrast mode drops backgrounds: keep the chosen option visible. */
+@media (forced-colors: active) {
+  .lf-seg__opt input:checked + span {
+    forced-color-adjust: none;
+    color: HighlightText;
+    background: Highlight;
+  }
 }
 
 .lf-seg__opt input:focus-visible + span {
@@ -849,8 +871,22 @@
   justify-self: stretch;
 }
 
+.lf-plan__loading {
+  min-height: 3rem; /* as tall as the choice that replaces it */
+}
+
+.lf-plan,
+.lf-plan__manage {
+  scroll-margin-top: 5rem; /* below the sticky navbar */
+}
+
+.lf-plan {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .lf-plan__manage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.45rem;
   padding-top: 0.75rem;
   border-top: 1px solid var(--line);

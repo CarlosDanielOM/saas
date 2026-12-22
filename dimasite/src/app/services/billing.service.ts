@@ -53,6 +53,12 @@ export interface BillingPortalData {
   expiresAt: string;
 }
 
+export type RenewalReminderDays = 1 | 2 | 3;
+
+export interface BillingEmailPreferences {
+  renewalReminderDays: RenewalReminderDays;
+}
+
 export type CreditPackKind = 'credits' | 'recharge';
 export type CreditPackSize = 'sample' | 'small' | 'starter' | 'medium';
 
@@ -166,6 +172,18 @@ export class BillingService {
     return this.http.post<ApiEnvelope<BillingPortalData>>(
       `${this.linksService.getApiUrl()}/billing/portal`,
       request
+    );
+  }
+
+  /** When the signed-in streamer gets the email before their plan renews. */
+  getEmailPreferences(): Observable<ApiEnvelope<BillingEmailPreferences>> {
+    return this.http.get<ApiEnvelope<BillingEmailPreferences>>(`${this.linksService.getApiUrl()}/billing/email-preferences`);
+  }
+
+  saveEmailPreferences(preferences: BillingEmailPreferences): Observable<ApiEnvelope<BillingEmailPreferences>> {
+    return this.http.put<ApiEnvelope<BillingEmailPreferences>>(
+      `${this.linksService.getApiUrl()}/billing/email-preferences`,
+      preferences
     );
   }
 

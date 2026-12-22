@@ -3128,6 +3128,16 @@
   "profile": {
     "title": "Tu cuenta",
     "subtitle": "Tu identidad de Twitch, preferencias y plan, con accesos rápidos a todo lo demás.",
+    "reminder": {
+      "label": "Avísame por correo antes de que se renueve mi plan",
+      "hint": "Solo se envía cuando hay algo que pagar.",
+      "saved": "Guardado",
+      "loadError": "No pudimos cargar esta opción.",
+      "saveError": "No pudimos guardar el cambio. Sigue activa tu opción anterior.",
+      "days3": "3 días",
+      "days2": "2 días",
+      "days1": "1 día"
+    },
     "subscription": {
       "eyebrow": "Plan actual",
       "title": "Suscripcion",

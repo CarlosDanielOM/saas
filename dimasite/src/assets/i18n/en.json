@@ -3128,6 +3128,16 @@
   "profile": {
     "title": "Your account",
     "subtitle": "Your Twitch identity, preferences and plan, plus quick links to everything else.",
+    "reminder": {
+      "label": "Email me before my plan renews",
+      "hint": "Only sent when there is something to pay.",
+      "saved": "Saved",
+      "loadError": "We couldn't load this setting.",
+      "saveError": "We couldn't save that. Your earlier choice is still active.",
+      "days3": "3 days",
+      "days2": "2 days",
+      "days1": "1 day"
+    },
     "subscription": {
       "eyebrow": "Current plan",
       "title": "Subscription",

@@ -335,7 +335,7 @@
         </div>
 
         <aside class="lf-col lf-col--side">
-          <section class="lf-tile lf-card lf-plan" [class.lf-plan--paid]="planTier() !== 'free'" aria-labelledby="profile-plan-title">
+          <section #planBlock id="plan" class="lf-tile lf-card lf-plan" [class.lf-plan--paid]="planTier() !== 'free'" aria-labelledby="profile-plan-title">
             <div class="lf-plan__head">
               <h2 class="lf-h2" id="profile-plan-title">{{ t('profile.subscription.title') }}</h2>
               <span class="lf-chip" [class.lf-chip--gold]="planTier() !== 'free'">{{ planTierLabel() }}</span>
@@ -376,6 +376,40 @@
                 <p class="lf-note" id="profile-plan-manage-hint">{{ t('profile.subscription.manageHint') }}</p>
                 @if (portalError()) {
                   <p class="lf-note lf-note--error" role="alert">{{ t('profile.subscription.manageError') }}</p>
+                }
+              </div>
+            }
+
+            @if (showReminderChoice()) {
+              <div #reminderBlock class="lf-plan__manage" id="renewal-reminder" [attr.aria-busy]="reminderSaving() || reminderLoading()">
+                <span class="lf-pref__label" id="renewal-reminder-label">{{ t('profile.reminder.label') }}</span>
+                @if (reminderDays(); as chosen) {
+                  <span class="lf-seg lf-seg--fill" role="radiogroup" aria-labelledby="renewal-reminder-label" aria-describedby="renewal-reminder-hint">
+                    @for (days of reminderOptions; track days) {
+                      <label class="lf-seg__opt">
+                        <input
+                          type="radio"
+                          name="renewal-reminder"
+                          [value]="days"
+                          [checked]="chosen === days"
+                          (change)="setReminderDays(days)"
+                        />
+                        <span>{{ t('profile.reminder.days' + days) }}</span>
+                      </label>
+                    }
+                  </span>
+                } @else if (reminderLoading()) {
+                  <p class="lf-note lf-plan__loading">{{ t('common.loading') }}</p>
+                }
+                <p class="lf-note" id="renewal-reminder-hint">{{ t('profile.reminder.hint') }}</p>
+                <p class="lf-note lf-note--ok" role="status">{{ reminderSaved() ? t('profile.reminder.saved') : '' }}</p>
+                @if (reminderIssue(); as issue) {
+                  <p class="lf-note lf-note--error" role="alert">{{ t('profile.reminder.' + issue) }}</p>
+                  @if (issue === 'loadError') {
+                    <button type="button" class="lf-btn lf-btn--compact" (click)="loadReminder()">
+                      <app-lf-icon name="refresh" [size]="16"></app-lf-icon> {{ t('profile.data.retry') }}
+                    </button>
+                  }
                 }
               </div>
             }
@@ -505,7 +539,7 @@
               </div>
             </div>
             <p class="lf-note">{{ t('profile.danger.publicMediaNote') }}</p>
-            @if (canManageSubscription()) {
+            @if (planTier() !== 'free') {
               <div class="lf-billing-warn" role="note">
                 <p>
                   <strong>{{ t('profile.danger.delete.planTitle', { tier: planTierLabel() }) }}</strong>

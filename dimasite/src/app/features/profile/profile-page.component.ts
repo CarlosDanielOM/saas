@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription, firstValueFrom } from 'rxjs';
 
 import { AccountApiService } from '../../services/account-api.service';
-import { BillingService } from '../../services/billing.service';
+import { BillingService, RenewalReminderDays } from '../../services/billing.service';
 import { forgetGrowthVisitor, setGrowthOptOut } from '../../services/growth-signals';
 import {
   GrowthChoice,
@@ -93,7 +93,9 @@ export class ProfilePageComponent {
     return 'free';
   });
   readonly showUpgradeCta = computed(() => this.planTier() !== 'pro');
-  readonly canManageSubscription = computed(() => this.planTier() !== 'free');
+  private readonly routeFragment = toSignal(this.route.fragment, { initialValue: this.route.snapshot.fragment });
+  /** Also on Free when a billing email sent them here: after a failed payment the plan is Free until the card is fixed. */
+  readonly canManageSubscription = computed(() => this.planTier() !== 'free' || this.routeFragment() === 'plan');
   readonly portalOpening = signal(false);
   readonly portalError = signal(false);
   readonly emailVisible = signal(false);
@@ -181,8 +183,19 @@ export class ProfilePageComponent {
     if (state.status === 'error') return '';
     return this.t(this.replayOn() ? 'profile.data.replay.on' : 'profile.data.replay.off');
   });
-  private readonly routeFragment = toSignal(this.route.fragment, { initialValue: this.route.snapshot.fragment });
-  private replayScrolled = false;
+  private scrolledTo: string | null = null;
+
+  // ----- Renewal reminder email (saves as soon as a choice is made)
+  private readonly planBlock = viewChild<ElementRef<HTMLElement>>('planBlock');
+  private readonly reminderBlock = viewChild<ElementRef<HTMLElement>>('reminderBlock');
+  readonly reminderOptions: readonly RenewalReminderDays[] = [3, 2, 1];
+  readonly reminderDays = signal<RenewalReminderDays | null>(null);
+  readonly reminderSaving = signal(false);
+  readonly reminderSaved = signal(false);
+  readonly reminderIssue = signal<'loadError' | 'saveError' | null>(null);
+  readonly reminderLoading = computed(() => this.reminderDays() === null && !this.reminderIssue());
+  readonly showReminderChoice = computed(() => this.isOwnAccountView() && this.planTier() !== 'free');
+  private reminderOwner = '';
   readonly dataPrefsSummary = computed(() => {
     const saved = this.dataPrefsSaved();
     if (!saved) return '';
@@ -278,14 +291,69 @@ export class ProfilePageComponent {
         });
       }
     });
-    // The navbar's "Replay settings" link lands here.
     effect(() => {
-      const block = this.replayBlock();
-      if (!block || this.replayScrolled || this.routeFragment() !== 'replay-preference') return;
-      this.replayScrolled = true;
+      const owner = this.sessionAuth.session()?.twitchUser.id ?? '';
+      if (!this.isBrowser || !owner || !this.showReminderChoice() || owner === this.reminderOwner) return;
+      this.reminderOwner = owner;
+      queueMicrotask(() => void this.loadReminder());
+    });
+    // Links from billing emails and the navbar's "Replay settings" land on their block.
+    effect(() => {
+      const fragment = this.routeFragment();
+      const block =
+        fragment === 'replay-preference' ? this.replayBlock()
+        : fragment === 'renewal-reminder' ? this.reminderBlock()
+        : fragment === 'plan' ? this.planBlock()
+        : undefined;
+      if (!block || this.scrolledTo === fragment) return;
+      this.scrolledTo = fragment;
       queueMicrotask(() => block.nativeElement.scrollIntoView({ block: 'start' }));
     });
     this.destroyRef.onDestroy(() => this.dataPrefsRequest?.unsubscribe());
+  }
+
+  async loadReminder(): Promise<void> {
+    const owner = this.reminderOwner;
+    this.reminderIssue.set(null);
+    this.reminderDays.set(null);
+    this.reminderSaved.set(false);
+    try {
+      const { data } = await firstValueFrom(this.billingService.getEmailPreferences());
+      if (!data) throw new Error('Missing preferences');
+      if (owner === this.reminderOwner) this.reminderDays.set(data.renewalReminderDays);
+    } catch {
+      if (owner === this.reminderOwner) this.reminderIssue.set('loadError');
+    }
+  }
+
+  /** The newest choice wins: one save runs at a time and picks up a change made meanwhile. */
+  async setReminderDays(days: RenewalReminderDays): Promise<void> {
+    const before = this.reminderDays();
+    this.reminderDays.set(days);
+    this.reminderSaved.set(false);
+    this.reminderIssue.set(null);
+    if (this.reminderSaving()) return;
+    const owner = this.reminderOwner;
+    let stored = before;
+    this.reminderSaving.set(true);
+    try {
+      while (owner === this.reminderOwner && stored !== this.reminderDays()) {
+        const wanted = this.reminderDays()!;
+        await firstValueFrom(this.billingService.saveEmailPreferences({ renewalReminderDays: wanted }));
+        stored = wanted;
+      }
+      if (owner === this.reminderOwner) this.reminderSaved.set(true);
+    } catch {
+      if (owner === this.reminderOwner) {
+        this.reminderDays.set(stored);
+        this.reminderIssue.set('saveError');
+        // Keyboard focus goes back with the choice.
+        const radios = [...(this.reminderBlock()?.nativeElement.querySelectorAll('input') ?? [])];
+        if (radios.some((radio) => radio.matches(':focus'))) radios[this.reminderOptions.indexOf(stored!)]?.focus();
+      }
+    } finally {
+      this.reminderSaving.set(false);
+    }
   }
 
   loadDataPrefs(): void {

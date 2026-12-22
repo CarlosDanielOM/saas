@@ -73,7 +73,7 @@ try {
     const tile = page.locator('app-profile-page section.lf-plan');
     await tile.waitFor();
     const en = language === 'en';
-    const manage = tile.getByRole('button', { name: en ? 'Manage subscription' : 'Gestionar suscripción' });
+    const manage = tile.getByRole('button', { name: en ? 'Manage subscription' : 'Administrar suscripción' });
 
     if (tier === 'free') {
       assert.equal(await manage.count(), 0, 'free plan must not offer subscription management');
@@ -82,7 +82,7 @@ try {
     } else {
       await manage.waitFor();
       if (tier === 'premium') await tile.getByRole('button', { name: 'Upgrade to Pro' }).waitFor();
-      else await tile.getByText('Estas en el plan mas alto', { exact: false }).waitFor();
+      else await tile.getByText('Estás en el plan más alto', { exact: false }).waitFor();
       await tile.getByText(en ? 'update your payment method' : 'actualiza tu método de pago', { exact: false }).waitFor();
       const described = await manage.getAttribute('aria-describedby');
       assert.equal(await page.locator(`#${described}`).count(), 1, 'hint must describe the button');
