@@ -20,6 +20,8 @@ const common = (r, label) => {
     assert.doesNotMatch(r.html, /reply to this email|responde a este correo/i, `${label}: reply promise`);
     assert.match(r.html, /https:\/\/discord\.gg\/HdubYrkPXt/, `${label}: discord footer`);
     assert.ok(r.text.length > 200, `${label}: plain text body`);
+    assert.match(r.html, /class="lf-num[^"]*"/, `${label}: one giant number`);
+    assert.match(r.html, /alt="DomDimaBot"/, `${label}: name readable when images are blocked`);
 };
 let groups = 0;
 
@@ -36,7 +38,7 @@ for (const lang of ['en', 'es']) {
         const reminder = await render(getActivationReminderSubject(lang), ActivationReminderEmail({ streamerName: 'fixture', activationLink: link, language: lang, theme }));
         common(reminder, `reminder ${lang} ${theme}`);
         assert.ok(reminder.html.split('email/auth?token=check-token').length - 1 >= 3, 'button + visible fallback link');
-        assert.match(reminder.html, lang === 'es' ? /Activar Bot/ : /Activate Bot/, 'expired-link fallback');
+        assert.match(reminder.html, lang === 'es' ? /Activar\s+Bot/ : /Activate\s+Bot/, 'expired-link fallback');
 
         const summary = await render(getStreamSummaryEmailSubject('Oct 21', lang), StreamSummaryEmail({
             streamerName: 'fixture', streamDate: 'Oct 21', streamDuration: 187, headline: 'Check headline',
@@ -46,7 +48,7 @@ for (const lang of ['en', 'es']) {
             dashboardLink: 'https://domdimabot.com', language: lang, theme
         }));
         common(summary, `summary ${lang} ${theme}`);
-        for (const value of ['1.3k', '3.5k', '45k', '3h 07m', 'Check headline', 'Check recap']) assert.ok(summary.html.includes(value), `summary shows ${value}`);
+        for (const value of ['1,250', '3,480', '45,000', '3h 07m', 'Check headline', 'Check recap']) assert.ok(summary.html.includes(value), `summary shows ${value}`);
         assert.ok(summary.html.includes('h5') && !summary.html.includes('h6'), 'at most five highlights');
         assert.match(summary.html, /fixture\/modules\/stream-summaries/);
 
@@ -61,7 +63,7 @@ for (const lang of ['en', 'es']) {
 assert.match(getWelcomeEmailSubject('es'), /Bienvenido/);
 assert.equal(getVodClipAnalysisFinishedSubject('fr'), getVodClipAnalysisFinishedSubject('en'));
 const fallback = await render('x', VodClipAnalysisFinishedEmail({ streamerName: 'fixture', approvedCount: 1, dashboardUrl: 'https://domdimabot.com', language: 'fr' }));
-assert.match(fallback.html, /likely clip moment in your latest VOD/);
+assert.match(fallback.html, /clip pick</);
 groups += 1;
 
 // The stream-summary sender links to the real module route.

@@ -6,13 +6,14 @@
  * flow as the dashboard "Activate Bot" button.
  */
 
-import { Text, Row, Column, Section } from '@react-email/components';
 import {
     EmailLayout,
+    ItemList,
+    LinkFallback,
     Paragraph,
     PrimaryButton,
-    LinkFallback,
-    SectionLabel,
+    SectionHeading,
+    SmallPrint,
     getPalette,
     resolveLanguage,
     type EmailTheme
@@ -28,7 +29,7 @@ interface ActivationReminderEmailProps {
 const translations = {
     en: {
         preview: 'Approve the bot on Twitch and it’s ready for your next stream.',
-        kicker: 'One step left',
+        unit: 'step left',
         title: (name: string) => `${name}, your bot isn’t in your chat yet`,
         lead: 'You signed up for DomDimaBot but haven’t approved its Twitch permissions. It takes under a minute, and the Free plan is enough to start.',
         unlockLabel: 'What you get once it’s on',
@@ -45,7 +46,7 @@ const translations = {
     },
     es: {
         preview: 'Aprueba el bot en Twitch y estará listo para tu próximo stream.',
-        kicker: 'Te falta un paso',
+        unit: 'paso más',
         title: (name: string) => `${name}, tu bot aún no está en tu chat`,
         lead: 'Te registraste en DomDimaBot pero no has aprobado sus permisos de Twitch. Toma menos de un minuto y el plan Gratis basta para empezar.',
         unlockLabel: 'Lo que tendrás al encenderlo',
@@ -73,36 +74,14 @@ export function ActivationReminderEmail({
     const p = getPalette(theme);
 
     return (
-        <EmailLayout
-            preview={t.preview}
-            language={lang}
-            palette={p}
-            kicker={t.kicker}
-            kickerTone="live"
-            title={t.title(streamerName)}
-            lead={t.lead}
-            note={t.note}
-        >
+        <EmailLayout preview={t.preview} language={lang} palette={p} number="1" unit={t.unit} title={t.title(streamerName)}>
+            <Paragraph palette={p}>{t.lead}</Paragraph>
+            <SectionHeading palette={p}>{t.unlockLabel}</SectionHeading>
+            <ItemList palette={p} items={t.unlocks.map((title) => ({ title }))} checks />
             <PrimaryButton href={activationLink}>{t.button}</PrimaryButton>
-
-            <Section style={{ margin: '26px 0 0' }}>
-                <SectionLabel palette={p}>{t.unlockLabel}</SectionLabel>
-                {t.unlocks.map((item, index) => (
-                    <Row key={index} style={{ marginBottom: '8px' }}>
-                        <Column style={{ width: '26px', verticalAlign: 'top' }}>
-                            <Text style={{ margin: 0, fontSize: '15px', lineHeight: '22px', fontWeight: 800, color: p.ok }}>✓</Text>
-                        </Column>
-                        <Column style={{ verticalAlign: 'top' }}>
-                            <Text style={{ margin: 0, fontSize: '15px', lineHeight: '22px', color: p.fg }}>{item}</Text>
-                        </Column>
-                    </Row>
-                ))}
-            </Section>
-
-            <Section style={{ borderTop: `1px solid ${p.line}`, margin: '22px 0 0', paddingTop: '6px' }}>
-                <Paragraph palette={p} style={{ margin: '14px 0 0', fontSize: '13px', lineHeight: '20px' }}>{t.expired}</Paragraph>
-                <LinkFallback palette={p} href={activationLink} label={t.fallback} />
-            </Section>
+            <SmallPrint palette={p}>{t.expired}</SmallPrint>
+            <LinkFallback palette={p} href={activationLink} label={t.fallback} />
+            <SmallPrint palette={p}>{t.note}</SmallPrint>
         </EmailLayout>
     );
 }

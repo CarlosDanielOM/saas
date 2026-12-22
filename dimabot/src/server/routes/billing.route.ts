@@ -3,7 +3,7 @@ import express, { type Request, type Response } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware.js';
 import { hasGlobalChannelOwnerAccess } from '../../middleware/admin.middleware.js';
 import { AdminSchema } from '../../schemas/admin.schema.js';
-import UsersSchema from '../../schemas/users.schema.js';
+import UsersSchema, { BILLING_REMINDER_DAYS, DEFAULT_BILLING_REMINDER_DAYS } from '../../schemas/users.schema.js';
 import {
   CreditPackRequestError,
   cacheCreditPackBillingContext,
@@ -463,6 +463,35 @@ router.post('/portal', authMiddleware as any, async (req: Request, res: Response
         });
     }
 });
+
+/** When the signed-in streamer gets the renewal reminder email. Always their own account, never a channel they help on. */
+async function emailPreferences(req: Request, res: Response) {
+    try {
+        const user = await getAuthenticatedUser(req);
+        if (!user) {
+            return res.status(404).json({ error: true, message: 'User not found', status: 404 });
+        }
+        let days = user.billing_reminder_days ?? DEFAULT_BILLING_REMINDER_DAYS;
+        if (req.method === 'PUT') {
+            days = (req.body as { renewalReminderDays?: number } | undefined)?.renewalReminderDays as number;
+            if (!BILLING_REMINDER_DAYS.includes(days)) {
+                return res.status(400).json({ error: true, message: 'renewalReminderDays must be 1, 2 or 3', status: 400 });
+            }
+            await UsersSchema.updateOne({ _id: user._id }, { $set: { billing_reminder_days: days } });
+        }
+        return res.status(200).json({ error: false, message: 'Billing email preferences', status: 200, data: { renewalReminderDays: days } });
+    } catch (error) {
+        console.error('Error in /billing/email-preferences:', {
+            method: req.method,
+            error: error instanceof Error ? error.message : String(error),
+            timestamp: new Date().toISOString()
+        });
+        return res.status(500).json({ error: true, message: 'Internal server error', status: 500 });
+    }
+}
+
+router.get('/email-preferences', authMiddleware as any, emailPreferences);
+router.put('/email-preferences', authMiddleware as any, emailPreferences);
 
 router.get('/ai-credits', authMiddleware as any, async (req: Request, res: Response) => {
     try {

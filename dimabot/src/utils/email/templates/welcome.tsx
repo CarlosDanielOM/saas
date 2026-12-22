@@ -5,14 +5,13 @@
  * Steps mirror the docs "Getting Started" guide from step 3 onward.
  */
 
-import { Text } from '@react-email/components';
+import { Section, Text } from '@react-email/components';
 import {
     EmailLayout,
+    ItemList,
     Paragraph,
     PrimaryButton,
-    Steps,
-    Callout,
-    SectionLabel,
+    SmallPrint,
     getPalette,
     resolveLanguage,
     docsUrl,
@@ -31,10 +30,9 @@ interface WelcomeEmailProps {
 const translations = {
     en: {
         preview: 'The bot is connected. Three quick steps and it’s live in your chat.',
-        kicker: 'Account active',
+        unit: 'quick steps',
         title: (name: string) => `You’re in, ${name}!`,
-        lead: 'DomDimaBot is connected to your Twitch channel. Three quick steps and it’s answering in your chat — about 5 minutes.',
-        stepsLabel: 'Get it running',
+        lead: 'DomDimaBot is connected to your Twitch channel. Do these and it’s answering in your chat in about 5 minutes.',
         steps: [
             { title: 'Turn the bot on', body: 'On your dashboard, open Quick Actions and click “Turn the bot on”.' },
             { title: 'Add your first command', body: 'Go to Commands → Add Command, name it hello, save, and type !hello in your chat.' },
@@ -51,10 +49,9 @@ const translations = {
     },
     es: {
         preview: 'El bot ya está conectado. Tres pasos rápidos y estará en tu chat.',
-        kicker: 'Cuenta activa',
+        unit: 'pasos rápidos',
         title: (name: string) => `¡Ya estás dentro, ${name}!`,
-        lead: 'DomDimaBot ya está conectado a tu canal de Twitch. Tres pasos rápidos y estará respondiendo en tu chat — unos 5 minutos.',
-        stepsLabel: 'Ponlo en marcha',
+        lead: 'DomDimaBot ya está conectado a tu canal de Twitch. Haz esto y estará respondiendo en tu chat en unos 5 minutos.',
         steps: [
             { title: 'Enciende el bot', body: 'En tu panel, abre Acciones Rápidas y haz clic en “Encender el bot”.' },
             { title: 'Agrega tu primer comando', body: 'Ve a Comandos → Agregar Comando, llámalo hello, guarda y escribe !hello en tu chat.' },
@@ -84,40 +81,27 @@ export function WelcomeEmail({
     const link = { color: p.accentText, textDecoration: 'underline' };
 
     return (
-        <EmailLayout
-            preview={t.preview}
-            language={lang}
-            palette={p}
-            kicker={t.kicker}
-            kickerTone="ok"
-            title={t.title(streamerName)}
-            lead={t.lead}
-            dashboardLink={dashboardLink}
-        >
-            <SectionLabel palette={p}>{t.stepsLabel}</SectionLabel>
-            <Steps palette={p} items={t.steps} />
+        <EmailLayout preview={t.preview} language={lang} palette={p} number={String(t.steps.length)} unit={t.unit} title={t.title(streamerName)} dashboardLink={dashboardLink}>
+            <Paragraph palette={p}>{t.lead}</Paragraph>
+            <ItemList palette={p} items={t.steps} />
 
             {discountCode ? (
-                <Callout palette={p} tone="gold">
-                    <Text style={{ margin: '0 0 6px', fontSize: '12px', lineHeight: '16px', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: p.gold }}>
-                        {t.giftLabel}
-                    </Text>
-                    <Text style={{ margin: '0 0 6px', fontSize: '22px', lineHeight: '28px', fontWeight: 800, letterSpacing: '0.12em', color: p.fg, fontFamily: "'SFMono-Regular', Menlo, Consolas, 'Courier New', monospace" }}>
-                        {discountCode}
-                    </Text>
+                <Section style={{ backgroundColor: p.raised, borderRadius: '12px', padding: '16px 18px', margin: '0 0 24px' }}>
+                    <Text style={{ margin: '0 0 4px', fontSize: '14px', lineHeight: '20px', fontWeight: 700, color: p.muted }}>{t.giftLabel}</Text>
+                    <Text style={{ margin: '0 0 4px', fontSize: '24px', lineHeight: '30px', fontWeight: 800, color: p.fg }}>{discountCode}</Text>
                     <Text style={{ margin: 0, fontSize: '14px', lineHeight: '20px', color: p.muted }}>{t.giftBody}</Text>
-                </Callout>
+                </Section>
             ) : null}
 
             <PrimaryButton href={dashboardLink}>{t.button}</PrimaryButton>
 
-            <Paragraph palette={p} style={{ margin: '22px 0 0', fontSize: '14px', lineHeight: '21px' }}>
+            <SmallPrint palette={p}>
                 {t.helpPrefix}
                 <a href={docsUrl(lang, 'getting-started/')} style={link}>{t.helpGuide}</a>
                 {t.helpMiddle}
                 <a href={DISCORD_URL} style={link}>Discord</a>
                 {t.helpSuffix}
-            </Paragraph>
+            </SmallPrint>
         </EmailLayout>
     );
 }

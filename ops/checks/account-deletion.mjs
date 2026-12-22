@@ -12,7 +12,8 @@
  *   unresolved ones); records younger than 365 days stay.
  * - DELETE /auth/account removes the channel's shop items, viewer wallets, purchase log and
  *   playback records, current and legacy variables, and reviewed chat messages (labelled ones included);
- *   other channels' data is untouched; unauthenticated calls get 401.
+ *   its billing email rows; other channels' data is untouched; unauthenticated calls get 401.
+ * - GET/PUT /billing/email-preferences: when the renewal reminder email arrives.
  *
  * Run with --dependency mongo --dependency redis --fixtures <copy of ops/checks/account-deletion-fixtures>
  * --test-env ops/checks/account-deletion-fixtures/test-env.json.
@@ -108,8 +109,9 @@ const owner = '99003101';
 const other = '99003102';
 const token = 'account-dimafx-owner-token';
 await redis.hSet(`token:${token}`, { id: owner, login: 'acct_dimafx_owner', display_name: 'acct_dimafx_owner' });
+const ownerUserId = new mongoose.Types.ObjectId();
 await db.collection('users').insertOne({
-  _id: new mongoose.Types.ObjectId(),
+  _id: ownerUserId,
   accounts: [{ type: 'twitch', id: owner, name: 'acct_dimafx_owner', actived: true }]
 });
 
@@ -198,6 +200,31 @@ const counts = async channelID => ({
 });
 assert.deepEqual(await counts(owner), { items: 2, wallets: 2, transactions: 3, playbacks: 2 });
 
+// The renewal reminder choice: 3 days until chosen, own account only, nothing but 1, 2 or 3.
+const preferences = async (method, renewalReminderDays, auth = token) => {
+  const res = await fetch('http://127.0.0.1:3000/billing/email-preferences', {
+    method, headers: { 'Content-Type': 'application/json', ...(auth && { Authorization: `Bearer ${auth}` }) },
+    ...(method === 'PUT' && { body: JSON.stringify({ renewalReminderDays }) })
+  });
+  return { status: res.status, days: (await res.json()).data?.renewalReminderDays };
+};
+const savedDays = async () => (await db.collection('users').findOne({ _id: ownerUserId })).billing_reminder_days;
+assert.deepEqual(await preferences('GET'), { status: 200, days: 3 });
+assert.equal(await savedDays(), undefined, 'reading stores nothing');
+for (const days of [2, 1, 3]) {
+  assert.deepEqual(await preferences('PUT', days), { status: 200, days });
+  assert.deepEqual(await preferences('GET'), { status: 200, days });
+  assert.equal(await savedDays(), days);
+}
+for (const bad of [0, 4, 1.5, '2', null, undefined, [1], { $gt: 0 }]) assert.equal((await preferences('PUT', bad)).status, 400, `refuses ${JSON.stringify(bad)}`);
+assert.equal((await preferences('GET', 0, '')).status, 401);
+assert.equal((await preferences('PUT', 1, '')).status, 401);
+assert.equal(await savedDays(), 3, 'refused values change nothing');
+console.log('PASS renewal reminder choice: default 3, saves 1/2/3, refuses anything else, needs sign-in');
+await db.collection('billing_emails').insertMany([
+  { key: 'paid:a', userId: String(ownerUserId) }, { key: 'reminder:b', userId: String(ownerUserId) }, { key: 'paid:c', userId: 'someone-else' }, { key: 'state' }
+]);
+
 const unauthenticated = await fetch('http://127.0.0.1:3000/auth/account', { method: 'DELETE' });
 assert.equal(unauthenticated.status, 401, 'auth required');
 assert.deepEqual(await variableCounts(owner), { ast: 5, legacy: 1 });
@@ -229,6 +256,7 @@ assert.equal(await db.collection('moderation_decisions').countDocuments({ channe
 assert.equal(await db.collection('moderation_decisions').countDocuments({ channelID: other }), 1, "another channel's reviews are untouched");
 assert.equal(await db.collection('chat_sound_channels').countDocuments({ _id: owner }), 0, 'chat sound settings and its OBS link go with the account');
 assert.equal(await db.collection('chat_sound_channels').countDocuments({ _id: other }), 1, "another channel's chat sound is untouched");
+assert.deepEqual((await db.collection('billing_emails').find().sort({ key: 1 }).toArray()).map(row => row.key), ['paid:c', 'state'], 'billing email rows go with the account');
 console.log('PASS DELETE /auth/account removed the channel\'s DimaFX items, wallets, purchase log and playbacks; other channels untouched; 401 without auth');
 
 // 4. Polar subscriptions are revoked before anything is deleted.

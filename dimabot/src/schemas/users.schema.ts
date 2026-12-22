@@ -1,5 +1,8 @@
 import { Schema, model, type HydratedDocument, Types } from "mongoose";
 
+export const BILLING_REMINDER_DAYS = [1, 2, 3];
+export const DEFAULT_BILLING_REMINDER_DAYS = 3;
+
 interface IToken {
     iv: string;
     content: string;
@@ -28,6 +31,8 @@ export interface IUsers {
     email: string;
     accounts: IAccounts[];
     language?: 'en' | 'es' | null;
+    /** Days before a renewal to email the streamer; missing = 3. Read by the Go billing-emails worker. */
+    billing_reminder_days?: number;
     /** No longer read or written (2026-11-24): every channel defaults to the standard voice. */
     tts_default_provider?: 'kokoro';
     polar_sh_customer_id: string;
@@ -95,6 +100,7 @@ const usersSchema = new Schema<IUsers>({
     email: String,
     accounts: [accountsSchema],
     language: { type: String, enum: ['en', 'es'], default: null },
+    billing_reminder_days: { type: Number, enum: BILLING_REMINDER_DAYS },
     tts_default_provider: { type: String, enum: ['kokoro'] },
     polar_sh_customer_id: { type: String, default: null },
     polar_plan_event_at: { type: Date },

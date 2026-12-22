@@ -169,7 +169,8 @@ export async function deleteAccountPermanently(options: IDeleteAccountOptions): 
         moderationDecisionsDelete,
         activityLogsDelete,
         chatSoundDelete,
-        bannerSessionsDelete
+        bannerSessionsDelete,
+        billingEmailsDelete
     ] = await Promise.all([
         cleanupChannelMediaOwnership({ channelID, userID }),
         TriggerFileSchema.deleteMany({ channelID }),
@@ -195,7 +196,9 @@ export async function deleteAccountPermanently(options: IDeleteAccountOptions): 
         // Chat sound settings and the channel's private OBS link.
         ChatSoundChannel.deleteOne({ _id: channelID }),
         // When the logo banner was verified on this channel.
-        BrandBannerSessions.deleteMany({ channelId: channelID })
+        BrandBannerSessions.deleteMany({ channelId: channelID }),
+        // Which billing emails were sent. The Go billing-emails worker owns this collection.
+        UsersSchema.db.collection('billing_emails').deleteMany({ userId: String(userID) })
     ]);
 
     console.log('[ACCOUNT_DELETION] Phase 2 complete - additional deletions', {
@@ -208,6 +211,7 @@ export async function deleteAccountPermanently(options: IDeleteAccountOptions): 
         activityLogsDeleted: activityLogsDelete,
         chatSoundDeleted: chatSoundDelete.deletedCount ?? 0,
         bannerSessionsDeleted: bannerSessionsDelete.deletedCount ?? 0,
+        billingEmailsDeleted: billingEmailsDelete.deletedCount ?? 0,
         ...dimafxDelete
     });
 
