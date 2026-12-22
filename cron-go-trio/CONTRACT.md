@@ -26,7 +26,7 @@ Use the feature owner's package reference for method signatures. Pass the same p
 
 ## Runtime invariants
 
-Keep the 31 definitions in the order of dimabot/src/workers/cron.index.ts at bb6f4075. Prefix is the exact source basename without .worker.ts, including the two hyphenated exceptions. Only literal false disables an enabledEnv worker. Re-exec /app/cron with --worker=<name> and preserve --once and --dry-run. --consumer=<id> is private to domain-events. No dotenv reads. Remove growth credentials per resolveWorkerLaunch before spawning.
+Keep the 31 original definitions in the order of dimabot/src/workers/cron.index.ts at bb6f4075. Prefix is the exact source basename without .worker.ts, including the two hyphenated exceptions. Only literal false disables an enabledEnv worker. Re-exec /app/cron with --worker=<name> and preserve --once and --dry-run. --consumer=<id> is private to domain-events. No dotenv reads. Remove growth credentials per resolveWorkerLaunch before spawning.
 
 One pass has a finite bound. Do not sleep with ready work unless the specific source requires a burst limit, provider delay, lease or retry wait. Keep the source's queue names, key types, BSON types, TTLs, ordering and per-item retry/failure semantics. Use atomic claims and conditional acknowledgements. Redis hints never replace durable polling. No global automatic request retries on ambiguous writes.
 

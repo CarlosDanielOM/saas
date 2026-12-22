@@ -14,6 +14,7 @@ import (
 
 func init() {
 	lab.Register("activation-reminder", scheduledReminders)
+	lab.Register("billing-emails", scheduledBillingEmails)
 	lab.Register("temporary-roles", scheduledRoles)
 	lab.Register("timer", scheduledTimers)
 }

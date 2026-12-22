@@ -55,6 +55,8 @@ func ForWorker(args []string, caller string) []*Schema {
 		return []*Schema{receipts, dailies, ledgerStates, dashboards}
 	case "growth-commercial":
 		return []*Schema{receipts}
+	case "billing-emails":
+		return []*Schema{billingEmails}
 	case "tts-usage":
 		return []*Schema{pendingSpeech}
 	case "credit-gifts":

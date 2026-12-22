@@ -183,7 +183,7 @@ For an optional end-to-end MongoDB outbox test, add `--dependency mongo` alongsi
 
 ### Cron workers
 
-The `cron` target builds [Go Trio](../cron-go-trio/README.md) under the existing `dimabot` Compose project. Use the prepared offline Go 1.25 toolchain and caches. Verification compiles the cases from the saved source and runs the supervisor, 31 workers and 15 domain consumers with disposable MongoDB and Valkey. Apply the workspace resource checks and caps before each heavy command.
+The `cron` target builds [Go Trio](../cron-go-trio/README.md) under the existing `dimabot` Compose project. Use the prepared offline Go 1.25 toolchain and caches. Verification compiles the cases from the saved source and runs the supervisor, 32 workers and 15 domain consumers with disposable MongoDB and Valkey. Apply the workspace resource checks and caps before each heavy command.
 
 ```bash
 export PATH="/root/saas/tmp/cron-go-lab/go/bin:$PATH"

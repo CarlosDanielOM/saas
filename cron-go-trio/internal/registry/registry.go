@@ -6,6 +6,7 @@ import (
 	"dimacron/internal/jobs/activationreminder"
 	"dimacron/internal/jobs/aiusagebackfill"
 	"dimacron/internal/jobs/aiusagereceipts"
+	"dimacron/internal/jobs/billingemails"
 	"dimacron/internal/jobs/chatlogretention"
 	"dimacron/internal/jobs/creditgifts"
 	"dimacron/internal/jobs/dashboardactivity"
@@ -38,7 +39,7 @@ import (
 
 // workers mirrors WORKERS in dimabot/src/workers/cron.index.ts: same names,
 // order, enable variables and metric prefixes (the TS entry file name without
-// ".worker.js"; two entries keep their dashed file names).
+// ".worker.js"; two entries keep their dashed file names). billing-emails has no TS version.
 var workers = [...]core.Worker{
 	{Name: "dashboard-activity", Prefix: "dashboard_activity", Run: dashboardactivity.Run},
 	{Name: "raid-analytics", Prefix: "raid_analytics", Run: raidanalytics.Run},
@@ -71,6 +72,7 @@ var workers = [...]core.Worker{
 	{Name: "media-optimize", Prefix: "media_optimize", EnabledEnv: "MEDIA_OPTIMIZE_ENABLED", Run: mediaoptimize.Run},
 	{Name: "growth-commercial", Prefix: "growth_commercial", EnabledEnv: "GROWTH_COMMERCIAL_ENABLED", Run: growthcommercial.Run},
 	{Name: "growth-delivery", Prefix: "growth_delivery", EnabledEnv: "GROWTH_DELIVERY_ENABLED", Run: growthdelivery.Run},
+	{Name: "billing-emails", Prefix: "billing_emails", EnabledEnv: "BILLING_EMAILS_ENABLED", Run: billingemails.Run},
 }
 
 // All returns a fresh copy of every worker in launch order.

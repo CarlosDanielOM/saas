@@ -22,12 +22,12 @@ func TestRegistryLaunchesEveryEnabledWorkerOnce(t *testing.T) {
 	h, d := newHarness(registry.All(), core.MapVars{"EVENTSUB_RECONCILIATION_ENABLED": "false"})
 	h.launcher.prepare = func(p *fakeProc) { p.exitOnTerm = true }
 	h.run(Config{RestartDelay: 5 * time.Second}, d)
-	for range 30 {
+	for range 31 {
 		h.launcher.next(t)
 	}
 	h.rec.waitLogs(t, "Cron worker disabled; not starting", 1)
 	commands := h.launcher.commands()
-	if len(commands) != 30 {
+	if len(commands) != 31 {
 		t.Fatalf("launches = %d", len(commands))
 	}
 	for i, c := range commands {
@@ -40,7 +40,7 @@ func TestRegistryLaunchesEveryEnabledWorkerOnce(t *testing.T) {
 		}
 	}
 	start := h.rec.find("Starting cron supervisor")[0].fields
-	if names := start["workers"].([]string); len(names) != 30 || slices.Contains(names, "eventsub-reconciliation") ||
+	if names := start["workers"].([]string); len(names) != 31 || slices.Contains(names, "eventsub-reconciliation") ||
 		start["mode"] != "normal" || start["restartDelayMs"] != int64(5000) {
 		t.Fatalf("start log = %v", start)
 	}

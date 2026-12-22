@@ -48,6 +48,7 @@ type User struct {
 	ReferrerID         *bson.ObjectID  `bson:"referrerId"`
 	ReferralCodeUsed   string          `bson:"referralCodeUsed"`
 	TokenBalance       bson.RawValue   `bson:"token_balance"`
+	ReminderDays       int             `bson:"billing_reminder_days"` // 0 when never chosen
 }
 
 // TwitchAccountIDs keeps every account of type twitch, in stored order.

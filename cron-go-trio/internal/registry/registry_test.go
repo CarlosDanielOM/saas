@@ -15,14 +15,14 @@ func names() []string {
 	return out
 }
 
-func TestRegistryHoldsAll31WorkersInTSOrder(t *testing.T) {
+func TestRegistryHoldsAll32WorkersInTSOrder(t *testing.T) {
 	want := []string{
 		"dashboard-activity", "raid-analytics", "stream-activity", "goals", "duel", "widgets", "credit-gifts",
 		"semantic-moderation", "roulette-actions", "roulette-completion", "follow-defense-baseline", "raid-sessions",
 		"follow-defense-actions", "follow-defense", "follow-ledger", "stream-analytics", "domain-events",
 		"eventsub-reconciliation", "free-credit-reset", "ai-usage-receipts", "ai-usage-backfill", "tts-usage", "stream-memory",
 		"temporary-roles", "timer", "activation-reminder", "vod-clip-recommender", "chat-log-retention", "media-optimize",
-		"growth-commercial", "growth-delivery",
+		"growth-commercial", "growth-delivery", "billing-emails",
 	}
 	if got := names(); !slices.Equal(got, want) {
 		t.Fatalf("names = %v", got)
@@ -39,6 +39,7 @@ func TestEnableVariablesMatchTS(t *testing.T) {
 	want := []string{
 		"EVENTSUB_RECONCILIATION_ENABLED", "FREE_CREDIT_RESET_ENABLED", "AI_USAGE_RECEIPTS_ENABLED", "AI_USAGE_BACKFILL_ENABLED",
 		"CHAT_LOG_RETENTION_ENABLED", "MEDIA_OPTIMIZE_ENABLED", "GROWTH_COMMERCIAL_ENABLED", "GROWTH_DELIVERY_ENABLED",
+		"BILLING_EMAILS_ENABLED",
 	}
 	if !slices.Equal(gated, want) {
 		t.Fatalf("gated = %v", gated)

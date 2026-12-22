@@ -1,5 +1,5 @@
 // Package email implements the shared Resend email transport, activation JWTs,
-// and Live First localized HTML/plain-text email templates.
+// and localized one-number HTML/plain-text email templates.
 package email
 
 import (
@@ -97,6 +97,15 @@ type Message struct {
 	HTML           string   `json:"html" bson:"html"`
 	Text           string   `json:"text" bson:"text"`
 	IdempotencyKey string   `json:"-" bson:"-"`
+	// Attachments are sent but never persisted.
+	Attachments []Attachment `json:"attachments,omitempty" bson:"-"`
+}
+
+// Attachment is one file sent with the email. encoding/json writes Content as
+// base64, which is what Resend expects.
+type Attachment struct {
+	Filename string `json:"filename"`
+	Content  []byte `json:"content"`
 }
 
 // SendResult contains the Resend email identifier returned on success.

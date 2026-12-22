@@ -1,4 +1,4 @@
-"""Read-only process check for the initial 30-worker production cutover."""
+"""Read-only process check for the production worker tree."""
 import os
 from pathlib import Path
 import time
@@ -10,6 +10,7 @@ raid-sessions follow-defense-actions follow-defense follow-ledger stream-analyti
 domain-events eventsub-reconciliation free-credit-reset ai-usage-receipts
 ai-usage-backfill tts-usage stream-memory temporary-roles timer activation-reminder
 vod-clip-recommender chat-log-retention media-optimize growth-commercial growth-delivery
+billing-emails
 """.split()
 CONSUMERS = """
 raid-history-v1 stream-timeline-v1 channel-goals-v1 goal-custom-contributions-v1
@@ -37,9 +38,9 @@ def snapshot():
             continue
     workers = {pid: args for pid, (parent, _, args) in processes.items() if parent == 1}
     domain = [pid for pid, args in workers.items() if args == (b"--worker=domain-events",)]
-    if (len(domain) != 1 or 1 not in processes or processes[1][2] or len(processes) != 46 or
+    if (len(domain) != 1 or 1 not in processes or processes[1][2] or len(processes) != 47 or
             set(workers.values()) != {(b"--worker=" + w.encode(),) for w in WORKERS}):
-        raise RuntimeError("Expected Go supervisor PID 1 and 30 enabled workers")
+        raise RuntimeError("Expected Go supervisor PID 1 and 31 enabled workers")
     children = {args for parent, _, args in processes.values() if parent == domain[0]}
     if children != {(b"--worker=domain-events", b"--consumer=" + c.encode()) for c in CONSUMERS}:
         raise RuntimeError("Expected 15 domain consumers")
@@ -66,4 +67,4 @@ if __name__ == "__main__":
     if os.getenv("SAAS_TARGET") != "cron" or os.getenv("EVENTSUB_RECONCILIATION_ENABLED") != "false":
         raise RuntimeError("Unexpected cutover environment")
     check_stable()
-    print("Go supervisor, 30 workers and 15 consumers stable. EventSub disabled.")
+    print("Go supervisor, 31 workers and 15 consumers stable. EventSub disabled.")

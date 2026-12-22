@@ -1,6 +1,6 @@
 # Go cron workers
 
-This Go 1.25 module (`dimacron`) runs the production cron service via [saas-ops](../ops/README.md#cron-workers). The reference is [the supervisor](../dimabot/src/workers/cron.index.ts), its 31 jobs and [15 consumer definitions](../dimabot/src/domain_events/domain_event_consumers.ts) at that revision. Use [PARITY.md](PARITY.md) for what to compare and where the evidence stops.
+This Go 1.25 module (`dimacron`) runs the production cron service via [saas-ops](../ops/README.md#cron-workers). The reference is [the supervisor](../dimabot/src/workers/cron.index.ts), its 31 jobs plus the Go-only `billing-emails` and [15 consumer definitions](../dimabot/src/domain_events/domain_event_consumers.ts) at that revision. Use [PARITY.md](PARITY.md) for what to compare and where the evidence stops.
 
 **Tests are isolated.** The standalone lab cannot deploy. Never start the binary on the host, use Compose, load a real environment file, mount live data or point tests at existing services. Even a single pass can remove roles, send chat or mail, record charges and delete data. Use synthetic records, fake credentials and local provider doubles throughout. Leave the live service running during tests.
 

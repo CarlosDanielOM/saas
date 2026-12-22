@@ -22,7 +22,7 @@ func entry() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// 1 supervisor + 31 workers + 15 consumers share 512 tasks. Cap runnable
+	// 1 supervisor + 32 workers + 15 consumers share 512 tasks. Cap runnable
 	// Go threads and per-P caches, including during child initialization. This
 	// leaves room for runtime threads, blocked syscalls and media subprocesses.
 	// GOMAXPROCS is not an OS thread limit. The 3 GiB verification budget is

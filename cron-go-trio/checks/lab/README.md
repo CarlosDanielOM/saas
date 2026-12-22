@@ -15,7 +15,7 @@ func checkGoals(ctx context.Context, s *lab.Suite) error {
 }
 ```
 
-The runner validates all 31 registrations before connecting. It runs each worker sequentially with a fresh `s.DB` (`*mongo.Database`, go.mongodb.org/mongo-driver/v2) and `s.Redis` (`*redis.Client`, github.com/redis/go-redis/v9). Use the supplied context throughout. `s.Name` is the worker name. All cases share 180 seconds of the verification budget. Each case gets at most 90 seconds and each worker invocation at most 30 seconds. Return descriptive errors. Never print credentials or raw payloads.
+The runner validates all 32 registrations before connecting. It runs each worker sequentially with a fresh `s.DB` (`*mongo.Database`, go.mongodb.org/mongo-driver/v2) and `s.Redis` (`*redis.Client`, github.com/redis/go-redis/v9). Use the supplied context throughout. `s.Name` is the worker name. All cases share 180 seconds of the verification budget. Each case gets at most 90 seconds and each worker invocation at most 30 seconds. Return descriptive errors. Never print credentials or raw payloads.
 
 ## Candidate binary
 
@@ -50,4 +50,4 @@ python3 -B cron-go-trio/verify_candidate.py cleanup "$RUN"
 
 The fixture action compiles the case runner offline from the saved image source and records its SHA-256 digest in the run receipt. Verification checks the staged executable against that digest and compares both saved and current project snapshots with the build receipt before and after the behavior check. Any project edit requires a fresh build. Clean up the old run even on failure. No manual fixture copies are needed.
 
-The 300-second behavior command reserves 80 seconds for preflight, smoke and dry runs, 205 seconds for stores, cases and shutdown, and 15 seconds for exceptional cleanup. Record the smoke line with sampled cgroup tasks, kernel peak when available, and PID limit hits. The 512-task budget includes every OS thread in all 47 Go processes. The runtime and checks use `GOMAXPROCS=1`.
+The 300-second behavior command reserves 80 seconds for preflight, smoke and dry runs, 205 seconds for stores, cases and shutdown, and 15 seconds for exceptional cleanup. Record the smoke line with sampled cgroup tasks, kernel peak when available, and PID limit hits. The 512-task budget includes every OS thread in all 48 Go processes. The runtime and checks use `GOMAXPROCS=1`.

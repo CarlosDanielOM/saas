@@ -290,7 +290,7 @@ class BehaviorTest(unittest.TestCase):
 
             supervisor = Mock(pid=10)
             proc(10, self.check.os.getpid())
-            expected = dict(zip(self.check.WORKERS + self.check.CONSUMERS, range(20, 66), strict=True))
+            expected = dict(zip(self.check.WORKERS + self.check.CONSUMERS, range(20, 67), strict=True))
             for name in self.check.CONSUMERS:
                 proc(expected[name], expected["domain-events"], f"--worker=domain-events\0--consumer={name}\0")
             for name in self.check.WORKERS:
@@ -308,13 +308,13 @@ class BehaviorTest(unittest.TestCase):
                 self.assertIn("zombie", issues[0])
                 self.assertNotIn("private-value", str(issues))
                 (root / str(expected.pop("goals")) / "exe").unlink()
-                (root / str(expected.pop("polar-gifts-v1")) / "stat").write_text("65 (cron) S 10 10 10")
+                (root / str(expected.pop("polar-gifts-v1")) / "stat").write_text("66 (cron) S 10 10 10")
                 self.assertEqual(self.check.tree(supervisor, issues), expected)
                 self.assertIn("proc read errno", str(issues))
                 self.assertIn("unverified dispatcher", str(issues))
 
     def test_invalid_sample_blocks_stability_even_with_all_names(self):
-        current = dict(zip(sorted(self.check.EXPECTED), range(100, 146)))
+        current = dict(zip(sorted(self.check.EXPECTED), range(100, 147)))
         supervisor = Mock()
         supervisor.poll.return_value = None
 
@@ -324,7 +324,7 @@ class BehaviorTest(unittest.TestCase):
 
         with patch.object(self.check, "tree", side_effect=extra_process), patch.object(self.check, "time") as clock:
             clock.monotonic.side_effect = range(40)
-            with self.assertRaisesRegex(RuntimeError, r"startup verified 46/46, missing \[\].*zombie"):
+            with self.assertRaisesRegex(RuntimeError, r"startup verified 47/47, missing \[\].*zombie"):
                 self.check.stable(supervisor)
 
     def test_smoke_log_is_bounded_and_never_relays_arbitrary_fields(self):
@@ -361,9 +361,9 @@ class BehaviorTest(unittest.TestCase):
 
     def test_requires_exact_results(self):
         ok = ["ok " + name for name in self.check.WORKERS]
-        good = "31 passed, 0 failed"
+        good = "32 passed, 0 failed"
         self.check.check_results("\n".join(ok + [good]))
-        for lines in (ok, ok + ["131 passed, 0 failed"], ok[1:] + [ok[1], good],
+        for lines in (ok, ok + ["132 passed, 0 failed"], ok[1:] + [ok[1], good],
                       ok + [ok[0], good], ok + [good, good], ok[1:] + ["ok stranger", good],
                       ok + ["FAIL goals", good]):
             with self.assertRaises(RuntimeError):
@@ -400,7 +400,7 @@ class BehaviorTest(unittest.TestCase):
             self.assertTrue(all(c.args[0] != 12 for c in system.waitpid.call_args_list))
 
     def test_restart_must_leave_every_other_pid_intact(self):
-        before = dict(zip(sorted(self.check.EXPECTED), range(100, 146)))
+        before = dict(zip(sorted(self.check.EXPECTED), range(100, 147)))
         after = before | {"dashboard-activity": 200, "polar-gifts-v1": 201}
         supervisor = Mock()
         supervisor.poll.return_value = None
@@ -408,7 +408,7 @@ class BehaviorTest(unittest.TestCase):
             self.check.stable(supervisor, before, "dashboard-activity")
 
     def test_waits_for_signaled_pid_to_disappear_then_stabilize(self):
-        before = dict(zip(sorted(self.check.EXPECTED), range(100, 146)))
+        before = dict(zip(sorted(self.check.EXPECTED), range(100, 147)))
         after = before | {"dashboard-activity": 200}
         supervisor = Mock()
         supervisor.poll.return_value = None

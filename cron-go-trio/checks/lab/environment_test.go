@@ -13,7 +13,7 @@ func TestRegistrations(t *testing.T) {
 	for _, name := range workers {
 		r[name] = append(r[name], checkCase)
 	}
-	if len(r) != 31 || r.validate() != nil {
+	if len(r) != 32 || r.validate() != nil {
 		t.Fatalf("invalid independent worker list: %v", r.validate())
 	}
 	delete(r, "goals")

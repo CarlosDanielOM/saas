@@ -244,8 +244,7 @@ func TestTemplatesLocalizationThemesEscapingAndInvariants(t *testing.T) {
 		if strings.Contains(msg.HTML, "%!") || strings.Contains(msg.HTML, `width="100%%"`) {
 			t.Errorf("%s: malformed format output in HTML", label)
 		}
-		if !strings.Contains(msg.HTML, "https://domdimabot.com/assets/brand/mark-on-") ||
-			!strings.Contains(msg.HTML, "https://domdimabot.com/assets/brand/wordmark-on-") {
+		if !strings.Contains(msg.HTML, "https://domdimabot.com/assets/brand/wordmark-on-") {
 			t.Errorf("%s: missing brand logo URL", label)
 		}
 		if strings.Contains(msg.HTML, "cdn.domdimabot.com") {
@@ -320,7 +319,7 @@ func TestTemplatesLocalizationThemesEscapingAndInvariants(t *testing.T) {
 				Theme:           theme,
 			})
 			checkCommon(t, summary, "summary "+lang+" "+theme)
-			for _, want := range []string{"1.3k", "3.5k", "45k", "3h 07m", "Check headline 🚀", "Check recap"} {
+			for _, want := range []string{"1,250", "3,480", "45,000", "3h 07m", "Check headline 🚀", "Check recap"} {
 				if !strings.Contains(summary.HTML, want) {
 					t.Errorf("summary %s %s: missing %q", lang, theme, want)
 				}

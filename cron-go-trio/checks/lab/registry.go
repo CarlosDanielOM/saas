@@ -18,7 +18,7 @@ var workers = [...]string{
 	"free-credit-reset", "ai-usage-receipts", "ai-usage-backfill", "tts-usage",
 	"stream-memory", "temporary-roles", "timer", "activation-reminder",
 	"vod-clip-recommender", "chat-log-retention", "media-optimize",
-	"growth-commercial", "growth-delivery",
+	"growth-commercial", "growth-delivery", "billing-emails",
 }
 
 type check = func(context.Context, *Suite) error

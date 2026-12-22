@@ -48,10 +48,14 @@ func (c *Client) notify(ctx context.Context, in Input, s *stream, d decision, a 
 		}
 	}
 	row := s.session
+	viewers := make([]float64, 0, len(s.snapshots))
+	for _, snapshot := range s.snapshots {
+		viewers = append(viewers, doc.Float(snapshot, "viewers"))
+	}
 	name := strings.ReplaceAll(url.QueryEscape(s.channelName), "+", "%20")
 	msg := email.RenderStreamSummary("DomDimaBot <summaries@notifications.domdimabot.com>", address, email.StreamSummaryParams{
 		StreamerName: s.channelName, Language: lang, StreamDate: streamDate(doc.Time(row, "started_at"), lang),
-		StreamDuration: doc.Float(row, "duration_minutes"), Headline: d.headline, RecapSnippet: recap, Highlights: d.highlights, MemoryCount: count,
+		StreamDuration: doc.Float(row, "duration_minutes"), Viewers: viewers, Headline: d.headline, RecapSnippet: recap, Highlights: d.highlights, MemoryCount: count,
 		FullSummaryLink: c.dashboard + "/" + name + "/modules/stream-summaries", DashboardLink: c.dashboard,
 		Stats: email.StreamSummaryStats{
 			AverageViewers: doc.Float(row, "average_viewers"),

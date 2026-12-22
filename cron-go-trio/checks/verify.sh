@@ -33,6 +33,7 @@ raid-sessions follow-defense-actions follow-defense follow-ledger stream-analyti
 domain-events eventsub-reconciliation free-credit-reset ai-usage-receipts
 ai-usage-backfill tts-usage stream-memory temporary-roles timer activation-reminder
 vod-clip-recommender chat-log-retention media-optimize growth-commercial growth-delivery
+billing-emails
 """.split()
 CONSUMERS = """
 raid-history-v1 stream-timeline-v1 channel-goals-v1 goal-custom-contributions-v1
@@ -210,7 +211,7 @@ def others():
 
 def tree(supervisor, issues):
     # Inspect the entire namespace. One transient fork, zombie or inaccessible
-    # exe invalidates the sample but must not erase the other 45 identities.
+    # exe invalidates the sample but must not erase the other 46 identities.
     found = {}
     consumers = {}
     leader = False
@@ -271,7 +272,7 @@ def stable(supervisor, previous=None, victim=None, pids=None, end=float("inf")):
         issues = []
         current = tree(supervisor, issues)
         missing = EXPECTED - current.keys()
-        detail = (f"{phase} verified {len(current)}/46, missing {sorted(missing)}, "
+        detail = (f"{phase} verified {len(current)}/47, missing {sorted(missing)}, "
                   f"{len(issues)} issues {issues[:5]}")
         if first is not None:
             changed = sorted(name for name in first if first[name] != current.get(name))
@@ -350,7 +351,7 @@ def worker_metrics(end):
             size = int(header[1:])
             if size == -1:
                 if seen == set(WORKERS) and required <= depths and tracked <= counters and auth:
-                    print("Verified 31 worker heartbeats and Redis/Mongo queue probes")
+                    print("Verified 32 worker heartbeats and Redis/Mongo queue probes")
                     return
                 time.sleep(0.1)
                 continue
@@ -398,7 +399,7 @@ def smoke(end):
                 supervisor.terminate()
                 require(supervisor.wait(min(30, end - time.monotonic())) == 0, "Supervisor failed on SIGTERM")
                 require(not others(), f"Processes survived SIGTERM: {others()}")
-                print("Stable 31 workers and 15 consumers, targeted restart and clean SIGTERM")
+                print("Stable 32 workers and 15 consumers, targeted restart and clean SIGTERM")
         finally:
             logs.report()
             server.shutdown()
@@ -409,10 +410,10 @@ def smoke(end):
 def check_results(output):
     lines = output.splitlines()
     successes = [line for line in lines if line.startswith("ok ")]
-    require(len(successes) == 31 and set(successes) == {"ok " + name for name in WORKERS},
+    require(len(successes) == 32 and set(successes) == {"ok " + name for name in WORKERS},
             "Expected one success for every worker")
-    summary = "31 passed, 0 failed"
-    require(lines[-1] == summary and len(lines) == 32, "Missing exact final case summary")
+    summary = "32 passed, 0 failed"
+    require(lines[-1] == summary and len(lines) == 33, "Missing exact final case summary")
 
 
 def case_diagnostic(line):
@@ -449,15 +450,15 @@ def main():
             output, _ = dry.communicate(timeout=min(5, remaining))
             require(dry.returncode == 0 and output.strip(), f"Dry run failed for {name}")
     require(not others(), "Leftover processes before database cases")
-    print("All 31 dry runs passed")
+    print("All 32 dry runs passed")
     # Stream both descriptors so a later timeout cannot hide progress.
     results = []
 
     def progress(line):
-        if len(results) >= 33:
+        if len(results) >= 34:
             return
         result = line.decode("utf-8", "replace").removesuffix("\n")
-        if (result.startswith("ok ") and result[3:] in WORKERS) or result == "31 passed, 0 failed":
+        if (result.startswith("ok ") and result[3:] in WORKERS) or result == "32 passed, 0 failed":
             print(result, flush=True)
         else:
             result = "invalid case output"

@@ -46,6 +46,7 @@ Each row names the case by its registry key. Case files are grouped by their fil
 | media-optimize | Claim an audio asset and record a skip. Respect other leases and backfill limits. | Injected object storage with local media tools checks missing objects, deferred retries, MP4 optimization and persisted asset state. |
 | growth-commercial | Run unconfigured and leave health state untouched. | Injected commercial delivery reads orders and receipts, enforces ownership and vetoes, and advances `growth_commercial_state` with stable pseudonyms across overlap, rejection and replay. |
 | growth-delivery | Run unconfigured without touching health state. | Injected ingest claims `growth_outbox`. Split rejected batches, remove only acknowledged claims, park conflicts, back off on 503 and preserve retry budget on authentication failure. |
+| billing-emails | Go only, no TypeScript version. First start against loopback Polar: remembers its start and switches, writes no email. | Injected Polar and Resend with a paid order, a failed renewal and a reminder: one email each with its invoice, nothing on a second pass, nothing while a Polar switch is on. |
 
 For every usage event compare `cost` in USD, provider `_cost.amount` in cents and billed `credits` independently. Fixed-price entries with no provider cost omit `_cost`. Check the stable external ID, receipt and local balance even if a simulated provider reports a duplicate.
 

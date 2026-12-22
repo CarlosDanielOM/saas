@@ -15,7 +15,10 @@ var (
 	dashboards   = collection("ai_usage_dashboards",
 		unique("key"), index("channelID", "customerId"), index("dirty", "refreshedAt"), ttl("expiresAt"))
 	pendingSpeech = collection("tts_usage_pending", unique("entryId"), index("nextAttemptAt"))
-	gifts         = collection("creditgifts", index("nextAttemptAt", "leaseUntil"), index("checkoutId"))
+	// Go only: one row per billing email, plus the worker's own state row.
+	billingEmails = collection("billing_emails",
+		unique("key"), index("status", "nextAttemptAt"), index("userId"), ttl("expiresAt"))
+	gifts = collection("creditgifts", index("nextAttemptAt", "leaseUntil"), index("checkoutId"))
 )
 
 func receiptIndexes() []mongo.IndexModel {

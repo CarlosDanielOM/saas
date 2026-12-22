@@ -72,7 +72,7 @@ type ActivationTokenClaims struct {
 func SignActivationToken(env *core.Env, userID, twitchLogin string, now time.Time) (string, error)
 func VerifyActivationToken(env *core.Env, token string, now time.Time) (ActivationTokenClaims, error)
 
-// Live First localized HTML + plain-text email templates.
+// One-number localized HTML + plain-text email templates.
 type ActivationReminderParams struct {
 	StreamerName   string
 	ActivationLink string
@@ -108,6 +108,7 @@ type StreamSummaryParams struct {
 	RecapSnippet    string
 	Highlights      []string
 	Stats           StreamSummaryStats
+	Viewers         []float64 // draws the viewer chart when present
 	MemoryCount     int
 	FullSummaryLink string
 	DashboardLink   string
@@ -121,3 +122,13 @@ func RenderStreamSummary(from, to string, params StreamSummaryParams) Message
 All templates render native UTF-8 table-based HTML with inline styles (no flexbox),
 properly HTML-escaped dynamic text, brand assets at `https://domdimabot.com/assets/brand/`,
 and matching plain-text bodies.
+
+## Billing emails
+
+`billing_templates.go` renders the renewal reminder, plan payment, free start, trial, failed payment, credit pack and gift
+emails from one `BillingParams`. The [billing-emails worker](../jobs/billingemails) is their only sender. `Message.Attachments`
+carries the invoice PDF. To look at every email in a browser, write them as files:
+`EMAIL_SAMPLES_DIR=<dir> go test ./internal/email`.
+
+The design (dark card, one giant number) also lives in `dimabot/src/utils/email/templates/components/email-layout.tsx`
+for the welcome and activation emails. Change both together.
