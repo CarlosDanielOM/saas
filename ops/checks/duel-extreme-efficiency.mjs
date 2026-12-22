@@ -8,7 +8,7 @@ const require = createRequire('/opt/saas-browser-tools/package.json');
 const { chromium } = require('playwright');
 const base = process.env.SAAS_PREVIEW_URL;
 assert(base, 'SAAS_PREVIEW_URL is required');
-const evidence = process.env.SAAS_SCREENSHOT_DIR || '/tmp/duel-extreme-efficiency';
+const evidence = process.env.SAAS_SCREENSHOT_DIR || `/tmp/duel-extreme-efficiency-${process.getuid()}`;
 mkdirSync(evidence, { recursive: true });
 const canvas = '[data-testid=duel-claude-3d-canvas]';
 const poll = { timeout: 90000, polling: 100 };

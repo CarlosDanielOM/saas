@@ -7,7 +7,7 @@ const require = createRequire('/opt/saas-browser-tools/package.json');
 const { chromium } = require('playwright');
 const base = process.env.SAAS_PREVIEW_URL;
 assert(base, 'SAAS_PREVIEW_URL is required');
-const evidence = process.env.SAAS_SCREENSHOT_DIR || '/tmp/duel-extreme-overlay';
+const evidence = process.env.SAAS_SCREENSHOT_DIR || `/tmp/duel-extreme-overlay-${process.getuid()}`;
 mkdirSync(evidence, { recursive: true });
 const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-unsafe-swiftshader'] });
 const canvas = '[data-testid=duel-claude-3d-canvas]', poll = { timeout: 90000, polling: 100 };
@@ -42,11 +42,21 @@ try {
     pingTimer = setInterval(() => ws.send('2'), 10000); pingTimer.unref();
   });
   const page = await context.newPage(), errors = [];
+  // Fighter files: warmed one at a time while the overlay idles, and only the ones a duel uses are parsed.
+  const files = []; let open = 0, mostOpen = 0;
+  const fighter = url => /\/assets\/duel3d\/(\w+_(?:knight|mage|ronin))\.glb$/.exec(url)?.[1];
+  page.on('request', q => { const name = fighter(q.url()); if (name) { files.push(name); mostOpen = Math.max(mostOpen, ++open); } });
+  for (const end of ['requestfinished', 'requestfailed']) page.on(end, q => { if (fighter(q.url())) open--; });
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(base + '/overlays/duel/991801#' + 'a'.repeat(43));
   await page.waitForFunction(() => document.body.style.background === 'transparent');
   // Wait for the namespace handshake even though the empty overlay paints no arena.
   await Promise.race([connected.promise, new Promise((_, reject) => { setTimeout(() => reject(new Error('local overlay socket did not connect')), 30000).unref(); })]);
+  const warmBy = Date.now() + 60000;
+  while (new Set(files).size < 9 || open) { assert(Date.now() < warmBy, `all nine fighters are warmed (${files})`); await new Promise(done => setTimeout(done, 100)); }
+  assert.equal(mostOpen, 1, 'fighters are downloaded one at a time');
+  assert.equal(files.length, 9, 'each fighter is downloaded once');
+  console.log('PASS idle overlay warms the nine fighters one at a time');
   const data = () => page.$eval(canvas, c => ({ ...c.dataset, frameIntervals: undefined }));
   async function seek(time) {
     await page.evaluate(now => { window.__duelFixtureNow = now; }, epoch + time);
@@ -59,6 +69,7 @@ try {
     // Preparation is spread across frames (bakes, compile, warm-up draws); playback waits for the queue to drain.
     await page.waitForFunction(([c, f]) => { const d = document.querySelector(c)?.dataset; return d?.fighters === f && d.shaderPrep === 'compiled' && d.prepPending === '0' && Number(d.elapsed) < 1000; }, [canvas, 'ronin,' + victim], poll);
     const prepared = await data();
+    assert.equal(prepared.looks, victim === 'mage' ? 'comic,rage' : 'comic,dark', 'challenger comic, challenged dark, enraged streamer burning');
     assert.equal(prepared.halvesGroups, prepared.halvesMaterialCount);
     let impactCalls;
     for (const time of [7800, 8000, 9470, 10400, 9470]) {
@@ -79,6 +90,12 @@ try {
     assert.equal(await page.locator('.arena-bottom b').count(), 0, 'no performance counters in actual overlay');
     console.log('PASS actual transparent OBS overlay: ronin vs', victim, '(preparation, impact, fade, backward seek)');
   }
+  // The streamer can also be the challenger: the burning look moves to the left side.
+  await page.evaluate(now => { window.__duelFixtureNow = now; }, epoch);
+  state.run = { ...state.run, id: 'streamer-challenges', fighters: { left: 'mage', right: 'knight' }, enraged: 'left' }; publish();
+  await page.waitForFunction(c => document.querySelector(c)?.dataset.looks === 'rage,dark', canvas, poll);
+  await page.screenshot({ path: `${evidence}/streamer-challenges.png`, omitBackground: true, timeout: 90000 });
+  console.log('PASS enraged streamer as the challenger');
   // Disconnect removes the renderer and the stream remains transparent.
   assert(heartbeatPongs > 0, 'fixture and browser exchange real protocol heartbeats');
   socket.close();

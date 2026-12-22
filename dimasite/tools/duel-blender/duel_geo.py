@@ -510,6 +510,8 @@ def solidify(g, t):
     for (a, b), cnt in edges.items():
         if (b, a) not in edges:
             g.face((b, a, a + n, b + n))
+    # Collapsing a thin sheet pokes one side through the other: bake_web.py leaves these alone.
+    g.attrs = {'thin': [1.0] * len(g.v)}
     return g
 
 

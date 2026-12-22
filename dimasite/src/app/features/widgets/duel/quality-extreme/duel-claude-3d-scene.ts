@@ -10,8 +10,9 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { DuelBattle, DuelSide, COMBO_HEAL, otherSide } from '../duel-battle';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { ClaudeAssets, Particles, coronaMaterial, createAssets, keepAlpha, flameMaterial, mistMaterial, runeFloorMaterial, runeGlyphMaterial, shaftMaterial, skyMaterial } from './duel-claude-3d-assets';
-import { ARM_JOINTS, ClaudeRig, HIP_HEIGHT, SHIN, THIGH, bakeRig, buildRig, disposeRig, syncToggles } from './duel-claude-3d-rig';
-import { type FighterAsset, type FighterSkin, type Palette, arenaAsset, fighterAsset, fighterSkin } from './duel-claude-3d-library';
+import { ARM_JOINTS, ClaudeRig, HIP_HEIGHT, SHIN, THIGH, bakeRig, buildRig, decodeRig, disposeRig, syncToggles } from './duel-claude-3d-rig';
+import { type FighterAsset, arenaAsset, fighterAsset } from './duel-claude-3d-library';
+import { fighterKey, lookOf } from './duel-claude-3d-looks';
 import { MotionContext, Pose, activeTurn, attackPhase, fighterPose, strikePoses, ultimatePoses } from './duel-claude-3d-motion';
 import { CombatEffects } from './duel-claude-3d-effects';
 import { PrepQueue, type PrepJob } from './duel-claude-3d-prep';
@@ -247,6 +248,14 @@ export class DuelClaude3dScene {
     this.mirror = new Reflector(new T.CircleGeometry(4.64, 128), { textureWidth: 512, textureHeight: 288, clipBias: .003, multisample: 0, shader: MirrorShader });
     const mirror = this.mirror.material as T.ShaderMaterial; mirror.transparent = true; mirror.depthWrite = false; mirror.blending = T.AdditiveBlending; mirror.uniforms['uStrength'].value = .26;
     this.mirror.rotation.x = -Math.PI / 2; this.mirror.position.y = .016; this.mirror.visible = false; env.add(this.mirror);
+    // The blurred reflection does not show the thin outlines: leave them out of the mirror pass.
+    const reflect = this.mirror.onBeforeRender;
+    this.mirror.onBeforeRender = (...pass) => {
+      const shells = SIDES.flatMap(side => this.rigs[side]?.shells ?? []);
+      for (const shell of shells) shell.visible = false;
+      reflect.apply(this.mirror, pass);
+      for (const shell of shells) shell.visible = true;
+    };
     // Soft contact shadows keep the fighters planted.
     for (const side of SIDES) {
       const shadow = new T.Mesh(new T.PlaneGeometry(1.7, 1.7), new T.MeshBasicMaterial({ color: '#000000', map: this.assets.radial, transparent: true, depthWrite: false, opacity: .6 }));
@@ -343,8 +352,10 @@ export class DuelClaude3dScene {
     if (this.loaded.has(key)) return this.loaded.get(key) as V;
     if (!this.loading.has(key)) {
       this.loading.add(key);
-      load().then(value => { if (!this.dead) { this.loaded.set(key, value); this.dirty = true; } }, () => {
-        if (this.dead) return; this.canvas.dataset['assets'] = 'failed'; this.failure(); this.dispose();
+      // A fighter of a battle that was replaced meanwhile is neither kept nor a reason to fail.
+      const wanted = () => !this.dead && (!key.startsWith('model:') || SIDES.some(side => key === `model:${fighterKey(this.state().battle, side)}`));
+      load().then(value => { if (wanted()) { this.loaded.set(key, value); this.dirty = true; } }, () => {
+        if (!wanted()) return; this.canvas.dataset['assets'] = 'failed'; this.failure(); this.dispose();
       }).finally(() => this.loading.delete(key));
     }
     return undefined;
@@ -353,12 +364,33 @@ export class DuelClaude3dScene {
   private ready(state: DuelSceneState): boolean {
     let ready = true;
     for (const side of SIDES) {
-      const character = state.battle.fighters[side], palette = paletteOf(state.battle, side);
-      if (!this.need(`model:${character}`, () => fighterAsset(character))) ready = false;
-      if (!this.need(`skin:${character}_${palette}`, () => fighterSkin(character, palette))) ready = false;
+      const key = fighterKey(state.battle, side);
+      if (!this.need(`model:${key}`, () => fighterAsset(key))) ready = false;
     }
     if (!state.transparent && !this.arenaAttached) { const gltf = this.need('arena', arenaAsset); if (gltf) this.attachArena(gltf); else ready = false; }
     return ready;
+  }
+
+  /**
+   * Fighters of earlier battles leave the graphics card (about 35 MB each). The library may keep
+   * them parsed; three uploads them again if they return.
+   */
+  private releaseUnused(battle: DuelBattle): void {
+    const used = new Set(SIDES.map(side => `model:${fighterKey(battle, side)}`));
+    for (const key of [...this.loaded.keys()]) if (key.startsWith('model:') && !used.has(key)) this.release(key);
+  }
+
+  /**
+   * Free a loaded file's GPU copies. This also detaches this scene's renderer from the parsed file:
+   * the library outlives the scene, and would otherwise keep every past renderer in memory.
+   */
+  private release(key: string): void {
+    const value = this.loaded.get(key), gltf = key === 'arena' ? value as GLTF : (value as FighterAsset).gltf;
+    this.loaded.delete(key);
+    gltf.scene.traverse(object => {
+      const mesh = object as T.Mesh; if (!mesh.isMesh) return;
+      mesh.geometry.dispose(); for (const texture of textures(mesh.material as T.Material)) texture.dispose();
+    });
   }
 
   /**
@@ -370,10 +402,10 @@ export class DuelClaude3dScene {
     const battle = state.battle, preparationStart = performance.now();
     for (const side of SIDES) {
       const old = this.rigs[side]; if (old) disposeRig(old);
-      const character = battle.fighters[side], palette = paletteOf(battle, side);
-      const rig = buildRig(character, side, battle.enraged === side, this.loaded.get(`model:${character}`) as FighterAsset, this.loaded.get(`skin:${character}_${palette}`) as FighterSkin, this.assets);
+      const rig = buildRig(battle.fighters[side], side, lookOf(battle, side), this.loaded.get(`model:${fighterKey(battle, side)}`) as FighterAsset, this.assets);
       this.rigs[side] = rig; this.stages[side].add(rig.anchor);
     }
+    this.releaseUnused(battle);
     this.ultimates.setGhosts([]); this.ultimates.setHalves(null); this.ultimates.setAvatar([]); this.ultimates.setDissolve(null);
     keepAlpha(this.scene);
     this.previousBattle = battle; this.shadersFor = null; this.warming = true;
@@ -400,11 +432,12 @@ export class DuelClaude3dScene {
       if (character === 'ronin') {
         // The Blood Moon's afterimages, one bake per frame.
         const ghosts: T.BufferGeometry[] = [], rig = this.rigs[attacker]!;
-        for (const [i, pose] of strikePoses('ronin').entries()) jobs.push({ name: `ghost ${i}`, run: () => { this.apply(rig, pose); ghosts.push(bakeRig(rig, false).geometry); } });
+        for (const [i, pose] of strikePoses('ronin').entries()) jobs.push({ name: `ghost ${i}`, run: () => { this.apply(rig, pose); ghosts.push(bakeRig(rig, false, true).geometry); } });
         jobs.push({ name: 'ghosts', run: () => this.ultimates.setGhosts(ghosts) });
         // The victim is frozen before the first slash: sample its secondary motion at 1.5 s,
         // keep the 2.6 s skeleton pose, then fracture the snapshot along the slashes.
         let frozen: ReturnType<typeof bakeRig> | null = null;
+        jobs.push({ name: 'decode victim', run: () => decodeRig(this.rigs[victim]!) });
         jobs.push({ name: 'freeze victim', run: () => {
           const rig = bakeAt(victim, ultimate.at + 1500, true); this.apply(rig, fighterPose(victim, at(ultimate.at + 2600))); frozen = bakeRig(rig, true);
         } });
@@ -416,7 +449,7 @@ export class DuelClaude3dScene {
       if (character === 'knight') {
         // Divine Judgment's colossal avatar (sword raised, then pointed at the victim).
         const avatar: T.BufferGeometry[] = [], rig = this.rigs[attacker]!;
-        for (const [i, pose] of ultimatePoses('knight', [.82, 1]).entries()) jobs.push({ name: `avatar ${i}`, run: () => { this.apply(rig, pose); avatar.push(bakeRig(rig, false).geometry); } });
+        for (const [i, pose] of ultimatePoses('knight', [.82, 1]).entries()) jobs.push({ name: `avatar ${i}`, run: () => { this.apply(rig, pose); avatar.push(bakeRig(rig, false, true).geometry); } });
         jobs.push({ name: 'avatar', run: () => this.ultimates.setAvatar(avatar) });
       }
       if (character === 'knight' || character === 'mage') {
@@ -524,7 +557,7 @@ export class DuelClaude3dScene {
     for (const runes of rig.runes) runes.offset.x = -clock * .04;
     if (rig.book) { rig.book.position.set(.62 + Math.sin(clock * .9) * .05, 1.45 + Math.sin(clock * 1.7) * .07, .2); rig.book.rotation.set(-.5 + Math.sin(clock * 1.3) * .08, clock * .35, .25); }
     rig.orbs.forEach((orb, i) => { const a = clock * 2.2 + i * 2.094; orb.position.set(Math.cos(a) * .22, Math.sin(a) * .22, 1.4 + Math.sin(clock * 3 + i) * .05); });
-    (rig.aura.material as T.ShaderMaterial).uniforms['uTime'].value = clock;
+    rig.heat?.update(clock);
   }
 
   private update(state: DuelSceneState, world: number, reduced: boolean): void {
@@ -597,6 +630,7 @@ export class DuelClaude3dScene {
     pos.x += Math.sin(time * .093) * shake; pos.y += Math.cos(time * .121) * shake * .8;
     this.camera.position.copy(pos); this.camera.fov = fov; this.camera.updateProjectionMatrix(); this.camera.lookAt(this.look); this.camera.rotateZ(roll);
     for (const particles of [...this.combat.particles, ...this.ultimates.particles, this.ambient]) particles.setScale(this.height, fov);
+    for (const side of SIDES) this.rigs[side]!.heat?.embers.setScale(this.height, fov);
     this.ultimates.setScale(this.height, fov);
     // Atmosphere, light and grade.
     const dark = look.dark, sky = this.sky.uniforms;
@@ -631,6 +665,7 @@ export class DuelClaude3dScene {
     // Telemetry for checks.
     this.canvas.dataset['ultimate'] = ultimate ? battle.fighters[ultimate.attacker] : '';
     this.canvas.dataset['elapsed'] = String(time); this.canvas.dataset['fighters'] = `${battle.fighters.left},${battle.fighters.right}`;
+    this.canvas.dataset['looks'] = SIDES.map(side => this.rigs[side]!.look).join(',');
     this.canvas.dataset['visible'] = SIDES.map(side => poses[side].hidden ? 0 : 1).join(',');
     this.canvas.dataset['trail'] = this.combat.trail.mesh.visible ? '1' : '0';
     this.canvas.dataset['lens'] = (g['uLensE'].value as number).toFixed(3); this.canvas.dataset['ink'] = look.ink.toFixed(2);
@@ -673,6 +708,7 @@ export class DuelClaude3dScene {
     this.envMap.dispose(); this.warmTarget.dispose(); disposeObject(this.scene); this.assets.dispose();
     for (const pass of this.composer.passes) pass.dispose(); this.composer.dispose();
     this.key.shadow.dispose(); for (const rim of this.rims) rim.shadow.dispose();
+    for (const key of [...this.loaded.keys()]) this.release(key);
     this.renderer.dispose(); this.renderer.forceContextLoss();
   }
 }
@@ -680,8 +716,6 @@ export class DuelClaude3dScene {
 function textures(material: T.Material): T.Texture[] {
   return Object.values(material).filter((value): value is T.Texture => value instanceof T.Texture);
 }
-
-function paletteOf(battle: DuelBattle, side: DuelSide): Palette { return battle.enraged === side ? 'E' : side === 'left' ? 'L' : 'R'; }
 
 /**
  * Vertex animation for a baked arena piece (also applied to its shadow). The piece's node

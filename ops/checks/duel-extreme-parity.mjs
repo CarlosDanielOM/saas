@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 const require = createRequire('/opt/saas-browser-tools/package.json');
 const {chromium} = require('playwright');
-const base=process.env.SAAS_PREVIEW_URL, dir=process.env.DUEL_EVIDENCE || '/tmp/duel-extreme-parity';
+const base=process.env.SAAS_PREVIEW_URL, dir=process.env.DUEL_EVIDENCE || `/tmp/duel-extreme-parity-${process.getuid()}`;
 assert(base, 'SAAS_PREVIEW_URL is required');
 mkdirSync(dir,{recursive:true});
 const browser=await chromium.launch({args:['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader']});

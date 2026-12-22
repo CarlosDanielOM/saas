@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { hash } from './duel-claude-3d-assets';
+import { celShade } from './duel-claude-3d-looks';
 
 /**
  * What the finishers leave of the victim, built from a frozen snapshot of their model:
@@ -35,32 +36,38 @@ export interface Fracture { pieces: number; centers: T.Vector3[]; center: T.Vect
  * Triangle order (and so every group range) is unchanged.
  */
 export function fracture(geometry: T.BufferGeometry, planes: T.Plane[]): { geometry: T.BufferGeometry; fracture: Fracture } {
-  const position = geometry.attributes['position'] as T.BufferAttribute, vertices = position.count;
-  const index = geometry.index ? geometry.index.array as ArrayLike<number> : Uint32Array.from({ length: vertices }, (_, i) => i);
-  const remap = new Map<number, number>(), source: number[] = [], pieceOfVertex: number[] = [], newIndex = new Uint32Array(index.length);
+  // Snapshots are plain float attributes, so everything reads their arrays directly: this runs between two frames.
+  const position = geometry.attributes['position'] as T.BufferAttribute, p = position.array, vertices = position.count;
+  const index = geometry.index ? geometry.index.array : Uint32Array.from({ length: vertices }, (_, i) => i);
+  // Vertex copies per piece (0 = none yet), numbered from 1.
+  const copies = new Uint32Array(vertices * MAX_PIECES), source: number[] = [], pieceOfVertex: number[] = [], newIndex = new Uint32Array(index.length);
   const ids = new Map<number, number>(), sums: T.Vector3[] = [], weights: number[] = [];
-  const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), centroid = new T.Vector3();
   const center = new T.Box3().setFromBufferAttribute(position).getCenter(new T.Vector3());
+  const cuts = planes.map(({ normal, constant }) => [normal.x, normal.y, normal.z, constant] as const);
   for (let t = 0; t < index.length; t += 3) {
-    a.fromBufferAttribute(position, index[t]); b.fromBufferAttribute(position, index[t + 1]); c.fromBufferAttribute(position, index[t + 2]);
-    centroid.copy(a).add(b).add(c).divideScalar(3);
-    let bits = 0; for (let i = 0; i < planes.length; i++) if (planes[i].distanceToPoint(centroid) > 0) bits |= 1 << i;
+    const a = index[t] * 3, b = index[t + 1] * 3, c = index[t + 2] * 3;
+    const x = (p[a] + p[b] + p[c]) / 3, y = (p[a + 1] + p[b + 1] + p[c + 1]) / 3, z = (p[a + 2] + p[b + 2] + p[c + 2]) / 3;
+    let bits = 0; for (let i = 0; i < cuts.length; i++) { const cut = cuts[i]; if (cut[0] * x + cut[1] * y + cut[2] * z + cut[3] > 0) bits |= 1 << i; }
     let id = ids.get(bits); if (id === undefined) { id = ids.size; ids.set(bits, id); sums.push(new T.Vector3()); weights.push(0); }
-    sums[id].add(centroid); weights[id]++;
+    const sum = sums[id]; sum.x += x; sum.y += y; sum.z += z; weights[id]++;
     for (let k = 0; k < 3; k++) {
       const v = index[t + k], key = v * MAX_PIECES + id;
-      let n = remap.get(key); if (n === undefined) { n = source.length; remap.set(key, n); source.push(v); pieceOfVertex.push(id); }
-      newIndex[t + k] = n;
+      if (!copies[key]) { source.push(v); pieceOfVertex.push(id); copies[key] = source.length; }
+      newIndex[t + k] = copies[key] - 1;
     }
   }
-  const out = new T.BufferGeometry();
+  const out = new T.BufferGeometry(), count = source.length;
   for (const [name, attribute] of Object.entries(geometry.attributes) as [string, T.BufferAttribute][]) {
-    const size = attribute.itemSize, data = new Float32Array(source.length * size);
-    source.forEach((v, n) => { for (let k = 0; k < size; k++) data[n * size + k] = attribute.getComponent(v, k); });
+    const size = attribute.itemSize, from = attribute.array, data = new Float32Array(count * size);
+    for (let n = 0; n < count; n++) for (let k = 0; k < size; k++) data[n * size + k] = from[source[n] * size + k];
     out.setAttribute(name, new T.BufferAttribute(data, size));
   }
-  const edge = new Float32Array(source.length), p = new T.Vector3();
-  source.forEach((v, n) => { p.fromBufferAttribute(position, v); let d = Infinity; for (const plane of planes) d = Math.min(d, Math.abs(plane.distanceToPoint(p))); edge[n] = d; });
+  const edge = new Float32Array(count);
+  for (let n = 0; n < count; n++) {
+    const v = source[n] * 3; let nearest = Infinity;
+    for (const cut of cuts) nearest = Math.min(nearest, Math.abs(cut[0] * p[v] + cut[1] * p[v + 1] + cut[2] * p[v + 2] + cut[3]));
+    edge[n] = nearest;
+  }
   out.setAttribute('aPiece', new T.BufferAttribute(Float32Array.from(pieceOfVertex), 1)); out.setAttribute('aEdge', new T.BufferAttribute(edge, 1));
   out.setIndex(new T.BufferAttribute(newIndex, 1));
   for (const group of geometry.groups) out.addGroup(group.start, group.count, group.materialIndex);
@@ -100,7 +107,7 @@ export function shatterUniforms(): ShatterUniforms {
  * its pieces. Built-in materials stay as they are; the cut and pieces are injected.
  */
 export function shatterMaterial(material: T.Material, cut: T.Vector4, shared: ShatterUniforms): void {
-  const uniforms = { ...shared, uCut: { value: cut } };
+  const uniforms = { ...shared, uCut: { value: cut } }, cel = material.userData['cel'] === true;
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = `attribute float aPiece;attribute float aEdge;uniform vec3 uPieceOffset[${MAX_PIECES}];uniform vec4 uPieceQuat[${MAX_PIECES}];uniform vec3 uPieceCenter[${MAX_PIECES}];
@@ -112,8 +119,9 @@ vec3 pieceRotate(vec3 v){vec4 q=uPieceQuat[int(aPiece+.5)];return v+2.*cross(q.x
     shader.fragmentShader = 'uniform vec4 uCut;uniform float uSeam;varying vec3 vCutLocal;varying float vEdge;\n' + shader.fragmentShader
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nfloat cutSide=dot(uCut.xyz,vCutLocal)+uCut.w;if(cutSide<0.)discard;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=uSeam*vec3(1.,.1,.18)*smoothstep(.035,0.,min(vEdge,abs(cutSide)))*6.;');
+    if (cel) celShade(shader);
   };
-  material.customProgramCacheKey = () => 'duel-shatter';
+  material.customProgramCacheKey = () => cel ? 'duel-shatter-cel' : 'duel-shatter';
   material.needsUpdate = true;
 }
 

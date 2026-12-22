@@ -91,7 +91,9 @@ original arena, default for every channel including ones saved before this field
 loaded on demand). The arenas live in `dimasite/.../widgets/duel/quality-*` and are chosen by
 `app-duel-stage`, used by the OBS overlay and the page preview. Extreme draws its post effects with
 real alpha so OBS composites glows over the stream; without WebGL (OBS hardware acceleration off)
-it falls back to `high`. `configure` validates the value and keeps it when an older page omits it.
+it falls back to `high`. Its fighters show who they are: challenger = `comic`, challenged = `dark`, the
+enraged streamer = `rage` on either side; models and rebuild steps in
+`dimasite/tools/duel-blender/README.md`. `configure` validates the value and keeps it when an older page omits it.
 
 Loser timeouts are off by default (since 2026-11-13; channels created earlier keep their
 stored switch). Turned on, they last 60 seconds unless the widget sets 1–1,209,600 seconds. Disabling takes

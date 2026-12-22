@@ -8,7 +8,7 @@ import { mkdirSync } from 'node:fs';
 const require = createRequire(`${process.env.SAAS_BROWSER_TOOLS || '/opt/saas-browser-tools'}/package.json`);
 const { chromium } = require('playwright'), AxeBuilder = require('@axe-core/playwright').default;
 const base = process.env.SAAS_PREVIEW_URL; assert(base, 'SAAS_PREVIEW_URL is required');
-const shots = process.env.SAAS_SCREENSHOT_DIR || '/tmp/duel-claude-3d-verified'; mkdirSync(shots, { recursive: true });
+const shots = process.env.SAAS_SCREENSHOT_DIR || `/tmp/duel-claude-3d-verified-${process.getuid()}`; mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch({ args: ['--no-sandbox', '--enable-unsafe-swiftshader'] });
 const errors = [], CANVAS = '[data-testid=duel-claude-3d-canvas]';
 // Heavy software-GL frames starve requestAnimationFrame, so every wait polls on an interval.

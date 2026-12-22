@@ -2,7 +2,7 @@ import * as T from 'three';
 import { describe, expect, it } from 'vitest';
 import { ARM_JOINTS, HIP_HEIGHT, RigCloth, bakeRig, buildRig, type ClaudeRig } from './duel-claude-3d-rig';
 import type { ClaudeAssets } from './duel-claude-3d-assets';
-import type { ClothSpec, FighterAsset, FighterSkin } from './duel-claude-3d-library';
+import type { ClothSpec, FighterAsset } from './duel-claude-3d-library';
 
 /** A skinned box: vertices above y=split follow `upper`, the rest follow `lower`. */
 function skinnedBox(bones: T.Bone[], lower: number, upper: number, split: number, material: T.Material, size = .2, center = new T.Vector3()): T.SkinnedMesh {
@@ -46,6 +46,12 @@ describe('duel frozen fighter (CPU skinning)', () => {
       }
       offset += mesh.geometry.attributes['position'].count;
     }
+    // This side of the stage is mirrored; the frozen triangles must still face outwards.
+    const index = baked.geometry.index!, normals = baked.geometry.attributes['normal'] as T.BufferAttribute, corner = (i: number) => new T.Vector3().fromBufferAttribute(position as T.BufferAttribute, index.getX(i));
+    for (let t = 0; t < index.count; t += 3) {
+      const face = new T.Triangle(corner(t), corner(t + 1), corner(t + 2)).getNormal(new T.Vector3());
+      expect(face.dot(new T.Vector3().fromBufferAttribute(normals, index.getX(t)))).toBeGreaterThan(0);
+    }
     baked.geometry.dispose();
   });
 });
@@ -81,14 +87,13 @@ function fakeFighter(): { asset: FighterAsset; chest: number } {
 }
 
 describe('duel fighter rig', () => {
-  const skin = { map: new T.Texture(), emissiveMap: new T.Texture() } as FighterSkin;
-  const assets = { runeBand: new T.Texture() } as unknown as ClaudeAssets;
+  const assets = { runeBand: new T.Texture(), radial: new T.Texture() } as unknown as ClaudeAssets;
 
   it('hangs the model bones off the duel joints without moving the mesh at rest', () => {
     const { asset } = fakeFighter();
     const source = asset.gltf.scene.children[0].children.find(o => (o as T.SkinnedMesh).isSkinnedMesh) as T.SkinnedMesh;
     const restVertices = Array.from({ length: source.geometry.attributes['position'].count }, (_, i) => worldVertex(source, i));
-    const rig = buildRig('knight', 'left', false, asset, skin, assets);
+    const rig = buildRig('knight', 'left', 'comic', asset, assets);
     rig.anchor.updateMatrixWorld(true);
     const mesh = rig.meshes[0];
     restVertices.forEach((expected, i) => expect(worldVertex(mesh, i).distanceTo(expected)).toBeLessThan(1e-5));
@@ -101,7 +106,7 @@ describe('duel fighter rig', () => {
 
   it('skins the model to the posed joints', () => {
     const { asset } = fakeFighter();
-    const rig = buildRig('knight', 'left', false, asset, skin, assets);
+    const rig = buildRig('knight', 'left', 'comic', asset, assets);
     const mesh = rig.meshes[0], top = Array.from({ length: mesh.geometry.attributes['position'].count }, (_, i) => i).find(i => mesh.geometry.attributes['position'].getY(i) * 2.5 > HIP_HEIGHT + .4)!;
     rig.anchor.updateMatrixWorld(true);
     const before = worldVertex(mesh, top);
@@ -111,14 +116,34 @@ describe('duel fighter rig', () => {
     expect(worldVertex(mesh, top).distanceTo(expected)).toBeLessThan(1e-5);
   });
 
-  it('flash and glow drive the body material', () => {
+  it('dresses each look: own textures, a brighter burning body and heat only when enraged', () => {
     const { asset } = fakeFighter();
-    const rig = buildRig('knight', 'right', true, asset, skin, assets);
-    expect(rig.glow).toHaveLength(1);
-    expect(rig.glow[0].map).toBe(skin.map);
-    expect(rig.glow[0].userData['body']).toBe(true);
-    expect(rig.aura.visible).toBe(true);
-    expect(rig.accent.getHexString()).toBe('ff3a55');
+    const source = asset.gltf.scene.children[0].children.find(o => (o as T.SkinnedMesh).isSkinnedMesh) as T.SkinnedMesh;
+    const map = new T.Texture(); (source.material as T.MeshStandardMaterial).map = map;
+    const dark = buildRig('knight', 'right', 'dark', asset, assets), rage = buildRig('knight', 'right', 'rage', asset, assets), comic = buildRig('knight', 'left', 'comic', asset, assets);
+    expect(dark.glow).toHaveLength(1);
+    expect(dark.glow[0].map).toBe(map);
+    expect(dark.glow[0].userData['body']).toBe(true);
+    expect(dark.heat).toBeNull();
+    expect(dark.accent.getHexString()).toBe('ffc06b');
+    expect(rage.heat).not.toBeNull();
+    expect(rage.accent.getHexString()).toBe('ff3a55');
+    expect(rage.glow[0].emissiveIntensity).toBeGreaterThan(dark.glow[0].emissiveIntensity);
+    // Only the comic look is cel shaded, and its program is never shared with the others.
+    expect([comic, dark, rage].map(r => r.glow[0].userData['cel'])).toEqual([true, false, false]);
+    expect(comic.glow[0].customProgramCacheKey()).not.toBe(dark.glow[0].customProgramCacheKey());
+  });
+
+  it('uses the shell for outline and shadow only: never in frozen snapshots', () => {
+    const { asset } = fakeFighter();
+    const body = asset.gltf.scene.children[0].children.find(o => (o as T.SkinnedMesh).isSkinnedMesh) as T.SkinnedMesh;
+    const shell = body.clone(); shell.material = new T.MeshStandardMaterial({ name: 'shell' }); body.parent!.add(shell); shell.bind(body.skeleton, body.bindMatrix);
+    const rig = buildRig('knight', 'left', 'comic', asset, assets);
+    expect(rig.meshes).toHaveLength(1); expect(rig.shells).toHaveLength(1);
+    expect(rig.meshes[0].castShadow).toBe(false); expect(rig.shells[0].castShadow).toBe(true);
+    expect((rig.shells[0].material as T.Material).side).toBe(T.BackSide);
+    expect(rig.owned).toContain(rig.shells[0].material);
+    expect(bakeRig(rig, true).materials).toEqual([rig.meshes[0].material]);
   });
 });
 

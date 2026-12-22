@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {mkdirSync} from 'node:fs';
 const require=createRequire('/opt/saas-browser-tools/package.json');
 const {chromium}=require('playwright'),AxeBuilder=require('@axe-core/playwright').default;
-const base=process.env.SAAS_PREVIEW_URL;assert(base);const evidence='/tmp/duel-widget-evidence';mkdirSync(evidence,{recursive:true});
+const base=process.env.SAAS_PREVIEW_URL;assert(base);const evidence=`/tmp/duel-widget-evidence-${process.getuid()}`;mkdirSync(evidence,{recursive:true});
 const browser=await chromium.launch({executablePath:process.env.SAAS_CHROMIUM_PATH || chromium.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage']});
 const sampleBoard=()=>({players:[{login:'sharpshooter',kills:6,deaths:2,kd:3},{login:'perfectrecord',kills:2,deaths:0,kd:2},{login:'grinder',kills:100,deaths:200,kd:.5}],ranked:3,duels:154});
 async function fixture({theme='dark',width=1280,height=1000,lang='en',admin=false,tier='pro',overlay=false,board=sampleBoard()}={}){

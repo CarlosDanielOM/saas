@@ -189,11 +189,11 @@ export class UltimateEffects {
     this.avatar.length = 0;
     for (const geometry of geometries) {
       const material = new T.ShaderMaterial({
-        transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, toneMapped: false, uniforms: { uOpacity: { value: 0 }, uTime: { value: 0 } },
+        transparent: true, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false, uniforms: { uOpacity: { value: 0 }, uTime: { value: 0 } },
         vertexShader: 'varying vec3 vN;varying vec3 vV;varying float vY;void main(){vN=normalize(normalMatrix*normal);vec4 w=modelMatrix*vec4(position,1.);vY=w.y;vec4 mv=viewMatrix*w;vV=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}',
         fragmentShader: `varying vec3 vN;varying vec3 vV;varying float vY;uniform float uOpacity;uniform float uTime;
           void main(){float rim=pow(max(0.,1.-abs(dot(vN,vV))),2.2);float bands=.55+.45*sin(vY*5.-uTime*4.);float rise=smoothstep(-1.,4.,vY);
-            vec3 c=mix(vec3(1.,.6,.2),vec3(1.,.96,.82),rim)*(rim*1.9+.16+.16*bands)*(.65+.35*rise);gl_FragColor=vec4(c*uOpacity,1.);}`,
+            vec3 c=mix(vec3(1.,.6,.2),vec3(1.,.96,.82),rim)*(rim*1.7+.08+.09*bands)*(.65+.35*rise);gl_FragColor=vec4(c*uOpacity,1.);}`,
       });
       const mesh = new T.Mesh(geometry, material); mesh.frustumCulled = false; this.avatar.push(mesh); this.judgment.add(mesh);
     }

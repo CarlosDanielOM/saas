@@ -6,7 +6,7 @@ import {mkdirSync} from 'node:fs';
 const require=createRequire('/opt/saas-browser-tools/package.json');
 const {chromium}=require('playwright'),AxeBuilder=require('@axe-core/playwright').default;
 const base=process.env.SAAS_PREVIEW_URL;assert(base,'SAAS_PREVIEW_URL is required');
-const evidence=process.env.SAAS_SCREENSHOT_DIR||'/tmp/duel-quality-evidence';mkdirSync(evidence,{recursive:true});
+const evidence=process.env.SAAS_SCREENSHOT_DIR||`/tmp/duel-quality-evidence-${process.getuid()}`;mkdirSync(evidence,{recursive:true});
 const browser=await chromium.launch({args:['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader']});
 // Software WebGL frames starve requestAnimationFrame: poll on an interval.
 const poll={timeout:90000,polling:200};

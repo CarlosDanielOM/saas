@@ -1,24 +1,25 @@
-"""Bake the procedural Blender materials into PBR textures and export browser-ready GLBs.
+"""Bake one look's procedural Blender materials into PBR textures and export browser-ready GLBs.
 
-    blender -b duel.blend -P bake_web.py -- [--size 2048]
+    blender -b duel_<look>.blend -P bake_web.py -- --look comic|dark|rage [--only knight,mage] [--size 2048]
+    blender -b duel_dark.blend -P bake_web.py -- --arena                  # the arena instead of the fighters
 
-Run build_duel.py first (it writes duel.blend and the cloth manifest). This script never
-saves duel.blend; it only writes dimasite/public/assets/duel3d:
+Run build_duel.py first (it writes duel_<look>.blend and the cloth manifest). This script never
+saves the .blend; it only writes raw GLBs to renders/raw:
 
-    duel_{knight,mage,ronin}.glb    one skinned mesh + armature (body bones + cloth chains), one baked
-                                    material with AO/roughness/metal + normal maps (+ glass for the
-                                    mage's vials, + the mage's rune band on its own UV set). Color and
-                                    emission are per palette, so they are not embedded.
+    <look>_{knight,mage,ronin}.glb  a skinned body (about 42k triangles) with its baked color, emission,
+                                    AO/roughness/metal and (not for comic) normal maps, plus glass for the
+                                    mage's vials and the rune band on its own UV set; and a light "shell"
+                                    of the same body (no UVs) that draws the outline and casts the shadow
     duel_arena.glb                  floor (top-down bake), static set (atlas), banner cloth, runes, shards
-    textures/{char}_{L,R,E}_base.webp / _emit.webp   palette variants (violet / amber / crimson)
 
-Then run ./optimize.sh to compress the GLBs (meshopt).
+Then run ./optimize.sh <files>: it writes the compressed GLBs to dimasite/public/assets/duel3d.
 """
 import math
 import os
 import sys
 import time
 
+import bmesh
 import bpy
 import numpy as np
 
@@ -26,9 +27,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 SIZE = int(argv[argv.index('--size') + 1]) if '--size' in argv else 2048
-OUT = os.path.normpath(os.path.join(HERE, '..', '..', 'public', 'assets', 'duel3d'))
-TEX = os.path.join(OUT, 'textures')
+
+
+def arg(name, default):
+    return int(argv[argv.index(name) + 1]) if name in argv else default
+
+
+RAW = os.path.join(HERE, 'renders', 'raw')  # uncompressed exports; optimize.sh turns them into the served files
+TEX = os.path.join(HERE, 'renders', 'textures')  # intermediate; the GLBs embed what they use
 os.makedirs(TEX, exist_ok=True)
+os.makedirs(RAW, exist_ok=True)
 EMAX = 8.0  # emission is stored as color * strength / EMAX; the GLB sets emissive strength EMAX
 t0 = time.time()
 
@@ -255,9 +263,10 @@ def web_material(name, base_img, orm_img, normal_img, emit_img=None):
     g = nt.nodes.new('ShaderNodeGroup')
     g.node_tree = grp
     nt.links.new(sep.outputs['Red'], g.inputs['Occlusion'])
-    nm = nt.nodes.new('ShaderNodeNormalMap')
-    nt.links.new(tex(normal_img, True).outputs['Color'], nm.inputs['Color'])
-    nt.links.new(nm.outputs['Normal'], p.inputs['Normal'])
+    if normal_img is not None:
+        nm = nt.nodes.new('ShaderNodeNormalMap')
+        nt.links.new(tex(normal_img, True).outputs['Color'], nm.inputs['Color'])
+        nt.links.new(nm.outputs['Normal'], p.inputs['Normal'])
     if emit_img is not None:
         nt.links.new(tex(emit_img, False).outputs['Color'], p.inputs['Emission Color'])
         p.inputs['Emission Strength'].default_value = EMAX
@@ -280,7 +289,7 @@ def export(path, objs, attributes=False):
         o.select_set(True)
     bpy.context.view_layer.objects.active = objs[0]
     bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_apply=True, export_yup=True, export_skins=True,
-                              export_animations=False, export_rest_position_armature=True, export_image_format='WEBP',
+                              export_animations=False, export_rest_position_armature=True, export_image_format='WEBP', export_image_quality=96,
                               export_attributes=attributes, export_extras=False)
     log('exported', os.path.relpath(path, HERE), f'{os.path.getsize(path) / 1e6:.2f} MB')
 
@@ -311,41 +320,118 @@ def rune_material():
 
 # ---------------------------------------------------------------- fighters
 
-PALS = 'LRE'
-for key in ('knight_L', 'mage_R', 'ronin_R'):
-    char = key.split('_')[0]
+LOOK = argv[argv.index('--look') + 1] if '--look' in argv else ''
+ARENA = '--arena' in argv
+if not ARENA and LOOK not in ('comic', 'dark', 'rage'):
+    sys.exit('--look comic|dark|rage (or --arena) is required')
+PAL = {'comic': 'L', 'dark': 'R', 'rage': 'E'}.get(LOOK)
+CHARS = [] if ARENA else argv[argv.index('--only') + 1].split(',') if '--only' in argv else ['knight', 'mage', 'ronin']
+BODY_TRIS, SHELL_TRIS = arg('--tris', 42000), arg('--shell', 18000)
+
+
+def tri_count(me):
+    return sum(len(p.vertices) - 2 for p in me.polygons)
+
+
+def active(o):
+    bpy.ops.object.select_all(action='DESELECT')
+    o.hide_viewport = False
+    o.hide_set(False)
+    o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+
+
+def collapse(me, target):
+    """Collapse the flattest solid areas until the mesh has `target` triangles. Thin cloth is
+    left alone: collapsing it pokes one side through the other."""
+    cloth = me.copy()
+    cloth.data = me.data.copy()
+    me.users_collection[0].objects.link(cloth)
+    for o, keep in ((cloth, True), (me, False)):
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        thin = bm.verts.layers.float.get('thin')
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if (thin is not None and f.verts[0][thin] > .5) != keep], context='FACES')
+        bm.to_mesh(o.data)
+        bm.free()
+    kept = tri_count(cloth.data)
+    active(me)
+    mod = me.modifiers.new('reduce', 'DECIMATE')
+    mod.ratio = min(1.0, max(4000, target - kept) / tri_count(me.data))
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    cloth.select_set(True)
+    bpy.ops.object.join()
+
+
+def reduce(me, target):
+    """Fewer triangles, shaded with the dense mesh's normals."""
+    dense = me.copy()
+    dense.data = me.data.copy()
+    scene.collection.objects.link(dense)
+    collapse(me, target)
+    mod = me.modifiers.new('shading', 'DATA_TRANSFER')
+    mod.object = dense
+    mod.use_loop_data = True
+    mod.data_types_loops = {'CUSTOM_NORMAL'}
+    mod.loop_mapping = 'POLYINTERP_NEAREST'
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    bpy.data.objects.remove(dense)
+
+
+def shell_of(me, char):
+    """A light, closed copy without UVs: it draws the ink outline and casts the shadow."""
+    shell = me.copy()
+    shell.data = me.data.copy()
+    shell.name = shell.data.name = f'{char}_shell'
+    me.users_collection[0].objects.link(shell)
+    drop = {i for i, m in enumerate(shell.data.materials) if m.name.startswith(('glass', 'runes', 'glowEmber'))}
+    bm = bmesh.new()
+    bm.from_mesh(shell.data)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index in drop], context='FACES')
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
+    for f in bm.faces:
+        f.smooth = True
+        f.material_index = 0
+    for e in bm.edges:
+        e.smooth = True
+    bm.to_mesh(shell.data)
+    bm.free()
+    if shell.data.has_custom_normals:
+        active(shell)
+        bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    while shell.data.uv_layers:
+        shell.data.uv_layers.remove(shell.data.uv_layers[0])
+    collapse(shell, SHELL_TRIS)
+    ink = bpy.data.materials.new('shell')
+    shell.data.materials.clear()
+    shell.data.materials.append(ink)
+    return shell
+
+
+for char in CHARS:
+    key = f'{char}_{PAL}'
     ao, me = bpy.data.objects[f'{key}_rig'], bpy.data.objects[key]
     ao.matrix_world = ao.matrix_world.Identity(4)
     ao.data.pose_position = 'REST'
+    dense = tri_count(me.data)
+    shell = shell_of(me, char)
+    reduce(me, BODY_TRIS)
+    log(f'{char}: {dense} tris -> body {tri_count(me.data)}, shell {tri_count(shell.data)}')
     isolate({ao, me})
     for m in me.data.materials:
         prepare(m)
     smart_uv([me])
     me.data.uv_layers['BakeUV'].active_render = True
-    log(f'{char}: uv done ({len(me.data.vertices)} verts)')
-    slots = [m.name for m in me.data.materials]
-    nrm = bake([me], 'NORMAL', None, SIZE)
+    # The comic look shades in flat steps and never reads a normal map.
+    normal = None if LOOK == 'comic' else save(bake([me], 'NORMAL', None, SIZE), os.path.join(TEX, f'{char}_normal.png'))
     ao_px = bake([me], 'AO', None, SIZE // 2, samples=48)
     rough = bake([me], 'EMIT', 'rough', SIZE // 2, 4)
     metal = bake([me], 'EMIT', 'metal', SIZE // 2, 4)
-    orm = np.stack([ao_px[..., 0], rough[..., 0], metal[..., 0]], -1)
-    files = {}
-    files['normal'] = save(nrm, os.path.join(TEX, f'{char}_normal.webp'))
-    files['orm'] = save(orm, os.path.join(TEX, f'{char}_orm.webp'))
-    for P in PALS:  # palette variants: swap the palette materials, rebake color + emission
-        for i, nm in enumerate(slots):
-            stem, _, suf = nm.rpartition('_')
-            if suf in PALS and stem and bpy.data.materials.get(f'{stem}_{P}'):
-                alt = bpy.data.materials[f'{stem}_{P}']
-                prepare(alt)
-                me.data.materials[i] = alt
-        base = bake([me], 'EMIT', 'base', SIZE, 4)
-        emit = bake([me], 'EMIT', 'emit', SIZE, 4)
-        files[f'base_{P}'] = save(srgb(base), os.path.join(TEX, f'{char}_{P}_base.webp'))
-        files[f'emit_{P}'] = save(srgb(emit), os.path.join(TEX, f'{char}_{P}_emit.webp'))
-        log(f'{char}: palette {P} baked')
-    # Color and emission are swapped per palette at runtime, so only the shared maps are embedded.
-    body = web_material(f'{char}_body', None, files['orm'], files['normal'])
+    orm = save(np.stack([ao_px[..., 0], rough[..., 0], metal[..., 0]], -1), os.path.join(TEX, f'{char}_orm.png'))
+    base = save(srgb(bake([me], 'EMIT', 'base', SIZE, 4)), os.path.join(TEX, f'{char}_base.png'))
+    emit = save(srgb(bake([me], 'EMIT', 'emit', SIZE // 2, 4)), os.path.join(TEX, f'{char}_emit.png'))
+    log(f'{char}: baked')
+    body = web_material(f'{char}_body', base, orm, normal, emit)
     glass = bpy.data.materials.get('glass')
     names = [m.name for m in me.data.materials]
     idx = [0] * len(me.data.polygons)
@@ -364,7 +450,11 @@ for key in ('knight_L', 'mage_R', 'ronin_R'):
     me.data.polygons.foreach_set('material_index', [remap[i] for i in idx])
     finalize_uv(me)
     ao.data.pose_position = 'POSE'
-    export(os.path.join(OUT, f'duel_{char}.glb'), [ao, me])
+    export(os.path.join(RAW, f'{LOOK}_{char}.glb'), [ao, me, shell])
+
+if not ARENA:
+    log('done')
+    sys.exit(0)
 
 # ---------------------------------------------------------------- arena
 
@@ -401,7 +491,6 @@ finalize_uv(floor)
 log('arena floor baked')
 # Static set: one shared atlas. Cut the platform's huge rings into 16 wedges first, or their
 # islands come out as giant hollow circles that waste most of the atlas.
-import bmesh  # noqa: E402
 plat = bpy.data.objects['Arena_Platform']
 bm = bmesh.new()
 bm.from_mesh(plat.data)
@@ -435,7 +524,7 @@ for o in static:
     o.data.polygons.foreach_set('material_index', [0] * len(o.data.polygons))
     finalize_uv(o)
 log('arena atlas baked')
-export(os.path.join(OUT, 'duel_arena.glb'), [floor, runes] + static, attributes=True)
+export(os.path.join(RAW, 'duel_arena.glb'), [floor, runes] + static, attributes=True)
 for o in [floor, runes] + static:
     print('  ', o.name, sum(len(p.vertices) - 2 for p in o.data.polygons), 'tris')
 for f in os.listdir(TEX):

@@ -1,17 +1,18 @@
-import * as T from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { DuelCharacter } from '../duel-battle';
+import { LOOKS, type FighterKey } from './duel-claude-3d-looks';
 
 /**
- * Baked Blender assets for the extreme duel (sources: dimasite/tools/duel-blender).
- * Downloads are cached for the page's lifetime, so an OBS browser source pays for them once
- * and every later duel reuses the parsed models and textures.
+ * Baked Blender assets for the extreme duel (sources: dimasite/tools/duel-blender): one model
+ * per look and fighter, with its own textures. Files come from the HTTP cache after their first
+ * download; only the most recently used models stay parsed, so a long stream does not
+ * collect all nine in memory.
  */
 export const DUEL_ASSETS = '/assets/duel3d/';
 export const CHARACTERS: readonly DuelCharacter[] = ['knight', 'mage', 'ronin'];
-/** L violet (left), R amber (right), E crimson (enraged). */
-export type Palette = 'L' | 'R' | 'E';
+/** Parsed fighters kept for the next duel (a duel uses two). */
+const KEEP_PARSED = 4;
 
 /** One cloth strip skinned to bone chains (written by build_duel.py). */
 export interface ClothSpec {
@@ -21,29 +22,25 @@ export interface ClothSpec {
   wind?: number;
 }
 export interface FighterAsset { gltf: GLTF; cloth: ClothSpec[] }
-export interface FighterSkin { map: T.Texture; emissiveMap: T.Texture }
 
 let loader: GLTFLoader | null = null;
 const models = new Map<string, Promise<GLTF>>();
-const skins = new Map<string, Promise<FighterSkin>>();
-let cloth: Promise<Record<DuelCharacter, ClothSpec[]>> | null = null;
+let cloth: Promise<Partial<Record<FighterKey, ClothSpec[]>>> | null = null;
 let warmed = false;
+const ARENA = 'duel_arena';
 
 /** A failed download is forgotten, so the next duel can retry it. */
-function cached<V>(cache: Map<string, Promise<V>>, key: string, load: () => Promise<V>): Promise<V> {
-  let promise = cache.get(key);
-  if (!promise) { promise = load(); promise.catch(() => cache.delete(key)); cache.set(key, promise); }
+function model(name: string): Promise<GLTF> {
+  let promise = models.get(name);
+  if (!promise) {
+    if (!loader) { loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder); }
+    promise = loader.loadAsync(`${DUEL_ASSETS}${name}.glb`); models.set(name, promise);
+    const started = promise; started.catch(() => { if (models.get(name) === started) models.delete(name); });
+  }
   return promise;
 }
 
-function model(name: string): Promise<GLTF> {
-  return cached(models, name, () => {
-    if (!loader) { loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder); }
-    return loader.loadAsync(`${DUEL_ASSETS}${name}.glb`);
-  });
-}
-
-function clothSpecs(): Promise<Record<DuelCharacter, ClothSpec[]>> {
+function clothSpecs(): Promise<Partial<Record<FighterKey, ClothSpec[]>>> {
   if (!cloth) {
     const promise = fetch(`${DUEL_ASSETS}cloth.json`).then(r => { if (!r.ok) throw new Error(`cloth.json ${r.status}`); return r.json(); });
     promise.catch(() => { if (cloth === promise) cloth = null; });
@@ -52,40 +49,28 @@ function clothSpecs(): Promise<Record<DuelCharacter, ClothSpec[]>> {
   return cloth;
 }
 
-export async function fighterAsset(character: DuelCharacter): Promise<FighterAsset> {
-  const [gltf, specs] = await Promise.all([model(`duel_${character}`), clothSpecs()]);
-  return { gltf, cloth: specs[character] ?? [] };
+export async function fighterAsset(key: FighterKey): Promise<FighterAsset> {
+  const pending = model(key);
+  // Most recently used last; the oldest fighters beyond the limit are parsed again when needed.
+  models.delete(key); models.set(key, pending);
+  const fighters = [...models.keys()].filter(name => name !== ARENA);
+  for (const name of fighters.slice(0, Math.max(0, fighters.length - KEEP_PARSED))) models.delete(name);
+  const [gltf, specs] = await Promise.all([pending, clothSpecs()]);
+  return { gltf, cloth: specs[key] ?? [] };
 }
 
-export function arenaAsset(): Promise<GLTF> { return model('duel_arena'); }
-
-/** Decoded off the main thread when the browser can (as GLTFLoader does), so drawing never waits on it. */
-function texture(url: string): Promise<T.Texture> {
-  const load: Promise<T.Texture> = typeof createImageBitmap === 'function'
-    ? new T.ImageBitmapLoader().loadAsync(url).then(bitmap => new T.Texture(bitmap))
-    : new T.TextureLoader().loadAsync(url);
-  return load.then(texture => {
-    texture.flipY = false; texture.colorSpace = T.SRGBColorSpace; texture.anisotropy = 8; texture.needsUpdate = true; return texture;
-  });
-}
-
-export function fighterSkin(character: DuelCharacter, palette: Palette): Promise<FighterSkin> {
-  return cached(skins, `${character}_${palette}`, async () => {
-    const [map, emissiveMap] = await Promise.all([texture(`${DUEL_ASSETS}textures/${character}_${palette}_base.webp`), texture(`${DUEL_ASSETS}textures/${character}_${palette}_emit.webp`)]);
-    return { map, emissiveMap };
-  });
-}
+export function arenaAsset(): Promise<GLTF> { return model(ARENA); }
 
 /**
- * Called when a channel uses the extreme tier, before any duel starts: parses every fighter
- * model and warms the HTTP cache for the palette textures (decoded only when a duel needs them).
- * The arena is not preloaded: OBS overlays are transparent and never draw it.
+ * Called when a channel uses the extreme tier, before any duel starts: downloads the fighters
+ * into the HTTP cache one at a time, so the stream's connection is never busy with more than
+ * one file. Nothing is parsed until a duel needs it, and the arena is not preloaded: OBS
+ * overlays are transparent and never draw it.
  */
-export function preloadDuel3d(): void {
+export async function preloadDuel3d(): Promise<void> {
   if (warmed) return; warmed = true;
-  for (const character of CHARACTERS) {
-    fighterAsset(character).catch(() => undefined);
-    for (const palette of ['L', 'R', 'E'] as const) for (const kind of ['base', 'emit'])
-      fetch(`${DUEL_ASSETS}textures/${character}_${palette}_${kind}.webp`, { priority: 'low' } as RequestInit).catch(() => undefined);
+  clothSpecs().catch(() => undefined);
+  for (const look of LOOKS) for (const character of CHARACTERS) {
+    try { await (await fetch(`${DUEL_ASSETS}${look}_${character}.glb`, { priority: 'low' } as RequestInit)).arrayBuffer(); } catch { /* The duel downloads it when it needs it. */ }
   }
 }
