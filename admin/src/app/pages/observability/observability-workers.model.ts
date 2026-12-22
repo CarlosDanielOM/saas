@@ -74,6 +74,7 @@ export const WORKER_REGISTRY: readonly WorkerRegistryEntry[] = [
   { name: 'media-optimize', prefix: 'media_optimize', label: 'Media optimize', role: 'Transcodes and cleans up uploaded media assets', unitSingular: 'asset', unitPlural: 'assets', batchMetric: 'batch_assets', enabledEnv: 'MEDIA_OPTIMIZE_ENABLED' },
   { name: 'growth-commercial', prefix: 'growth_commercial', label: 'Growth commercial', role: 'Projects commercial growth events', unitSingular: 'event', unitPlural: 'events', batchMetric: 'batch_events', enabledEnv: 'GROWTH_COMMERCIAL_ENABLED' },
   { name: 'growth-delivery', prefix: 'growth_delivery', label: 'Growth delivery', role: 'Delivers queued growth analytics batches', unitSingular: 'event', unitPlural: 'events', batchMetric: 'batch_events', enabledEnv: 'GROWTH_DELIVERY_ENABLED' },
+  { name: 'billing-emails', prefix: 'billing_emails', label: 'Billing emails', role: 'Sends renewal reminders, payment, failed payment, credit pack and gift emails', unitSingular: 'email', unitPlural: 'emails', batchMetric: 'batch_emails', enabledEnv: 'BILLING_EMAILS_ENABLED' },
 ];
 
 export const ACTIVE_WORKER_COUNT = WORKER_REGISTRY.filter((entry) => !entry.defaultDisabled).length;

@@ -25,6 +25,7 @@ const ACTIVE_WORKERS = [
   'ai-usage-receipts', 'ai-usage-backfill', 'tts-usage', 'stream-memory', 'temporary-roles',
   'timer', 'activation-reminder', 'vod-clip-recommender', 'chat-log-retention',
   'media-optimize', 'growth-commercial', 'growth-delivery',
+  'billing-emails',
 ];
 
 const NOW = Date.now();
@@ -63,7 +64,7 @@ const rt = (prefix, rss, lag, ageMs = 10000) => [
 ];
 
 /**
- * Scenario A: Fresh Trio Go telemetry covering 29 active reporting + 1 missing active
+ * Scenario A: Fresh Trio Go telemetry covering 30 active reporting + 1 missing active
  * (`activation-reminder`) + 1 disabled (`eventsub-reconciliation`), plus:
  * - fractional bucket-average gauge (`tts-usage.active = 0.5`) and estimated TTS `backlog`
  * - `pending_min` preferred when fresher (`ai-usage-receipts`) and `pending` preferred when fresher (`chat-log-retention`)
@@ -318,7 +319,7 @@ function edgeGroups() {
 
 /**
  * Scenario F: Production retained-only dead letters case (868 retained, 677 editor authorization failures older than 24h, 0 new in range)
- * across a completely healthy 30-worker Go fleet -> visible for review without critical alarm or new-failure counts.
+ * across a completely healthy 31-worker Go fleet -> visible for review without critical alarm or new-failure counts.
  */
 function retainedOnlyGroups() {
   const rows = [];
@@ -354,7 +355,7 @@ function tsRetainedOnlyGroups() {
 }
 
 /**
- * Scenario E: All 30 Go workers reporting with NO pending probes, NO dead probes, 1 earlier stall (`goals`),
+ * Scenario E: All 31 Go workers reporting with NO pending probes, NO dead probes, 1 earlier stall (`goals`),
  * and `ai-usage-backfill` sweep-only (`items=30`, `pass_ms=1`, NO `item_ms`)
  * -> must NOT claim reporting smoothly, must show Pending = Unknown (not 0), Maintenance = Unavailable (not 0),
  * and must NOT show 30 scheduled jobs as completed.
@@ -468,7 +469,7 @@ await withBrowser(async (browser) => {
 
     // Wait for Workers view to render
     await page.getByRole('heading', { name: 'Cron workers', exact: true }).waitFor();
-    await page.getByText('29 / 30').waitFor();
+    await page.getByText('30 / 31').waitFor();
 
     // Critical status banner & exact live failure counts (NO retained dead-letter stock or review alerts in Workers)
     const statusText = await page.locator('.wk-status').innerText();
@@ -478,8 +479,8 @@ await withBrowser(async (browser) => {
     assert.match(statusText, /2 new dead letters across 1 worker/);
     assert.doesNotMatch(statusText, /Retained in storage|871|868|677|1,545|1,548|\b191\b/);
 
-    // Verify 30 active workers rendered, EventSub disabled shown separately
-    assert.equal(await page.locator('.wk-item').count(), 30, `${layout.label}: 30 active workers`);
+    // Verify 31 active workers rendered, EventSub disabled shown separately
+    assert.equal(await page.locator('.wk-item').count(), 31, `${layout.label}: 31 active workers`);
     await page.getByText('Disabled by default (1)').waitFor();
 
     // Verify default Attention sort puts stalled vod-clip-recommender first and keeps item/pass errors & new dead actionable without retained stock
@@ -687,7 +688,7 @@ await withBrowser(async (browser) => {
       state.mode = 'ts';
       await refreshBtn.click();
       await page.getByText(/TypeScript fallback:/).waitFor();
-      await page.getByText('3 / 30').waitFor();
+      await page.getByText('3 / 31').waitFor();
       const raidBtn = page.locator('.wk-item').filter({ hasText: 'raid-analytics' }).locator('button.wk-row');
       await raidBtn.click();
       await until(async () => (await raidBtn.getAttribute('aria-expanded')) === 'true', 'TS raid-analytics expanded');
@@ -736,7 +737,7 @@ await withBrowser(async (browser) => {
     await page.locator('.wk-mixed-note').waitFor();
     assert.match(await page.locator('.wk-mixed-note').innerText(), /2 Trio Go and 2 TypeScript fallback workers are kept separate/);
     const goSummary = await page.locator('section[aria-label="Trio Go worker summary"]').innerText();
-    assert.match(goSummary, /2 \/ 30/);
+    assert.match(goSummary, /2 \/ 31/);
     assert.match(goSummary, /\b14\b/); // 10 + 4 Go busy passes; NOT 14 + 99 = 113
     assert.doesNotMatch(goSummary, /113/);
     const tsStrip = await page.locator('.wk-ts-strip').innerText();
@@ -774,7 +775,7 @@ await withBrowser(async (browser) => {
     await until(async () => !(await refreshMixed.isDisabled()), 'refresh ready before mixed->go switch');
     state.mode = 'go';
     await refreshMixed.click();
-    await until(async () => (await page.locator('.wk-item').count()) === 30, 'obsolete mixed ts filter normalized on Go switch');
+    await until(async () => (await page.locator('.wk-item').count()) === 31, 'obsolete mixed ts filter normalized on Go switch');
     assert.equal(await page.locator('.wk-chips').getByRole('button', { name: /^Active/ }).getAttribute('aria-pressed'), 'true');
     view.assertClean({ unmocked: true, label: 'mixed' });
     await view.close();
@@ -798,14 +799,14 @@ await withBrowser(async (browser) => {
     const { page } = view;
     page.setDefaultTimeout(15000);
     await page.getByRole('heading', { name: 'Cron workers', exact: true }).waitFor();
-    await page.getByText('30 / 30').waitFor();
+    await page.getByText('31 / 31').waitFor();
 
     // Banner is green ok (NOT warn, NOT live) and omits retained storage counts
     const banner = page.locator('.wk-status');
     assert.equal(await banner.evaluate((el) => el.classList.contains('lf-status--ok')), true, `${layout.label}: retained-only Workers banner is ok`);
     assert.equal(await banner.evaluate((el) => el.classList.contains('lf-status--warn') || el.classList.contains('lf-status--live')), false, `${layout.label}: retained-only Workers banner is NOT warn/live`);
     const bannerText = await banner.innerText();
-    assert.match(bannerText, /All 30 active Trio Go workers are reporting smoothly/);
+    assert.match(bannerText, /All 31 active Trio Go workers are reporting smoothly/);
     assert.doesNotMatch(bannerText, /868|677|retained dead|1,545|\b191\b/i);
 
     // KPI: Workers with issues = 0 (not red), 0 new dead, NO retained storage note
@@ -884,7 +885,7 @@ await withBrowser(async (browser) => {
       await until(async () => !(await refreshBtn.isDisabled()), 'refresh ready before tsRetainedOnly');
       state.mode = 'tsRetainedOnly';
       await refreshBtn.click();
-      await page.getByText(/Showing TypeScript fallback \(30 of 30 active workers\)/).waitFor();
+      await page.getByText(/Showing TypeScript fallback \(31 of 31 active workers\)/).waitFor();
       assert.equal(await page.locator('.wk-status').evaluate((el) => el.classList.contains('lf-status--muted')), true, 'TS retained-only banner is muted');
       const tsIssuesCard = page.locator('section[aria-label="TypeScript fallback worker summary"] .lf-metric').nth(1);
       assert.equal(await tsIssuesCard.evaluate((el) => el.classList.contains('wk-metric--bad')), false, 'TS retained-only issues card is NOT red');
@@ -929,14 +930,14 @@ await withBrowser(async (browser) => {
     const { page } = view;
     await page.getByRole('heading', { name: 'Cron workers', exact: true }).waitFor();
 
-    // Promoted EventSub: 31 active workers (30 Go + 1 TS rollback), no Disabled by default accordion
-    assert.equal(await page.locator('.wk-item').count(), 31, 'promoted EventSub included in active workers');
+    // Promoted EventSub: 32 active workers (31 Go + 1 TS rollback), no Disabled by default accordion
+    assert.equal(await page.locator('.wk-item').count(), 32, 'promoted EventSub included in active workers');
     assert.equal(await page.locator('.wk-disabled-group').count(), 0, 'disabled group hidden when EventSub reports');
 
     // Go KPI counts 4 failing Go workers: timer (restarts/proc err), goals (new dead_added=1), domain-events (item err), ai-usage-backfill (item err)
     // duel (retained-only, missing dead_added), credit-gifts (stale dead), and free-credit-reset (stale optional last_success_age_ms) are NOT failing/stale
     const edgeSummary = await page.locator('section[aria-label="Trio Go worker summary"]').innerText();
-    assert.match(edgeSummary, /30 \/ 31/);
+    assert.match(edgeSummary, /31 \/ 32/);
     assert.match(edgeSummary, /Workers with issues\s*4\b/);
     assert.match(edgeSummary, /1 new dead/);
     assert.match(edgeSummary, /2 restarts · 3 proc err/);
@@ -1067,7 +1068,7 @@ await withBrowser(async (browser) => {
     await until(async () => !(await refreshEdge.isDisabled()), 'refresh ready before unknownPending switch');
     state.mode = 'unknownPending';
     await refreshEdge.click();
-    await until(async () => (await page.locator('.wk-item').count()) === 30, 'switched to unknownPending');
+    await until(async () => (await page.locator('.wk-item').count()) === 31, 'switched to unknownPending');
     const upStatus = await page.locator('.wk-status').innerText();
     assert.match(upStatus, /1 stalled earlier/);
     assert.doesNotMatch(upStatus, /reporting smoothly/);
@@ -1180,7 +1181,7 @@ await withBrowser(async (browser) => {
     await page.getByRole('heading', { name: 'Cron workers', exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Workers', exact: true }).count(), 1, 'cron-scoped viewer sees Workers tab');
     assert.equal(await page.getByRole('button', { name: 'Maintenance', exact: true }).count(), 1, 'cron-scoped viewer sees Maintenance tab');
-    assert.equal(await page.locator('.wk-item').count(), 30);
+    assert.equal(await page.locator('.wk-item').count(), 31);
 
     await view.goto('/observability?tab=maintenance');
     await page.getByRole('heading', { name: 'Retained dead letters by worker', exact: true }).waitFor();
