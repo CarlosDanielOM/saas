@@ -18,9 +18,10 @@ const UsersCollection = "users"
 const dbTimeout = 5 * time.Second
 
 type Account struct {
-	Type string `bson:"type"`
-	ID   string `bson:"id"`
-	Name string `bson:"name"`
+	Type  string `bson:"type"`
+	ID    string `bson:"id"`
+	Name  string `bson:"name"`
+	Email string `bson:"email"`
 }
 
 type CreditSnapshot struct {

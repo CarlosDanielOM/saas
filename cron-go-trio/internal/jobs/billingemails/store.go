@@ -43,8 +43,17 @@ type row struct {
 	InvoiceAsked   bool          `bson:"invoiceAsked,omitempty"`
 	InvoiceSince   time.Time     `bson:"invoiceSince,omitempty"` // first look for the PDF
 	TriedAt        time.Time     `bson:"triedAt,omitempty"`      // first request to Resend
+	Test           *testCopy     `bson:"test,omitempty"`
 	CreatedAt      time.Time     `bson:"createdAt"`
 	ExpiresAt      time.Time     `bson:"expiresAt"`
+}
+
+// testCopy is a welcome email the owner sends from the admin site. It is the
+// only place a row holds an address, and it goes when the row settles.
+type testCopy struct {
+	To       string `bson:"to"`
+	Language string `bson:"language"`
+	Theme    string `bson:"theme"`
 }
 
 type memory struct {
@@ -79,7 +88,7 @@ type store interface {
 	remember(context.Context, memory) error
 	events(context.Context, time.Time) ([]event, error)
 	add(context.Context, row) error
-	claim(context.Context, time.Time) (*row, error)
+	claim(ctx context.Context, now time.Time, welcome bool) (*row, error)
 	retry(context.Context, *row, time.Time, string) error
 	finish(context.Context, *row, string, string, time.Time) error
 	gift(ctx context.Context, field, id string) (*gift, error)
@@ -130,10 +139,14 @@ func (s mongoStore) add(ctx context.Context, r row) error {
 	return err
 }
 
-func (s mongoStore) claim(ctx context.Context, now time.Time) (*row, error) {
+func (s mongoStore) claim(ctx context.Context, now time.Time, welcome bool) (*row, error) {
 	var r row
+	kind := bson.M{"$ne": kindWelcome}
+	if welcome {
+		kind = bson.M{"$eq": kindWelcome}
+	}
 	err := s.rows().FindOneAndUpdate(ctx,
-		bson.M{"status": pending, "nextAttemptAt": bson.M{"$lte": now}},
+		bson.M{"status": pending, "nextAttemptAt": bson.M{"$lte": now}, "kind": kind},
 		bson.M{"$set": bson.M{"nextAttemptAt": now.Add(lease)}, "$inc": bson.M{"attempts": 1}},
 		options.FindOneAndUpdate().SetSort(bson.D{{Key: "nextAttemptAt", Value: 1}}).SetReturnDocument(options.After),
 	).Decode(&r)
@@ -159,7 +172,7 @@ func (s mongoStore) retry(ctx context.Context, r *row, at time.Time, reason stri
 }
 
 func (s mongoStore) finish(ctx context.Context, r *row, status, reason string, now time.Time) error {
-	unset := bson.M{"nextAttemptAt": ""}
+	unset := bson.M{"nextAttemptAt": "", "test": ""}
 	if reason == noAccount {
 		unset["userId"] = "" // keep no trace of a deleted account
 	}

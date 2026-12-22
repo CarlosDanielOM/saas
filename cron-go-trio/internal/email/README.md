@@ -131,4 +131,12 @@ carries the invoice PDF. To look at every email in a browser, write them as file
 `EMAIL_SAMPLES_DIR=<dir> go test ./internal/email`.
 
 The design (dark card, one giant number) also lives in `dimabot/src/utils/email/templates/components/email-layout.tsx`
-for the welcome and activation emails. Change both together.
+for the activation reminder sent from the admin site and the TypeScript rollback workers. Change both together.
+
+## Welcome email
+
+`welcome_template.go` is the only copy. The API adds a row to `billing_emails` when a streamer activates the bot
+(`dimabot/src/utils/email/welcome_email.ts`) and the billing-emails worker sends it, before it asks Polar for anything.
+
+Rolling back: `api` first, wait until no `{kind: "welcome", status: "pending"}` row is left, then `cron`. A worker from before
+this kind existed marks such a row as failed for good, and that streamer never gets the email.

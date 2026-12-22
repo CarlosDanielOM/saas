@@ -100,7 +100,7 @@ func scheduledBillingEmails(ctx context.Context, s *lab.Suite) error {
 	}
 
 	user := billingUser(owner, "901", billingCustomer, "premium", time.Now().UTC())
-	user["billing_reminder_days"] = 2
+	user["billing_reminder_days"], user["email"] = 2, "streamer@example.test"
 	if _, err := s.DB.Collection("users").InsertOne(ctx, user); err != nil {
 		return err
 	}
@@ -134,6 +134,19 @@ func scheduledBillingEmails(ctx context.Context, s *lab.Suite) error {
 		bson.M{"providerData": bson.M{"id": "broke", "currentPeriodStart": start.Format(time.RFC3339)}})); err != nil {
 		return err
 	}
+	// The row the API adds when a streamer activates the bot (queueWelcomeEmail).
+	now := time.Now().UTC()
+	welcome := "welcome:" + owner.Hex()
+	if _, err := s.DB.Collection(rows).InsertOne(ctx, bson.M{"key": welcome, "kind": "welcome", "userId": owner.Hex(), "status": "pending", "attempts": 0,
+		"occurredAt": now, "nextAttemptAt": now, "createdAt": now, "expiresAt": now.Add(time.Hour)}); err != nil {
+		return err
+	}
+	// The owner's test copy from the admin site (queueTestWelcomeEmail): the address must go once it is sent.
+	const test = "welcome-test:lab"
+	if _, err := s.DB.Collection(rows).InsertOne(ctx, bson.M{"key": test, "kind": "welcome", "status": "pending", "attempts": 0, "occurredAt": now, "nextAttemptAt": now, "createdAt": now,
+		"expiresAt": now.Add(time.Hour), "test": bson.M{"to": "streamer@example.test", "language": "es", "theme": "light"}}); err != nil {
+		return err
+	}
 	failure, reminder := fmt.Sprintf("failed:broke:%d", start.Unix()), fmt.Sprintf("reminder:renews:%d", end.Unix())
 	for range 2 { // the second pass reads the same events again
 		if err := s.Injected(ctx, keys, box); err != nil {
@@ -143,11 +156,12 @@ func scheduledBillingEmails(ctx context.Context, s *lab.Suite) error {
 	if box.bad != nil {
 		return box.bad
 	}
-	if len(box.mails) != 3 || !strings.HasSuffix(box.mails["paid:new"], "+pdf") || box.mails[failure] == "" || box.mails[reminder] == "" {
+	if len(box.mails) != 5 || !strings.HasPrefix(box.mails[test], "[TEST] ") || !strings.Contains(box.mails[welcome], "DomDimaBot") || !strings.HasSuffix(box.mails["paid:new"], "+pdf") || box.mails[failure] == "" || box.mails[reminder] == "" {
 		return fmt.Errorf("unexpected emails for keys: %d sent", len(box.mails))
 	}
-	if err := errors.Join(b.count(rows, bson.M{"status": "sent", "userId": owner.Hex(), "attempts": 1, "expiresAt": bson.M{"$type": "date"}}, 3),
-		b.count(rows, bson.M{"status": "pending"}, 0), b.count(rows, bson.M{}, 4)); err != nil {
+	if err := errors.Join(b.count(rows, bson.M{"status": "sent", "userId": owner.Hex(), "attempts": 1, "expiresAt": bson.M{"$type": "date"}}, 4),
+		b.count(rows, bson.M{"key": test, "status": "sent", "test": bson.M{"$exists": false}}, 1),
+		b.count(rows, bson.M{"status": "pending"}, 0), b.count(rows, bson.M{}, 6)); err != nil {
 		return err
 	}
 
@@ -156,5 +170,5 @@ func scheduledBillingEmails(ctx context.Context, s *lab.Suite) error {
 	if err := errors.Join(order("quiet"), s.Injected(ctx, keys, box)); err != nil {
 		return err
 	}
-	return errors.Join(box.bad, b.count(rows, bson.M{"key": "paid:quiet", "status": "skipped", "reason": "polar sends it"}, 1), b.count(rows, bson.M{"status": "sent"}, 3))
+	return errors.Join(box.bad, b.count(rows, bson.M{"key": "paid:quiet", "status": "skipped", "reason": "polar sends it"}, 1), b.count(rows, bson.M{"status": "sent"}, 5))
 }

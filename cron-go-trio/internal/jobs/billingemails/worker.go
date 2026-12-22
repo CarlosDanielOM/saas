@@ -1,6 +1,7 @@
 // Package billingemails sends our own billing emails: renewal reminders,
 // payments, failed payments, credit packs and gifts. Polar can send most of
-// them too, so each kind waits until its switch in Polar is off.
+// them too, so each kind waits until its switch in Polar is off. It also sends
+// the welcome email, from a row the API adds when a streamer activates the bot.
 package billingemails
 
 import (
@@ -26,6 +27,7 @@ const (
 	kindOrder    = "order"
 	kindFailed   = "failed"
 	kindReminder = "reminder"
+	kindWelcome  = "welcome"
 
 	batchSize     = 20
 	reminderScan  = time.Hour
@@ -79,6 +81,10 @@ func later(wait time.Duration, reason string) (verdict, error) {
 
 func (w worker) pass(ctx context.Context) (core.Outcome, error) {
 	var out core.Outcome
+	// First, so a Polar outage never holds back a welcome.
+	if err := w.drain(ctx, &out, true, memory{}, settings{}); err != nil {
+		return out, err
+	}
 	now := w.env.Clock.Now().UTC()
 	mem, err := w.rows.memory(ctx)
 	if err != nil {
@@ -107,22 +113,28 @@ func (w worker) pass(ctx context.Context) (core.Outcome, error) {
 	if err = w.rows.remember(ctx, mem); err != nil {
 		return out, err
 	}
+	err = w.drain(ctx, &out, false, mem, org)
+	out.Ready = out.Events == batchSize
+	return out, err
+}
+
+// drain settles the welcome rows or all the others.
+func (w worker) drain(ctx context.Context, out *core.Outcome, welcome bool, mem memory, org settings) error {
 	for out.Events < batchSize && w.stopping.Err() == nil {
-		r, err := w.rows.claim(ctx, w.env.Clock.Now().UTC())
+		r, err := w.rows.claim(ctx, w.env.Clock.Now().UTC(), welcome)
 		if err != nil || r == nil {
-			return out, err
+			return err
 		}
 		out.Events++
 		finish := core.BeginWorkerItem(w.env, r.OccurredAt)
 		failure, err := w.settle(ctx, r, mem, org)
 		finish(errors.Join(failure, err))
 		if err != nil {
-			return out, err
+			return err
 		}
 		out.Failed = out.Failed || failure != nil
 	}
-	out.Ready = out.Events == batchSize
-	return out, nil
+	return nil
 }
 
 // observe records since when each Polar switch is off. An event from before
@@ -227,6 +239,8 @@ func (w worker) settle(ctx context.Context, r *row, mem memory, org settings) (f
 		v, failure = w.failed(ctx, r, mem, org)
 	case kindReminder:
 		v, failure = w.reminder(ctx, r, mem)
+	case kindWelcome:
+		v, failure = w.welcome(ctx, r)
 	default:
 		v = verdict{status: failed, reason: "unknown kind"}
 	}
@@ -569,6 +583,44 @@ func (w worker) reminder(ctx context.Context, r *row, mem memory) (verdict, erro
 	return w.send(ctx, r, email.RenderRenewalReminder(w.mail.From(), to.to, to.params), "renewal reminder")
 }
 
+// welcome greets a streamer who activated the bot, or sends the owner's test copy.
+func (w worker) welcome(ctx context.Context, r *row) (verdict, error) {
+	p := email.WelcomeParams{StreamerName: "Streamer", DashboardURL: w.mail.DashboardURL(), DiscountCode: w.env.Vars.Get("DEFAULT_DISCOUNT_CODE")}
+	if t := r.Test; t != nil {
+		if strings.TrimSpace(t.To) == "" {
+			return skip("no email address")
+		}
+		p.Language, p.Theme = t.Language, t.Theme
+		m := email.RenderWelcome(w.mail.From(), t.To, p)
+		m.Subject = "[TEST] " + m.Subject
+		return w.send(ctx, r, m, "test")
+	}
+	id, err := bson.ObjectIDFromHex(r.UserID)
+	if err != nil {
+		return skip(noAccount)
+	}
+	u, err := w.users.FindByID(ctx, id, false)
+	if err != nil {
+		return verdict{}, err
+	}
+	if u == nil {
+		return skip(noAccount)
+	}
+	account, _ := u.TwitchAccount()
+	to, _ := u.Email.StringValueOK()
+	if to = strings.TrimSpace(to); to == "" {
+		to = strings.TrimSpace(account.Email)
+	}
+	if to == "" {
+		return skip("no email address")
+	}
+	if account.Name != "" {
+		p.StreamerName = account.Name
+	}
+	p.Language = u.Language
+	return w.send(ctx, r, email.RenderWelcome(w.mail.From(), to, p), "welcome")
+}
+
 func delay(out *core.Outcome) time.Duration {
 	if out != nil && out.Ready && !out.Failed {
 		return 0
@@ -579,7 +631,7 @@ func delay(out *core.Outcome) time.Duration {
 func Run(ctx context.Context, env *core.Env) error {
 	return core.Run(ctx, env, core.Spec{
 		Name: "billing-emails", Prefix: "billing_emails", BatchMetric: "batch_emails",
-		DryRun:    "Billing emails: renewal reminders, payments, failed payments, credit packs and gifts, each sent once while Polar's own email for it is off",
+		DryRun:    "Billing emails: renewal reminders, payments, failed payments, credit packs and gifts, each sent once while Polar's own email for it is off; also the welcome email",
 		OnFailure: core.Retry, Watchdog: 10 * time.Minute,
 		Setup: func(stop context.Context) (core.Runtime, error) {
 			db, err := env.Mongo.Database(stop, "billing-emails")

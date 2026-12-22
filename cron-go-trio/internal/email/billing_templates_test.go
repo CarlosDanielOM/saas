@@ -75,6 +75,8 @@ func billingSamples(lang, theme string) map[string]Message {
 			p.Credits, p.Permanent, p.Recipient, p.Charge = 550_000, true, "lunaplays", Charge{Currency: "usd", Subtotal: 1000, Total: 1000}
 		}), usage),
 		"gift-received":  RenderGiftReceived(from, to, with(func(p *BillingParams) { p.Credits, p.Buyer = 550_000, "tomasdev" }), usage),
+		"welcome":        RenderWelcome(from, to, WelcomeParams{StreamerName: "mikaplays", DashboardURL: "https://domdimabot.com", Language: lang, Theme: theme}),
+		"welcome-gift":   RenderWelcome(from, to, WelcomeParams{StreamerName: "mikaplays", DashboardURL: "https://domdimabot.com", DiscountCode: "HELLO<10>", Language: lang, Theme: theme}),
 		"old-activation": RenderActivationReminder(from, to, ActivationReminderParams{StreamerName: "mikaplays", ActivationLink: "https://api.domdimabot.com/email/auth?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2NWYifQ.abc", Language: lang, Theme: theme}),
 		"old-clips":      RenderVodClipAnalysisFinished(from, to, VodClipAnalysisFinishedParams{StreamerName: "mikaplays", ApprovedCount: 7, DashboardURL: "https://domdimabot.com/mikaplays/modules/clip-recommendations", Language: lang, Theme: theme}),
 		"old-recap": RenderStreamSummary(from, to, StreamSummaryParams{StreamerName: "mikaplays", StreamDate: "Friday, January 8, 2027", StreamDuration: 214, Headline: "Two raids, nine attempts and one very loud boss win",
@@ -105,6 +107,8 @@ func TestBillingEmails(t *testing.T) {
 			"pack-recharge": {"$2.38", "Expire when your plan renews", "Get my invoice"},
 			"gift-bought":   {"on its way to lunaplays"},
 			"gift-received": {">550,000 <span", "a gift from tomasdev"},
+			"welcome":       {">3 <span", "quick steps", "!commands", "New command", "docs.domdimabot.com/getting-started/"},
+			"welcome-gift":  {"HELLO&lt;10&gt;", "Welcome gift"},
 			"old-recap":     {">312 <span", "peak viewers", "Peak 3h 05m in", "1,450", "Moments to remember"},
 		},
 		"es": {
@@ -114,6 +118,7 @@ func TestBillingEmails(t *testing.T) {
 			"trial":         {"días gratis", "Primer pago, 25 de enero"},
 			"failed":        {"días más", "otra vez el miércoles 13 de enero"},
 			"gift-received": {"créditos de IA"},
+			"welcome":       {"pasos rápidos", "Nuevo comando", "docs.domdimabot.com/es/getting-started/"},
 		},
 	}
 	dir := os.Getenv("EMAIL_SAMPLES_DIR")

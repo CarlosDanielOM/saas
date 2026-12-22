@@ -112,9 +112,9 @@ func (w *world) add(_ context.Context, r row) error {
 	}
 	return nil
 }
-func (w *world) claim(_ context.Context, now time.Time) (*row, error) {
+func (w *world) claim(_ context.Context, now time.Time, welcome bool) (*row, error) {
 	for _, r := range w.rows {
-		if r.Status == pending && !r.NextAttemptAt.After(now) {
+		if r.Status == pending && !r.NextAttemptAt.After(now) && welcome == (r.Kind == kindWelcome) {
 			r.Attempts++
 			r.NextAttemptAt = now.Add(lease)
 			c := *r
@@ -478,15 +478,54 @@ func TestResendAnswers(t *testing.T) {
 	w.expect("paid:o1", failed, "500", 0)
 }
 
-func TestUnreadableSettingsSendNothing(t *testing.T) {
+func TestWelcome(t *testing.T) {
+	begin := func(r row) *world {
+		w := newWorld(t)
+		r.Key, r.Kind, r.Status, r.NextAttemptAt, r.CreatedAt = "welcome:x", kindWelcome, pending, w.now, w.now
+		w.rows[r.Key] = &r
+		w.user.Accounts[0].Email = "mika@example.test"
+		return w
+	}
+	w := begin(row{UserID: ownerID})
+	w.resend = []int{500}
+	w.run()
+	w.expect("welcome:x", pending, "500", 0)
+	w.now = w.now.Add(time.Minute)
+	w.run()
+	w.expect("welcome:x", sent, "welcome", 1)
+	if m := w.mails[0]; m.to != "mika@example.test" || m.key != "welcome:x" || !strings.Contains(m.text, "MikaPlays") || !strings.Contains(m.text, "!commands") || strings.Contains(m.text, "Welcome gift") {
+		t.Fatalf("%+v", m)
+	}
+	w = begin(row{UserID: ownerID})
+	w.user = nil
+	w.run()
+	w.expect("welcome:x", skipped, noAccount, 0)
+	w = begin(row{UserID: ownerID})
+	w.user.Accounts[0].Email = ""
+	w.run()
+	w.expect("welcome:x", skipped, "no email address", 0)
+	w = begin(row{Test: &testCopy{To: " "}})
+	w.run()
+	w.expect("welcome:x", skipped, "no email address", 0)
+	w = begin(row{Test: &testCopy{To: "owner@example.test", Language: "es", Theme: "light"}})
+	w.run()
+	w.expect("welcome:x", sent, "test", 1)
+	if m := w.mails[0]; m.to != "owner@example.test" || !strings.HasPrefix(m.subject, "[TEST] Te damos") {
+		t.Fatalf("%+v", m)
+	}
+}
+
+func TestUnreadableSettingsHoldBackOnlyBillingEmails(t *testing.T) {
 	w := newWorld(t).start()
+	w.rows["welcome:x"] = &row{Key: "welcome:x", Kind: kindWelcome, Status: pending, UserID: ownerID, NextAttemptAt: w.now, CreatedAt: w.now}
+	w.user.Accounts[0].Email = "mika@example.test"
 	w.pay(paidOrder("subscription_cycle", billing.PremiumProductID, 600, 600))
 	w.settings = 403
 	env := &core.Env{Vars: core.MapVars{"POLARSH_OAT": "x", "RESEND_API_KEY": "x"}, Clock: w, HTTP: w, Log: w}
-	if _, err := (worker{env, w, fakeUsers{w: w}, polarAPI{env, billing.New(env)}, email.New(env), context.Background()}).pass(context.Background()); err == nil || len(w.mails) != 0 {
+	if _, err := (worker{env, w, fakeUsers{w: w}, polarAPI{env, billing.New(env)}, email.New(env), context.Background()}).pass(context.Background()); err == nil || len(w.mails) != 1 || w.mails[0].key != "welcome:x" {
 		t.Fatalf("err %v, %d mails", err, len(w.mails))
 	}
 	w.settings = 0
 	w.run()
-	w.expect("paid:o1", sent, "", 1)
+	w.expect("paid:o1", sent, "", 2)
 }
