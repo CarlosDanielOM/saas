@@ -27,7 +27,7 @@ try {
   const file = await call('/admin/read-file?path=/home/cdom/saas/admin/access-fixture.txt', 'owner');
   assert.equal(file.status, 200);
   assert.equal(file.body.data.content, 'disposable admin fixture');
-  const email = await call('/email/test?to=fixture@example.invalid', 'owner');
+  const email = await call('/email/test?type=activation-reminder&to=fixture@example.invalid', 'owner');
   assert.equal(email.status, 200, JSON.stringify(email.body));
   assert.equal(email.body.data.messageId, 'fixture-email');
   console.log('Anonymous and analytics-only accounts denied internal APIs; owner file/email behavior passed with disposable fixtures');

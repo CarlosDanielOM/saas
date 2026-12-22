@@ -12,8 +12,7 @@ import { incrementSiteAnalytics } from "../../utils/siteanalytics.js";
 import { ingestPolarSHEvent, getPolarShClient } from "../../utils/polarsh.js";
 import { NO_BRAND_BANNER_DISCOUNT } from "../../utils/brand_banner_discount.js";
 import { applyReferralCode } from "../../utils/referral.js";
-import { sendEmail, DASHBOARD_URL, DEFAULT_DISCOUNT_CODE } from "../../utils/email/email.service.js";
-import { WelcomeEmail, getWelcomeEmailSubject } from "../../utils/email/templates/welcome.js";
+import { queueWelcomeEmail } from "../../utils/email/welcome_email.js";
 import EventsubSchema from "../../schemas/eventsub.schema.js";
 import { AdminSchema } from "../../schemas/admin.schema.js";
 import { TriggerSchema } from "../../schemas/trigger.schema.js";
@@ -553,33 +552,6 @@ async function activateFromOAuth(
         }
     }
 
-    // Send welcome email on first activation
-    if (wasFirstActivation) {
-        const userEmail = (updatedUser as IUsers).email || twitchAccount.email;
-        if (userEmail) {
-            const streamerName = twitchAccount.name || (updatedUser as IUsers).name || 'Streamer';
-            const discountCode = DEFAULT_DISCOUNT_CODE || '';
-            const userLanguage = (updatedUser as IUsers).language === 'es' ? 'es' : 'en';
-            void sendEmail({
-                to: userEmail,
-                subject: getWelcomeEmailSubject(userLanguage),
-                emailComponent: WelcomeEmail({
-                    streamerName,
-                    discountCode: discountCode || undefined,
-                    dashboardLink: DASHBOARD_URL,
-                    language: userLanguage
-                })
-            }).catch((emailError) => {
-                console.error('[AUTH/REGISTER] Failed to send welcome email', {
-                    error: emailError instanceof Error ? emailError.message : String(emailError),
-                    userId: (updatedUser as IUsers)._id.toString(),
-                    email: userEmail,
-                    timestamp: new Date().toISOString()
-                });
-            });
-        }
-    }
-
     // Seed before the bot cache / EventSub so chat cannot cache a
     // 5-minute "no settings" miss ahead of the default-on document.
     if (wasFirstActivation) {
@@ -615,6 +587,12 @@ async function activateFromOAuth(
     if (twitchUser?.login && twitchAccount.name !== twitchUser.login) {
         await syncAccountName(user._id, 'twitch', channelID, twitchUser.login, twitchAccount.name);
         twitchAccount.name = twitchUser.login; // keep in-memory object consistent
+    }
+
+    // Last, because the email says the bot is in the chat and !commands answers.
+    // A streamer who turned the bot off and came back is not new.
+    if (change === 'first' && streamer) {
+        await queueWelcomeEmail(user._id.toString());
     }
 
     await incrementSiteAnalytics('active', 1);
@@ -1471,30 +1449,7 @@ router.get('/mock-register', async (req: Request<{}, {}, {}, OAuthCallbackReques
 
                 await incrementSiteAnalytics('active', 1);
 
-                // Send welcome email on activation
-                const userEmail = user.email || twitchAccount.email;
-                if (userEmail) {
-                    const streamerName = twitchAccount.name || user.name || 'Streamer';
-                    const discountCode = DEFAULT_DISCOUNT_CODE || '';
-                    const userLanguage = user.language === 'es' ? 'es' : 'en';
-                    void sendEmail({
-                        to: userEmail,
-                        subject: getWelcomeEmailSubject(userLanguage),
-                        emailComponent: WelcomeEmail({
-                            streamerName,
-                            discountCode: discountCode || undefined,
-                            dashboardLink: DASHBOARD_URL,
-                            language: userLanguage
-                        })
-                    }).catch((emailError) => {
-                        console.error('[AUTH/MOCK-REGISTER] Failed to send welcome email', {
-                            error: emailError instanceof Error ? emailError.message : String(emailError),
-                            userId: user._id.toString(),
-                            email: userEmail,
-                            timestamp: new Date().toISOString()
-                        });
-                    });
-                }
+                await queueWelcomeEmail(user._id.toString());
             }
 
             return res.redirect(`https://domdimabot.com/login`);

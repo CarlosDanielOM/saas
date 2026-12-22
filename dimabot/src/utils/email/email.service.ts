@@ -16,7 +16,6 @@ const EMAIL_FROM =
 const ACTIVATION_URL =
   process.env.ACTIVATION_URL || "https://domdimabot.com/login";
 const DASHBOARD_URL = process.env.DASHBOARD_URL || "https://domdimabot.com";
-const DEFAULT_DISCOUNT_CODE = process.env.DEFAULT_DISCOUNT_CODE || "";
 const EMAIL_AUTH_BASE_URL =
   process.env.EMAIL_AUTH_BASE_URL || "https://api.domdimabot.com/email/auth";
 const EMAIL_AUTH_JWT_SECRET = process.env.EMAIL_AUTH_JWT_SECRET || "";
@@ -122,7 +121,7 @@ export async function sendEmail({
 }
 
 // Re-export email config for use in templates
-export { ACTIVATION_URL, DASHBOARD_URL, DEFAULT_DISCOUNT_CODE, EMAIL_AUTH_BASE_URL };
+export { ACTIVATION_URL, DASHBOARD_URL, EMAIL_AUTH_BASE_URL };
 
 // Re-export the email activation token signer (used by reminder worker and tests)
 export { signEmailActivationToken, verifyEmailActivationToken } from "./email-activation-token.js";

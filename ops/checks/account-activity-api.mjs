@@ -92,9 +92,20 @@ assert.equal(returned.data.via, 'register');
 assert.equal(returned.data.accountDays, 150);
 assert.equal(returned.actorLogin, 'acct_back');
 assert.equal((await Users.collection.findOne({ 'accounts.id': BACK })).accounts[0].actived, true);
+assert.equal(await Users.db.collection('billing_emails').countDocuments({}), 0, 'coming back is not a first activation: no welcome email');
 
 // The new account's first full access.
 assert.equal(await callback('/auth/register?code=account-check-new&state=acct_new'), 302);
+{ // The Go billing-emails worker sends the welcome from this row (checks/cases/scheduled_billing_emails.go reads the same shape).
+  const user = await Users.collection.findOne({ 'accounts.id': NEW });
+  const [row, ...more] = await Users.db.collection('billing_emails').find({ userId: String(user._id) }).toArray();
+  assert.equal(more.length, 0);
+  const { _id, occurredAt, nextAttemptAt, createdAt, expiresAt, ...rest } = row;
+  assert.deepEqual(rest, { key: `welcome:${user._id}`, kind: 'welcome', status: 'pending', attempts: 0, userId: String(user._id) }, 'welcome email row, without an address');
+  for (const date of [occurredAt, nextAttemptAt, createdAt]) assert.ok(Math.abs(Date.now() - date) < 60_000);
+  assert.ok(expiresAt > Date.now() + 399 * DAY);
+  console.log('PASS first activation queues one welcome email');
+}
 const first = await one({ name: 'access', channelID: NEW, 'data.change': 'first' }, 'first approval');
 assert.equal(first.data.accountDays, 0);
 

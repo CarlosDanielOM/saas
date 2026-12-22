@@ -8,9 +8,9 @@ import express, { type Request, type Response } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware.js';
 import { workspaceOwnerMiddleware } from '../../middleware/workspace-owner.middleware.js';
 import type { ReactElement } from 'react';
-import { sendEmail, DASHBOARD_URL, DEFAULT_DISCOUNT_CODE, EMAIL_AUTH_BASE_URL, signEmailActivationToken } from '../../utils/email/email.service.js';
+import { sendEmail, DASHBOARD_URL, EMAIL_AUTH_BASE_URL, signEmailActivationToken } from '../../utils/email/email.service.js';
 import { ActivationReminderEmail, getActivationReminderSubject } from '../../utils/email/templates/activation-reminder.js';
-import { WelcomeEmail, getWelcomeEmailSubject } from '../../utils/email/templates/welcome.js';
+import { queueTestWelcomeEmail } from '../../utils/email/welcome_email.js';
 import { StreamSummaryEmail, getStreamSummaryEmailSubject } from '../../utils/email/templates/stream-summary.js';
 
 const router = express.Router();
@@ -26,7 +26,7 @@ router.get('/test', authMiddleware as any, workspaceOwnerMiddleware, async (req:
     const { type = 'welcome', to, lang = 'en', theme = 'dark' } = req.query;
 
     // Default test email
-    const testEmail = to || process.env.DEV_TEST_EMAIL || 'test@example.com';
+    const testEmail = (typeof to === 'string' && to.trim()) || process.env.DEV_TEST_EMAIL || 'test@example.com';
     const language = lang === 'es' ? 'es' : 'en';
 
     try {
@@ -98,15 +98,13 @@ router.get('/test', authMiddleware as any, workspaceOwnerMiddleware, async (req:
 
             case 'welcome':
             default:
-                emailComponent = WelcomeEmail({
-                    streamerName: 'TestStreamer',
-                    discountCode: DEFAULT_DISCOUNT_CODE || (language === 'es' ? 'BIENVENIDO10' : 'WELCOME10'),
-                    dashboardLink: DASHBOARD_URL,
-                    language,
-                    theme
+                // The Go cron worker renders and sends this one.
+                await queueTestWelcomeEmail({ to: testEmail, language, theme: theme === 'light' ? 'light' : 'dark' });
+                return res.status(200).json({
+                    error: false,
+                    message: 'Test email queued',
+                    data: { type: 'welcome', language, to: testEmail, queued: true }
                 });
-                subject = getWelcomeEmailSubject(language);
-                break;
         }
 
         const result = await sendEmail({

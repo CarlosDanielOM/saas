@@ -1,10 +1,9 @@
 // Email template behavior check for the api and cron candidates (run through saas-ops).
-// Renders every transactional email from the candidate's compiled dist and checks the
+// Renders every React transactional email (the welcome and billing emails exist only in Go) from the candidate's compiled dist and checks the
 // redesign's guarantees. Never sends: Resend is not configured in test containers.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { renderEmail, sendEmail } from '/app/dist/utils/email/email.service.js';
-import { WelcomeEmail, getWelcomeEmailSubject } from '/app/dist/utils/email/templates/welcome.js';
 import { ActivationReminderEmail, getActivationReminderSubject } from '/app/dist/utils/email/templates/activation-reminder.js';
 import { StreamSummaryEmail, getStreamSummaryEmailSubject } from '/app/dist/utils/email/templates/stream-summary.js';
 import { VodClipAnalysisFinishedEmail, getVodClipAnalysisFinishedSubject } from '/app/dist/utils/email/templates/vod-clip-analysis-finished.js';
@@ -27,13 +26,6 @@ let groups = 0;
 
 for (const lang of ['en', 'es']) {
     for (const theme of ['dark', 'light']) {
-        const welcome = await render(getWelcomeEmailSubject(lang), WelcomeEmail({ streamerName: 'fixture', dashboardLink: 'https://domdimabot.com', language: lang, theme }));
-        common(welcome, `welcome ${lang} ${theme}`);
-        assert.doesNotMatch(welcome.html, /coming soon|llegará pronto|WELCOME10/i, 'no discount block without a code');
-        assert.match(welcome.html, lang === 'es' ? /docs\.domdimabot\.com\/es\/getting-started\// : /docs\.domdimabot\.com\/getting-started\//);
-        const withCode = await render('x', WelcomeEmail({ streamerName: 'fixture', discountCode: 'CHECK10', dashboardLink: 'https://domdimabot.com', language: lang, theme }));
-        assert.match(withCode.html, /CHECK10/, 'discount code shown when present');
-
         const link = 'https://api.domdimabot.com/email/auth?token=check-token';
         const reminder = await render(getActivationReminderSubject(lang), ActivationReminderEmail({ streamerName: 'fixture', activationLink: link, language: lang, theme }));
         common(reminder, `reminder ${lang} ${theme}`);
@@ -60,7 +52,6 @@ for (const lang of ['en', 'es']) {
 }
 
 // Spanish copy is really Spanish; unknown languages fall back to English instead of throwing.
-assert.match(getWelcomeEmailSubject('es'), /Bienvenido/);
 assert.equal(getVodClipAnalysisFinishedSubject('fr'), getVodClipAnalysisFinishedSubject('en'));
 const fallback = await render('x', VodClipAnalysisFinishedEmail({ streamerName: 'fixture', approvedCount: 1, dashboardUrl: 'https://domdimabot.com', language: 'fr' }));
 assert.match(fallback.html, /clip pick</);
@@ -74,7 +65,7 @@ groups += 1;
 
 // Sending without RESEND_API_KEY fails closed (no real email leaves a test container).
 assert.equal(process.env.RESEND_API_KEY, undefined);
-const sent = await sendEmail({ to: 'check@example.test', subject: 'x', emailComponent: WelcomeEmail({ streamerName: 'x', dashboardLink: 'https://domdimabot.com' }) });
+const sent = await sendEmail({ to: 'check@example.test', subject: 'x', emailComponent: ActivationReminderEmail({ streamerName: 'x', activationLink: 'https://domdimabot.com' }) });
 assert.equal(sent.error, true);
 groups += 1;
 
