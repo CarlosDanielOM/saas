@@ -83,6 +83,19 @@ async function interactions(page, T, label) {
   assert.match(await slider.getAttribute('aria-valuetext'), /^5,000 /);
   assert.ok((await verdict.textContent()).startsWith(T.beyond));
   assert.deepEqual(await marked(), []);
+  // The chosen voice stands out from its group by 3:1 (WCAG 1.4.11), which axe does not measure.
+  const ratio = await page.locator('.lf-pick [aria-pressed="true"]').evaluate((pill) => {
+    const paint = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const under = (el) => (el ? [...under(el.parentElement), getComputedStyle(el).backgroundColor] : []);
+    const light = (colors) => {
+      for (const color of colors) { paint.fillStyle = color; paint.fillRect(0, 0, 1, 1); }
+      const [r, g, b] = [...paint.getImageData(0, 0, 1, 1).data].map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const [a, b] = [light(under(pill)), light(under(pill.parentElement))].sort((x, y) => y - x);
+    return (a + 0.05) / (b + 0.05);
+  });
+  assert.ok(ratio >= 3, `${label} chosen voice against its group: ${ratio.toFixed(2)}:1`);
   await button(T.standard).click();
   assert.ok((await verdict.textContent()).startsWith(T.enough));
   assert.deepEqual(await marked(), ['free']);
@@ -91,6 +104,14 @@ async function interactions(page, T, label) {
   await slider.focus();
   await page.keyboard.press('Home');
   assert.equal(await page.locator('[data-lf-messages]').textContent(), '10');
+  // Every arrow press changes the amount (a third of the steps used to repeat it).
+  const amounts = ['10'];
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press('ArrowRight');
+    amounts.push(await page.locator('[data-lf-messages]').textContent());
+  }
+  assert.equal(new Set(amounts).size, 9, `${label} slider steps ${amounts}`);
+  await page.keyboard.press('Home');
 
   await page.locator('.lf-compare summary').click();
   assert.deepEqual((await page.locator('.lf-compare').getByRole('columnheader').allTextContents()).map((text) => text.trim()).slice(1), ['Premium', 'Pro'], `${label} plan names are column headers at every width`);

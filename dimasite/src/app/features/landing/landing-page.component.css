@@ -577,8 +577,8 @@ main > .lf-hero {
   padding-block: 0.5rem;
   font-size: 0.94rem;
   line-height: 1.4;
-  -webkit-mask: linear-gradient(transparent, #000 22px);
-  mask: linear-gradient(transparent, #000 22px);
+  -webkit-mask: linear-gradient(transparent, #000 8px);
+  mask: linear-gradient(transparent, #000 8px);
 }
 
 .lf-log li {
@@ -1495,6 +1495,12 @@ main > .lf-features {
   color: #fff;
 }
 
+/* On the dark panel the violet pill is under 3:1 against its group (WCAG 1.4.11). */
+:host-context(html.dark) .lf .lf-pick button[aria-pressed='true'] {
+  background: var(--mark);
+  color: var(--on-mark);
+}
+
 /* Room for the longest answer, so the plans below don't jump while the slider moves. */
 .lf .lf-verdict {
   min-height: 3.75em;
@@ -1923,7 +1929,7 @@ main > .lf-end {
   }
 
   .lf-switch i::after,
-  .lf-plan__bar i,
+  .lf-plan .lf-plan__bar i,
   .lf-spike i {
     background: ButtonText;
     forced-color-adjust: none;

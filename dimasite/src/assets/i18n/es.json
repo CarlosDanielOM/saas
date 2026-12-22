@@ -5766,8 +5766,8 @@
     "theme": {
       "dark": "Oscuro",
       "light": "Claro",
-      "darkActive": "Modo oscuro activo",
-      "lightActive": "Modo claro activo"
+      "darkActive": "Cambiar a modo claro",
+      "lightActive": "Cambiar a modo oscuro"
     },
     "intro": {
       "title": "DomDimaBot cuida tu chat de Twitch mientras haces stream",

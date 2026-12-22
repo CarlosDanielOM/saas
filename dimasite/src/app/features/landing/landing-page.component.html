@@ -317,11 +317,11 @@
               id="lf-messages"
               type="range"
               min="0"
-              max="100"
+              [attr.max]="finderMax"
               autocomplete="off"
               data-lf-slider
               [attr.value]="finderStart.slider"
-              [style.--at]="finderStart.slider + '%'"
+              [style.--at]="finderStartFill"
               [attr.aria-valuetext]="finder().valueText"
             />
           </div>

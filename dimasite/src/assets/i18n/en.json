@@ -5766,8 +5766,8 @@
     "theme": {
       "dark": "Dark",
       "light": "Light",
-      "darkActive": "Dark mode active",
-      "lightActive": "Light mode active"
+      "darkActive": "Switch to light mode",
+      "lightActive": "Switch to dark mode"
     },
     "intro": {
       "title": "DomDimaBot runs your Twitch chat while you stream",

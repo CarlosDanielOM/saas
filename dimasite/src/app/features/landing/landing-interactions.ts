@@ -1,4 +1,4 @@
-import { type LandingLabels, type PlanKey, type VoiceKey, planFinder } from './landing-view';
+import { type LandingLabels, type PlanKey, type VoiceKey, finderFill, planFinder } from './landing-view';
 
 /** Chat lines kept in the demo; older ones scroll out of the box anyway. */
 const LOG_LINES = 6;
@@ -72,7 +72,7 @@ export function wireLanding(root: HTMLElement): void {
     const voice = one('[data-lf^="voice:"][aria-pressed="true"]')?.dataset['lf']?.slice(6) as VoiceKey | undefined;
     if (!slider || !labels || !voice) return;
     const view = planFinder(Number(slider.value), voice, labels);
-    slider.style.setProperty('--at', `${slider.value}%`);
+    slider.style.setProperty('--at', finderFill(Number(slider.value)));
     slider.setAttribute('aria-valuetext', view.valueText);
     one('[data-lf-messages]')!.textContent = view.messages;
     const verdict = one('[data-lf-verdict]')!;

@@ -120,8 +120,21 @@ const PLAN_CREDITS: ReadonlyArray<readonly [PlanKey, number]> = [
   ['pro', 800_000]
 ];
 const STREAMS_A_MONTH = 12;
+/** Messages a stream at each slider step: a curve from 10 to 5,000 in round numbers, so every step changes the answer. */
+const FINDER_STEPS = [
+  ...new Set(
+    Array.from({ length: 101 }, (_, i) => {
+      const raw = 10 * 500 ** (i / 100);
+      const round = raw < 100 ? 5 : raw < 1000 ? 25 : 100;
+      return Math.round(raw / round) * round;
+    })
+  )
+];
+export const FINDER_MAX = FINDER_STEPS.length - 1;
 /** What the prerendered page shows: 100 messages a stream with the Quality voice. */
-export const FINDER_START = { slider: 37, voice: 'quality' } as const satisfies { slider: number; voice: VoiceKey };
+export const FINDER_START: { slider: number; voice: VoiceKey } = { slider: FINDER_STEPS.indexOf(100), voice: 'quality' };
+/** How far along the track a step sits, for the filled part. */
+export const finderFill = (slider: number): string => `${(slider / FINDER_MAX) * 100}%`;
 
 export interface FinderView {
   messages: string;
@@ -131,15 +144,8 @@ export interface FinderView {
   plans: Record<PlanKey, { fits: boolean; over: boolean; percent: number; use: string }>;
 }
 
-/** Slider position (0–100) to messages a stream, on a curve from 10 to 5,000. */
-function messagesPerStream(slider: number): number {
-  const raw = 10 * 500 ** (slider / 100);
-  const step = raw < 100 ? 5 : raw < 1000 ? 25 : 100;
-  return Math.round(raw / step) * step;
-}
-
 export function planFinder(slider: number, voice: VoiceKey, { finder }: LandingLabels): FinderView {
-  const messages = messagesPerStream(slider);
+  const messages = FINDER_STEPS[slider]!;
   const need = messages * STREAMS_A_MONTH * VOICE_CREDITS[voice];
   // The Standard voice keeps talking without credits, so Free always covers it.
   const free = voice === 'standard';

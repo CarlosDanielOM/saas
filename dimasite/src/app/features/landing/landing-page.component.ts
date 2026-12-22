@@ -35,9 +35,11 @@ import { LANDING_FAQ } from './landing-faq';
 import { wireLanding } from './landing-interactions';
 import {
   AVATAR_PX,
+  FINDER_MAX,
   FINDER_START,
   LANDING_LABEL_KEYS,
   type PlanKey,
+  finderFill,
   formatCount,
   formatViewers,
   liveHeadline,
@@ -83,6 +85,8 @@ export class LandingPageComponent implements OnInit {
   readonly learnLinks = LEARN_LINKS;
   readonly comparedBots = COMPARED_BOTS;
   readonly finderStart = FINDER_START;
+  readonly finderMax = FINDER_MAX;
+  readonly finderStartFill = finderFill(FINDER_START.slider);
   readonly avatarPx = AVATAR_PX;
   readonly liveTagKeys = LANDING_LABEL_KEYS.tags;
   readonly formatViewers = formatViewers;
