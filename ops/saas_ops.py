@@ -66,7 +66,7 @@ TARGETS = {
     "cron": Target("dimabot", "dima-cron", "dima-cron", source_project="cron-go-trio", dockerfile="Dockerfile",
                    command=("python3", "-c", "import time; time.sleep(420)"), runtime="python3"),
     "embeddings": Target("dimabot", "lfm2.5-embeddings", "lfm2.5-embeddings", dockerfile="dockerfile.lfm2-embeddings", port=8080, health="/health", runtime="python3"),
-    "dimafx-server": Target("dimafx", "dimafx-server", "dimafx-server", compose="docker-compose.yml", context="server", dockerfile="Dockerfile", port=8080, health="/health"),
+    "dimafx-server": Target("dimafx", "dimafx-server", "dimafx-server", compose="docker-compose.yml", context="server", dockerfile="Dockerfile", port=8080, health="/health", runtime="wget"),
     "dimadb": Target("dimadb", "dimadb", "dimadb", port=80, health="/api/health"),
     "growth": Target("dima-growth", "growth", "dima-growth", port=3212, health="/health", runtime="curl"),
     "hoststats": Target("dima-hoststats", "hoststats", "dima-hoststats", command=("node", "src/index.mjs"), port=3211, health="/health"),
@@ -579,6 +579,8 @@ class Ops:
                 url = f"http://127.0.0.1:{target.port}{target.health}"
                 if target.runtime == "curl":
                     command = ["curl", "-fsS", "--max-time", "3", url]
+                elif target.runtime == "wget":  # BusyBox: in every Alpine image, so also in the Node image a rollback restores
+                    command = ["wget", "-q", "-O", "/dev/null", "-T", "3", "-Y", "off", url]
                 elif target.runtime == "python3":
                     command = ["python3", "-c", "import urllib.request; urllib.request.urlopen(" + repr(url) + ", timeout=3).read()"]
                 else:

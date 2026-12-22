@@ -382,6 +382,17 @@ class OpsTests(unittest.TestCase):
         self.assertNotIn("COMPOSE_FILE", env)
         self.assertNotIn("TWITCH_TOKEN", env)
 
+    def test_dimafx_readiness_needs_no_node_and_still_reports_failure(self):
+        # The Go image has no Node, and a rollback restores a Node image without curl: BusyBox wget is in both.
+        target = mod.TARGETS["dimafx-server"]
+        self.ops.objects[("container", "app")] = {"Id": "app-id", "Image": NEW, "RestartCount": 0, "State": {"Running": True}}
+        self.ops.readiness("app", target, image=NEW)
+        self.assertEqual(self.ops.calls[-1], ("exec", "app-id", "wget", "-q", "-O", "/dev/null", "-T", "3", "-Y", "off",
+                                              "http://127.0.0.1:8080/health"))
+        with patch.object(self.ops, "docker", side_effect=mod.OpsError("wget failed")), patch("time.sleep"), \
+             patch("time.monotonic", side_effect=[0, 1, 200]), self.assertRaisesRegex(mod.OpsError, "timed out"):
+            self.ops.readiness("app", target, image=NEW)
+
     def test_explicit_test_database_settings_survive_defaults_but_storage_stays_disposable(self):
         settings = self.root / "test-env.json"
         settings.write_text(json.dumps({"DIMADB_REDIS_DRAGONFLY": "redis://redis:6379", "DATA_DIR": "/data"}))
