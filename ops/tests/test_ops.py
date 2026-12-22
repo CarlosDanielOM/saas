@@ -445,7 +445,7 @@ class OpsTests(unittest.TestCase):
         check = runpy.run_path(str(mod.ROOT / "ops/checks/cron-go-health.py"))
         workers = check["WORKERS"]
         consumers = check["CONSUMERS"]
-        self.assertEqual((len(workers), len(consumers)), (30, 15))
+        self.assertEqual((len(workers), len(consumers)), (31, 15))
         self.assertNotIn("eventsub-reconciliation", workers)
 
         class Proc:
@@ -471,7 +471,7 @@ class OpsTests(unittest.TestCase):
         processes += [Proc(i, parent, "--worker=domain-events", "--consumer=" + c)
                       for i, c in enumerate(consumers, 100)]
         with patch.object(Path, "glob", return_value=processes), patch("os.readlink", return_value="/app/cron"):
-            self.assertEqual(len(check["snapshot"]()), 46)
+            self.assertEqual(len(check["snapshot"]()), 47)
             zombie = Proc(200, 1)
             zombie.read_text = lambda: "200 (cron) Z 1 " + "1 " * 24
             processes.append(zombie)
