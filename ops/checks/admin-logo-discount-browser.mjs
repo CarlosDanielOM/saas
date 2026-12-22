@@ -96,7 +96,8 @@ await withBrowser(async (browser) => {
       assert.equal(await text(state), '10% off now', `${layout.label}: the discount applies`);
       assert.match(await text(now), /^Showing "Signal pill" on the live stream since .+\.$/, `${layout.label}: what shows since when`);
       await panel.locator('summary').click();
-      const times = (await panel.locator('.lf-row').allTextContents()).map(clean);
+      const times = (await panel.locator('li.lf-row').allTextContents()).map(clean);
+      assert.equal(await panel.locator('a[href="/logo-banners"]').count(), 1, `${layout.label}: link to every channel`);
       assert.equal(times.length, 3); assert.match(times[0], /^Signal pill.* · Showing now ?2 h 5 min$/); assert.match(times[1], /^Mascot on duty.* · OBS switched scene ?40 min$/); assert.match(times[2], /^Circuit flow.* · Our server restarted ?<1 min$/);
       await noOverflow(page, layout.label);
       await axe(page, { label: layout.label });

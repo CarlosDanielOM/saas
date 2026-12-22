@@ -16,7 +16,7 @@ const { default: Users } = await import('/app/dist/schemas/users.schema.js');
 const { BrandBannerSessions, bannerKey, createBrandBannerVerifier, liveBannerStore } = await import('/app/dist/overlays/live/brand_banner.live.js');
 const { OVERLAY_PROTOCOL } = await import('/app/dist/overlays/protocol.js');
 const base = 'http://127.0.0.1:3000', channel = '700000301', LIVE = 'site:analytics:live:channels', key = bannerKey(channel);
-await Users.collection.insertMany([{ accounts: [{ type: 'twitch', id: channel }], plan_tier: 'free', language: 'en' }, { accounts: [{ type: 'twitch', id: '700000302' }], plan_tier: 'free' }]);
+await Users.collection.insertMany([{ accounts: [{ type: 'twitch', id: channel, name: 'banner_fixture' }], plan_tier: 'free', language: 'en' }, { accounts: [{ type: 'twitch', id: '700000302' }], plan_tier: 'free' }]);
 await redis.hSet('token:banner-owner', { id: channel, login: 'banner_fixture', display_name: 'Banner' });
 await redis.hSet('token:banner-other', { id: '700000302', login: 'other', display_name: 'Other' });
 async function call(path, { method = 'GET', body, token = 'banner-owner', status = 200 } = {}) {
@@ -90,6 +90,8 @@ const list = async token => { const res = await fetch(`${base}/admin-site/brand-
 assert.deepEqual([(await list()).status, (await list('banner-owner')).status], [401, 403]);
 await live(true); const showing = await list('banner-admin'); assert.equal(showing.status, 200, showing.text); assert(!showing.text.includes(publicId), 'no overlay link in the list');
 assert.deepEqual(JSON.parse(showing.text).data, { channels: [{ channelID: channel, login: 'banner_fixture', design: '03', since: value.since, viewers: 1 }] });
+// Without Twitch data the row stays, named from the account.
+await live(false); assert.deepEqual(JSON.parse((await list('banner-admin')).text).data.channels.map(row => [row.login, row.viewers]), [['banner_fixture', null]]); await live(true);
 // OBS leaves the scene: gone at the next check, and the session says why.
 await until(async () => { await live(true); obs.report({ ...good, active: false }); return !(await redis.exists(key)); }, 'the key goes');
 const ended = await until(() => BrandBannerSessions.findOne({ _id: session._id, endedAt: { $ne: null } }).lean(), 'the session ends', 3); assert.equal(ended.endReason, 'source-hidden');

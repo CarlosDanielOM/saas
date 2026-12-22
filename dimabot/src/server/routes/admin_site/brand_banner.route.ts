@@ -13,9 +13,12 @@ const SESSIONS = 10;
 /** Every channel getting the discount now, most viewers first. */
 ownerGet(router, '/brand-banners', async () => {
     const showing = brandBannersNow();
-    // Viewers are a detail of the row: the list still loads when Twitch data does not.
-    const live = await getLiveChannelsByChannelIdMap().catch(() => new Map<string, never>());
-    const logins = await channelLogins(showing.map(row => row.channelId));
+    if (!showing.length) return { channels: [] };
+    // Names and viewers are details of a row: the list still loads without them.
+    const [live, logins] = await Promise.all([
+        getLiveChannelsByChannelIdMap().catch(() => new Map<string, never>()),
+        channelLogins(showing.map(row => row.channelId)).catch(() => new Map<string, string>())
+    ]);
     return {
         channels: showing.map(row => ({
             channelID: row.channelId, login: logins.get(row.channelId) || live.get(row.channelId)?.channel || null,

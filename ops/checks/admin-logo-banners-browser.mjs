@@ -1,5 +1,5 @@
 // Behavior check: `/logo-banners` in the admin, every channel getting 10% off for showing our logo now.
-//   - Reached from the AI page and from a channel's Logo banner panel; the AI tab stays lit.
+//   - Reached from the AI page (the channel panel's link: admin-logo-discount-browser.mjs); the AI tab stays lit.
 //   - Says how many channels show it; each row has the design, how long, viewers, the channel page and its stream.
 //   - Nobody showing it, a channel without a name, a failed first load and a failed refresh (the old list stays).
 //   - Keyboard focus stays on Refresh; WCAG 2.2 AA and no overflow at 320, 390 and 1280 px in dark and light.
@@ -26,7 +26,7 @@ await withBrowser(async (browser) => {
   for (const layout of layouts({ widths: [320, 390, 1280] })) {
     let answer = { channels: CHANNELS };
     const view = await open(browser, { ...layout, storage: adminSession(), apiHosts: ['api.domdimabot.com', 'localhost', '127.0.0.1'], path: '/logo-banners',
-      api: ({ method, path }) => (method !== 'GET' ? undefined : path === '/admin-site/brand-banners' ? (answer ?? reply(500, { error: true, message: 'This could not be loaded right now' })) : {}) });
+      api: ({ method, path }) => (method !== 'GET' ? undefined : path === '/admin-site/brand-banners' ? (answer ?? reply(500, { error: true, message: 'This could not be loaded right now' })) : reply(500, { error: true, message: 'Not part of this check' })) });
     const { page } = view, label = layout.label;
     const said = page.locator('[data-banners-answer] .lf-status__title'), rows = page.locator('[data-banner-channel]'), refresh = page.locator('[data-banners-refresh]');
     const saidText = async () => ((await said.count()) ? clean(await said.textContent()) : null);
@@ -55,6 +55,16 @@ await withBrowser(async (browser) => {
       await page.keyboard.press('Enter');
       await until(saidText, '1 channel shows our logo now', `${label}: refreshed`);
       assert.equal(await page.locator('[data-banners-error]').count(), 0, label);
+      // A long list by keyboard: each link in turn has a focus ring and is never under the top or bottom bar.
+      answer = { channels: Array.from({ length: 14 }, (_, i) => ({ ...CHANNELS[0], channelID: String(9100 + i), login: `streamer_${i}` })) };
+      await page.keyboard.press('Enter');
+      await until(saidText, '14 channels show our logo now', `${label}: long list`);
+      for (let i = 0; i < 28; i++) {
+        await page.keyboard.press('Tab');
+        const stop = await page.evaluate(() => { const node = document.activeElement, box = node.getBoundingClientRect(), at = (y) => node.contains(document.elementFromPoint(box.x + box.width / 2, y)); return { name: node.getAttribute('aria-label') || node.textContent.trim(), seen: at(box.top + 3) && at(box.bottom - 3), ring: getComputedStyle(node).outlineStyle !== 'none' }; });
+        assert.deepEqual(stop, { name: i % 2 ? `Watch streamer_${(i - 1) / 2} on Twitch (new tab)` : `streamer_${i / 2}`, seen: true, ring: true }, `${label}: Tab ${i + 1}`);
+      }
+      await refresh.focus();
       answer = { channels: [] };
       await page.keyboard.press('Enter');
       await until(saidText, 'No channel shows our logo now', `${label}: nobody`);
@@ -70,6 +80,7 @@ await withBrowser(async (browser) => {
       await page.getByRole('button', { name: 'Retry' }).click();
       await until(saidText, '3 channels show our logo now', `${label}: after Retry`);
       assert.deepEqual(view.writes, [], `${label}: no writes`);
+      view.assertClean({ label });
     } finally {
       await view.close();
     }
